@@ -1,0 +1,19 @@
+import SwiftUI
+
+@main
+struct PuzzleUniverseApp: App {
+    @State private var store = ProgressStore()
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some Scene {
+        WindowGroup {
+            HomeView()
+                .environment(store)
+                .preferredColorScheme(.dark)
+                .tint(Color(red: 0.69, green: 0.58, blue: 1.0))
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { store.flush() }
+        }
+    }
+}

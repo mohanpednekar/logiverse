@@ -1,3 +1,67 @@
 # Puzzle Universe
 
 A collection of procedurally generated logic and number puzzles, with a variety of puzzle types, difficulty levels and daily challenges. Every puzzle should be automatically validated for solvability.
+
+## What's in the first draft
+
+| Planet | Puzzle | Easy | Medium | Hard |
+| --- | --- | --- | --- | --- |
+| Planet Nine | **Sudoku** | 9×9, ~40 clues, singles only | 9×9, ~31 clues, singles only | 9×9, minimal clues |
+| The Inequal Moons | **Futoshiki** | 4×4 | 5×5 | 6×6, redundant signs stripped |
+| Binary Star | **Takuzu** (suns & moons) | 6×6, pure logic | 8×8, pure logic | 10×10, minimal clues |
+| Pixel Nebula | **Nonogram** | 5×5, line logic | 8×8, line logic | 10×10 |
+
+- **Endless puzzles:** every game is generated on device from a seed.
+- **Guaranteed solvable:** each puzzle passes `PuzzleValidator` before it reaches the player. The validator checks that the stored solution obeys the rules, that the givens agree with it, and that the clues allow **exactly one** solution. Easy and medium puzzles also need no guessing: they are graded with human-style solvers (naked/hidden singles for Sudoku, forced-move rules for Takuzu, line logic for Nonograms).
+- **Daily Challenge:** one puzzle of each type per day, the same for every player. Difficulty rises through the week (Mon–Tue easy, Wed–Fri medium, weekends hard). The app tracks your streak.
+- **Play features:** pencil notes with automatic cleanup, unlimited undo (a nonogram drag stroke undoes in one step), hints, "check for mistakes", conflict highlighting, pause, resume of unfinished games, best times and statistics, haptics, VoiceOver labels and Reduce Motion support. The layout adapts to iPhone and iPad.
+
+## Repository layout
+
+```
+PuzzleCore/          Pure-Swift engine (no UI): generators, solvers, validator, daily seeds, game session
+  Sources/PuzzleCore
+  Tests/PuzzleCoreTests
+ios/
+  project.yml        XcodeGen spec (the .xcodeproj is generated, not committed)
+  PuzzleUniverse/    SwiftUI app: App, Model, Theme, Views (Home, Game, Boards), Resources
+tools/make_icon.py   Renders the app icon
+.github/workflows/   CI (engine tests + simulator build) and TestFlight upload
+```
+
+### Architecture
+
+- **`PuzzleCore`** is platform-neutral Swift with no UIKit or SwiftUI. It builds and tests on Linux, which is how CI runs it. All randomness goes through `SeededRandom` (SplitMix64), so a seed always produces the same puzzle.
+- **The iOS app** is native SwiftUI for iOS 17+, using `@Observable` models. `GameModel` is the bridge between the UI and `GameSession` (a pure value type: entries, notes, undo history, hints, completion). `ProgressStore` persists stats, streaks, settings and in-progress games as one JSON blob.
+- **Android (next):** the plan is a native Kotlin + Jetpack Compose app. To keep daily challenges identical across platforms, the engine will be ported 1:1. The algorithms are deterministic and use only `SeededRandom` draws in a fixed order, and `testSeededRandomGoldenValues` pins the RNG output. The Kotlin port should use golden-file tests that compare the generated puzzles for fixed seeds. An alternative is to move the engine to Kotlin Multiplatform and call it from Swift. We can decide this after the first TestFlight round.
+
+## Building locally
+
+Requirements: Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
+```sh
+cd ios && xcodegen generate && open PuzzleUniverse.xcodeproj
+```
+
+Choose your team under *Signing & Capabilities*, then run. To test the engine on its own:
+
+```sh
+swift test --package-path PuzzleCore
+```
+
+## TestFlight
+
+The `TestFlight` workflow archives the app, signs it with Xcode's automatic (cloud-managed) signing and uploads it to App Store Connect. You don't need certificates or provisioning profiles in the repository.
+
+One-time setup:
+
+1. **Create the app record.** In [App Store Connect](https://appstoreconnect.apple.com) → *Apps* → *+ New App*: platform iOS, name *Puzzle Universe*, bundle ID `com.mohanpednekar.puzzleuniverse` (register it under *Certificates, IDs & Profiles → Identifiers* if it isn't listed), and any SKU. To use a different bundle ID, set a repository **variable** `BUNDLE_ID`.
+2. **Create an API key.** Go to *Users and Access* → *Integrations* → *App Store Connect API* → *Team Keys*, and generate a key with the **Admin** role. Cloud-managed signing needs it. Download the `.p8` file.
+3. **Add repository secrets** (*Settings → Secrets and variables → Actions*):
+   - `ASC_KEY_ID`: the key ID
+   - `ASC_ISSUER_ID`: the issuer ID shown above the keys table
+   - `ASC_KEY_P8`: the full contents of the `.p8` file, including the `BEGIN`/`END` lines
+   - `APPLE_TEAM_ID`: your 10-character team ID (*Membership details* on developer.apple.com)
+4. **Run the workflow.** Go to *Actions* → *TestFlight* → *Run workflow*, or push a tag like `v0.1.0`. The build number is the workflow run number. After Apple finishes processing, the build appears under *TestFlight*. Add yourself to an internal testing group to install it.
+
+The app declares `ITSAppUsesNonExemptEncryption = NO`, so builds don't wait for an export-compliance answer.

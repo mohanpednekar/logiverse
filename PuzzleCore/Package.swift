@@ -1,0 +1,14 @@
+// swift-tools-version:5.9
+import PackageDescription
+
+let package = Package(
+    name: "PuzzleCore",
+    platforms: [.iOS(.v17), .macOS(.v14)],
+    products: [
+        .library(name: "PuzzleCore", targets: ["PuzzleCore"])
+    ],
+    targets: [
+        .target(name: "PuzzleCore"),
+        .testTarget(name: "PuzzleCoreTests", dependencies: ["PuzzleCore"])
+    ]
+)
