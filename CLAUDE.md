@@ -1,4 +1,4 @@
-# Puzzle Universe: notes for contributors and coding agents
+# Logiverse: notes for contributors and coding agents
 
 Procedurally generated logic puzzles for iOS (SwiftUI app in `ios/`, platform-neutral engine in `PuzzleCore/`). The README covers architecture, building and the TestFlight flow.
 
