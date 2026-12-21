@@ -58,10 +58,17 @@ final class PegSolitaireTests: XCTestCase {
             XCTAssertEqual(s.movesMade, made - undone)
             XCTAssertTrue(s.canStillFinish)
         }
-        // Hints finish the board from wherever it stands.
+        // Hints point at the next jump from wherever the board stands, without making it.
         var guard_ = 0
         while !s.completed, guard_ < 40 {
-            XCTAssertNotNil(s.hint())
+            let before = s.entries
+            let hint = try XCTUnwrap(s.nextHint)
+            XCTAssertEqual(hint.step, .clearPeg)
+            XCTAssertEqual(s.entries, before)
+            s.recordHint()
+            let move = try XCTUnwrap(MoveRules.nextMove(in: p, entries: s.entries, movesMade: s.movesMade))
+            XCTAssertEqual(hint.focus, [(move.from + move.to) / 2])
+            XCTAssertTrue(s.make(move))
             guard_ += 1
         }
         XCTAssertTrue(s.completed)
@@ -116,7 +123,12 @@ final class SowingTests: XCTestCase {
             XCTAssertTrue(s.isStuck)
             XCTAssertGreaterThan(s.clearMistakes(), 0)
             XCTAssertTrue(s.canStillFinish)
-            while !s.completed, s.hint() != nil {}
+            while !s.completed, let move = MoveRules.nextMove(in: p, entries: s.entries, movesMade: s.movesMade) {
+                let hint = s.nextHint
+                XCTAssertEqual(hint?.step, .sowing)
+                XCTAssertTrue(hint?.focus.contains(move.from) ?? false)
+                s.make(move)
+            }
             XCTAssertTrue(s.completed)
         }
     }

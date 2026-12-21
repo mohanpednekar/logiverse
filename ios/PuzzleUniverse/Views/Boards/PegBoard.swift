@@ -6,6 +6,8 @@ import SwiftUI
 struct PegBoard: View {
     let session: GameSession
     let selected: Int?
+    /// Holes the current hint points at.
+    var hintCells: Set<Int> = []
     let onTap: (Int) -> Void
 
     private var puzzle: Puzzle { session.puzzle }
@@ -22,6 +24,7 @@ struct PegBoard: View {
                     if !session.isGiven(i) {
                         hole(i, size: cell, isTarget: targets.contains(i))
                             .frame(width: cell, height: cell)
+                            .hintGlow(hintCells.contains(i), cornerRadius: cell * 0.5)
                             .offset(x: CGFloat(i % n) * cell, y: CGFloat(i / n) * cell)
                     }
                 }

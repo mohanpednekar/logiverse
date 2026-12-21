@@ -1,0 +1,89 @@
+import XCTest
+
+/// Every puzzle type, in the app's order, by the raw values used in accessibility identifiers.
+let allKinds = ["sudoku", "futoshiki", "takuzu", "nonogram", "latinSquare",
+                "magicSquare", "maze", "pegSolitaire", "shapeFit", "sowing", "queens"]
+
+extension XCUIApplication {
+    /// A tab's button. Phones show a bottom tab bar; wide layouts (iPad, large or folding
+    /// phones on newer iOS) show the tabs elsewhere, so match the button by its label.
+    func tabButton(_ name: String) -> XCUIElement {
+        let inTabBar = tabBars.buttons[name]
+        if inTabBar.exists { return inTabBar }
+        let types = [XCUIElement.ElementType.button, .tab].map { NSNumber(value: $0.rawValue) }
+        return descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@ AND elementType IN %@", name, types))
+            .firstMatch
+    }
+
+    @MainActor
+    func openTab(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let tab = tabButton(name)
+        guard tab.waitForExistence(timeout: 10) else {
+            XCTFail("tab \(name) not found in \(String(debugDescription.prefix(4000)))", file: file, line: line)
+            return
+        }
+        tab.tap()
+    }
+
+    /// Goes back one page with the navigation bar's back button.
+    @MainActor
+    func goBack(file: StaticString = #filePath, line: UInt = #line) {
+        let candidates = [buttons["BackButton"], navigationBars.buttons.element(boundBy: 0), buttons["Back"]]
+        guard let back = candidates.first(where: { $0.waitForExistence(timeout: 3) && $0.isHittable }) else {
+            XCTFail("no back button in \(String(debugDescription.prefix(4000)))", file: file, line: line)
+            return
+        }
+        back.tap()
+    }
+
+    /// Opens a pack's sheet the way a player does: the Worlds tab, the region chip, the pack.
+    @MainActor
+    func openPack(_ id: String, region: String, file: StaticString = #filePath, line: UInt = #line) {
+        openTab("Worlds", file: file, line: line)
+        let chip = buttons["region-\(region)"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), "region \(region)", file: file, line: line)
+        // The chip row scrolls sideways on narrow phones.
+        for _ in 0..<6 where !chip.isHittable {
+            let chips = buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "region-")).allElementsBoundByIndex
+            chips.first(where: \.isHittable)?.swipeLeft()
+        }
+        chip.tap()
+        let pack = buttons["pack-\(id)"]
+        XCTAssertTrue(pack.waitForExistence(timeout: 10), "pack \(id)", file: file, line: line)
+        XCTAssertTrue(pack.isHittable, "pack \(id) is on screen without scrolling", file: file, line: line)
+        pack.tap()
+    }
+
+    /// Closes the open sheet with its close button and waits for it to go.
+    @MainActor
+    func closeSheet(file: StaticString = #filePath, line: UInt = #line) {
+        let close = buttons["sheet-close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "sheet has a close button", file: file, line: line)
+        close.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "sheet closed", file: file, line: line)
+    }
+
+    /// Asserts an element is fully on screen: visible, and not under the tab bar.
+    @MainActor
+    func assertOnScreen(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(what) exists", file: file, line: line)
+        XCTAssertTrue(element.isHittable, "\(what) is on screen", file: file, line: line)
+        let tabBar = tabBars.firstMatch
+        if tabBar.exists {
+            XCTAssertLessThanOrEqual(element.frame.maxY, tabBar.frame.minY + 1,
+                                     "\(what) sits above the tab bar (\(element.frame) vs \(tabBar.frame))", file: file, line: line)
+        }
+    }
+}
+
+extension XCTestCase {
+    @MainActor
+    func attachScreenshot(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}

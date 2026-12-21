@@ -13,6 +13,8 @@ enum Theme {
     static let conflict = Color(red: 1.0, green: 0.38, blue: 0.42)
     /// A line that is full and follows the rules (e.g. a magic square line that hits its total).
     static let lineDone = Color(red: 0.42, green: 0.92, blue: 0.62)
+    /// Where a hint points.
+    static let hint = Color(red: 1.0, green: 0.86, blue: 0.35)
 }
 
 extension PuzzleKind {
@@ -29,6 +31,7 @@ extension PuzzleKind {
         case .pegSolitaire: Color(red: 1.0, green: 0.50, blue: 0.45)
         case .shapeFit: Color(red: 0.42, green: 0.84, blue: 0.98)
         case .sowing: Color(red: 0.86, green: 0.66, blue: 0.40)
+        case .queens: Color(red: 0.92, green: 0.56, blue: 0.98)
         }
     }
 
@@ -44,6 +47,7 @@ extension PuzzleKind {
         case .pegSolitaire: Color(red: 1.0, green: 0.82, blue: 0.62)
         case .shapeFit: Color(red: 0.72, green: 0.95, blue: 1.0)
         case .sowing: Color(red: 0.98, green: 0.86, blue: 0.56)
+        case .queens: Color(red: 0.98, green: 0.80, blue: 0.40)
         }
     }
 
@@ -59,6 +63,7 @@ extension PuzzleKind {
         case .pegSolitaire: "circle.grid.cross.fill"
         case .shapeFit: "puzzlepiece.fill"
         case .sowing: "leaf.fill"
+        case .queens: "crown.fill"
         }
     }
 
@@ -74,6 +79,7 @@ extension PuzzleKind {
         case .pegSolitaire: "Solitaire Station"
         case .shapeFit: "Seven Board Nebula"
         case .sowing: "The Seed Ring"
+        case .queens: "The Queens' Court"
         }
     }
 }

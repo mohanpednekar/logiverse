@@ -5,6 +5,8 @@ struct NonogramBoard: View {
     let session: GameSession
     let conflicts: Set<Int>
     let selected: Int?
+    /// Cells the current hint points at.
+    var hintCells: Set<Int> = []
     let onPaint: (Int, Bool) -> Void
     let onEnd: () -> Void
 
@@ -118,6 +120,7 @@ struct NonogramBoard: View {
             ForEach(0..<(n * n), id: \.self) { i in
                 cellView(i, size: cell)
                     .frame(width: cell, height: cell)
+                    .hintGlow(hintCells.contains(i), cornerRadius: cell * 0.14)
                     .offset(x: CGFloat(i % n) * cell, y: CGFloat(i / n) * cell)
             }
             NonogramGridLines(n: n).allowsHitTesting(false)

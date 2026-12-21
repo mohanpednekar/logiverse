@@ -24,7 +24,7 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     case paint
     /// A move was taken back.
     case undo
-    /// A hint revealed a cell.
+    /// A hint pointed at the next step: where to look, then (second tap) which rule applies.
     case hint
 
     // Rule feedback (only when the player keeps conflict highlighting on)
@@ -64,6 +64,14 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     case move
     /// A move left nothing more to do and the puzzle isn't solved: no jump, or no sowing, left.
     case stuck
+
+    // Starting a round (added with the multiplayer countdown)
+    /// One second of the pre-round countdown passed: a gentle tick the player can count by.
+    case countdownTick
+    /// The countdown finished: the clock runs and the board opens.
+    case countdownGo
+    /// One second of a multiplayer round's clock passed. Fainter still than the countdown.
+    case clockTick
 
     public var spec: HapticSpec { HapticSpec.of(self) }
 
@@ -236,6 +244,21 @@ public struct HapticSpec: Hashable, Sendable {
                                          HapticPulse(at: 0.12, intensity: 0.4, sharpness: 0.15)],
                                         fallback: .impact(.soft, intensity: 0.9)),
                        minimumInterval: 0.3, hold: 0.2)
+        case .countdownTick:
+            // Gentle and even, like a clock, and softer than any gameplay touch: the player
+            // counts along without it competing with the board.
+            HapticSpec(tier: .ambient, pattern: .impact(.soft, intensity: 0.25), minimumInterval: 0.5)
+        case .countdownGo:
+            // A starting gun: one sharp, full tap with a short tail, unlike any tick before it.
+            HapticSpec(tier: .signal,
+                       pattern: .custom([HapticPulse(at: 0, intensity: 1, sharpness: 0.9),
+                                         HapticPulse(at: 0.03, intensity: 0.6, sharpness: 0.4, duration: 0.15)],
+                                        fallback: .impact(.rigid, intensity: 1)),
+                       reducedPattern: .impact(.rigid, intensity: 1), minimumInterval: 1, hold: 0.3)
+        case .clockTick:
+            // Plays under the player's own moves all round long, so it is the faintest event
+            // there is and never shields anything.
+            HapticSpec(tier: .ambient, pattern: .impact(.soft, intensity: 0.2), minimumInterval: 0.5)
         }
     }
 

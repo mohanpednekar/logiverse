@@ -67,9 +67,9 @@ public struct GameSession: Codable, Hashable, Sendable {
         return Double(right) / Double(open.count)
     }
 
-    private func cellIsCorrect(_ cell: Int) -> Bool {
-        if puzzle.kind == .nonogram || puzzle.kind == .maze {
-            // Crossed (nonogram), blank and off-path all mean "empty".
+    func cellIsCorrect(_ cell: Int) -> Bool {
+        if puzzle.kind == .nonogram || puzzle.kind == .maze || puzzle.kind == .queens {
+            // Crossed (nonogram, queens), blank and off-path all mean "empty".
             return (entries[cell] == 1) == (puzzle.solution[cell] == 1)
         }
         return entries[cell] == puzzle.solution[cell]
@@ -173,34 +173,15 @@ public struct GameSession: Codable, Hashable, Sendable {
         return cell
     }
 
-    /// Reveals one cell: prefers the selected cell if it's wrong or empty, else the
-    /// first wrong cell, else the first empty one. Returns the revealed cell.
-    @discardableResult
-    public mutating func hint(preferring selected: Int? = nil) -> Int? {
-        guard !completed else { return nil }
-        if puzzle.kind.isMoveBased { return hintMove() }
-        let candidates = (0..<puzzle.cellCount).filter { !isGiven($0) && !cellIsCorrect($0) }
-        let wrong = candidates.filter { entries[$0] != nil }
-        let target: Int?
-        if let selected, candidates.contains(selected) { target = selected } else { target = wrong.first ?? candidates.first }
-        guard let cell = target else { return nil }
-        hintsUsed += 1
-        // A maze cell off the path is shown by taking the mark away.
-        set(cell, to: puzzle.kind == .maze && puzzle.solution[cell] == 0 ? nil : puzzle.solution[cell])
-        return cell
-    }
+    /// The easiest next step from here, as a hint that points at it without taking it: where
+    /// to look, then which rule applies. It never changes the board (see `Hints`).
+    public var nextHint: Hint? { Hints.next(for: self) }
 
-    /// Move-based hint: steps back to the last position that can still be finished, then makes
-    /// the next move of a solution. Returns the cell the move ends on.
-    private mutating func hintMove() -> Int? {
-        while true {
-            if let move = MoveRules.nextMove(in: puzzle, entries: entries, movesMade: movesMade) {
-                hintsUsed += 1
-                make(move)
-                return move.to
-            }
-            guard undo() != nil else { return nil }
-        }
+    /// Counts a hint the player opened. Each tap counts: the first shows where to look, the
+    /// second names the rule.
+    public mutating func recordHint() {
+        guard !completed else { return }
+        hintsUsed += 1
     }
 
     /// Removes every wrong entry (a gentle "check" for stuck players). For move-based kinds,

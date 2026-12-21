@@ -5,6 +5,8 @@ import SwiftUI
 /// top-left corner. Tap a pit to sow its seeds.
 struct SowingBoard: View {
     let session: GameSession
+    /// Pits the current hint points at.
+    var hintCells: Set<Int> = []
     let onTap: (Int) -> Void
 
     private var puzzle: Puzzle { session.puzzle }
@@ -27,6 +29,7 @@ struct SowingBoard: View {
                 ForEach(ring, id: \.self) { i in
                     pit(i, size: cell)
                         .frame(width: cell, height: cell)
+                        .hintGlow(hintCells.contains(i), cornerRadius: cell * 0.3)
                         .offset(x: CGFloat(i % n) * cell, y: CGFloat(i / n) * cell)
                 }
             }

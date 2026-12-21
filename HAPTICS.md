@@ -18,9 +18,9 @@ Every vibration in Logiverse comes from one small vocabulary of **semantic event
 
 | Tier | Meaning | Events |
 | --- | --- | --- |
-| ambient | Constant, tiny confirmations of touch | `select`, `mark`, `paint`, `toggle` |
+| ambient | Constant, tiny confirmations of touch | `select`, `mark`, `paint`, `toggle`, `countdownTick`, `clockTick` |
 | feedback | The result of a deliberate action | `place`, `clear`, `undo`, `hint`, `confirm`, `destructive`, `move` |
-| signal | Puzzle state the player should notice | `conflict`, `lineComplete`, `checkClean`, `mistakesRemoved`, `reward`, `stuck` |
+| signal | Puzzle state the player should notice | `conflict`, `lineComplete`, `checkClean`, `mistakesRemoved`, `reward`, `stuck`, `countdownGo` |
 | celebration | Rare moments worth feeling | `solved`, `streakExtended`, `personalBest`, `unlock` |
 
 A higher tier wins when several fire together and shields lower tiers for its *hold* time.
@@ -32,23 +32,26 @@ A higher tier wins when several fire together and shields lower tiers for its *h
 | `select` | ambient | selection tick | Focus moves to a cell (Sudoku, Futoshiki, Latin and magic squares), or a peg is picked up | Used: `GameModel.tap` |
 | `place` | feedback | rigid impact, 0.6 | A value is written into a cell, or a cell is added to a maze path | Used: `GameModel.apply` |
 | `clear` | feedback | soft impact, 0.5 | A value is removed (erase, tap off, cycle to empty, a cell taken off a maze path) | Used: `GameModel.apply` |
-| `mark` | ambient | soft impact, 0.35 | A pencil note toggles, or a nonogram cell is crossed out | Used: `GameModel.enter`, `GameModel.apply` |
+| `mark` | ambient | soft impact, 0.35 | A pencil note toggles, or a nonogram cell or an Eight Queens square is crossed out | Used: `GameModel.enter`, `GameModel.apply` |
 | `paint` | ambient | light impact, 0.4, at most every 30 ms | Each cell of a nonogram or maze drag stroke | Used: `GameModel.paint` |
 | `undo` | feedback | soft impact, 0.6 | A move is taken back | Used: `GameModel.undo` |
-| `hint` | feedback | two soft-to-bright taps (fallback: medium impact) | A hint reveals a cell, or makes the next move of a solution (peg solitaire, sowing) | Used: `GameModel.hint` |
-| `conflict` | signal | warning notification | The move broke a rule (a maze path now branches; a shape-fit piece has too many squares or the wrong shape) | Used: `GameModel.apply` |
-| `lineComplete` | signal | two rising taps (fallback: medium impact) | A row, column or box (or a magic square's long diagonal) is full and valid; a nonogram line matches its clue; a shape-fit piece has all its squares placed in its shape. Mazes have no lines, so the solve itself is their only completion | Used: `GameModel.apply` |
+| `hint` | feedback | two soft-to-bright taps (fallback: medium impact) | A hint points at the next step: the first tap shows where to look, the second names the rule. Hints never fill a cell or make a move. Competitive rounds have no hints | Used: `GameModel.hint` |
+| `conflict` | signal | warning notification | The move broke a rule (a maze path now branches; a shape-fit piece has too many squares or the wrong shape; a queen can take another) | Used: `GameModel.apply` |
+| `lineComplete` | signal | two rising taps (fallback: medium impact) | A row, column or box (or a magic square's long diagonal) is full and valid; a nonogram line matches its clue; a shape-fit piece has all its squares placed in its shape; an Eight Queens row or column holds one queen that no other queen attacks. Mazes have no lines, so the solve itself is their only completion | Used: `GameModel.apply` |
 | `checkClean` | signal | success notification | *Check* found no mistakes (move puzzles: the position can still be finished) | Used: `GameModel.clearMistakes` |
 | `mistakesRemoved` | signal | error notification | *Check* removed wrong entries (move puzzles: stepped back to a position that can still be finished) | Used: `GameModel.clearMistakes` |
 | `solved` | celebration | crescendo: three rising taps and a warm swell (Reduce Motion: success) | The puzzle is solved | Used: `GameModel.commit` |
 | `streakExtended` | celebration | crescendo plus a double heartbeat (Reduce Motion: success) | A daily solve grows the streak to 2+ days | Used: `GameModel.commit` |
 | `personalBest` | celebration | crescendo plus two bright sparkles (Reduce Motion: success) | A solve sets a new best time | Used: `GameModel.commit` |
 | `toggle` | ambient | selection tick | Notes, paint mode, choosing a shape-fit piece, pause, turning haptics on | Used: `GameModel`, `SettingsView` |
-| `confirm` | feedback | medium impact, 0.7 | Opening a puzzle or a pack level; *Next puzzle* or *Next level*. Opening a pack's sheet is navigation and plays nothing; locked levels can't be pressed | Used: `HomeView.open`, `GameView` |
+| `confirm` | feedback | medium impact, 0.7 | Opening a puzzle or a pack level from any tab (a daily tile, *Continue*, a difficulty, *Play level*); *Next puzzle* or *Next level*. Switching tabs, choosing a region, opening or closing a sheet, a planet's records or Settings, and unfolding a story or the rules are navigation and play nothing; locked levels can't be pressed | Used: `GameStack` (`playGame`), `GameView` |
 | `destructive` | feedback | heavy impact, 0.8 | Restart puzzle; reset all progress | Used: `GameModel.restart`, `SettingsView` |
 | `unlock` | celebration | two bright taps and a short swell (Reduce Motion: success) | Something new becomes available or is earned: a planet, a theme, an achievement. Today: solving the last unsolved level of a puzzle pack (it replaces `solved` for that one solve) | Used: `GameModel.commit` |
 | `move` | feedback | firm tap then a softer one, 80 ms apart (fallback: rigid impact) | A peg jumps and takes another, or a pit's seeds are sown | Used: `GameModel.makeMove` |
 | `stuck` | signal | two soft taps falling away (fallback: soft impact) | A jump or sowing leaves no move to make and the puzzle isn't solved. Plays whatever the conflict setting, because the board says so in words too | Used: `GameModel.makeMove` |
+| `countdownTick` | ambient | soft impact, 0.25: softer than any gameplay touch | Each second of the 10-second countdown before a multiplayer round. Solo games have no countdown: their clock waits for the first move and plays nothing | Used: `GameModel.startCountdown` |
+| `countdownGo` | signal | one sharp full tap with a short tail (fallback and Reduce Motion: rigid impact, 1.0) | The countdown ends: the board opens and the clock runs | Used: `GameModel.startCountdown` |
+| `clockTick` | ambient | soft impact, 0.2: the faintest event | Each second of a multiplayer round's running clock (not while paused). Solo play has no clock tick | Used: `GameModel.secondPassed` |
 | `reward` | signal | three quick sparkles (fallback and Reduce Motion: light impact) | The player earns something: stars, coins, a badge, a purchase | Reserved |
 
 Exact intensities, timings, repeat limits and holds are in `HapticSpec.of(_:)`.
@@ -68,7 +71,7 @@ Every new or changed interaction needs a haptic decision, even if the decision i
 1. **Name what happened, in game terms.** Find the event in the table that means the same thing. Most new features reuse one: a new puzzle type places, clears and completes lines like the others; a shop purchase is a `reward`; a new planet is an `unlock`.
 2. **Only if nothing fits, add an event.** Add a case to `HapticEvent` with a doc comment, give it a tier and a `HapticSpec`, add a row here, and add it to `testRawValuesAreStable`. Reuse existing patterns before designing new ones. Keep custom patterns under about a second and give them a primitive fallback and a Reduce Motion version if they are long.
 3. **Play it from the model or the view action**, never inside a view body: `haptics.play(.event)` in `GameModel` (so tests can record it) or `Haptics.shared.play(.event)` in a button action. If the action can produce several events, collect them and call `play(strongestOf:)`.
-4. **Choose "none" on purpose** for navigation, scrolling, opening sheets and anything that happens without the player's touch (timers, autosave). Haptics there feel like noise.
+4. **Choose "none" on purpose** for navigation (tabs, region chips, pushed pages), scrolling, opening sheets and anything that happens without the player's touch (timers, autosave). Haptics there feel like noise.
 5. **Revisit the vocabulary when gameplay changes.** If a change makes a moment rarer or more frequent, its tier may need to move. Update this table's *Status* column when an event starts or stops being used.
 6. **Test it.** Add the expected events to `GameHapticsTests` (it records events instead of vibrating), and try it on a real iPhone: the simulator has no haptics.
 
@@ -96,6 +99,7 @@ The simulator plays no haptics, so after a haptics change, try on an iPhone 8 or
 - A fast nonogram or maze drag ticks evenly without a continuous buzz.
 - Completing a row, column or box gives a rising double tap; a mistake gives a warning.
 - A peg jump or a sowing feels like a lift and a landing; a move that leaves nothing to do falls away softly.
+- A multiplayer countdown ticks gently once a second, fainter than a cell tap, then *go* lands as one sharp tap. During the round the clock keeps ticking, fainter still; a solo game's clock is silent.
 - Solving plays the crescendo once, with no stray tap after it. A first clean solve adds the sparkle.
 - With Reduce Motion on, a solve is a single success tap. With *Haptic feedback* off, nothing plays.
 

@@ -153,8 +153,10 @@ final class SessionTests: XCTestCase {
         for c in 0..<p.cellCount where p.solution[c] == 1 { s.set(c, to: 1) }
         XCTAssertTrue(s.completed, "blank cells count as empty")
         var t = GameSession(puzzle: p)
-        XCTAssertNotNil(t.hint())
+        XCTAssertNotNil(t.nextHint)
+        t.recordHint()
         XCTAssertEqual(t.hintsUsed, 1)
+        XCTAssertEqual(t.entries, p.startEntries, "a hint never fills anything in")
     }
 
     func testUndoRestoresNoteCleanupAcrossRowColumnAndBox() {

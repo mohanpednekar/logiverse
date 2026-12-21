@@ -7,6 +7,8 @@ struct TakuzuBoard: View {
 
     let session: GameSession
     let conflicts: Set<Int>
+    /// Cells the current hint points at.
+    var hintCells: Set<Int> = []
     let onTap: (Int) -> Void
 
     private var n: Int { session.puzzle.size }
@@ -20,6 +22,7 @@ struct TakuzuBoard: View {
                 ForEach(0..<(n * n), id: \.self) { i in
                     cellView(i, size: cell)
                         .frame(width: cell, height: cell)
+                        .hintGlow(hintCells.contains(i), cornerRadius: cell * 0.2)
                         .offset(x: CGFloat(i % n) * (cell + gap), y: CGFloat(i / n) * (cell + gap))
                 }
             }

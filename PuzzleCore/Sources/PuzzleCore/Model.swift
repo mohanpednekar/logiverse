@@ -13,6 +13,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case pegSolitaire
     case shapeFit
     case sowing
+    case queens
 
     public var id: String { rawValue }
 
@@ -34,6 +35,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .pegSolitaire: "Peg Solitaire"
         case .shapeFit: "Shape Fit"
         case .sowing: "Sowing"
+        case .queens: "Eight Queens"
         }
     }
 
@@ -60,6 +62,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .pegSolitaire: "Jump and take pegs until one is left, in the ringed hole."
         case .shapeFit: "Fit every piece into the outline. Turn and flip them."
         case .sowing: "Sow seeds around the ring until all of them reach the store."
+        case .queens: "Place the queens so that none can take another."
         }
     }
 
@@ -126,6 +129,12 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
                 "The sowing stops when the last seed lands in the store or in an empty pit.",
                 "Get every seed into the store within the number of sowings shown.",
             ]
+        case .queens:
+            [
+                "Place one queen in every row and every column.",
+                "No two queens may share a diagonal either, so none can take another.",
+                "Tap a square for a queen, again to cross it out, and once more to clear it. Crosses are only notes.",
+            ]
         }
     }
 
@@ -133,13 +142,13 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     public var usesNumberPad: Bool {
         switch self {
         case .sudoku, .futoshiki, .latinSquare, .magicSquare: true
-        case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing: false
+        case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens: false
         }
     }
 
     /// Kinds played by making moves (jumps, sowings) from a starting position rather than by
-    /// filling in cells. Their hints make the next move of a solution, and *Check* steps back to
-    /// the last position that can still be finished.
+    /// filling in cells. Their hints point at the next move of a solution without making it, and
+    /// *Check* steps back to the last position that can still be finished.
     public var isMoveBased: Bool {
         self == .pegSolitaire || self == .sowing
     }
@@ -186,6 +195,7 @@ public struct Inequality: Codable, Hashable, Sendable {
 /// - pegSolitaire: 1 (peg) or 0 (empty hole); the solution is the finish, one peg
 /// - shapeFit: the piece number (1, 2, …) covering each cell, 0 outside the outline
 /// - sowing: seeds in each pit; the solution is the finish, every seed in the store
+/// - queens: 1 (queen) or 0 (no queen; a cross in entries); givens are queens only
 public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     public let kind: PuzzleKind
     public let difficulty: Difficulty
@@ -237,7 +247,7 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         switch kind {
         case .sudoku, .futoshiki, .latinSquare: Array(1...size)
         case .magicSquare: Array(1...(size * size))
-        case .takuzu, .nonogram: [0, 1]
+        case .takuzu, .nonogram, .queens: [0, 1]
         case .maze: [1]
         case .pegSolitaire: [0, 1]
         case .shapeFit: Array(1...max(1, solution.max() ?? 1))

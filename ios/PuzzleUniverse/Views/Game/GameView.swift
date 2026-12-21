@@ -9,8 +9,10 @@ struct GameView: View {
     @Environment(\.scenePhase) private var scenePhase
     private let onFinish: (GameRoute?) -> Void
 
-    init(route: GameRoute, store: ProgressStore, onFinish: @escaping (GameRoute?) -> Void) {
-        _model = State(initialValue: GameModel(route: route, store: store))
+    /// `clockStart` is `.solo` for every mode today; multiplayer modes pass `.multiplayer`.
+    init(route: GameRoute, store: ProgressStore, clockStart: ClockStart = .solo,
+         onFinish: @escaping (GameRoute?) -> Void) {
+        _model = State(initialValue: GameModel(route: route, store: store, clockStart: clockStart))
         self.onFinish = onFinish
     }
 
@@ -89,9 +91,11 @@ struct GameView: View {
             }
             ZStack {
                 board(session)
-                    .blur(radius: model.isPaused ? 18 : 0)
-                    .allowsHitTesting(!model.isPaused)
-                if model.isPaused {
+                    .blur(radius: model.isLocked ? 18 : 0)
+                    .allowsHitTesting(!model.isLocked)
+                if let left = model.countdown, !model.isPaused {
+                    countdownBadge(left, color: puzzle.kind.color)
+                } else if model.isPaused {
                     Button {
                         model.togglePause()
                     } label: {
@@ -106,12 +110,57 @@ struct GameView: View {
             }
             .frame(maxWidth: 640)
             Spacer(minLength: 0)
+            if let text = model.hintText, !session.completed {
+                hintBanner(text, color: puzzle.kind.color)
+                    .frame(maxWidth: 560)
+                    .transition(.opacity)
+            }
             controls(session)
                 .frame(maxWidth: 560)
-                .disabled(model.isPaused || session.completed)
+                .disabled(model.isLocked || session.completed)
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
+        .animation(.easeInOut(duration: 0.25), value: model.hintText)
+        .onChange(of: model.hintText) { _, text in
+            if let text { AccessibilityNotification.Announcement(text).post() }
+        }
+    }
+
+    /// What the hint on show says. It points the way and never gives the answer.
+    private func hintBanner(_ text: String, color: Color) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "lightbulb.fill")
+                .foregroundStyle(Theme.hint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(text)
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("hint-text")
+                if model.hintCanOpenFurther {
+                    Text("Tap Hint again for the rule that applies.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            Spacer(minLength: 0)
+            Button {
+                model.dismissHint()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.bold())
+                    .foregroundStyle(.white.opacity(0.7))
+                    .padding(6)
+            }
+            .accessibilityLabel("Close hint")
+            .accessibilityIdentifier("hint-close")
+        }
+        .padding(12)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hint.opacity(0.5)))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("hint-banner")
     }
 
     private func header(_ session: GameSession) -> some View {
@@ -137,6 +186,8 @@ struct GameView: View {
                     Text(session.elapsed.clockString)
                         .font(.body.monospacedDigit().weight(.semibold))
                         .contentTransition(.numericText())
+                        // Dimmed until the clock runs: solo play starts it with the first move.
+                        .opacity(model.clockRunning ? 1 : 0.55)
                     Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
                         .font(.caption)
                 }
@@ -145,9 +196,36 @@ struct GameView: View {
                 .background(Theme.panel, in: Capsule())
             }
             .buttonStyle(PressableStyle())
-            .accessibilityLabel(model.isPaused ? "Resume, \(session.elapsed.clockString)" : "Pause, \(session.elapsed.clockString)")
+            .accessibilityLabel(clockLabel(session))
         }
         .padding(.horizontal, 8)
+    }
+
+    private func clockLabel(_ session: GameSession) -> String {
+        if model.isPaused { return "Resume, \(session.elapsed.clockString)" }
+        if model.countdown != nil { return "Pause, the clock starts after the countdown" }
+        if !model.clockRunning { return "Pause, the clock starts with your first move" }
+        return "Pause, \(session.elapsed.clockString)"
+    }
+
+    /// The pre-round countdown over the hidden board (multiplayer).
+    private func countdownBadge(_ left: Int, color: Color) -> some View {
+        VStack(spacing: 4) {
+            Text("Get ready")
+                .font(.headline)
+                .foregroundStyle(.white.opacity(0.8))
+            Text("\(left)")
+                .font(.system(size: 96, weight: .heavy, design: .rounded).monospacedDigit())
+                .foregroundStyle(color)
+                .contentTransition(.numericText(countsDown: true))
+                .animation(.snappy, value: left)
+        }
+        .padding(.horizontal, 36)
+        .padding(.vertical, 20)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Starting in \(left)")
+        .accessibilityIdentifier("countdown")
     }
 
     private func title(_ session: GameSession) -> String {
@@ -161,35 +239,38 @@ struct GameView: View {
     @ViewBuilder
     private func board(_ session: GameSession) -> some View {
         let conflicts = store.settings.highlightConflicts ? model.conflicts : []
+        let hinted = model.hintCells
         switch session.puzzle.kind {
         case .sudoku, .futoshiki, .latinSquare, .magicSquare:
             NumberGridBoard(session: session, selected: model.selected, conflicts: conflicts,
                             highlightPeers: store.settings.highlightPeers,
-                            showRuleColors: store.settings.highlightConflicts) { model.tap($0) }
+                            showRuleColors: store.settings.highlightConflicts, hintCells: hinted) { model.tap($0) }
         case .takuzu:
-            TakuzuBoard(session: session, conflicts: conflicts) { model.tap($0) }
+            TakuzuBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
+        case .queens:
+            QueensBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
         case .nonogram:
-            NonogramBoard(session: session, conflicts: conflicts, selected: model.selected) { cell, isFirst in
+            NonogramBoard(session: session, conflicts: conflicts, selected: model.selected, hintCells: hinted) { cell, isFirst in
                 model.paint(cell, isFirst: isFirst)
             } onEnd: {
                 model.endPaint()
             }
         case .maze:
-            MazeBoard(session: session, conflicts: conflicts) { cell, isFirst in
+            MazeBoard(session: session, conflicts: conflicts, hintCells: hinted) { cell, isFirst in
                 model.paint(cell, isFirst: isFirst)
             } onEnd: {
                 model.endPaint()
             }
         case .shapeFit:
-            ShapeFitBoard(session: session, conflicts: conflicts) { cell, isFirst in
+            ShapeFitBoard(session: session, conflicts: conflicts, hintCells: hinted) { cell, isFirst in
                 model.paint(cell, isFirst: isFirst)
             } onEnd: {
                 model.endPaint()
             }
         case .pegSolitaire:
-            PegBoard(session: session, selected: model.selected) { model.tap($0) }
+            PegBoard(session: session, selected: model.selected, hintCells: hinted) { model.tap($0) }
         case .sowing:
-            SowingBoard(session: session) { model.tap($0) }
+            SowingBoard(session: session, hintCells: hinted) { model.tap($0) }
         }
     }
 
@@ -207,7 +288,10 @@ struct GameView: View {
                 } else {
                     ToolButton(title: "Check", symbol: "checkmark.circle", tint: kind.color) { check() }
                 }
-                ToolButton(title: "Hint", symbol: "lightbulb", tint: kind.color) { model.hint() }
+                if model.hintsAllowed {
+                    ToolButton(title: "Hint", symbol: model.shownHint == nil ? "lightbulb" : "lightbulb.fill",
+                               tint: kind.color, isOn: model.shownHint != nil) { model.hint() }
+                }
             }
             switch kind {
             case .sudoku, .futoshiki, .latinSquare, .magicSquare:
@@ -224,6 +308,18 @@ struct GameView: View {
                 .padding(.vertical, 12)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Tap a cell to cycle between sun, moon and empty")
+            case .queens:
+                HStack(spacing: 18) {
+                    Label("Queen", systemImage: "crown.fill").foregroundStyle(QueensBoard.queenColor)
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Label("Cross", systemImage: "xmark").foregroundStyle(.white.opacity(0.6))
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Text("Empty").foregroundStyle(.white.opacity(0.6))
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Tap a square to cycle between queen, cross and empty")
             case .nonogram:
                 Picker("Paint mode", selection: Binding(get: { model.paintMode }, set: { model.setPaintMode($0) })) {
                     Label("Fill", systemImage: "square.fill").tag(PaintMode.fill)

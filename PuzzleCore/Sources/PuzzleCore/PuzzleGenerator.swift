@@ -49,6 +49,7 @@ public enum PuzzleGenerator {
         case .pegSolitaire: return PegSolitaire.generate(difficulty: difficulty, seed: seed)
         case .shapeFit: return ShapeFit.generate(difficulty: difficulty, seed: seed)
         case .sowing: return Sowing.generate(difficulty: difficulty, seed: seed)
+        case .queens: return Queens.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
@@ -91,6 +92,7 @@ public enum PuzzleValidator {
         case .pegSolitaire: rulesOK = PegSolitaire.isWellFormed(p)
         case .shapeFit: rulesOK = ShapeFit.isValidSolution(n: n, p.solution, givens: p.givens)
         case .sowing: rulesOK = Sowing.isWellFormed(p)
+        case .queens: rulesOK = Queens.isValidSolution(n: n, p.solution) && p.givens.allSatisfy { $0 == nil || $0 == 1 }
         }
         if !rulesOK { issues.append(.solutionBreaksRules) }
 
@@ -125,6 +127,7 @@ public enum PuzzleValidator {
         // finding a way to reach that finish (within the move limit, for sowing).
         case .pegSolitaire: count = rulesOK && PegSolitaire.solve(p, entries: p.startEntries) != nil ? 1 : 0
         case .sowing: count = rulesOK && Sowing.isSolvable(p) ? 1 : 0
+        case .queens: count = Queens.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 })
         }
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
@@ -145,6 +148,8 @@ public enum PuzzleValidator {
                 logicOK = Futoshiki.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, inequalities: [])
             case .magicSquare:
                 logicOK = MagicSquare.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
+            case .queens:
+                logicOK = Queens.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
             case .maze:
                 // Filling in dead ends always solves a perfect maze; no guessing is needed.
                 logicOK = true
@@ -180,6 +185,7 @@ public enum Rules {
         case .magicSquare: MagicSquare.conflicts(n: p.size, entries)
         case .maze: Maze.conflicts(n: p.size, entries, layout: p.layout ?? [])
         case .shapeFit: ShapeFit.conflicts(in: p, entries: entries)
+        case .queens: Queens.conflicts(n: p.size, entries)
         // Every move the board accepts is legal, so a move-based position never breaks a rule.
         case .pegSolitaire, .sowing: []
         }
@@ -216,6 +222,8 @@ public enum Rules {
     public static func completedGroups(in p: Puzzle, entries: [Int?]) -> Set<Int> {
         // Shape fitting completes pieces rather than lines: index k is piece k + 1.
         if p.kind == .shapeFit { return ShapeFit.placedPieces(in: p, entries: entries) }
+        // Queens complete a row or column by holding one queen that nothing attacks.
+        if p.kind == .queens { return Queens.completedLines(n: p.size, entries) }
         let all = groups(of: p)
         var done = Set<Int>()
         if p.kind == .nonogram {
