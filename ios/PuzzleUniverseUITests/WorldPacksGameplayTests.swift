@@ -90,24 +90,28 @@ final class WorldPacksGameplayTests: XCTestCase {
         assertBoardFits(app, cells: 25)
     }
 
-    /// Every cell sits on screen, above the tool bar, with the grid centred left to right.
+    /// Every cell sits within the width of the tool bar (which spans the screen less its
+    /// margins), above it, and centred on it.
     @MainActor
     private func assertBoardFits(_ app: XCUIApplication, cells count: Int,
                                  file: StaticString = #filePath, line: UInt = #line) {
-        let screen = app.windows.firstMatch.frame
-        let undo = app.buttons["game-tool-undo"]
+        let undo = app.buttons["game-tool-undo"], hint = app.buttons["game-tool-hint"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5), file: file, line: line)
+        // The simulator's window frame can be larger than the app's content, so measure
+        // against the tool bar, which lays out with the board.
+        let tools = undo.frame.union(hint.frame)
         let frames = (0..<count).map { app.descendants(matching: .any)["number-grid-cell-\($0)"].frame }
         let grid = frames.dropFirst().reduce(frames[0]) { $0.union($1) }
+        let margin: CGFloat = 13
         var problems: [String] = []
-        if grid.minX < screen.minX { problems.append("starts off the left edge") }
-        if grid.maxX > screen.maxX { problems.append("runs off the right edge") }
-        if grid.maxY > undo.frame.minY { problems.append("runs under the controls") }
+        if grid.minX < tools.minX - margin { problems.append("starts off the left edge") }
+        if grid.maxX > tools.maxX + margin { problems.append("runs off the right edge") }
+        if grid.maxY > tools.minY { problems.append("runs under the controls") }
         // Magic squares leave room for totals on the right, so allow that much off-centre.
-        if abs(grid.midX - screen.midX) > grid.width * 0.25 { problems.append("isn't centred") }
+        if abs(grid.midX - tools.midX) > grid.width * 0.25 { problems.append("isn't centred") }
         let cellFrames = frames.prefix(3).map { "\($0)" }.joined(separator: " ")
         XCTAssertTrue(problems.isEmpty,
-                      "grid \(problems.joined(separator: ", ")): grid \(grid), screen \(screen), undo \(undo.frame), first cells \(cellFrames)",
+                      "grid \(problems.joined(separator: ", ")): grid \(grid), tools \(tools), first cells \(cellFrames)",
                       file: file, line: line)
     }
 }
