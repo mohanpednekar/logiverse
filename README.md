@@ -71,7 +71,7 @@ The `TestFlight` workflow archives the app, signs it with Xcode's automatic (clo
 
 One-time setup:
 
-1. **Create the app record.** In [App Store Connect](https://appstoreconnect.apple.com) → *Apps* → *+ New App*: platform iOS, name *Logiverse*, bundle ID `com.mohanpednekar.logiverse` (register it under *Certificates, IDs & Profiles → Identifiers* if it isn't listed), and any SKU. To use a different bundle ID, set a repository **variable** `BUNDLE_ID`.
+1. **Create the app record.** In [App Store Connect](https://appstoreconnect.apple.com) → *Apps* → *+ New App*: platform iOS, name *Logiverse: Logic Puzzles* (subtitle *A universe of logic puzzles*; the home-screen name stays *Logiverse*), bundle ID `com.mohanpednekar.logiverse` (register it under *Certificates, IDs & Profiles → Identifiers* if it isn't listed), and any SKU. To use a different bundle ID, set a repository **variable** `BUNDLE_ID`.
 2. **Create an API key.** Go to *Users and Access* → *Integrations* → *App Store Connect API* → *Team Keys*, and generate a key with the **Admin** role. Cloud-managed signing needs it. Download the `.p8` file.
 3. **Add repository secrets** (*Settings → Secrets and variables → Actions*):
    - `ASC_KEY_ID`: the key ID
