@@ -1,33 +1,118 @@
 name: TestFlight
 
-# Builds, signs (Xcode cloud-managed signing via an App Store Connect API key)
-# and uploads to TestFlight. Run it from the Actions tab on reviewed main.
+# Same release flow as Tens. Nothing here uploads to the App Store or submits for review:
+# every build is TestFlight only, and production releases stay a manual human decision.
+#
+# - After each green CI run on a push to main: archive that exact commit, upload it as an
+#   internal-testing-only build, wait for Apple to process it and add it to the internal group
+#   "Puzzle Universe Dev". Skipped when main has already moved on (only the newest commit ships).
+#   The wait ends 55 minutes after the distribute job starts; on timeout the error names the
+#   newest build the group does list.
+# - Nightly at 05:37 IST: add the newest valid build from the dev group to the internal group
+#   "Puzzle Universe Nightly" (automatic distribution off). No rebuild; no external testers.
+# - Manual: Actions › TestFlight › Run workflow on main uploads and distributes like a merge.
+#   Untick "internal_only" to upload a build that can later go to external testers by hand.
+# Signing is Xcode's automatic (cloud-managed) signing through the App Store Connect API key.
+# Group names can be changed with the repository variables TESTFLIGHT_DEV_GROUP and
+# TESTFLIGHT_NIGHTLY_GROUP. Automatic runs are skipped (not failed) until the secrets exist.
 on:
   workflow_dispatch:
+    inputs:
+      internal_only:
+        description: Internal testing only (untick for a build that may later go to external testers)
+        type: boolean
+        default: true
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+  schedule:
+    - cron: '7 0 * * *' # 05:37 IST
 
 permissions:
   contents: read
 
+env:
+  BUNDLE_ID: ${{ vars.BUNDLE_ID || 'com.mohanpednekar.puzzleuniverse' }}
+  TESTFLIGHT_DEV_GROUP: ${{ vars.TESTFLIGHT_DEV_GROUP || 'Puzzle Universe Dev' }}
+  TESTFLIGHT_NIGHTLY_GROUP: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Puzzle Universe Nightly' }}
+
 jobs:
+  plan:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      upload: ${{ steps.plan.outputs.upload }}
+      sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - name: Pick the commit to ship
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          HAS_SECRETS: ${{ secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_P8 != '' && secrets.APPLE_TEAM_ID != '' }}
+        run: |
+          if [ "$HAS_SECRETS" != true ]; then
+            if [ "$EVENT" = workflow_dispatch ]; then
+              echo "::error::Missing ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 or APPLE_TEAM_ID (see README › TestFlight)"
+              exit 1
+            fi
+            echo "::notice::TestFlight secrets aren't set yet; skipping the automatic upload."
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT" = workflow_dispatch ] && [ "$REF" != refs/heads/main ]; then
+            echo "::error::Uploads run only from main."
+            exit 1
+          fi
+          head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$RUN_SHA" != "$head" ]; then
+            echo "::notice::main has moved on to $head; the newer commit's CI run will ship it."
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version="$(gh api "repos/$GITHUB_REPOSITORY/contents/ios/project.yml?ref=$head" --jq .content |
+            base64 --decode | sed -n 's/^ *MARKETING_VERSION: *//p' | head -n 1 | tr -d "\"' ")"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Could not read MARKETING_VERSION from ios/project.yml"
+            exit 1
+          fi
+          { echo "upload=true"; echo "sha=$head"; echo "version=$version"; } >> "$GITHUB_OUTPUT"
+
   upload:
-    if: github.ref == 'refs/heads/main'
+    needs: plan
+    if: needs.plan.outputs.upload == 'true'
     runs-on: xcode-27
+    timeout-minutes: 60
+    # One upload at a time; a newer pending upload replaces an older pending one.
+    concurrency:
+      group: testflight-upload
+      cancel-in-progress: false
+    outputs:
+      build: ${{ steps.number.outputs.build }}
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      BUNDLE_ID: ${{ vars.BUNDLE_ID || 'com.mohanpednekar.puzzleuniverse' }}
-      BUILD_NUMBER: ${{ github.run_number }}
+      INTERNAL_ONLY: ${{ github.event_name != 'workflow_dispatch' || inputs.internal_only }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
 
-      - name: Check secrets
-        env:
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: |
-          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 TEAM_ID; do
-            if [ -z "${!v}" ]; then echo "::error::Missing secret for $v (see README › TestFlight)"; exit 1; fi
-          done
+      - name: Build number
+        id: number
+        # Runs of this one workflow count up, so every upload gets a higher number.
+        run: echo "build=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
       - name: Install App Store Connect API key
         env:
@@ -50,6 +135,8 @@ jobs:
           test "$sdk_major" -ge 26
 
       - name: Archive
+        env:
+          BUILD_NUMBER: ${{ steps.number.outputs.build }}
         run: |
           set -o pipefail
           xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
@@ -61,6 +148,9 @@ jobs:
             archive | tail -n 80
 
       - name: Export and upload to App Store Connect
+        env:
+          BUILD_NUMBER: ${{ steps.number.outputs.build }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           set -o pipefail
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
@@ -73,6 +163,7 @@ jobs:
             <key>signingStyle</key><string>automatic</string>
             <key>teamID</key><string>${TEAM_ID}</string>
             <key>uploadSymbols</key><true/>
+            <key>testFlightInternalTestingOnly</key><${INTERNAL_ONLY}/>
           </dict>
           </plist>
           PLIST
@@ -83,9 +174,58 @@ jobs:
             -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             | tail -n 60
-          echo "Uploaded build $BUILD_NUMBER. It appears in TestFlight after Apple finishes processing (usually 5–15 minutes)."
+          printf 'Uploaded %s (%s) from `%s` (internal only: %s).\n' \
+            "$VERSION" "$BUILD_NUMBER" "$(git rev-parse HEAD)" "$INTERNAL_ONLY" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clean up signing key
         if: always()
         run: |
           if [ -n "${KEY_PATH:-}" ]; then rm -f -- "$KEY_PATH"; fi
+
+  distribute:
+    needs: [plan, upload]
+    if: needs.upload.result == 'success'
+    runs-on: ubuntu-latest
+    # Up to 55 min for Apple to process the build and the dev group to list it.
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Add the build to the internal dev group
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          BUILD: ${{ needs.upload.outputs.build }}
+        run: |
+          export TESTFLIGHT_WAIT_DEADLINE=$(( $(date +%s) * 1000 + 55 * 60 * 1000 ))
+          node tools/testflight.mjs distribute "$VERSION" "$BUILD"
+
+  nightly:
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Add the newest dev build to the nightly group
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; then
+            echo "::notice::TestFlight secrets aren't set yet; nothing to promote."
+            exit 0
+          fi
+          node tools/testflight.mjs promote-nightly

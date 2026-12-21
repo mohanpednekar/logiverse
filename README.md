@@ -26,6 +26,7 @@ ios/
   project.yml        XcodeGen spec (the .xcodeproj is generated, not committed)
   PuzzleUniverse/    SwiftUI app: App, Model, Theme, Views (Home, Game, Boards), Resources
 tools/make_icon.py   Renders the app icon
+tools/testflight.mjs Adds uploaded builds to the TestFlight dev and nightly groups
 .github/workflows/   CI (engine tests + simulator build) and TestFlight upload
 ```
 
@@ -62,6 +63,14 @@ One-time setup:
    - `ASC_ISSUER_ID`: the issuer ID shown above the keys table
    - `ASC_KEY_P8`: the full contents of the `.p8` file, including the `BEGIN`/`END` lines
    - `APPLE_TEAM_ID`: your 10-character team ID (*Membership details* on developer.apple.com)
-4. **Run the workflow.** Go to *Actions* → *TestFlight* → *Run workflow* on the reviewed `main` branch. Uploads from other refs are disabled. The build number is the workflow run number. After Apple finishes processing, the build appears under *TestFlight*. Add yourself to an internal testing group to install it.
+4. **Create two internal testing groups** under *TestFlight* in the app: `Puzzle Universe Dev` and `Puzzle Universe Nightly`. Add yourself as a tester to both, and turn **off** automatic distribution for the nightly group. To use other names, set the repository variables `TESTFLIGHT_DEV_GROUP` and `TESTFLIGHT_NIGHTLY_GROUP`.
+
+How builds ship (the same flow as Tens, TestFlight only, never the App Store):
+
+- **Every merge to main:** once CI passes, the workflow archives that exact commit and uploads it as an internal-testing-only build, then adds it to `Puzzle Universe Dev`. If main has already moved on, only the newest commit ships. The wait for Apple ends 55 minutes after it starts, and a timeout names the newest build the group does list.
+- **Nightly at 05:37 IST:** the newest valid build in `Puzzle Universe Dev` is added to `Puzzle Universe Nightly`. Nothing is rebuilt.
+- **By hand:** *Actions* → *TestFlight* → *Run workflow* on `main`. Untick *internal_only* for a build that can later go to external testers, which you add in App Store Connect.
+
+Until the secrets above exist, the automatic runs are skipped, not failed. The build number is the workflow run number.
 
 The app declares `ITSAppUsesNonExemptEncryption = NO`, so builds don't wait for an export-compliance answer.
