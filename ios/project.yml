@@ -69,6 +69,19 @@ targets:
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/PuzzleUniverse.app/PuzzleUniverse
         BUNDLE_LOADER: $(TEST_HOST)
 
+  PuzzleUniverseUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: PuzzleUniverseUITests
+    dependencies:
+      - target: PuzzleUniverse
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mohanpednekar.puzzleuniverse.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: PuzzleUniverse
+
 schemes:
   PuzzleUniverse:
     build:
@@ -77,3 +90,4 @@ schemes:
     test:
       targets:
         - PuzzleUniverseTests
+        - PuzzleUniverseUITests
