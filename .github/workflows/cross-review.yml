@@ -1,0 +1,20 @@
+name: Cross review
+
+# Claude and Codex review each other's PRs through the shared workflow in mohanpednekar/.github: one
+# adversarial review per PR when it's ready for review, normal reviews otherwise. It sets the commit
+# status `cross-review`. Runs on pull_request_target so a PR can't change its own reviewer; the PR's
+# code is only read. Needs Actions secrets OPENAI_API_KEY and CLAUDE_CODE_OAUTH_TOKEN (or ANTHROPIC_API_KEY).
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  statuses: write
+
+jobs:
+  cross-review:
+    uses: mohanpednekar/.github/.github/workflows/cross-review.yml@main
+    secrets: inherit
