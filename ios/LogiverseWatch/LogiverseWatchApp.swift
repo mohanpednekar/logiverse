@@ -46,13 +46,6 @@ struct TinyPuzzleView: View {
                                 .accessibilityIdentifier("tiny-progress")
                         }
                         TinyBoard(game: game, side: side, tap: tap)
-                            .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
-                                let dx = value.translation.width
-                                let dy = value.translation.height
-                                guard abs(dx) > abs(dy) * 1.5 else { return }
-                                if dx > 20 { onBoard = false }
-                                else if dx < -20, !game.completed { undo() }
-                            })
                         HStack(spacing: 4) {
                             Button { onBoard = false } label: {
                                 Image(systemName: "chevron.backward")
@@ -85,6 +78,14 @@ struct TinyPuzzleView: View {
                         .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .contentShape(Rectangle())
+                    .highPriorityGesture(DragGesture(minimumDistance: 20).onEnded { value in
+                        let dx = value.translation.width
+                        let dy = value.translation.height
+                        guard abs(dx) > abs(dy) * 1.5 else { return }
+                        if dx > 20 { onBoard = false }
+                        else if dx < -20, !game.completed { undo() }
+                    })
                 }
             } else {
                 VStack(spacing: 5) {
