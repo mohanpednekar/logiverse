@@ -70,6 +70,10 @@ jobs:
         run: |
           set -o pipefail
           DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for key in sorted(d,reverse=True) for x in d[key] if x["name"].startswith("iPhone") and x["isAvailable"]))')
+          # Boot the simulator before testing: a cold boot inside the first UI test
+          # can exceed XCUIApplication's launch timeout on hosted runners.
+          xcrun simctl boot "$DEVICE_ID" || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
           xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
             -destination "platform=iOS Simulator,id=$DEVICE_ID" -configuration Debug \
             -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tee "$RUNNER_TEMP/ios-test.log" | tail -n 120
