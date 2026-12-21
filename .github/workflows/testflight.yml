@@ -147,6 +147,20 @@ jobs:
             DEVELOPMENT_TEAM="$TEAM_ID" LOGIVERSE_BUNDLE_ID="$BUNDLE_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             archive | tail -n 80
 
+      - name: Verify signed and embedded Apple Watch app
+        run: |
+          set -euo pipefail
+          PHONE_APP="$RUNNER_TEMP/PuzzleUniverse.xcarchive/Products/Applications/PuzzleUniverse.app"
+          WATCH_APP="$PHONE_APP/Watch/LogiverseWatch.app"
+          test -f "$WATCH_APP/Info.plist"
+          plist=/usr/libexec/PlistBuddy
+          test "$("$plist" -c 'Print :CFBundleIdentifier' "$WATCH_APP/Info.plist")" = "$BUNDLE_ID.watchkitapp"
+          test "$("$plist" -c 'Print :WKCompanionAppBundleIdentifier' "$WATCH_APP/Info.plist")" = "$BUNDLE_ID"
+          test "$("$plist" -c 'Print :WKApplication' "$WATCH_APP/Info.plist")" = true
+          test "$("$plist" -c 'Print :CFBundleVersion' "$WATCH_APP/Info.plist")" = "$("$plist" -c 'Print :CFBundleVersion' "$PHONE_APP/Info.plist")"
+          codesign --verify --strict "$WATCH_APP"
+          echo "Verified signed Logiverse Watch companion in the iPhone archive." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Export and upload to App Store Connect
         env:
           BUILD_NUMBER: ${{ steps.number.outputs.build }}
