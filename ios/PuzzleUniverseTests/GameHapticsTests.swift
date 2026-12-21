@@ -290,6 +290,109 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
+    func testPaintingAMapRegionIsOnePlacement() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.mapColouring, .easy), suite: "GameHaptics-map")
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+        let region = (0..<puzzle.cellCount).filter { puzzle.regions[$0] == puzzle.regions[cell] }
+
+        model.choosePiece(puzzle.solution[cell] == 2 ? 3 : 2)
+        model.choosePiece(puzzle.solution[cell])
+        XCTAssertEqual(haptics.events, [.toggle, .toggle])
+        haptics.clear()
+        model.tap(cell)
+        XCTAssertTrue(region.allSatisfy { model.session?.entries[$0] == puzzle.solution[cell] })
+        // A map with one open region is solved by that tap.
+        if model.session?.completed == true { return }
+        XCTAssertEqual(haptics.events, [.place])
+        model.tap(cell)
+        XCTAssertTrue(region.allSatisfy { model.session?.entries[$0] == nil })
+        XCTAssertEqual(haptics.events.last, .clear)
+        // A colour that matches a given neighbour breaks the rule.
+        let n = puzzle.size
+        if let pair = (0..<puzzle.cellCount).lazy.compactMap({ i -> (Int, Int)? in
+            guard puzzle.givens[i] == nil else { return nil }
+            let next = [i - n, i + n, i % n > 0 ? i - 1 : -1, i % n < n - 1 ? i + 1 : -1]
+                .first { (0..<puzzle.cellCount).contains($0) && puzzle.givens[$0] != nil }
+            return next.map { (i, $0) }
+        }).first, let colour = puzzle.givens[pair.1] {
+            model.choosePiece(colour)
+            model.tap(pair.0)
+            XCTAssertEqual(haptics.events.last, .conflict)
+        }
+    }
+
+    @MainActor
+    func testKnightsTourNumbersArePlacedAndOutOfReachIsAConflict() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.knightsTour, .medium), suite: "GameHaptics-knight")
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        // An open square whose number follows a given one: the right number is a plain place.
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { c in
+            puzzle.givens[c] == nil && puzzle.givens.contains(puzzle.solution[c] - 1)
+        })
+        model.tap(cell)
+        model.enter(puzzle.solution[cell])
+        XCTAssertEqual(haptics.events.last, .place)
+        // Writing the given number's own value again repeats it: a conflict.
+        model.erase()
+        let given = try XCTUnwrap(puzzle.givens.compactMap { $0 }.first)
+        model.enter(given)
+        XCTAssertEqual(haptics.events.last, .conflict)
+    }
+
+    @MainActor
+    func testStorehouseSowingIsAMoveFromYourRowOnly() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.storehouseSowing, .easy), suite: "GameHaptics-storehouse")
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        // The top row can't be sown.
+        let n = puzzle.size
+        if let top = (0..<(n - 1)).first(where: { (model.session?.entries[$0] ?? 0) > 0 }) {
+            model.tap(top)
+            XCTAssertEqual(model.session?.movesMade, 0)
+            XCTAssertEqual(haptics.events, [])
+        }
+        let move = try XCTUnwrap(model.session?.legalMoves.first)
+        model.tap(move.from)
+        XCTAssertEqual(model.session?.movesMade, 1)
+        XCTAssertEqual(haptics.events.count, 1)
+        XCTAssertTrue([HapticEvent.move, .stuck].contains(haptics.events.last), "\(haptics.events)")
+    }
+
+    @MainActor
+    func testPickingAPegThenMovingADisc() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.towerOfHanoi, .easy), suite: "GameHaptics-hanoi")
+        defer { model.stop() }
+        let move = try XCTUnwrap(model.session?.legalMoves.first)
+        model.tap(move.from)
+        XCTAssertEqual(model.selected, move.from)
+        XCTAssertEqual(haptics.events, [.select])
+        model.tap(move.to)
+        XCTAssertEqual(model.session?.movesMade, 1)
+        XCTAssertNil(model.selected)
+        XCTAssertTrue([HapticEvent.move, .stuck, .solved, .personalBest].contains(haptics.events.last), "\(haptics.events)")
+        // Undo restores the disc but selects no peg, so the next tap starts a fresh pick.
+        model.undo()
+        XCTAssertEqual(model.session?.movesMade, 0)
+        XCTAssertNil(model.selected)
+        XCTAssertEqual(haptics.events.last, .undo)
+    }
+
+    @MainActor
+    func testPouringBetweenJugsIsAMove() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.waterJugs, .easy), suite: "GameHaptics-jugs")
+        defer { model.stop() }
+        let move = try XCTUnwrap(model.session?.legalMoves.first)
+        model.tap(move.from)
+        model.tap(move.to)
+        XCTAssertEqual(model.session?.movesMade, 1)
+        XCTAssertEqual(haptics.events.first, .select)
+        XCTAssertTrue([HapticEvent.move, .stuck, .solved, .personalBest].contains(haptics.events.last), "\(haptics.events)")
+    }
+
+    @MainActor
     func testTurningHapticsOffSilencesEverything() async throws {
         let (model, store, haptics) = try await makeGame(.new(.takuzu, .easy), suite: "GameHaptics-off")
         defer { model.stop() }

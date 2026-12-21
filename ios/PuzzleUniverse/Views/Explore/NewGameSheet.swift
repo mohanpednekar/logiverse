@@ -100,6 +100,21 @@ struct NewGameSheet: View {
         case (.queens, .easy): "6×6 · 6 queens, pure logic"
         case (.queens, .medium): "7×7 · 7 queens, pure logic"
         case (.queens, .hard): "8×8 · Bezzel's eight, fewest queens given"
+        case (.mapColouring, .easy): "6×6 · 10 regions, pure logic"
+        case (.mapColouring, .medium): "7×7 · 14 regions, pure logic"
+        case (.mapColouring, .hard): "9×9 · 22 regions, fewest colours given"
+        case (.knightsTour, .easy): "5×5 · 25 squares, pure logic"
+        case (.knightsTour, .medium): "6×6 · 36 squares, pure logic"
+        case (.knightsTour, .hard): "6×6 · only 8 numbers given"
+        case (.storehouseSowing, .easy): "2 rows of 3 pits · 3 more sowings than the fewest"
+        case (.storehouseSowing, .medium): "2 rows of 4 · 2 more than the fewest"
+        case (.storehouseSowing, .hard): "2 rows of 5 · 1 more than the fewest"
+        case (.towerOfHanoi, .easy): "4 discs · 2 spare moves"
+        case (.towerOfHanoi, .medium): "5 discs · 1 spare move"
+        case (.towerOfHanoi, .hard): "6 discs · not a move to spare"
+        case (.waterJugs, .easy): "3 jugs · 2 spare pours"
+        case (.waterJugs, .medium): "3 bigger jugs · 1 spare pour"
+        case (.waterJugs, .hard): "3 jugs, deep targets · no spare pours"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
         }
