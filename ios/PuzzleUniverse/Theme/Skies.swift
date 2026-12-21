@@ -1,0 +1,124 @@
+import PuzzleCore
+import SwiftUI
+
+/// The sky behind every screen. A cosmetic only: it changes nothing about play.
+/// The default is free; four are earned by streak milestones (never sold); three come with Plus.
+struct Sky: Identifiable, Hashable {
+    enum Source: Hashable {
+        case free
+        /// Earned for good by reaching this many days in a row.
+        case milestone(Int)
+        case plus
+    }
+
+    let id: String
+    let name: String
+    let top: Color
+    let bottom: Color
+    /// The glow in the top corner, mixed with a screen's own accent.
+    let glow: Color
+    let star: Color
+    let source: Source
+
+    static let cosmos = Sky(id: "cosmos", name: "Cosmos", top: Theme.spaceTop, bottom: Theme.space,
+                            glow: .clear, star: .white, source: .free)
+
+    static let all: [Sky] = [
+        cosmos,
+        Sky(id: "dawn", name: "First Light", top: Color(red: 0.30, green: 0.12, blue: 0.28), bottom: Color(red: 0.06, green: 0.04, blue: 0.12),
+            glow: Color(red: 1.0, green: 0.55, blue: 0.35), star: Color(red: 1.0, green: 0.92, blue: 0.85), source: .milestone(7)),
+        Sky(id: "aurora", name: "Aurora", top: Color(red: 0.04, green: 0.22, blue: 0.22), bottom: Color(red: 0.02, green: 0.05, blue: 0.10),
+            glow: Color(red: 0.30, green: 1.0, blue: 0.70), star: Color(red: 0.85, green: 1.0, blue: 0.95), source: .milestone(30)),
+        Sky(id: "nebula", name: "Nebula", top: Color(red: 0.32, green: 0.08, blue: 0.40), bottom: Color(red: 0.07, green: 0.02, blue: 0.12),
+            glow: Color(red: 1.0, green: 0.40, blue: 0.85), star: .white, source: .milestone(100)),
+        Sky(id: "supernova", name: "Supernova", top: Color(red: 0.40, green: 0.26, blue: 0.05), bottom: Color(red: 0.08, green: 0.04, blue: 0.02),
+            glow: Color(red: 1.0, green: 0.85, blue: 0.35), star: Color(red: 1.0, green: 0.95, blue: 0.75), source: .milestone(365)),
+        Sky(id: "deep-ocean", name: "Deep Ocean", top: Color(red: 0.03, green: 0.12, blue: 0.32), bottom: Color(red: 0.01, green: 0.03, blue: 0.09),
+            glow: Color(red: 0.30, green: 0.65, blue: 1.0), star: Color(red: 0.80, green: 0.90, blue: 1.0), source: .plus),
+        Sky(id: "ember", name: "Ember", top: Color(red: 0.30, green: 0.06, blue: 0.04), bottom: Color(red: 0.07, green: 0.02, blue: 0.02),
+            glow: Color(red: 1.0, green: 0.35, blue: 0.20), star: Color(red: 1.0, green: 0.85, blue: 0.75), source: .plus),
+        Sky(id: "eclipse", name: "Eclipse", top: Color(red: 0.08, green: 0.08, blue: 0.10), bottom: .black,
+            glow: Color(red: 0.85, green: 0.85, blue: 1.0), star: Color(red: 0.90, green: 0.90, blue: 1.0), source: .plus),
+    ]
+
+    static func named(_ id: String?) -> Sky { all.first { $0.id == id } ?? cosmos }
+
+    func isAvailable(milestonesReached: [Int], hasPlus: Bool) -> Bool {
+        switch source {
+        case .free: true
+        case .milestone(let days): milestonesReached.contains(days)
+        case .plus: hasPlus
+        }
+    }
+
+    /// How to get this sky, for a locked one.
+    var howToGet: String {
+        switch source {
+        case .free: ""
+        case .milestone(let days): "Reach a \(days)-day streak"
+        case .plus: "With Plus"
+        }
+    }
+}
+
+private struct SkyKey: EnvironmentKey {
+    static let defaultValue = Sky.cosmos
+}
+
+extension EnvironmentValues {
+    /// The sky the player chose, if they still have it.
+    var sky: Sky {
+        get { self[SkyKey.self] }
+        set { self[SkyKey.self] = newValue }
+    }
+}
+
+/// Picks a sky in Settings. Locked skies say how to get them; Plus skies open the Plus page.
+struct SkyPicker: View {
+    let today: DayKey
+    @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+    @State private var showPlus = false
+
+    var body: some View {
+        let reached = store.streak(today: today).milestonesReached
+        ForEach(Sky.all) { sky in
+            let available = sky.isAvailable(milestonesReached: reached, hasPlus: purchases.hasPlus)
+            let chosen = Sky.named(store.settings.sky).id == sky.id
+            Button {
+                if available {
+                    store.settings.sky = sky.id
+                    Haptics.shared.play(.toggle)
+                } else if sky.source == .plus {
+                    showPlus = true
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    LinearGradient(colors: [sky.top, sky.bottom], startPoint: .top, endPoint: .bottom)
+                        .overlay(RadialGradient(colors: [sky.glow.opacity(0.5), .clear], center: .topTrailing, startRadius: 2, endRadius: 30))
+                        .frame(width: 36, height: 36)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.panelStroke))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(sky.name).foregroundStyle(.white)
+                        if !available {
+                            Text(sky.howToGet).font(.caption).foregroundStyle(.white.opacity(0.6))
+                        }
+                    }
+                    Spacer()
+                    if chosen {
+                        Image(systemName: "checkmark").foregroundStyle(.tint)
+                    } else if !available {
+                        Image(systemName: "lock.fill").foregroundStyle(.white.opacity(0.4))
+                    }
+                }
+            }
+            .accessibilityLabel("\(sky.name)\(chosen ? ", chosen" : available ? "" : ", locked: \(sky.howToGet)")")
+            .accessibilityIdentifier("sky-\(sky.id)")
+        }
+        .sheet(isPresented: $showPlus) {
+            PlusView(reason: "Plus adds three skies. Four more are earned with streaks, for everyone.")
+                .presentationBackground(.ultraThinMaterial)
+        }
+    }
+}

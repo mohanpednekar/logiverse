@@ -496,15 +496,18 @@ final class GameModel {
             timerTask?.cancel()
             // Archive dailies can extend today's streak too (a repair), so measure it as of today.
             let today = DayKey(date: store.now())
-            let streakBefore = s.dailyDay != nil ? store.dailyStreak(today: today) : 0
+            let before = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let packWasComplete = pack.map { store.isComplete($0) } ?? true
             isNewBest = store.recordSolve(s)
-            let streakAfter = s.dailyDay != nil ? store.dailyStreak(today: today) : 0
+            let after = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
+            let streakBefore = before.current, streakAfter = after.current
+            // A streak milestone earns a badge, a freeze slot and a sky.
+            let reachedMilestone = after.milestonesReached.count > before.milestonesReached.count
             finishedPack = !packWasComplete && pack.map { store.isComplete($0) } == true
             store.flush()
             // Finishing a whole pack is the rarest moment, so it leads.
             let celebrations: [HapticEvent?] = [
-                finishedPack ? .unlock : nil,
+                finishedPack || reachedMilestone ? .unlock : nil,
                 isNewBest ? .personalBest : nil,
                 streakAfter > streakBefore && streakAfter >= 2 ? .streakExtended : nil,
                 .solved,

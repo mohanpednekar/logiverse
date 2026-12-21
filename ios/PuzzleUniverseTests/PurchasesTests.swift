@@ -85,3 +85,37 @@ final class PurchasesTests: XCTestCase {
         XCTAssertEqual(store.streak(today: day.offset(by: 7)).stars, [])
     }
 }
+
+@MainActor
+final class LooksAndStatsTests: XCTestCase {
+    func testSkiesFollowMilestonesAndPlus() {
+        XCTAssertEqual(Sky.named(nil), .cosmos)
+        XCTAssertEqual(Sky.named("no-such-sky"), .cosmos)
+        let dawn = Sky.named("dawn"), ember = Sky.named("ember")
+        XCTAssertFalse(dawn.isAvailable(milestonesReached: [], hasPlus: true), "streak skies are earned, never bought")
+        XCTAssertTrue(dawn.isAvailable(milestonesReached: [7], hasPlus: false))
+        XCTAssertFalse(ember.isAvailable(milestonesReached: [7, 30, 100, 365], hasPlus: false))
+        XCTAssertTrue(ember.isAvailable(milestonesReached: [], hasPlus: true))
+        XCTAssertEqual(Set(Sky.all.map(\.id)).count, Sky.all.count)
+    }
+
+    func testSolvesAreCountedByDifficulty() throws {
+        let suite = "LooksAndStatsTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        for (seed, hinted) in [(UInt64(1), false), (2, true)] {
+            let puzzle = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .medium, seed: seed)
+            var session = GameSession(puzzle: puzzle)
+            for i in 0..<puzzle.cellCount where puzzle.givens[i] == nil { session.set(i, to: puzzle.solution[i]) }
+            if hinted { session.recordHint() }
+            session.elapsed = 60
+            store.recordSolve(session)
+        }
+        let level = try XCTUnwrap(store.stats(for: .latinSquare).byDifficulty?[.medium])
+        XCTAssertEqual(level.solved, 2)
+        XCTAssertEqual(level.unaided, 1)
+        XCTAssertEqual(level.averageTime, 60)
+        XCTAssertEqual(level.unaidedShare, 0.5)
+    }
+}

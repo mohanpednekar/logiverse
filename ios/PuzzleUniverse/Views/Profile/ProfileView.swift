@@ -154,6 +154,8 @@ private struct KindStatTile: View {
 struct KindStatsView: View {
     let kind: PuzzleKind
     @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+    @State private var showPlus = false
 
     var body: some View {
         let s = store.stats(for: kind)
@@ -177,12 +179,44 @@ struct KindStatsView: View {
                     LabeledContent(d.displayName, value: s.bestTimes[d]?.clockString ?? "—")
                 }
             }
+            Section {
+                if purchases.hasPlus {
+                    ForEach(Difficulty.allCases) { d in
+                        let level = s.byDifficulty?[d] ?? DifficultyStats()
+                        LabeledContent(d.displayName) {
+                            Text(detail(level)).font(.footnote.monospacedDigit())
+                        }
+                        .accessibilityIdentifier("stats-\(d.rawValue)")
+                    }
+                } else {
+                    // Opening the Plus page is navigation: no haptic.
+                    Button { showPlus = true } label: {
+                        Label("Solves, average times and hint-free solves for each difficulty are in Plus.",
+                              systemImage: "chart.bar.xaxis")
+                            .font(.footnote)
+                    }
+                    .accessibilityIdentifier("stats-plus")
+                }
+            } header: {
+                Text("By difficulty")
+            } footer: {
+                Text("Counted from your first solve after this update.")
+            }
+        }
+        .sheet(isPresented: $showPlus) {
+            PlusView(reason: "Plus adds deeper stats for every planet. Your records and best times stay free.")
+                .presentationBackground(.ultraThinMaterial)
         }
         .scrollContentBackground(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .background { StarfieldBackground(accent: kind.color) }
         .navigationTitle(kind.displayName)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func detail(_ level: DifficultyStats) -> String {
+        guard level.solved > 0, let average = level.averageTime, let unaided = level.unaidedShare else { return "—" }
+        return "\(level.solved) solved · avg \(average.clockString) · \(Int((unaided * 100).rounded()))% without hints"
     }
 }
 
@@ -201,6 +235,13 @@ struct SettingsView: View {
                 Toggle("Haptic feedback", isOn: $store.settings.haptics)
                     // Turning haptics on gives a taste of them; turning them off stays silent.
                     .onChange(of: store.settings.haptics) { _, isOn in if isOn { Haptics.shared.play(.toggle) } }
+            }
+            Section {
+                SkyPicker(today: DayKey(date: store.now()))
+            } header: {
+                Text("Sky")
+            } footer: {
+                Text("Skies are looks only. Four are earned with streaks and three come with Plus.")
             }
             Section {
                 Button("Restore purchases") {
