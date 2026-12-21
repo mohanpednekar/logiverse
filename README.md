@@ -96,7 +96,7 @@ Until the secrets above exist, the automatic runs are skipped, not failed. The b
 
 ## Repository automation
 
-- **Auto-merge:** the owner's PRs get auto-merge (squash) as soon as they open, so they merge and ship to internal TestFlight once every required check passes. Add the `hold` label to keep one open. It needs a repository secret `AUTO_MERGE_TOKEN`: a fine-grained personal access token for this repository with *Contents* and *Pull requests* read and write. GitHub's own token can't be used, because its merges don't start CI and nothing would ship.
+- **Auto-merge:** once CI passes on the latest commit of one of the owner's PRs, it gets auto-merge (squash), so it merges and ships to internal TestFlight as soon as the branch rules allow. A new push or a CI failure turns it off until CI passes again; add the `hold` label to keep a PR open. It needs a repository secret `AUTO_MERGE_TOKEN`: a fine-grained personal access token for this repository with *Contents* and *Pull requests* read and write. GitHub's own token can't be used, because its merges don't start CI and nothing would ship.
 - **Dependencies:** `renovate.json` uses the shared Renovate preset (one weekly PR for minor and patch updates, one per major). It needs the [Renovate GitHub app](https://github.com/apps/renovate) installed on the repository.
 - **Release notes:** each merge updates a draft release from the merged PR titles and labels. Publishing stays manual.
 - **Stale cleanup:** every Monday, issues untouched for 120 days and PRs for 60 days are marked stale and closed 30 days later. Community, pinned and security items, drafts, assigned and milestoned ones are skipped.
