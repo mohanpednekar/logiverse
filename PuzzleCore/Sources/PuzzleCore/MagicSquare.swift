@@ -3,10 +3,15 @@ import Foundation
 /// Magic squares: place 1...N² once each so that every row, column and both long diagonals
 /// add up to the magic constant N(N²+1)/2. Internally `0` marks an empty cell.
 ///
-/// Sizes stay at 3×3 and 4×4: there are 8 magic squares of order 3 and 7,040 of order 4
-/// (counting rotations and reflections), so the full search stays small enough to prove
-/// every puzzle unique on device.
+/// Explore and the daily use 3×3 and 4×4: there are 8 magic squares of order 3 and 7,040 of
+/// order 4 (counting rotations and reflections), so a full search proves every puzzle unique
+/// on device. Packs can also ask for 5×5. There are about 275 million of those, too many to
+/// search, so a 5×5 puzzle must be solvable by forced deductions alone, which proves that its
+/// answer is the only one.
 enum MagicSquare {
+    /// The largest order whose puzzles are proved unique by counting every solution.
+    static let largestSearchedSize = 4
+
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
         case .easy: 3
@@ -204,17 +209,20 @@ enum MagicSquare {
 
     // MARK: Generation
 
-    static func generate(difficulty: Difficulty, seed: UInt64) -> Puzzle {
+    static func generate(difficulty: Difficulty, seed: UInt64, size: Int? = nil) -> Puzzle {
         var rng = SeededRandom(seed: seed)
-        let n = size(for: difficulty)
-        let solution = randomSolution(n: n, rng: &rng)
+        let n = size ?? self.size(for: difficulty)
+        let solution = n > largestSearchedSize ? constructedSolution(n: n, rng: &rng) : randomSolution(n: n, rng: &rng)
 
         let minGivens: Int
         let needsLogic: Bool
-        switch difficulty {
-        case .easy: minGivens = 2; needsLogic = true
-        case .medium: minGivens = 6; needsLogic = true
-        case .hard: minGivens = 0; needsLogic = false
+        switch (difficulty, n > largestSearchedSize) {
+        case (.easy, false): minGivens = 2; needsLogic = true
+        case (.medium, false): minGivens = 6; needsLogic = true
+        case (.hard, false): minGivens = 0; needsLogic = false
+        case (.easy, true): minGivens = 18; needsLogic = true
+        case (.medium, true): minGivens = 15; needsLogic = true
+        case (.hard, true): minGivens = 0; needsLogic = true
         }
 
         var grid = solution
@@ -231,6 +239,33 @@ enum MagicSquare {
             kind: .magicSquare, difficulty: difficulty, seed: seed, size: n,
             givens: grid.map { $0 == 0 ? nil : $0 }, solution: solution
         )
+    }
+
+    /// A random 5×5 magic square, built rather than searched for: `5·A + B + 1`, where A and B
+    /// are orthogonal Latin squares whose cells are `(a·row + b·column + c) mod 5`. Choosing
+    /// `a ± b` nonzero puts every symbol once on both long diagonals too, and relabelling each
+    /// square's symbols at random keeps all of that while varying the result.
+    static func constructedSolution(n: Int, rng: inout SeededRandom) -> [Int] {
+        precondition(n == 5, "only order 5 is built by construction")
+        var steps: [(Int, Int)] = []
+        for a in 1..<n {
+            for b in 1..<n where (a + b) % n != 0 && (a - b + n) % n != 0 { steps.append((a, b)) }
+        }
+        var first = steps[rng.int(below: steps.count)]
+        var second = steps[rng.int(below: steps.count)]
+        // The two squares are orthogonal when a₁b₂ − a₂b₁ is nonzero mod n.
+        while (first.0 * second.1 - second.0 * first.1 + n * n) % n == 0 {
+            first = steps[rng.int(below: steps.count)]
+            second = steps[rng.int(below: steps.count)]
+        }
+        let shiftA = rng.int(below: n), shiftB = rng.int(below: n)
+        let labelsA = rng.shuffled(Array(0..<n)), labelsB = rng.shuffled(Array(0..<n))
+        return (0..<(n * n)).map { i in
+            let r = i / n, c = i % n
+            let a = labelsA[(first.0 * r + first.1 * c + shiftA) % n]
+            let b = labelsB[(second.0 * r + second.1 * c + shiftB) % n]
+            return n * a + b + 1
+        }
     }
 
     // MARK: Rules

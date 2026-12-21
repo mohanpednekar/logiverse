@@ -68,6 +68,38 @@ final class MagicSquareTests: XCTestCase {
         }
     }
 
+    func testBuiltFiveByFiveSquaresAreMagic() {
+        for seed in UInt64(0)...40 {
+            var rng = SeededRandom(seed: seed)
+            let square = MagicSquare.constructedSolution(n: 5, rng: &rng)
+            XCTAssertTrue(MagicSquare.isValidSolution(n: 5, square), "\(seed)")
+        }
+        XCTAssertEqual(MagicSquare.constant(5), 65)
+    }
+
+    func testFiveByFiveSquaresAreProvedUniqueByLogic() {
+        for difficulty in Difficulty.allCases {
+            for seed in UInt64(0)...8 {
+                let p = PuzzleGenerator.generate(kind: .magicSquare, difficulty: difficulty, seed: seed, size: 5)
+                XCTAssertEqual(p.size, 5)
+                XCTAssertEqual(p.symbols.count, 25)
+                XCTAssertEqual(p.magicConstant, 65)
+                XCTAssertTrue(PuzzleValidator.validate(p).isValid, "\(difficulty) \(seed)")
+                XCTAssertTrue(MagicSquare.solvableByLogic(n: 5, grid: p.givens.map { $0 ?? 0 }))
+                XCTAssertLessThan(p.givens.compactMap { $0 }.count, 25)
+            }
+        }
+        let easy = PuzzleGenerator.generate(kind: .magicSquare, difficulty: .easy, seed: 1, size: 5)
+        let hard = PuzzleGenerator.generate(kind: .magicSquare, difficulty: .hard, seed: 1, size: 5)
+        XCTAssertGreaterThan(easy.givens.compactMap { $0 }.count, hard.givens.compactMap { $0 }.count)
+
+        // A 5×5 puzzle that needs guessing is rejected, not searched.
+        var sparse = Array<Int?>(repeating: nil, count: 25)
+        sparse[0] = easy.solution[0]
+        let guessy = Puzzle(kind: .magicSquare, difficulty: .hard, seed: 0, size: 5, givens: sparse, solution: easy.solution)
+        XCTAssertEqual(PuzzleValidator.validate(guessy).issues, [.requiresGuessing])
+    }
+
     func testDiagonalsCountAsRuleGroups() {
         let p = PuzzleGenerator.generate(kind: .magicSquare, difficulty: .easy, seed: 3)
         XCTAssertEqual(Rules.groups(of: p).count, 8)
@@ -152,8 +184,10 @@ final class PackTests: XCTestCase {
         for pack in catalog.packs {
             var hardestSoFar: [PuzzleKind: Difficulty] = [:]
             for level in pack.levels {
-                let p = PuzzleGenerator.generateUnchecked(kind: level.kind, difficulty: level.difficulty, seed: level.seed)
+                let p = PuzzleGenerator.generateUnchecked(kind: level.kind, difficulty: level.difficulty,
+                                                          seed: level.seed, size: level.size)
                 XCTAssertTrue(PuzzleValidator.validate(p).isValid, "\(level.id)")
+                if let size = level.size { XCTAssertEqual(p.size, size, level.id) }
                 XCTAssertEqual(level.puzzle(), p, "\(level.id) must not need a fallback seed")
                 if let previous = hardestSoFar[level.kind] { XCTAssertGreaterThanOrEqual(level.difficulty, previous, level.id) }
                 hardestSoFar[level.kind] = level.difficulty
@@ -195,6 +229,12 @@ final class PackTests: XCTestCase {
         XCTAssertThrowsError(try PackCatalog.decode(json(pack, version: 2)))
         XCTAssertThrowsError(try PackCatalog.decode(json(pack.replacingOccurrences(of: #""region": "r""#, with: #""region": "x""#))))
         XCTAssertThrowsError(try PackCatalog.decode(json(pinned.replacingOccurrences(of: "[7, 8]", with: "[7]"))))
+
+        // A size override only where the type supports it.
+        let five = #"{"id": "m", "name": "M", "region": "r", "origin": "O", "blurb": "B", "kind": "magicSquare", "curve": [{"difficulty": "medium", "count": 1, "size": 5}]}"#
+        XCTAssertEqual(try PackCatalog.decode(json(five)).packs.first?.levels.first?.size, 5)
+        XCTAssertNil(decoded.packs.first?.levels.first?.size)
+        XCTAssertThrowsError(try PackCatalog.decode(json(five.replacingOccurrences(of: "magicSquare", with: "sudoku"))))
     }
 
     func testSessionsRememberTheirPackLevelAndOldSavesStillLoad() throws {

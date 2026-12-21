@@ -164,7 +164,8 @@ struct GameView: View {
         switch session.puzzle.kind {
         case .sudoku, .futoshiki, .latinSquare, .magicSquare:
             NumberGridBoard(session: session, selected: model.selected, conflicts: conflicts,
-                            highlightPeers: store.settings.highlightPeers) { model.tap($0) }
+                            highlightPeers: store.settings.highlightPeers,
+                            showRuleColors: store.settings.highlightConflicts) { model.tap($0) }
         case .takuzu:
             TakuzuBoard(session: session, conflicts: conflicts) { model.tap($0) }
         case .nonogram:

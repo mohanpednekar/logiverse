@@ -15,6 +15,10 @@
       "name": "South Asia"
     },
     {
+      "id": "west-asia",
+      "name": "West Asia"
+    },
+    {
       "id": "europe",
       "name": "Europe"
     },
@@ -164,6 +168,31 @@
         }
       ],
       "blurb": "Carved into the Parshvanatha Jain temple at Khajuraho in the 10th century is a 4×4 square whose rows, columns and diagonals all total 34, and so do many of its smaller patterns. About four hundred years later the mathematician Narayana Pandita wrote a whole treatise on building squares like it."
+    },
+    {
+      "id": "baghdad-squares",
+      "name": "Squares of Baghdad",
+      "region": "west-asia",
+      "origin": "Iraq",
+      "kind": "magicSquare",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 3,
+          "size": 5
+        },
+        {
+          "difficulty": "medium",
+          "count": 5,
+          "size": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 4,
+          "size": 5
+        }
+      ],
+      "blurb": "Scholars in tenth-century Baghdad and Basra wrote down magic squares far beyond the 3×3 Lo Shu, with orders five, six and more, and worked out general ways to build them, such as the bordered square, where each ring is itself magic. These 5×5 squares use every number from 1 to 25, and every row, column and long diagonal adds up to 65."
     },
     {
       "id": "euler-officers",

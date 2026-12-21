@@ -31,13 +31,15 @@ public struct PackLevel: Hashable, Sendable, Identifiable {
     public let kind: PuzzleKind
     public let difficulty: Difficulty
     public let seed: UInt64
+    /// A grid size other than the difficulty's usual one, e.g. 5×5 magic squares.
+    public let size: Int?
 
     public var id: String { "\(ref.packID)#\(ref.index)" }
     /// 1-based, for display.
     public var number: Int { ref.index + 1 }
 
     public func puzzle() -> Puzzle {
-        PuzzleGenerator.generate(kind: kind, difficulty: difficulty, seed: seed)
+        PuzzleGenerator.generate(kind: kind, difficulty: difficulty, seed: seed, size: size)
     }
 }
 
@@ -47,6 +49,8 @@ public struct PuzzlePack: Hashable, Sendable, Identifiable {
         public let kind: PuzzleKind
         public let difficulty: Difficulty
         public let count: Int
+        /// Optional grid size override (see `PuzzleGenerator.supportedSizes`).
+        public let size: Int?
     }
 
     /// Stable identifier, used in save data and level seeds. Never rename a shipped pack.
@@ -98,6 +102,7 @@ public struct PackCatalog: Sendable {
         case unknownRegion(pack: String, region: String)
         case emptyPack(String)
         case seedCountMismatch(String)
+        case unsupportedSize(pack: String, size: Int)
     }
 
     /// Decodes a catalog. Packs that need a puzzle type this build doesn't know are skipped,
@@ -118,7 +123,10 @@ public struct PackCatalog: Sendable {
                     supported = false
                     break
                 }
-                stages.append(.init(kind: kind, difficulty: stage.difficulty, count: stage.count))
+                if let size = stage.size, !PuzzleGenerator.supportedSizes(kind).contains(size) {
+                    throw LoadError.unsupportedSize(pack: raw.id, size: size)
+                }
+                stages.append(.init(kind: kind, difficulty: stage.difficulty, count: stage.count, size: stage.size))
             }
             guard supported else { continue }
             let total = stages.reduce(0) { $0 + $1.count }
@@ -131,7 +139,7 @@ public struct PackCatalog: Sendable {
                     let index = levels.count
                     let seed = raw.seeds?[index] ?? Seeds.combine(Seeds.code(for: raw.id), UInt64(index))
                     levels.append(PackLevel(ref: PackLevelRef(packID: raw.id, index: index),
-                                            kind: stage.kind, difficulty: stage.difficulty, seed: seed))
+                                            kind: stage.kind, difficulty: stage.difficulty, seed: seed, size: stage.size))
                 }
             }
             packs.append(PuzzlePack(id: raw.id, name: raw.name, regionID: raw.region, origin: raw.origin,
@@ -165,6 +173,7 @@ public struct PackCatalog: Sendable {
         let kind: String?
         let difficulty: Difficulty
         let count: Int
+        let size: Int?
     }
 }
 

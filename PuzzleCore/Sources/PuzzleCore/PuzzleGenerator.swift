@@ -3,10 +3,13 @@ import Foundation
 public enum PuzzleGenerator {
     /// Deterministically generates a puzzle. The result has already passed
     /// `PuzzleValidator`: a puzzle that fails validation is never returned.
-    public static func generate(kind: PuzzleKind, difficulty: Difficulty, seed: UInt64) -> Puzzle {
+    ///
+    /// `size` overrides the difficulty's usual grid size where the type allows it
+    /// (see `supportedSizes(_:)`); packs use it for 5×5 magic squares.
+    public static func generate(kind: PuzzleKind, difficulty: Difficulty, seed: UInt64, size: Int? = nil) -> Puzzle {
         var attemptSeed = seed
         while true {
-            let puzzle = generateUnchecked(kind: kind, difficulty: difficulty, seed: attemptSeed)
+            let puzzle = generateUnchecked(kind: kind, difficulty: difficulty, seed: attemptSeed, size: size)
             if PuzzleValidator.validate(puzzle).isValid {
                 return puzzle
             }
@@ -20,14 +23,28 @@ public enum PuzzleGenerator {
         generate(kind: kind, difficulty: difficulty, seed: UInt64.random(in: 1...UInt64.max))
     }
 
-    static func generateUnchecked(kind: PuzzleKind, difficulty: Difficulty, seed: UInt64) -> Puzzle {
+    /// Grid sizes a pack may ask for with a size override. Empty means the type has none.
+    public static func supportedSizes(_ kind: PuzzleKind) -> Set<Int> {
         switch kind {
-        case .sudoku: Sudoku.generate(difficulty: difficulty, seed: seed)
-        case .futoshiki: Futoshiki.generate(difficulty: difficulty, seed: seed)
-        case .takuzu: Takuzu.generate(difficulty: difficulty, seed: seed)
-        case .nonogram: Nonogram.generate(difficulty: difficulty, seed: seed)
-        case .latinSquare: LatinSquare.generate(difficulty: difficulty, seed: seed)
-        case .magicSquare: MagicSquare.generate(difficulty: difficulty, seed: seed)
+        case .magicSquare: [3, 4, 5]
+        default: []
+        }
+    }
+
+    static func generateUnchecked(kind: PuzzleKind, difficulty: Difficulty, seed: UInt64, size: Int? = nil) -> Puzzle {
+        if let size, supportedSizes(kind).contains(size) {
+            switch kind {
+            case .magicSquare: return MagicSquare.generate(difficulty: difficulty, seed: seed, size: size)
+            default: break
+            }
+        }
+        switch kind {
+        case .sudoku: return Sudoku.generate(difficulty: difficulty, seed: seed)
+        case .futoshiki: return Futoshiki.generate(difficulty: difficulty, seed: seed)
+        case .takuzu: return Takuzu.generate(difficulty: difficulty, seed: seed)
+        case .nonogram: return Nonogram.generate(difficulty: difficulty, seed: seed)
+        case .latinSquare: return LatinSquare.generate(difficulty: difficulty, seed: seed)
+        case .magicSquare: return MagicSquare.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
@@ -74,6 +91,16 @@ public enum PuzzleValidator {
                 issues.append(.givensContradictSolution)
                 break
             }
+        }
+
+        // A 5×5 magic square is too big to count every solution on a phone. Its proof of
+        // uniqueness is a complete solve by forced deductions alone: each step is the only
+        // possibility, so the answer it reaches is the only one.
+        if p.kind == .magicSquare && n > MagicSquare.largestSearchedSize {
+            if issues.isEmpty && !MagicSquare.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }) {
+                issues.append(.requiresGuessing)
+            }
+            return Report(issues: issues)
         }
 
         let count: Int
