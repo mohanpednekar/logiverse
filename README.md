@@ -8,7 +8,7 @@ A collection of procedurally generated logic and number puzzles, with a variety 
 | --- | --- | --- | --- | --- |
 | Planet Nine | **Sudoku** | 9×9, ~40 clues, singles only | 9×9, ~31 clues, singles only | 9×9, minimal clues |
 | The Inequal Moons | **Futoshiki** | 4×4, singles and inequality logic | 5×5, singles and inequality logic | 6×6, redundant signs stripped |
-| Binary Star | **Takuzu** (suns & moons) | 6×6, pure logic | 8×8, pure logic | 10×10, minimal clues |
+| Binary Star | **Binary Puzzle** (suns & moons; Takuzu in code) | 6×6, pure logic | 8×8, pure logic | 10×10, minimal clues |
 | Pixel Nebula | **Nonogram** | 5×5, line logic | 8×8, line logic | 10×10 |
 | The Officers' Ring | **Latin Square** | 5×5, singles | 6×6, singles | 7×7, stripped as far as singles allow |
 | Turtle Shell Cluster | **Magic Square** | 3×3, line totals | 4×4, line totals | 4×4, minimal clues |
@@ -42,6 +42,9 @@ tools/haptics.test.mjs  Guards the haptics design (see HAPTICS.md)
 - **Android (next):** the plan is a native Kotlin + Jetpack Compose app. To keep daily challenges identical across platforms, the engine will be ported 1:1. The algorithms are deterministic and use only `SeededRandom` draws in a fixed order, and `testSeededRandomGoldenValues` pins the RNG output. The Kotlin port should use golden-file tests that compare the generated puzzles for fixed seeds. An alternative is to move the engine to Kotlin Multiplatform and call it from Swift. We can decide this after the first TestFlight round.
 
 ## Adding a pack
+
+Every new pack or puzzle type needs a row in [docs/puzzle-clearance.md](docs/puzzle-clearance.md) before merge (see CLAUDE.md).
+
 
 Packs are data. Add an entry to `PuzzleCore/Sources/PuzzleCore/Resources/packs.json`: an id (never rename a shipped one; it's in save data), name, region, origin, a short history blurb, and a `curve` of stages, each a puzzle `kind`, `difficulty` and `count`. Level seeds derive from the pack id and level number, or can be pinned with `seeds`. `PackTests` generates and validates every level of every pack, so `swift test --package-path PuzzleCore` proves a new pack is solvable. A new puzzle type needs its own engine (generator, solver, validator rules) and board, then packs can use it; an app that doesn't know a pack's type skips that pack.
 
