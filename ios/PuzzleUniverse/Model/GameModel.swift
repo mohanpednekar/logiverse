@@ -378,7 +378,9 @@ final class GameModel {
     func undo() {
         guard var s = session, !isLocked else { return }
         if let cell = s.undo() {
-            selected = cell
+            // Hanoi and jug taps select a peg or jug, but undo returns the disc or amount it
+            // restored, so there the selection is cleared rather than pointed at the wrong spot.
+            selected = [.towerOfHanoi, .waterJugs].contains(s.puzzle.kind) ? nil : cell
             commit(s)
             haptics.play(.undo)
         }

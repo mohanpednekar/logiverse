@@ -373,6 +373,11 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(model.session?.movesMade, 1)
         XCTAssertNil(model.selected)
         XCTAssertTrue([HapticEvent.move, .stuck, .solved, .personalBest].contains(haptics.events.last), "\(haptics.events)")
+        // Undo restores the disc but selects no peg, so the next tap starts a fresh pick.
+        model.undo()
+        XCTAssertEqual(model.session?.movesMade, 0)
+        XCTAssertNil(model.selected)
+        XCTAssertEqual(haptics.events.last, .undo)
     }
 
     @MainActor
