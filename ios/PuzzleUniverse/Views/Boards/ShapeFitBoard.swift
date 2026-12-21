@@ -6,6 +6,8 @@ import SwiftUI
 struct ShapeFitBoard: View {
     let session: GameSession
     let conflicts: Set<Int>
+    /// Cells the current hint points at.
+    var hintCells: Set<Int> = []
     let onPaint: (Int, Bool) -> Void
     let onEnd: () -> Void
 
@@ -35,6 +37,7 @@ struct ShapeFitBoard: View {
                     if !session.isGiven(i) {
                         cellView(i, size: cell)
                             .frame(width: cell, height: cell)
+                            .hintGlow(hintCells.contains(i), cornerRadius: cell * 0.16)
                             .offset(x: CGFloat(i % n) * cell, y: CGFloat(i / n) * cell)
                     }
                 }

@@ -25,9 +25,16 @@ public enum ClockStart: Hashable, Sendable {
     /// play stays quiet.
     public var ticksDuringPlay: Bool { countdownSeconds > 0 }
 
+    /// Competitive rounds: everyone races the same board at once.
+    public var isCompetitive: Bool { countdownSeconds > 0 }
+
+    /// Whether the Hint button is offered. Competitive rounds have no hints, so nobody gets help
+    /// the others don't.
+    public var allowsHints: Bool { !isCompetitive }
+
     /// Whether the clock of a game in this state should already be running: a game that has
-    /// been played (time on the clock, or any move made) keeps running when it's resumed.
+    /// been played (time on the clock, any move made, or a hint opened) keeps running when it's resumed.
     public static func isRunning(_ session: GameSession) -> Bool {
-        session.elapsed > 0 || !session.history.isEmpty
+        session.elapsed > 0 || !session.history.isEmpty || session.hintsUsed > 0
     }
 }

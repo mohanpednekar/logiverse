@@ -6,6 +6,8 @@ import SwiftUI
 struct MazeBoard: View {
     let session: GameSession
     let conflicts: Set<Int>
+    /// Cells the current hint points at.
+    var hintCells: Set<Int> = []
     let onPaint: (Int, Bool) -> Void
     let onEnd: () -> Void
 
@@ -33,6 +35,7 @@ struct MazeBoard: View {
                 pathLayer(cell: cell)
                 wallLayer(cell: cell)
                 endMarkers(cell: cell)
+                hintLayer(cell: cell)
                 accessibilityCells(cell: cell)
             }
             .frame(width: side, height: side, alignment: .topLeading)
@@ -144,6 +147,18 @@ struct MazeBoard: View {
         }
     }
 
+    /// The squares the current hint points at, drawn over the walls and path.
+    private func hintLayer(cell: CGFloat) -> some View {
+        ForEach(hintCells.sorted(), id: \.self) { i in
+            Color.clear
+                .frame(width: cell, height: cell)
+                .hintGlow(true, cornerRadius: cell * 0.2)
+                .offset(x: CGFloat(i % n) * cell, y: CGFloat(i / n) * cell)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     /// Invisible cells that describe the maze to VoiceOver and let it mark the path.
     private func accessibilityCells(cell: CGFloat) -> some View {
         ForEach(0..<(n * n), id: \.self) { i in
@@ -171,6 +186,7 @@ struct MazeBoard: View {
             .filter { open & $0.0 != 0 }.map { $0.1 }
         parts.append(sides.isEmpty ? "walled in" : "open to the " + sides.joined(separator: ", "))
         if conflicts.contains(i) { parts.append("path branches here") }
+        if hintCells.contains(i) { parts.append("the hint points here") }
         return parts.joined(separator: ", ")
     }
 }

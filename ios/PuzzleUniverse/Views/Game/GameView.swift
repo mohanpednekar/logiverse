@@ -110,12 +110,57 @@ struct GameView: View {
             }
             .frame(maxWidth: 640)
             Spacer(minLength: 0)
+            if let text = model.hintText, !session.completed {
+                hintBanner(text, color: puzzle.kind.color)
+                    .frame(maxWidth: 560)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             controls(session)
                 .frame(maxWidth: 560)
                 .disabled(model.isLocked || session.completed)
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
+        .animation(.easeInOut(duration: 0.25), value: model.hintText)
+        .onChange(of: model.hintText) { _, text in
+            if let text { AccessibilityNotification.Announcement(text).post() }
+        }
+    }
+
+    /// What the hint on show says. It points the way and never gives the answer.
+    private func hintBanner(_ text: String, color: Color) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "lightbulb.fill")
+                .foregroundStyle(Theme.hint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(text)
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("hint-text")
+                if model.hintCanOpenFurther {
+                    Text("Tap Hint again for the rule that applies.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            Spacer(minLength: 0)
+            Button {
+                model.dismissHint()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.bold())
+                    .foregroundStyle(.white.opacity(0.7))
+                    .padding(6)
+            }
+            .accessibilityLabel("Close hint")
+            .accessibilityIdentifier("hint-close")
+        }
+        .padding(12)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hint.opacity(0.5)))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("hint-banner")
     }
 
     private func header(_ session: GameSession) -> some View {
@@ -194,35 +239,36 @@ struct GameView: View {
     @ViewBuilder
     private func board(_ session: GameSession) -> some View {
         let conflicts = store.settings.highlightConflicts ? model.conflicts : []
+        let hinted = model.hintCells
         switch session.puzzle.kind {
         case .sudoku, .futoshiki, .latinSquare, .magicSquare:
             NumberGridBoard(session: session, selected: model.selected, conflicts: conflicts,
                             highlightPeers: store.settings.highlightPeers,
-                            showRuleColors: store.settings.highlightConflicts) { model.tap($0) }
+                            showRuleColors: store.settings.highlightConflicts, hintCells: hinted) { model.tap($0) }
         case .takuzu:
-            TakuzuBoard(session: session, conflicts: conflicts) { model.tap($0) }
+            TakuzuBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
         case .nonogram:
-            NonogramBoard(session: session, conflicts: conflicts, selected: model.selected) { cell, isFirst in
+            NonogramBoard(session: session, conflicts: conflicts, selected: model.selected, hintCells: hinted) { cell, isFirst in
                 model.paint(cell, isFirst: isFirst)
             } onEnd: {
                 model.endPaint()
             }
         case .maze:
-            MazeBoard(session: session, conflicts: conflicts) { cell, isFirst in
+            MazeBoard(session: session, conflicts: conflicts, hintCells: hinted) { cell, isFirst in
                 model.paint(cell, isFirst: isFirst)
             } onEnd: {
                 model.endPaint()
             }
         case .shapeFit:
-            ShapeFitBoard(session: session, conflicts: conflicts) { cell, isFirst in
+            ShapeFitBoard(session: session, conflicts: conflicts, hintCells: hinted) { cell, isFirst in
                 model.paint(cell, isFirst: isFirst)
             } onEnd: {
                 model.endPaint()
             }
         case .pegSolitaire:
-            PegBoard(session: session, selected: model.selected) { model.tap($0) }
+            PegBoard(session: session, selected: model.selected, hintCells: hinted) { model.tap($0) }
         case .sowing:
-            SowingBoard(session: session) { model.tap($0) }
+            SowingBoard(session: session, hintCells: hinted) { model.tap($0) }
         }
     }
 
@@ -240,7 +286,10 @@ struct GameView: View {
                 } else {
                     ToolButton(title: "Check", symbol: "checkmark.circle", tint: kind.color) { check() }
                 }
-                ToolButton(title: "Hint", symbol: "lightbulb", tint: kind.color) { model.hint() }
+                if model.hintsAllowed {
+                    ToolButton(title: "Hint", symbol: model.shownHint == nil ? "lightbulb" : "lightbulb.fill",
+                               tint: kind.color, isOn: model.shownHint != nil) { model.hint() }
+                }
             }
             switch kind {
             case .sudoku, .futoshiki, .latinSquare, .magicSquare:

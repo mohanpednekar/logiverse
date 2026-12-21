@@ -48,6 +48,24 @@ final class GameModel {
     /// True when this solve finished the last unsolved level of a pack.
     private(set) var finishedPack = false
 
+    /// A hint on show: what it points at, how far it's been opened, and the board it was for.
+    struct ShownHint: Equatable {
+        let hint: Hint
+        var depth: HintDepth
+        let entries: [Int?]
+    }
+
+    /// The hint on show. It goes away as soon as the board changes.
+    private(set) var shownHint: ShownHint?
+    /// Cells the hint on show points at.
+    var hintCells: Set<Int> { shownHint.map { Set($0.hint.cells(at: $0.depth)) } ?? [] }
+    /// What the hint on show says.
+    var hintText: String? { shownHint.map { $0.hint.text(at: $0.depth) } }
+    /// Whether tapping Hint again would open the hint further (from where to look to the rule).
+    var hintCanOpenFurther: Bool { shownHint?.depth == .look }
+    /// Competitive rounds have no hints.
+    var hintsAllowed: Bool { clockStart.allowsHints }
+
     @ObservationIgnored private let haptics: Haptics
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     @ObservationIgnored private var secondsSinceSave = 0
@@ -132,6 +150,7 @@ final class GameModel {
         haptics.prepare()
         session = s
         conflicts = s.conflicts
+        shownHint = nil
         if isNew, s.dailyDay.map({ !store.dailyCompleted($0).contains(s.puzzle.kind) }) ?? true {
             store.recordStart(s.puzzle.kind)
         }
@@ -338,13 +357,27 @@ final class GameModel {
         }
     }
 
+    /// Hints point the way without solving: the first tap shows where to look, the second names
+    /// the rule that applies there. Neither fills a cell or makes a move. Each tap counts as a hint.
     func hint() {
-        guard var s = session, !isLocked else { return }
-        if let cell = s.hint(preferring: selected) {
-            selected = cell
-            commit(s)
-            if !s.completed { haptics.play(.hint) }
+        guard hintsAllowed, var s = session, !s.completed, !isLocked else { return }
+        let next: ShownHint
+        if var shown = shownHint, shown.entries == s.entries {
+            guard shown.depth == .look else { return } // Already fully open.
+            shown.depth = .rule
+            next = shown
+        } else {
+            guard let found = s.nextHint else { return }
+            next = ShownHint(hint: found, depth: .look, entries: s.entries)
         }
+        s.recordHint()
+        commit(s)
+        shownHint = next
+        haptics.play(.hint)
+    }
+
+    func dismissHint() {
+        shownHint = nil
     }
 
     @discardableResult
@@ -423,6 +456,7 @@ final class GameModel {
     private func commit(_ s: GameSession) {
         session = s
         conflicts = s.conflicts
+        if let shown = shownHint, shown.entries != s.entries { shownHint = nil }
         startClockOnFirstMove(s)
         if s.completed && !showCompletion {
             timerTask?.cancel()

@@ -35,7 +35,7 @@ A higher tier wins when several fire together and shields lower tiers for its *h
 | `mark` | ambient | soft impact, 0.35 | A pencil note toggles, or a nonogram cell is crossed out | Used: `GameModel.enter`, `GameModel.apply` |
 | `paint` | ambient | light impact, 0.4, at most every 30 ms | Each cell of a nonogram or maze drag stroke | Used: `GameModel.paint` |
 | `undo` | feedback | soft impact, 0.6 | A move is taken back | Used: `GameModel.undo` |
-| `hint` | feedback | two soft-to-bright taps (fallback: medium impact) | A hint reveals a cell, or makes the next move of a solution (peg solitaire, sowing) | Used: `GameModel.hint` |
+| `hint` | feedback | two soft-to-bright taps (fallback: medium impact) | A hint points at the next step: the first tap shows where to look, the second names the rule. Hints never fill a cell or make a move. Competitive rounds have no hints | Used: `GameModel.hint` |
 | `conflict` | signal | warning notification | The move broke a rule (a maze path now branches; a shape-fit piece has too many squares or the wrong shape) | Used: `GameModel.apply` |
 | `lineComplete` | signal | two rising taps (fallback: medium impact) | A row, column or box (or a magic square's long diagonal) is full and valid; a nonogram line matches its clue; a shape-fit piece has all its squares placed in its shape. Mazes have no lines, so the solve itself is their only completion | Used: `GameModel.apply` |
 | `checkClean` | signal | success notification | *Check* found no mistakes (move puzzles: the position can still be finished) | Used: `GameModel.clearMistakes` |
