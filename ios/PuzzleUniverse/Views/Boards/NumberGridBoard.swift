@@ -38,6 +38,10 @@ struct NumberGridBoard: View {
             let gap = cell * gapRatio
             let grid = CGFloat(n) * cell + CGFloat(n - 1) * gap
             ZStack(alignment: .topLeading) {
+                // Cells are placed with offsets, which don't size the stack. This fixed-size
+                // layer does, so the grid's top-left corner stays at the board's top-left
+                // instead of the stack shrinking to one cell and being centred.
+                Color.clear.frame(width: side, height: side)
                 if isSudoku {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Theme.boardBackground)

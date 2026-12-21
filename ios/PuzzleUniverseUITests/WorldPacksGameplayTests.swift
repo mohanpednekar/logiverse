@@ -31,6 +31,7 @@ final class WorldPacksGameplayTests: XCTestCase {
         XCTAssertEqual(cells.count, 9, "the first Lo Shu level is a 3×3 square")
         XCTAssertTrue(app.buttons["number-pad-9"].exists)
         XCTAssertFalse(app.buttons["number-pad-10"].exists)
+        assertBoardFits(app, cells: 9)
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Lo Shu level 1"
@@ -58,6 +59,7 @@ final class WorldPacksGameplayTests: XCTestCase {
         XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 30))
         XCTAssertEqual(cells.count, 25, "Baghdad squares are 5×5")
         XCTAssertTrue(app.buttons["number-pad-25"].exists)
+        assertBoardFits(app, cells: 25)
         for id in ["magic-row-total-0", "magic-row-total-4", "magic-column-total-4",
                    "magic-diagonal-total-0", "magic-diagonal-total-1"] {
             XCTAssertTrue(app.descendants(matching: .any)[id].exists, id)
@@ -67,5 +69,40 @@ final class WorldPacksGameplayTests: XCTestCase {
         screenshot.name = "Baghdad 5×5 with line totals"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    @MainActor
+    func testLatinSquareBoardFitsTheScreen() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let pack = app.buttons["pack-choi-squares"]
+        for _ in 0..<6 where !(pack.exists && pack.isHittable) {
+            app.swipeUp()
+        }
+        XCTAssertTrue(pack.waitForExistence(timeout: 10))
+        pack.tap()
+        let play = app.buttons["pack-play-next"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        play.tap()
+        let cells = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "number-grid-cell-"))
+        XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 30))
+        assertBoardFits(app, cells: 25)
+    }
+
+    /// Every cell sits on screen, above the tool bar, with the grid centred left to right.
+    @MainActor
+    private func assertBoardFits(_ app: XCUIApplication, cells count: Int,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        let screen = app.windows.firstMatch.frame
+        let undo = app.buttons["game-tool-undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), file: file, line: line)
+        let frames = (0..<count).map { app.descendants(matching: .any)["number-grid-cell-\($0)"].frame }
+        let grid = frames.dropFirst().reduce(frames[0]) { $0.union($1) }
+        XCTAssertGreaterThanOrEqual(grid.minX, screen.minX, "grid starts off the left edge", file: file, line: line)
+        XCTAssertLessThanOrEqual(grid.maxX, screen.maxX, "grid runs off the right edge", file: file, line: line)
+        XCTAssertLessThanOrEqual(grid.maxY, undo.frame.minY, "grid runs under the controls", file: file, line: line)
+        // Magic squares leave room for totals on the right, so allow that much off-centre.
+        XCTAssertLessThan(abs(grid.midX - screen.midX), grid.width * 0.2, "grid isn't centred", file: file, line: line)
     }
 }
