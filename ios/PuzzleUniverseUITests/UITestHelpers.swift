@@ -5,11 +5,36 @@ let allKinds = ["sudoku", "futoshiki", "takuzu", "nonogram", "latinSquare",
                 "magicSquare", "maze", "pegSolitaire", "shapeFit", "sowing"]
 
 extension XCUIApplication {
+    /// A tab's button. Phones show a bottom tab bar; wide layouts (iPad, large or folding
+    /// phones on newer iOS) show the tabs elsewhere, so match the button by its label.
+    func tabButton(_ name: String) -> XCUIElement {
+        let inTabBar = tabBars.buttons[name]
+        if inTabBar.exists { return inTabBar }
+        let types = [XCUIElement.ElementType.button, .tab].map { NSNumber(value: $0.rawValue) }
+        return descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@ AND elementType IN %@", name, types))
+            .firstMatch
+    }
+
     @MainActor
     func openTab(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
-        let tab = tabBars.buttons[name]
-        XCTAssertTrue(tab.waitForExistence(timeout: 10), "tab \(name)", file: file, line: line)
+        let tab = tabButton(name)
+        guard tab.waitForExistence(timeout: 10) else {
+            XCTFail("tab \(name) not found in \(String(debugDescription.prefix(4000)))", file: file, line: line)
+            return
+        }
         tab.tap()
+    }
+
+    /// Goes back one page with the navigation bar's back button.
+    @MainActor
+    func goBack(file: StaticString = #filePath, line: UInt = #line) {
+        let candidates = [buttons["BackButton"], navigationBars.buttons.element(boundBy: 0), buttons["Back"]]
+        guard let back = candidates.first(where: { $0.waitForExistence(timeout: 3) && $0.isHittable }) else {
+            XCTFail("no back button in \(String(debugDescription.prefix(4000)))", file: file, line: line)
+            return
+        }
+        back.tap()
     }
 
     /// Opens a pack's sheet the way a player does: the Worlds tab, the region chip, the pack.

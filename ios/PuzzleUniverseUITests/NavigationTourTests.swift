@@ -11,20 +11,20 @@ final class NavigationTourTests: XCTestCase {
         app.launch()
 
         // Today: all ten daily puzzles are visible at once.
-        XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 10))
         for kind in allKinds { app.assertOnScreen(app.buttons["daily-\(kind)"], "daily \(kind)") }
 
         // A game takes the whole screen: no tab bar, board and number pad both visible.
         app.buttons["daily-sudoku"].tap()
         let lastCell = app.descendants(matching: .any)["number-grid-cell-80"]
         XCTAssertTrue(lastCell.waitForExistence(timeout: 30))
-        let tabBar = app.tabBars.firstMatch
-        XCTAssertFalse(tabBar.exists && tabBar.isHittable, "the tab bar hides during a game")
+        let worldsTab = app.tabButton("Worlds")
+        XCTAssertFalse(worldsTab.exists && worldsTab.isHittable, "the tabs hide during a game")
         let pad = app.buttons["number-pad-9"], undo = app.buttons["game-tool-undo"]
         XCTAssertTrue(lastCell.isHittable && pad.isHittable && undo.isHittable)
         XCTAssertLessThanOrEqual(lastCell.frame.maxY, undo.frame.minY, "the board ends above the tools")
         attachScreenshot(app, "02-game-daily-sudoku")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.goBack()
 
         // Back on Today, now with a Continue card, everything still fits.
         app.assertOnScreen(app.buttons["today-continue"], "continue card")
@@ -58,12 +58,11 @@ final class NavigationTourTests: XCTestCase {
         for kind in allKinds { app.assertOnScreen(app.buttons["profile-kind-\(kind)"], "profile \(kind)") }
         attachScreenshot(app, "07-profile")
         app.buttons["profile-kind-sudoku"].tap()
-        XCTAssertTrue(app.navigationBars["Sudoku"].waitForExistence(timeout: 5)
-                      || app.navigationBars["Number Place"].exists)
+        XCTAssertTrue(app.staticTexts["Planet Nine"].waitForExistence(timeout: 5))
         attachScreenshot(app, "08-planet-records")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.goBack()
         app.buttons["profile-settings"].tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.switches["Haptic feedback"].waitForExistence(timeout: 5))
         attachScreenshot(app, "09-settings")
     }
 }

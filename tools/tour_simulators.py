@@ -37,23 +37,32 @@ def main():
                 if r.get("isAvailable", True) and "iOS" in (r.get("platform") or r.get("name", ""))]
     if not runtimes:
         sys.exit("no iOS simulator runtime available")
-    runtime = max(runtimes, key=version_key)
-    iphones = [t for t in data["devicetypes"] if "iPhone" in t.get("name", "")]
-    supported = {t.get("identifier") for t in runtime.get("supportedDeviceTypes", [])}
-    if supported and any(t["identifier"] in supported for t in iphones):
-        iphones = [t for t in iphones if t["identifier"] in supported]
-    print(f"{runtime['name']}: {', '.join(t['name'] for t in iphones)}", file=sys.stderr)
-    existing = [d for d in data.get("devices", {}).get(runtime["identifier"], []) if d.get("isAvailable", True)]
-    small = pick(iphones, [r"iPhone SE", r"iPhone \d+ mini", r"iPhone \d+e\b"])
-    large = pick(iphones, [r"Pro Max", r"Plus"])
+    runtimes.sort(key=version_key, reverse=True)
+    iphone_types = [t for t in data["devicetypes"] if "iPhone" in t.get("name", "")]
+
+    def types_for(runtime):
+        supported = {t.get("identifier") for t in runtime.get("supportedDeviceTypes", [])}
+        return [t for t in iphone_types if not supported or t["identifier"] in supported]
+
+    for runtime in runtimes:
+        print(f"{runtime['name']}: {', '.join(t['name'] for t in types_for(runtime))}", file=sys.stderr)
+
+    wanted = (("small", [r"iPhone SE", r"iPhone \d+ mini", r"iPhone \d+e\b"]),
+              ("large", [r"Pro Max", r"Plus"]))
     found = 0
-    for label, device in (("small", small), ("large", large)):
-        if device is None:
-            print(f"no {label} iPhone type for {runtime['name']}", file=sys.stderr)
+    for label, patterns in wanted:
+        # The newest runtime that has a phone of this size; hosted runners may ship a
+        # newest runtime with only a few device types.
+        choice = next(((r, d) for r in runtimes if (d := pick(types_for(r), patterns))), None)
+        if choice is None:
+            print(f"no {label} iPhone on any runtime", file=sys.stderr)
             continue
-        same = next((d for d in existing if d.get("deviceTypeIdentifier") == device["identifier"]), None)
-        udid = same["udid"] if same else simctl("create", f"Tour {device['name']}", device["identifier"], runtime["identifier"])
-        print(label, udid, device["name"])
+        runtime, device = choice
+        existing = [d for d in data.get("devices", {}).get(runtime["identifier"], [])
+                    if d.get("isAvailable", True) and d.get("deviceTypeIdentifier") == device["identifier"]]
+        udid = existing[0]["udid"] if existing else simctl(
+            "create", f"Tour {device['name']}", device["identifier"], runtime["identifier"])
+        print(label, udid, f"{device['name']} ({runtime['name']})")
         found += 1
     if found < 2:
         sys.exit("could not find both a small and a large iPhone")
