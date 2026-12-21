@@ -17,4 +17,8 @@ permissions:
 jobs:
   cross-review:
     uses: mohanpednekar/.github/.github/workflows/cross-review.yml@main
-    secrets: inherit
+    # Only the reviewers' keys, so the shared workflow never sees this repo's other secrets.
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
