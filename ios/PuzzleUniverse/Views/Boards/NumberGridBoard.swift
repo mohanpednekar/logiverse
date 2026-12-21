@@ -2,12 +2,16 @@ import PuzzleCore
 import SwiftUI
 
 /// Board for number-placement puzzles: Sudoku (with boxes), Futoshiki (with inequality signs
-/// in the gaps), Latin squares and magic squares (plain cells with a thin gap).
+/// in the gaps), Latin squares and magic squares (plain cells with a thin gap, plus running
+/// line totals beside each row, below each column and in the corner for the diagonals).
 struct NumberGridBoard: View {
     let session: GameSession
     let selected: Int?
     let conflicts: Set<Int>
     let highlightPeers: Bool
+    /// Colour line totals by the rules (over the total, or full and right). Follows the
+    /// player's conflict-highlighting choice, and never compares against the solution.
+    var showRuleColors = true
     let onTap: (Int) -> Void
 
     private var puzzle: Puzzle { session.puzzle }
@@ -22,11 +26,17 @@ struct NumberGridBoard: View {
         }
     }
 
+    private var showsTotals: Bool { puzzle.magicConstant != nil }
+    /// Room for the totals beside and below a magic square, as a fraction of cell size.
+    private var marginRatio: CGFloat { showsTotals ? 0.95 : 0 }
+
     var body: some View {
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height)
-            let cell = side / (CGFloat(n) + CGFloat(n - 1) * gapRatio)
+            let units = CGFloat(n) + CGFloat(n - 1) * gapRatio + (showsTotals ? gapRatio + marginRatio : 0)
+            let cell = side / units
             let gap = cell * gapRatio
+            let grid = CGFloat(n) * cell + CGFloat(n - 1) * gap
             ZStack(alignment: .topLeading) {
                 if isSudoku {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -45,11 +55,16 @@ struct NumberGridBoard: View {
                         inequalitySign(q, cell: cell, gap: gap)
                     }
                 }
+                if showsTotals {
+                    lineTotals(cell: cell, gap: gap, grid: grid)
+                }
             }
-            .frame(width: side, height: side)
+            .frame(width: side, height: side, alignment: .topLeading)
             .contentShape(Rectangle())
             .gesture(
                 SpatialTapGesture().onEnded { value in
+                    // Taps on the totals beside the grid select nothing.
+                    guard value.location.x < grid, value.location.y < grid else { return }
                     let col = min(n - 1, max(0, Int(value.location.x / (cell + gap))))
                     let row = min(n - 1, max(0, Int(value.location.y / (cell + gap))))
                     onTap(row * n + col)
@@ -58,6 +73,60 @@ struct NumberGridBoard: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .aspectRatio(1, contentMode: .fit)
+    }
+
+    // MARK: Line totals (magic squares)
+
+    @ViewBuilder
+    private func lineTotals(cell: CGFloat, gap: CGFloat, grid: CGFloat) -> some View {
+        let groups = Rules.groups(of: puzzle)
+        let margin = cell * marginRatio
+        let outside = grid + gap + margin / 2
+        let font = Font.system(size: min(cell * 0.36, 22), weight: .semibold, design: .rounded).monospacedDigit()
+        ForEach(0..<n, id: \.self) { r in
+            totalLabel(groups[r], name: "Row \(r + 1)", id: "magic-row-total-\(r)", font: font)
+                .frame(width: margin, height: cell)
+                .position(x: outside, y: CGFloat(r) * (cell + gap) + cell / 2)
+        }
+        ForEach(0..<n, id: \.self) { c in
+            totalLabel(groups[n + c], name: "Column \(c + 1)", id: "magic-column-total-\(c)", font: font)
+                .frame(width: cell, height: margin)
+                .position(x: CGFloat(c) * (cell + gap) + cell / 2, y: outside)
+        }
+        VStack(spacing: 0) {
+            totalLabel(groups[2 * n], name: "Diagonal from top left", id: "magic-diagonal-total-0",
+                       font: font, arrow: "↘")
+            totalLabel(groups[2 * n + 1], name: "Diagonal from top right", id: "magic-diagonal-total-1",
+                       font: font, arrow: "↙")
+        }
+        .frame(width: margin + gap, height: margin + gap)
+        .minimumScaleFactor(0.5)
+        .position(x: outside, y: outside)
+    }
+
+    private func totalLabel(_ cells: [Int], name: String, id: String, font: Font, arrow: String? = nil) -> some View {
+        let target = puzzle.magicConstant ?? 0
+        let values = cells.compactMap { session.entries[$0] }
+        let sum = values.reduce(0, +)
+        let full = values.count == cells.count
+        let color: Color
+        if showRuleColors && full && sum == target {
+            color = Theme.lineDone
+        } else if showRuleColors && (sum > target || full) {
+            color = Theme.conflict
+        } else {
+            color = .white.opacity(values.isEmpty ? 0.3 : 0.7)
+        }
+        return Text(arrow.map { "\($0)\(sum)" } ?? "\(sum)")
+            .font(arrow == nil ? font : font.weight(.medium))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .contentTransition(.numericText())
+            .animation(.easeOut(duration: 0.2), value: sum)
+            .accessibilityElement()
+            .accessibilityLabel("\(name) total, \(sum) of \(target)\(full ? ", full" : "")")
+            .accessibilityIdentifier(id)
     }
 
     private func isPeer(_ i: Int, of s: Int) -> Bool {
@@ -170,15 +239,16 @@ struct NotesView: View {
     let color: Color
 
     var body: some View {
-        let cols = maxValue <= 4 ? 2 : (maxValue <= 9 ? 3 : 4)
+        let cols = maxValue <= 4 ? 2 : (maxValue <= 9 ? 3 : (maxValue <= 16 ? 4 : 5))
         let rows = (maxValue + cols - 1) / cols
+        let scale: CGFloat = rows > 4 ? 0.17 : 0.22
         VStack(spacing: 0) {
             ForEach(0..<rows, id: \.self) { r in
                 HStack(spacing: 0) {
                     ForEach(0..<cols, id: \.self) { c in
                         let v = r * cols + c + 1
                         Text(v <= maxValue && notes.contains(v) ? "\(v)" : " ")
-                            .font(.system(size: size * 0.22, weight: .semibold, design: .rounded))
+                            .font(.system(size: size * scale, weight: .semibold, design: .rounded))
                             .foregroundStyle(color)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }

@@ -37,4 +37,35 @@ final class WorldPacksGameplayTests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
     }
+
+    @MainActor
+    func testFiveByFiveSquareShowsRunningLineTotals() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        let pack = app.buttons["pack-baghdad-squares"]
+        for _ in 0..<8 where !(pack.exists && pack.isHittable) {
+            app.swipeUp()
+        }
+        XCTAssertTrue(pack.waitForExistence(timeout: 10))
+        pack.tap()
+        let play = app.buttons["pack-play-next"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        play.tap()
+
+        let cells = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "number-grid-cell-"))
+        XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertEqual(cells.count, 25, "Baghdad squares are 5×5")
+        XCTAssertTrue(app.buttons["number-pad-25"].exists)
+        for id in ["magic-row-total-0", "magic-row-total-4", "magic-column-total-4",
+                   "magic-diagonal-total-0", "magic-diagonal-total-1"] {
+            XCTAssertTrue(app.descendants(matching: .any)[id].exists, id)
+        }
+
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Baghdad 5×5 with line totals"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
 }

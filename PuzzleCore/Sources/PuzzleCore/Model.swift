@@ -69,7 +69,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
             [
                 "Place each number from 1 to N² exactly once (N is the grid size).",
                 "Every row, every column and both long diagonals add up to the same total.",
-                "That total is shown above the board: 15 for a 3×3 square, 34 for a 4×4.",
+                "That total is shown above the board: 15 for a 3×3 square, 34 for a 4×4 and 65 for a 5×5.",
+                "Running totals beside each row, below each column and in the corner for the diagonals show how far each line has got.",
             ]
         }
     }
