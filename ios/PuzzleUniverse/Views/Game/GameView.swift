@@ -247,6 +247,8 @@ struct GameView: View {
                             showRuleColors: store.settings.highlightConflicts, hintCells: hinted) { model.tap($0) }
         case .takuzu:
             TakuzuBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
+        case .queens:
+            QueensBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
         case .nonogram:
             NonogramBoard(session: session, conflicts: conflicts, selected: model.selected, hintCells: hinted) { cell, isFirst in
                 model.paint(cell, isFirst: isFirst)
@@ -306,6 +308,18 @@ struct GameView: View {
                 .padding(.vertical, 12)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Tap a cell to cycle between sun, moon and empty")
+            case .queens:
+                HStack(spacing: 18) {
+                    Label("Queen", systemImage: "crown.fill").foregroundStyle(QueensBoard.queenColor)
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Label("Cross", systemImage: "xmark").foregroundStyle(.white.opacity(0.6))
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Text("Empty").foregroundStyle(.white.opacity(0.6))
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Tap a square to cycle between queen, cross and empty")
             case .nonogram:
                 Picker("Paint mode", selection: Binding(get: { model.paintMode }, set: { model.setPaintMode($0) })) {
                     Label("Fill", systemImage: "square.fill").tag(PaintMode.fill)

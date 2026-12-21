@@ -53,6 +53,8 @@ public struct Hint: Hashable, Sendable {
         case clearPeg
         /// Sowing: where the next sowing starts.
         case sowing
+        /// Eight queens: a queen here would leave a row or column with nowhere to go.
+        case wouldBlock
     }
 
     public let step: Step
@@ -83,6 +85,7 @@ public enum Hints {
         case .nonogram: return nonogramHint(s)
         case .maze: return mazeHint(s)
         case .shapeFit: return shapeHint(s)
+        case .queens: return queensHint(s)
         case .pegSolitaire, .sowing: return nil
         }
     }
@@ -138,6 +141,7 @@ public enum Hints {
         case .takuzu: thing = "symbol"
         case .maze: thing = "square on your path"
         case .shapeFit: thing = "piece square"
+        case .queens: thing = s.entries[cell] == 1 ? "queen" : "cross"
         default: thing = "square"
         }
         return Hint(
@@ -513,6 +517,38 @@ public enum Hints {
     }
 
     // MARK: Shape fit
+
+    // MARK: Eight queens
+
+    static func queensHint(_ s: GameSession) -> Hint? {
+        let p = s.puzzle, n = p.size
+        let grid = s.entries.map { $0 == 1 ? 1 : 0 }
+        // Mistakes are pointed out first, so every cross left on the board is right.
+        let crossed = Set((0..<p.cellCount).filter { s.entries[$0] == 0 })
+        let lines = Queens.lines(n)
+        func name(_ k: Int) -> String { k < n ? rowName(k) : columnName(k - n) }
+        switch Queens.nextDeduction(n: n, grid: grid, ruledOut: crossed) {
+        case .lastSquare(let k, let square):
+            return Hint(step: .lastCell, area: lines[k], focus: [square],
+                        look: "Look at \(name(k)): it still needs its queen.",
+                        rule: "Queens already on the board attack every other square in \(name(k)), so its queen has one place left.")
+        case .wouldBlock(let square, let k):
+            return Hint(step: .wouldBlock, area: lines[k] + [square], focus: [square],
+                        look: "Look at \(name(k)) and the squares that attack it.",
+                        rule: "A queen on the highlighted square would attack every open square left in \(name(k)), so no queen can stand there.")
+        case nil:
+            // Nothing simple is forced: point at the row or column with the fewest open squares.
+            let open = Queens.openSquares(n: n, grid: grid).subtracting(crossed)
+            let needy = lines.indices.filter { k in !lines[k].contains { grid[$0] == 1 } }
+            guard let k = needy.min(by: { a, b in
+                (lines[a].filter(open.contains).count, a) < (lines[b].filter(open.contains).count, b)
+            }) else { return nil }
+            let room = lines[k].filter(open.contains)
+            return Hint(step: .fewestOptions, area: lines[k], focus: room,
+                        look: "\(capitalized(name(k))) has the fewest places left for its queen.",
+                        rule: "Only \(room.count) squares are open in \(name(k)). Try a queen on each in turn and see which leaves room in every other row and column.")
+        }
+    }
 
     static func shapeHint(_ s: GameSession) -> Hint? {
         let p = s.puzzle, n = p.size

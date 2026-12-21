@@ -97,6 +97,9 @@ struct NewGameSheet: View {
         case (.sowing, .easy): "7 pits · 3 more sowings than the fewest"
         case (.sowing, .medium): "11 pits · 2 more than the fewest"
         case (.sowing, .hard): "11 pits, more seeds · 1 more than the fewest"
+        case (.queens, .easy): "6×6 · 6 queens, pure logic"
+        case (.queens, .medium): "7×7 · 7 queens, pure logic"
+        case (.queens, .hard): "8×8 · Bezzel's eight, fewest queens given"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
         }

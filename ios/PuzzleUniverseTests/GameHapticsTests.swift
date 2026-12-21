@@ -265,6 +265,31 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
+    func testQueensArePlacedCrossedAndCleared() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.queens, .medium), suite: "GameHaptics-queens")
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        let n = puzzle.size
+
+        // A queen on its own square completes its row and column.
+        let right = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.solution[$0] == 1 && puzzle.givens[$0] == nil })
+        model.tap(right)
+        XCTAssertEqual(model.session?.entries[right], 1)
+        XCTAssertEqual(haptics.events.last, .lineComplete, "\(haptics.events)")
+        model.tap(right)
+        XCTAssertEqual(model.session?.entries[right], 0)
+        XCTAssertEqual(haptics.events.last, .mark)
+        model.tap(right)
+        XCTAssertNil(model.session?.entries[right])
+        XCTAssertEqual(haptics.events.last, .clear)
+
+        // A queen beside a given queen is attacked.
+        let given = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == 1 })
+        model.tap(given % n == 0 ? given + 1 : given - 1)
+        XCTAssertEqual(haptics.events.last, .conflict)
+    }
+
+    @MainActor
     func testTurningHapticsOffSilencesEverything() async throws {
         let (model, store, haptics) = try await makeGame(.new(.takuzu, .easy), suite: "GameHaptics-off")
         defer { model.stop() }
