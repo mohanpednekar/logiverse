@@ -14,6 +14,10 @@ final class TinyPuzzleUITests: XCTestCase {
         XCTAssertTrue(cells[0].waitForExistence(timeout: 10))
         assertBoardDominates(cells, in: app)
         capture(app, named: "02-tiny-latin-square")
+        app.buttons["Puzzle rules"].tap()
+        XCTAssertTrue(app.buttons["OK"].waitForExistence(timeout: 5))
+        capture(app, named: "06-latin-rules")
+        app.buttons["OK"].tap()
         guard let editable = cells.first(where: { $0.isEnabled && $0.isHittable && ($0.value as? String) == "Empty" }) else {
             XCTFail("No visible editable cell"); return
         }
@@ -55,11 +59,45 @@ final class TinyPuzzleUITests: XCTestCase {
         let binary = app.buttons["Binary Puzzle"]
         XCTAssertTrue(binary.waitForExistence(timeout: 10))
         binary.tap()
-        if startNew.waitForExistence(timeout: 2) { startNew.tap() }
+        XCTAssertTrue(startNew.waitForExistence(timeout: 5))
+        capture(app, named: "07-replace-puzzle")
+        startNew.tap()
         let binaryCells = (0..<16).map { app.buttons["tiny-cell-\($0)"] }
         XCTAssertTrue(binaryCells[15].waitForExistence(timeout: 10))
         assertBoardDominates(binaryCells, in: app)
         capture(app, named: "03-tiny-binary-puzzle")
+        app.buttons["Puzzle rules"].tap()
+        XCTAssertTrue(app.buttons["OK"].waitForExistence(timeout: 5))
+        capture(app, named: "08-binary-rules")
+        app.buttons["OK"].tap()
+
+        app.buttons["Puzzle menu"].tap()
+        app.buttons["Latin Square"].tap()
+        XCTAssertTrue(startNew.waitForExistence(timeout: 5))
+        startNew.tap()
+        let board = (0..<9).map { app.buttons["tiny-cell-\($0)"] }
+        XCTAssertTrue(board[8].waitForExistence(timeout: 5))
+        // Solve only from the visible given values, exactly as a player could.
+        var grid = board.map { cell in
+            Int((cell.value as? String)?.components(separatedBy: ",").first ?? "") ?? 0
+        }
+        XCTAssertTrue(solveLatin(&grid))
+        for (index,cell) in board.enumerated() where cell.isEnabled {
+            for _ in 0..<grid[index] { cell.tap() }
+        }
+        XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 8))
+        capture(app, named: "09-solved")
+    }
+
+    private func solveLatin(_ grid: inout [Int]) -> Bool {
+        guard let index = grid.firstIndex(of: 0) else { return true }
+        let row = index / 3, column = index % 3
+        for value in 1...3 where !(0..<3).contains(where: { grid[row * 3 + $0] == value || grid[$0 * 3 + column] == value }) {
+            grid[index] = value
+            if solveLatin(&grid) { return true }
+            grid[index] = 0
+        }
+        return false
     }
 
     private func assertBoardDominates(_ cells: [XCUIElement], in app: XCUIApplication) {
