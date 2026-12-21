@@ -1,6 +1,6 @@
-# Puzzle Universe
+# Logicosm
 
-A collection of procedurally generated logic and number puzzles, with a variety of puzzle types, difficulty levels and daily challenges. Every puzzle should be automatically validated for solvability.
+Logicosm, formerly Puzzle Universe, is a collection of procedurally generated logic and number puzzles, with a variety of puzzle types, difficulty levels and daily challenges. Every puzzle should be automatically validated for solvability.
 
 ## What's in the first draft
 
@@ -68,14 +68,14 @@ The `TestFlight` workflow archives the app, signs it with Xcode's automatic (clo
 
 One-time setup:
 
-1. **Create the app record.** In [App Store Connect](https://appstoreconnect.apple.com) → *Apps* → *+ New App*: platform iOS, name *Puzzle Universe*, bundle ID `com.mohanpednekar.puzzleuniverse` (register it under *Certificates, IDs & Profiles → Identifiers* if it isn't listed), and any SKU. To use a different bundle ID, set a repository **variable** `BUNDLE_ID`.
+1. **Create the app record.** In [App Store Connect](https://appstoreconnect.apple.com) → *Apps* → *+ New App*: platform iOS, name *Logicosm*, bundle ID `com.mohanpednekar.puzzleuniverse` (register it under *Certificates, IDs & Profiles → Identifiers* if it isn't listed), and any SKU. To use a different bundle ID, set a repository **variable** `BUNDLE_ID`.
 2. **Create an API key.** Go to *Users and Access* → *Integrations* → *App Store Connect API* → *Team Keys*, and generate a key with the **Admin** role. Cloud-managed signing needs it. Download the `.p8` file.
 3. **Add repository secrets** (*Settings → Secrets and variables → Actions*):
    - `ASC_KEY_ID`: the key ID
    - `ASC_ISSUER_ID`: the issuer ID shown above the keys table
    - `ASC_KEY_P8`: the full contents of the `.p8` file, including the `BEGIN`/`END` lines
    - `APPLE_TEAM_ID`: your 10-character team ID (*Membership details* on developer.apple.com)
-4. **Create two internal testing groups** under *TestFlight* in the app: `Puzzle Universe Dev` and `Puzzle Universe Nightly`. Add yourself as a tester to both, and turn **off** automatic distribution for the nightly group. To use other names, set the repository variables `TESTFLIGHT_DEV_GROUP` and `TESTFLIGHT_NIGHTLY_GROUP`.
+4. **Create two internal testing groups** under *TestFlight* in the app: `Puzzle Universe Dev` and `Puzzle Universe Nightly`. These keep the app's former name so existing groups keep working. Add yourself as a tester to both, and turn **off** automatic distribution for the nightly group. To use other names, set the repository variables `TESTFLIGHT_DEV_GROUP` and `TESTFLIGHT_NIGHTLY_GROUP`.
 
 How builds ship (the same flow as Tens, TestFlight only, never the App Store):
 

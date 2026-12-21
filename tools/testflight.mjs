@@ -1,6 +1,6 @@
 // TestFlight group assignment for the TestFlight workflow (.github/workflows/testflight.yml).
 // Never uploads, submits for review or touches an external group: it only places an
-// already-uploaded build into Puzzle Universe's internal tester groups.
+// already-uploaded build into the app's internal tester groups.
 //
 //   node tools/testflight.mjs distribute <version> <build>   # after an upload: wait, then add to the dev group
 //   node tools/testflight.mjs promote-nightly                 # newest dev-group build into the nightly group

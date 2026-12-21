@@ -1,6 +1,6 @@
 # Haptics
 
-Every vibration in Puzzle Universe comes from one small vocabulary of **semantic events**. Code says what happened (`.place`, `.lineComplete`, `.solved`), never how to vibrate. The design lives in one place, so the game feels consistent, and new features pick from it rather than inventing their own buzz.
+Every vibration in Logicosm comes from one small vocabulary of **semantic events**. Code says what happened (`.place`, `.lineComplete`, `.solved`), never how to vibrate. The design lives in one place, so the game feels consistent, and new features pick from it rather than inventing their own buzz.
 
 - **Vocabulary and design:** `PuzzleCore/Sources/PuzzleCore/Haptics.swift` (`HapticEvent`, `HapticSpec`, `HapticGate`). It is platform-neutral, so the Android port maps the same events.
 - **iOS service:** `ios/PuzzleUniverse/Haptics/`. `Haptics.shared.play(.event)` is the only way app code asks for a vibration. `SystemHapticPlayer` is the only file that touches UIKit feedback generators or Core Haptics.
