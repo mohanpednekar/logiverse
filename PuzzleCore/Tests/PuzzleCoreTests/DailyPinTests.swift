@@ -45,6 +45,9 @@ final class DailyPinTests: XCTestCase {
         "pack court-solitaire 1": 7962454775778004045,
         "pack binary-lowlands 1": 1327366062671673955,
         "pack indiana-to-tokyo 1": 16767313873169249000,
+        "daily 2026-12-21 queens": 1915664348061933741,
+        "daily 2026-12-26 queens": 9151792989909499721,
+        "pack eight-queens 1": 5490213586154112861,
     ]
 
     static func cases() -> [(String, Puzzle)] {
