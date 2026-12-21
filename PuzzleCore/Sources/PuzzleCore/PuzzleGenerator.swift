@@ -121,4 +121,41 @@ public enum Rules {
         case .nonogram: Nonogram.conflicts(n: p.size, entries, rows: p.rowClues, cols: p.columnClues)
         }
     }
+
+    /// The rule groups of a puzzle, as cell lists: rows, then columns, then (Sudoku only) boxes.
+    public static func groups(of p: Puzzle) -> [[Int]] {
+        let n = p.size
+        var groups = (0..<n).map { r in (0..<n).map { r * n + $0 } }
+        groups += (0..<n).map { c in (0..<n).map { $0 * n + c } }
+        if p.kind == .sudoku {
+            for b in 0..<9 {
+                let r0 = (b / 3) * 3, c0 = (b % 3) * 3
+                groups.append((0..<9).map { (r0 + $0 / 3) * n + c0 + $0 % 3 })
+            }
+        }
+        return groups
+    }
+
+    /// Indices into `groups(of:)` of the groups that are finished as far as the rules can
+    /// tell: full and conflict-free, or for nonograms, a line whose filled runs match its clue.
+    /// This never compares against the solution, so it reveals nothing that conflict
+    /// highlighting doesn't already show.
+    public static func completedGroups(in p: Puzzle, entries: [Int?]) -> Set<Int> {
+        let all = groups(of: p)
+        var done = Set<Int>()
+        if p.kind == .nonogram {
+            let clues = p.rowClues + p.columnClues
+            for (i, cells) in all.enumerated() where i < clues.count {
+                let line = cells.map { entries[$0] }
+                if runs(line) == clues[i] { done.insert(i) }
+            }
+            return done
+        }
+        let bad = conflicts(in: p, entries: entries)
+        for (i, cells) in all.enumerated()
+        where cells.allSatisfy({ entries[$0] != nil }) && cells.allSatisfy({ !bad.contains($0) }) {
+            done.insert(i)
+        }
+        return done
+    }
 }

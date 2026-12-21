@@ -17,9 +17,9 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     header
                     if let last = store.lastSession {
-                        ContinueCard(session: last) { path.append(.resume(last.puzzle.id)) }
+                        ContinueCard(session: last) { open(.resume(last.puzzle.id)) }
                     }
-                    DailySection(today: today) { kind in path.append(.daily(kind, today)) }
+                    DailySection(today: today) { kind in open(.daily(kind, today)) }
                     exploreSection
                 }
                 .padding(.horizontal, 20)
@@ -49,7 +49,7 @@ struct HomeView: View {
             .sheet(item: $choosingKind) { kind in
                 NewGameSheet(kind: kind) { difficulty in
                     choosingKind = nil
-                    path.append(.new(kind, difficulty))
+                    open(.new(kind, difficulty))
                 }
                 .presentationDetents([.medium, .large])
                 .presentationBackground(.ultraThinMaterial)
@@ -60,6 +60,13 @@ struct HomeView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { today = DayKey(date: .now) }
         }
+    }
+
+
+    /// Starts a game. Every way into a puzzle feels the same.
+    private func open(_ route: GameRoute) {
+        Haptics.shared.play(.confirm)
+        path.append(route)
     }
 
     private var header: some View {

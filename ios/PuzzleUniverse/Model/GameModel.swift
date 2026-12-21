@@ -36,17 +36,14 @@ final class GameModel {
     private(set) var isNewBest = false
     private(set) var showCompletion = false
 
-    // Haptic triggers (the view maps these to sensory feedback).
-    private(set) var tapTick = 0
-    private(set) var errorTick = 0
-    private(set) var successTick = 0
-
+    @ObservationIgnored private let haptics: Haptics
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     @ObservationIgnored private var paintValue: Int??
 
-    init(route: GameRoute, store: ProgressStore) {
+    init(route: GameRoute, store: ProgressStore, haptics: Haptics? = nil) {
         self.route = route
         self.store = store
+        self.haptics = haptics ?? .shared
     }
 
     var daily: DayKey? {
@@ -83,6 +80,7 @@ final class GameModel {
     }
 
     private func begin(_ s: GameSession, isNew: Bool) {
+        haptics.prepare()
         session = s
         conflicts = s.conflicts
         if isNew, s.dailyDay.map({ !store.dailyCompleted($0).contains(s.puzzle.kind) }) ?? true {
@@ -125,7 +123,7 @@ final class GameModel {
         switch s.puzzle.kind {
         case .sudoku, .futoshiki:
             selected = cell
-            tapTick += 1
+            haptics.play(.select)
         case .takuzu:
             selected = cell
             // Empty → sun → moon → empty.
@@ -149,7 +147,7 @@ final class GameModel {
         guard let value = paintValue else { return }
         selected = cell
         if s.entries[cell] != value {
-            apply(&s, cell: cell) { $0.set(cell, to: value) }
+            apply(&s, cell: cell, as: .paint) { $0.set(cell, to: value) }
         } else {
             session = s
         }
@@ -165,7 +163,7 @@ final class GameModel {
     func enter(_ value: Int) {
         guard var s = session, let cell = selected, !s.completed, !isPaused, !s.isGiven(cell) else { return }
         if noteMode {
-            if s.toggleNote(value, at: cell) { session = s; tapTick += 1 }
+            if s.toggleNote(value, at: cell) { session = s; haptics.play(.mark) }
             return
         }
         let newValue: Int? = s.entries[cell] == value ? nil : value
@@ -182,7 +180,7 @@ final class GameModel {
         if let cell = s.undo() {
             selected = cell
             commit(s)
-            tapTick += 1
+            haptics.play(.undo)
         }
     }
 
@@ -191,7 +189,7 @@ final class GameModel {
         if let cell = s.hint(preferring: selected) {
             selected = cell
             commit(s)
-            tapTick += 1
+            if !s.completed { haptics.play(.hint) }
         }
     }
 
@@ -200,22 +198,67 @@ final class GameModel {
         guard var s = session else { return 0 }
         let removed = s.clearMistakes()
         commit(s)
-        if removed > 0 { errorTick += 1 }
+        haptics.play(removed > 0 ? .mistakesRemoved : .checkClean)
         return removed
+    }
+
+    func togglePause() {
+        isPaused.toggle()
+        haptics.play(.toggle)
+    }
+
+    func toggleNoteMode() {
+        noteMode.toggle()
+        haptics.play(.toggle)
+    }
+
+    func setPaintMode(_ mode: PaintMode) {
+        guard mode != paintMode else { return }
+        paintMode = mode
+        haptics.play(.toggle)
     }
 
     func restart() {
         guard let p = session?.puzzle else { return }
+        haptics.play(.destructive)
         store.clearSession(id: p.id)
         selected = nil
         begin(GameSession(puzzle: p, dailyDay: daily), isNew: false)
     }
 
-    private func apply(_ s: inout GameSession, cell: Int, _ change: (inout GameSession) -> Bool) {
+    /// Applies a change to one cell, then plays the single haptic that best describes it.
+    /// `touch` overrides the plain input event (a drag stroke paints rather than places).
+    private func apply(_ s: inout GameSession, cell: Int, as touch: HapticEvent? = nil,
+                       _ change: (inout GameSession) -> Bool) {
+        let before = s
         guard change(&s) else { return }
         commit(s)
-        if s.completed { return }
-        if store.settings.highlightConflicts, conflicts.contains(cell) { errorTick += 1 } else { tapTick += 1 }
+        if s.completed { return } // The celebration already played.
+        haptics.play(strongestOf: moveHaptics(from: before, to: s, cell: cell, touch: touch))
+    }
+
+    /// The haptic candidates for one move: what the finger did, plus what it meant for the rules.
+    private func moveHaptics(from before: GameSession, to after: GameSession, cell: Int,
+                             touch: HapticEvent?) -> [HapticEvent] {
+        let value = after.entries[cell]
+        var events: [HapticEvent]
+        if let touch {
+            events = [touch]
+        } else if value == nil {
+            events = [.clear]
+        } else if after.puzzle.kind == .nonogram && value == 0 {
+            events = [.mark] // A cross is an annotation, not a fill.
+        } else {
+            events = [.place]
+        }
+        // Rule feedback follows the player's choice to see conflicts at all.
+        guard store.settings.highlightConflicts else { return events }
+        if value != nil, conflicts.contains(cell) {
+            events.append(.conflict)
+        } else if !after.completedGroups.subtracting(before.completedGroups).isEmpty {
+            events.append(.lineComplete)
+        }
+        return events
     }
 
     private func commit(_ s: GameSession) {
@@ -223,9 +266,16 @@ final class GameModel {
         conflicts = s.conflicts
         if s.completed && !showCompletion {
             timerTask?.cancel()
+            let streakBefore = s.dailyDay.map { store.dailyStreak(today: $0) } ?? 0
             isNewBest = store.recordSolve(s)
+            let streakAfter = s.dailyDay.map { store.dailyStreak(today: $0) } ?? 0
             store.flush()
-            successTick += 1
+            let celebrations: [HapticEvent?] = [
+                isNewBest ? .personalBest : nil,
+                streakAfter > streakBefore && streakAfter >= 2 ? .streakExtended : nil,
+                .solved,
+            ]
+            haptics.play(strongestOf: celebrations.compactMap { $0 })
             showCompletion = true
         }
     }
