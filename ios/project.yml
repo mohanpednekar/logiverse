@@ -54,3 +54,26 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: YES
         SUPPORTS_MACCATALYST: NO
+  PuzzleUniverseTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: PuzzleUniverseTests
+    dependencies:
+      - target: PuzzleUniverse
+      - package: PuzzleCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mohanpednekar.puzzleuniverse.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/PuzzleUniverse.app/PuzzleUniverse
+        BUNDLE_LOADER: $(TEST_HOST)
+
+schemes:
+  PuzzleUniverse:
+    build:
+      targets:
+        PuzzleUniverse: all
+    test:
+      targets:
+        - PuzzleUniverseTests

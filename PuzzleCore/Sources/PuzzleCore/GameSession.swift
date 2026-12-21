@@ -12,6 +12,9 @@ public struct GameSession: Codable, Hashable, Sendable {
     }
 
     public let puzzle: Puzzle
+    /// Stored with the session so Continue retains the original daily identity.
+    /// Optional for compatibility with saves from the first app version.
+    public private(set) var dailyDay: DayKey?
     public private(set) var entries: [Int?]
     public private(set) var notes: [Set<Int>]
     public private(set) var history: [Move] = []
@@ -21,10 +24,16 @@ public struct GameSession: Codable, Hashable, Sendable {
     private var nextGroup = 0
     private var batching = false
 
-    public init(puzzle: Puzzle) {
+    public init(puzzle: Puzzle, dailyDay: DayKey? = nil) {
         self.puzzle = puzzle
+        self.dailyDay = dailyDay
         entries = puzzle.givens
         notes = Array(repeating: [], count: puzzle.cellCount)
+    }
+
+    /// Reassociate an old saved daily puzzle when opened through its dated daily card.
+    public mutating func identifyDaily(_ day: DayKey) {
+        dailyDay = dailyDay ?? day
     }
 
     public func isGiven(_ cell: Int) -> Bool { puzzle.givens[cell] != nil }
@@ -61,8 +70,8 @@ public struct GameSession: Codable, Hashable, Sendable {
         batching = false
     }
 
-    private mutating func record(_ cell: Int) {
-        if !batching { nextGroup += 1 }
+    private mutating func record(_ cell: Int, sameGroup: Bool = false) {
+        if !batching && !sameGroup { nextGroup += 1 }
         history.append(Move(cell: cell, oldValue: entries[cell], oldNotes: notes[cell], group: nextGroup))
     }
 
@@ -139,13 +148,20 @@ public struct GameSession: Codable, Hashable, Sendable {
         let n = puzzle.size
         let r = cell / n, c = cell % n
         for k in 0..<n {
-            notes[r * n + k].remove(value)
-            notes[k * n + c].remove(value)
+            clearPeerNote(value, at: r * n + k)
+            clearPeerNote(value, at: k * n + c)
         }
         if puzzle.kind == .sudoku {
             let r0 = (r / 3) * 3, c0 = (c / 3) * 3
-            for dr in 0..<3 { for dc in 0..<3 { notes[(r0 + dr) * n + c0 + dc].remove(value) } }
+            for dr in 0..<3 { for dc in 0..<3 { clearPeerNote(value, at: (r0 + dr) * n + c0 + dc) } }
         }
+    }
+
+    private mutating func clearPeerNote(_ value: Int, at cell: Int) {
+        guard notes[cell].contains(value) else { return }
+        // The automatic note cleanup belongs to the same move as the entry.
+        record(cell, sameGroup: true)
+        notes[cell].remove(value)
     }
 
     private mutating func checkCompletion() {

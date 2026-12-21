@@ -62,6 +62,6 @@ One-time setup:
    - `ASC_ISSUER_ID`: the issuer ID shown above the keys table
    - `ASC_KEY_P8`: the full contents of the `.p8` file, including the `BEGIN`/`END` lines
    - `APPLE_TEAM_ID`: your 10-character team ID (*Membership details* on developer.apple.com)
-4. **Run the workflow.** Go to *Actions* → *TestFlight* → *Run workflow*, or push a tag like `v0.1.0`. The build number is the workflow run number. After Apple finishes processing, the build appears under *TestFlight*. Add yourself to an internal testing group to install it.
+4. **Run the workflow.** Go to *Actions* → *TestFlight* → *Run workflow* on the reviewed `main` branch. Uploads from other refs are disabled. The build number is the workflow run number. After Apple finishes processing, the build appears under *TestFlight*. Add yourself to an internal testing group to install it.
 
 The app declares `ITSAppUsesNonExemptEncryption = NO`, so builds don't wait for an export-compliance answer.

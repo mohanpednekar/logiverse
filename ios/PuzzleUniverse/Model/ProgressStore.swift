@@ -64,8 +64,16 @@ final class ProgressStore {
 
     /// Records a win. Returns true if it set a new best time.
     @discardableResult
-    func recordSolve(_ session: GameSession, daily: DayKey?) -> Bool {
+    func recordSolve(_ session: GameSession) -> Bool {
         let kind = session.puzzle.kind
+        guard session.completed else { return false }
+        let daily = session.dailyDay
+        // A daily replay is allowed for practice, but it cannot inflate the stats or
+        // best time, even if the app was relaunched or the date has rolled over.
+        if let daily, dailyCompleted(daily).contains(kind) {
+            clearSession(id: session.puzzle.id)
+            return false
+        }
         var s = data.stats[kind] ?? KindStats()
         s.solved += 1
         s.totalTime += session.elapsed
