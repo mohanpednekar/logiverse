@@ -70,6 +70,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(LOGIVERSE_BUNDLE_ID).watchkitapp
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Logiverse
+        INFOPLIST_KEY_WKApplication: YES
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: $(LOGIVERSE_BUNDLE_ID)
         INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: YES
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
