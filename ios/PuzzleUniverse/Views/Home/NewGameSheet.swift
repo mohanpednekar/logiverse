@@ -67,6 +67,9 @@ struct NewGameSheet: View {
         case (.magicSquare, .easy): "3×3 · the ancient Lo Shu size, pure logic"
         case (.magicSquare, .medium): "4×4 · solvable by line totals alone"
         case (.magicSquare, .hard): "4×4 · fewest clues, deep deductions"
+        case (.maze, .easy): "7×7 · long winding corridors"
+        case (.maze, .medium): "10×10 · more forks"
+        case (.maze, .hard): "13×13 · dead ends everywhere"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
         }

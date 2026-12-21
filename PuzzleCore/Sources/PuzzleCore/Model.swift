@@ -9,6 +9,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case nonogram
     case latinSquare
     case magicSquare
+    case maze
 
     public var id: String { rawValue }
 
@@ -26,6 +27,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .nonogram: "Nonogram"
         case .latinSquare: "Latin Square"
         case .magicSquare: "Magic Square"
+        case .maze: "Maze"
         }
     }
 
@@ -48,6 +50,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .nonogram: "Paint the hidden picture from the number clues."
         case .latinSquare: "Every number once in each row and column."
         case .magicSquare: "Every row, column and diagonal adds up the same."
+        case .maze: "Find the one path from the entrance to the exit."
         }
     }
 
@@ -89,6 +92,12 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
                 "That total is shown above the board: 15 for a 3×3 square, 34 for a 4×4 and 65 for a 5×5.",
                 "Running totals beside each row, below each column and in the corner for the diagonals show how far each line has got.",
             ]
+        case .maze:
+            [
+                "Draw the path from the entrance on the left edge to the exit on the right.",
+                "Tap a cell to add it to your path or take it off, or drag to draw through several.",
+                "The path can't pass through walls, and there is exactly one way through.",
+            ]
         }
     }
 
@@ -96,7 +105,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     public var usesNumberPad: Bool {
         switch self {
         case .sudoku, .futoshiki, .latinSquare, .magicSquare: true
-        case .takuzu, .nonogram: false
+        case .takuzu, .nonogram, .maze: false
         }
     }
 }
@@ -138,6 +147,7 @@ public struct Inequality: Codable, Hashable, Sendable {
 /// - magicSquare: 1...size²
 /// - takuzu: 0 (moon) or 1 (sun)
 /// - nonogram: 0 (empty) or 1 (filled)
+/// - maze: 1 (on the path) or 0; entries use nil for "not on the path"
 public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     public let kind: PuzzleKind
     public let difficulty: Difficulty
@@ -152,6 +162,9 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     /// Nonogram only.
     public let rowClues: [[Int]]
     public let columnClues: [[Int]]
+    /// Per-cell board data for kinds that need more than clues. Maze: each cell's open sides
+    /// (see `Maze`). Optional so saves from before it existed still load.
+    public let layout: [Int]?
 
     public var id: String { "\(kind.rawValue)-\(difficulty.rawValue)-\(seed)" }
     public var cellCount: Int { size * size }
@@ -165,7 +178,8 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         solution: [Int],
         inequalities: [Inequality] = [],
         rowClues: [[Int]] = [],
-        columnClues: [[Int]] = []
+        columnClues: [[Int]] = [],
+        layout: [Int]? = nil
     ) {
         self.kind = kind
         self.difficulty = difficulty
@@ -176,6 +190,7 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         self.inequalities = inequalities
         self.rowClues = rowClues
         self.columnClues = columnClues
+        self.layout = layout
     }
 
     /// The values a player can enter into a cell.
@@ -184,6 +199,7 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         case .sudoku, .futoshiki, .latinSquare: Array(1...size)
         case .magicSquare: Array(1...(size * size))
         case .takuzu, .nonogram: [0, 1]
+        case .maze: [1]
         }
     }
 

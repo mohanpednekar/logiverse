@@ -235,6 +235,28 @@
       "blurb": "In 1514 the artist Albrecht Dürer hid a 4×4 magic square in the background of his engraving Melencolia I. The two middle cells of its bottom row read 15 and 14: the year he made it."
     },
     {
+      "id": "cretan-labyrinth",
+      "name": "The Labyrinth of Crete",
+      "region": "europe",
+      "origin": "Greece",
+      "kind": "maze",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 4
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 3
+        }
+      ],
+      "blurb": "Greek myth tells of the Labyrinth that Daedalus built at Knossos on Crete to hold the Minotaur, and coins from Knossos carry its winding pattern. Those ancient labyrinths had a single path that never split. The puzzle maze, full of forks and dead ends, came much later, in the hedge gardens of Renaissance Europe. Each maze here has exactly one way through."
+    },
+    {
       "id": "binary-lowlands",
       "name": "Binary Lowlands",
       "region": "europe",

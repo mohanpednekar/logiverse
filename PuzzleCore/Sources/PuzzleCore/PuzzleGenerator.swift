@@ -45,6 +45,7 @@ public enum PuzzleGenerator {
         case .nonogram: return Nonogram.generate(difficulty: difficulty, seed: seed)
         case .latinSquare: return LatinSquare.generate(difficulty: difficulty, seed: seed)
         case .magicSquare: return MagicSquare.generate(difficulty: difficulty, seed: seed)
+        case .maze: return Maze.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
@@ -83,6 +84,7 @@ public enum PuzzleValidator {
                 && Nonogram.isValidSolution(n: n, p.solution, rows: p.rowClues, cols: p.columnClues)
         case .latinSquare: rulesOK = Futoshiki.isValidSolution(n: n, p.solution, inequalities: [])
         case .magicSquare: rulesOK = MagicSquare.isValidSolution(n: n, p.solution)
+        case .maze: rulesOK = Maze.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
         }
         if !rulesOK { issues.append(.solutionBreaksRules) }
 
@@ -111,6 +113,7 @@ public enum PuzzleValidator {
         case .nonogram: count = Nonogram.countSolutions(n: n, rows: p.rowClues, cols: p.columnClues)
         case .latinSquare: count = Futoshiki.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, inequalities: [])
         case .magicSquare: count = MagicSquare.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 })
+        case .maze: count = Maze.countRoutes(n: n, layout: p.layout ?? [])
         }
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
@@ -131,6 +134,9 @@ public enum PuzzleValidator {
                 logicOK = Futoshiki.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, inequalities: [])
             case .magicSquare:
                 logicOK = MagicSquare.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
+            case .maze:
+                // Filling in dead ends always solves a perfect maze; no guessing is needed.
+                logicOK = true
             }
             if !logicOK { issues.append(.requiresGuessing) }
         }
@@ -158,6 +164,7 @@ public enum Rules {
         case .nonogram: Nonogram.conflicts(n: p.size, entries, rows: p.rowClues, cols: p.columnClues)
         case .latinSquare: Futoshiki.conflicts(n: p.size, entries, inequalities: [])
         case .magicSquare: MagicSquare.conflicts(n: p.size, entries)
+        case .maze: Maze.conflicts(n: p.size, entries, layout: p.layout ?? [])
         }
     }
 
@@ -165,6 +172,8 @@ public enum Rules {
     /// or (magic squares only) the two long diagonals.
     public static func groups(of p: Puzzle) -> [[Int]] {
         let n = p.size
+        // A maze has no lines to complete: only the whole path counts.
+        if p.kind == .maze { return [] }
         var groups = (0..<n).map { r in (0..<n).map { r * n + $0 } }
         groups += (0..<n).map { c in (0..<n).map { $0 * n + c } }
         if p.kind == .sudoku {

@@ -164,13 +164,23 @@ final class GameModel {
             let target = paintMode == .fill ? 1 : 0
             let value: Int? = s.entries[cell] == target ? nil : target
             apply(&s, cell: cell) { $0.set(cell, to: value) }
+        case .maze:
+            selected = cell
+            let value: Int? = s.entries[cell] == 1 ? nil : 1
+            apply(&s, cell: cell) { $0.set(cell, to: value) }
         }
     }
 
-    /// Nonogram drag-painting: the first cell decides whether the stroke paints or erases.
+    /// The value a drag stroke paints: nonograms follow the paint mode, mazes mark the path.
+    private var strokeTarget: Int {
+        guard session?.puzzle.kind != .maze else { return 1 }
+        return paintMode == .fill ? 1 : 0
+    }
+
+    /// Nonogram and maze drag-painting: the first cell decides whether the stroke paints or erases.
     func paint(_ cell: Int, isFirst: Bool) {
-        guard var s = session, !s.completed, !isPaused, s.puzzle.kind == .nonogram else { return }
-        let target = paintMode == .fill ? 1 : 0
+        guard var s = session, !s.completed, !isPaused, s.puzzle.kind == .nonogram || s.puzzle.kind == .maze else { return }
+        let target = strokeTarget
         if isFirst {
             s.beginBatch()
             paintValue = s.entries[cell] == target ? .some(nil) : .some(target)
