@@ -16,7 +16,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         switch self {
         case .sudoku: "Sudoku"
         case .futoshiki: "Futoshiki"
-        case .takuzu: "Takuzu"
+        case .takuzu: "Binary Puzzle"
         case .nonogram: "Nonogram"
         case .latinSquare: "Latin Square"
         case .magicSquare: "Magic Square"
