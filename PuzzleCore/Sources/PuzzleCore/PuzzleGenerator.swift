@@ -192,8 +192,8 @@ public enum PuzzleValidator {
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
 
-        // A unique answer is necessary, but isn't enough for easy/medium.
-        if issues.isEmpty && p.difficulty != .hard {
+        // A unique answer is necessary, but isn't enough for easy/medium; hard and expert may need deep deduction.
+        if issues.isEmpty && p.difficulty < .hard {
             let logicOK: Bool
             switch p.kind {
             case .sudoku:

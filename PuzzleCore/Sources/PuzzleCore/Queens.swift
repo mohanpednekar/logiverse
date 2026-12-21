@@ -12,6 +12,7 @@ enum Queens {
         case .easy: 6
         case .medium: 7
         case .hard: 8
+        case .expert: 10
         }
     }
 
@@ -154,13 +155,13 @@ enum Queens {
         for r in 0..<n { solution[r * n + cols[r]] = 1 }
 
         // Take queens away while the rest still decide the board: by logic alone for easy and
-        // medium, by a unique answer for hard. Easy keeps one more queen than it needs.
+        // medium, by a unique answer for hard and expert. Easy keeps one more queen than it needs.
         var grid = solution
         let queens = rng.shuffled((0..<(n * n)).filter { solution[$0] == 1 })
         var removed: [Int] = []
         for square in queens {
             grid[square] = 0
-            let ok = difficulty == .hard ? countSolutions(n: n, grid: grid) == 1 : solvableByLogic(n: n, grid: grid)
+            let ok = difficulty >= .hard ? countSolutions(n: n, grid: grid) == 1 : solvableByLogic(n: n, grid: grid)
             if ok { removed.append(square) } else { grid[square] = 1 }
         }
         if difficulty == .easy, let back = removed.last { grid[back] = 1 }

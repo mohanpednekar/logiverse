@@ -16,6 +16,8 @@ enum KnightsTour {
 
     /// Hard boards stop taking numbers away at this many, so proving them unique stays quick.
     static let fewestGivens = 8
+    /// Expert boards go further.
+    static let fewestExpertGivens = 6
 
     // MARK: Board
 
@@ -208,10 +210,10 @@ enum KnightsTour {
         var grid = solution
         var givens = n * n
         for square in rng.shuffled(Array(0..<(n * n))) {
-            if difficulty == .hard && givens <= fewestGivens { break }
+            if difficulty >= .hard && givens <= (difficulty == .expert ? fewestExpertGivens : fewestGivens) { break }
             let saved = grid[square]
             grid[square] = 0
-            let ok = difficulty == .hard ? countSolutions(n: n, grid: grid) == 1 : solvableByLogic(n: n, grid: grid)
+            let ok = difficulty >= .hard ? countSolutions(n: n, grid: grid) == 1 : solvableByLogic(n: n, grid: grid)
             if ok { givens -= 1 } else { grid[square] = saved }
         }
         return Puzzle(

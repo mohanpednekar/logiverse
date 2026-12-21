@@ -28,6 +28,16 @@ final class GenerationTests: XCTestCase {
             PuzzleGenerator.generate(kind: k, difficulty: d, seed: 7).givens.compactMap { $0 }.count
         }
         XCTAssertGreaterThan(givens(.sudoku, .easy), givens(.sudoku, .hard))
+        // Expert is a step beyond Hard: bigger boards, or the fewest clues with no easy start.
+        XCTAssertLessThanOrEqual(givens(.sudoku, .expert), givens(.sudoku, .hard))
+        for kind in [PuzzleKind.futoshiki, .takuzu, .nonogram, .latinSquare, .magicSquare, .maze, .queens] {
+            XCTAssertGreaterThan(PuzzleGenerator.generate(kind: kind, difficulty: .expert, seed: 7).size,
+                                 PuzzleGenerator.generate(kind: kind, difficulty: .hard, seed: 7).size, "\(kind)")
+        }
+        for seed in UInt64(0)...5 {
+            let expert = PuzzleGenerator.generate(kind: .sudoku, difficulty: .expert, seed: seed)
+            XCTAssertFalse(Sudoku.solvableWithSingles(expert.givens.map { $0 ?? 0 }), "\(seed)")
+        }
         XCTAssertLessThan(PuzzleGenerator.generate(kind: .takuzu, difficulty: .easy, seed: 7).size,
                           PuzzleGenerator.generate(kind: .takuzu, difficulty: .hard, seed: 7).size)
     }

@@ -51,6 +51,10 @@ final class KnightsTourTests: XCTestCase {
                 XCTAssertTrue(PuzzleValidator.validate(p).isValid, "\(difficulty) \(seed)")
                 if difficulty == .hard {
                     XCTAssertEqual(p.givens.compactMap { $0 }.count, KnightsTour.fewestGivens, "\(seed)")
+                } else if difficulty == .expert {
+                    let count = p.givens.compactMap { $0 }.count
+                    XCTAssertGreaterThanOrEqual(count, KnightsTour.fewestExpertGivens, "\(seed)")
+                    XCTAssertLessThanOrEqual(count, KnightsTour.fewestGivens, "\(seed)")
                 } else {
                     XCTAssertTrue(KnightsTour.solvableByLogic(n: p.size, grid: p.givens.map { $0 ?? 0 }))
                 }

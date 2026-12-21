@@ -15,6 +15,7 @@ enum MapColouring {
         case .easy: (6, 10)
         case .medium: (7, 14)
         case .hard: (9, 22)
+        case .expert: (10, 26)
         }
     }
 
@@ -170,7 +171,7 @@ enum MapColouring {
             for k in rng.shuffled(Array(0..<count)) {
                 let saved = given[k]
                 given[k] = 0
-                let ok = difficulty == .hard
+                let ok = difficulty >= .hard
                     ? countSolutions(borders: edges, colour: given) == 1
                     : solvableByLogic(borders: edges, colour: given)
                 if !ok { given[k] = saved }

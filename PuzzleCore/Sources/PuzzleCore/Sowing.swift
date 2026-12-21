@@ -21,6 +21,7 @@ enum Sowing {
         case .easy: (3, 5, 3)
         case .medium: (4, 7, 2)
         case .hard: (4, 9, 1)
+        case .expert: (5, 11, 1)
         }
     }
 

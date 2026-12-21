@@ -78,7 +78,9 @@ final class MonetisationTests: XCTestCase {
 
     func testHardStaysFreeAndPlusSkipsHintAds() {
         let free = AccessPolicy(rules: rules, entitlements: .none)
-        for difficulty in Difficulty.allCases { XCTAssertEqual(free.access(to: difficulty), .free) }
+        for difficulty in Difficulty.allCases where difficulty <= .hard { XCTAssertEqual(free.access(to: difficulty), .free) }
+        XCTAssertEqual(free.access(to: .expert), .locked(.difficulty))
+        XCTAssertEqual(AccessPolicy(rules: rules, entitlements: .init(hasPlus: true)).access(to: .expert), .unlocked)
         XCTAssertTrue(free.hintNeedsAd)
         XCTAssertFalse(AccessPolicy(rules: rules, entitlements: .init(hasPlus: true)).hintNeedsAd)
     }
