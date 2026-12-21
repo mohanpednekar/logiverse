@@ -57,6 +57,8 @@ public enum PuzzleGenerator {
         case .waterJugs: return WaterJugs.generate(difficulty: difficulty, seed: seed)
         case .skyscrapers: return Skyscrapers.generate(difficulty: difficulty, seed: seed)
         case .kropki: return Kropki.generate(difficulty: difficulty, seed: seed)
+        case .jigsawSudoku: return JigsawSudoku.generate(difficulty: difficulty, seed: seed)
+        case .sumCages: return SumCages.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
@@ -111,6 +113,8 @@ public enum PuzzleValidator {
             rulesOK = p.rowClues.count == n && p.columnClues.count == n
                 && Skyscrapers.isValidSolution(n: n, p.solution, rows: p.rowClues, cols: p.columnClues)
         case .kropki: rulesOK = Kropki.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
+        case .jigsawSudoku: rulesOK = JigsawSudoku.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
+        case .sumCages: rulesOK = SumCages.isValidSolution(n: n, p.solution, cages: p.cages ?? [])
         }
         if !rulesOK { issues.append(.solutionBreaksRules) }
 
@@ -158,6 +162,12 @@ public enum PuzzleValidator {
         case .skyscrapers:
             count = Skyscrapers.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, rows: p.rowClues, cols: p.columnClues)
         case .kropki: count = Kropki.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, layout: p.layout ?? [])
+        case .jigsawSudoku:
+            count = rulesOK ? JigsawSudoku.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, layout: p.layout ?? []) : 0
+        case .sumCages:
+            // Every level is generated to be solved by deductions alone, which also proves it has
+            // one answer; a forced solve is much cheaper than searching a 9×9 cage grid.
+            count = rulesOK && SumCages.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, cages: p.cages ?? []) ? 1 : 0
         }
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
@@ -189,6 +199,10 @@ public enum PuzzleValidator {
                 logicOK = Skyscrapers.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, rows: p.rowClues, cols: p.columnClues)
             case .kropki:
                 logicOK = Kropki.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, layout: p.layout ?? [])
+            case .jigsawSudoku:
+                logicOK = JigsawSudoku.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, layout: p.layout ?? [])
+            case .sumCages:
+                logicOK = true // checked above: the count is a forced solve
             case .knightsTour:
                 logicOK = KnightsTour.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
             case .maze:
@@ -231,13 +245,16 @@ public enum Rules {
         case .knightsTour: KnightsTour.conflicts(n: p.size, entries)
         case .skyscrapers: Skyscrapers.conflicts(in: p, entries: entries)
         case .kropki: Kropki.conflicts(in: p, entries: entries)
+        case .jigsawSudoku: JigsawSudoku.conflicts(in: p, entries: entries)
+        case .sumCages: SumCages.conflicts(in: p, entries: entries)
         // Every move the board accepts is legal, so a move-based position never breaks a rule.
         case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: []
         }
     }
 
     /// The rule groups of a puzzle, as cell lists: rows, then columns, then (Sudoku only) boxes,
-    /// or (magic squares only) the two long diagonals.
+    /// (jigsaw sudoku) regions, (sum cages) boxes and then cages, or (magic squares only) the two
+    /// long diagonals.
     public static func groups(of p: Puzzle) -> [[Int]] {
         let n = p.size
         // Mazes, move puzzles, shape fitting, maps and tours have no lines to complete.
@@ -253,6 +270,8 @@ public enum Rules {
                 groups.append((0..<9).map { (r0 + $0 / 3) * n + c0 + $0 % 3 })
             }
         }
+        if p.kind == .jigsawSudoku { groups += Regions.groups(p.layout ?? []) }
+        if p.kind == .sumCages { groups += SumCages.boxes(n) + (p.cages ?? []).map(\.cells) }
         if p.kind == .magicSquare {
             groups.append((0..<n).map { $0 * n + $0 })
             groups.append((0..<n).map { $0 * n + (n - 1 - $0) })

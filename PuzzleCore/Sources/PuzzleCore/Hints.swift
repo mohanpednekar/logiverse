@@ -96,6 +96,16 @@ public enum Hints {
         case .kropki:
             return latinRuleHint(s, rule: Kropki.rule(n: s.puzzle.size, layout: s.puzzle.layout ?? []),
                                  words: "Check the dots around the highlighted cell, and the gaps with no dot too: only one number fits it.")
+        case .jigsawSudoku:
+            let layout = s.puzzle.layout ?? []
+            return latinRuleHint(s, rule: JigsawSudoku.noRule, units: JigsawSudoku.units(n: s.puzzle.size, layout: layout),
+                                 unitWord: "region",
+                                 words: "Check the highlighted cell's row, column and region together: only one number fits it.")
+        case .sumCages:
+            let n = s.puzzle.size
+            return latinRuleHint(s, rule: SumCages.rule(n: n, cages: s.puzzle.cages ?? []), units: SumCages.units(n),
+                                 unitWord: "box",
+                                 words: "Work out which numbers can make the total of the highlighted cell's cage: only one of them fits the cell.")
         case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: return nil
         }
     }
@@ -147,7 +157,8 @@ public enum Hints {
         let r = cell / n
         let thing: String
         switch p.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki: thing = "number"
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages:
+            thing = "number"
         case .takuzu: thing = "symbol"
         case .maze: thing = "square on your path"
         case .shapeFit: thing = "piece square"
@@ -533,26 +544,32 @@ public enum Hints {
 
     /// Skyscrapers and Dots: a line's last gap, then a cell its row and column decide, then a cell
     /// the extra rule decides, else the cell with the fewest numbers left.
-    static func latinRuleHint(_ s: GameSession, rule: LatinCSP.Rule, words: String) -> Hint? {
+    /// Hints for Latin-square kinds with an extra rule. `units` are the groups that hold every
+    /// number once (rows and columns, then any regions or boxes, which `unitWord` names).
+    static func latinRuleHint(_ s: GameSession, rule: LatinCSP.Rule, units: [[Int]]? = nil, unitWord: String = "region",
+                              words: String) -> Hint? {
         let p = s.puzzle, n = p.size
         let g = s.entries.map { $0 ?? 0 }
-        let lines = LatinCSP.lines(n)
-        func name(_ k: Int) -> String { k < n ? rowName(k) : columnName(k - n) }
-        for (k, line) in lines.enumerated() {
-            let empty = line.filter { g[$0] == 0 }
+        let all = units ?? LatinCSP.lines(n)
+        func name(_ k: Int) -> String {
+            k < n ? rowName(k) : k < 2 * n ? columnName(k - n) : "the highlighted \(unitWord)"
+        }
+        for (k, unit) in all.enumerated() {
+            let empty = unit.filter { g[$0] == 0 }
             if empty.count == 1 {
-                return Hint(step: .lastCell, area: line, focus: empty, look: "Look at \(name(k)).",
+                return Hint(step: .lastCell, area: unit, focus: empty, look: "Look at \(name(k)).",
                             rule: "\(capitalized(name(k))) has one empty cell left, and only one number is missing from it.")
             }
         }
         let open = (0..<(n * n)).filter { g[$0] == 0 }
         var basic = LatinCSP.masks(n: n, grid: g)
-        if LatinCSP.latinRound(&basic, n: n), let cell = open.first(where: { basic[$0].nonzeroBitCount == 1 }) {
+        if LatinCSP.latinRound(&basic, n: n, units: all), let cell = open.first(where: { basic[$0].nonzeroBitCount == 1 }) {
+            let extra = all.count > 2 * n ? " and \(unitWord)" : ""
             return Hint(step: .onlyNumber, area: rowCells(cell / n, n), focus: [cell], look: "Look at \(rowName(cell / n)).",
-                        rule: "Only one number fits the highlighted cell once you check its row and column.")
+                        rule: "Only one number fits the highlighted cell once you check its row, column\(extra).")
         }
         var full = LatinCSP.masks(n: n, grid: g)
-        let consistent = LatinCSP.propagate(&full, n: n, rule: rule)
+        let consistent = LatinCSP.propagate(&full, n: n, units: all, rule: rule)
         if consistent, let cell = open.first(where: { full[$0].nonzeroBitCount == 1 }) {
             return Hint(step: .lineLogic, area: rowCells(cell / n, n) + columnCells(cell % n, n), focus: [cell],
                         look: "Look along \(rowName(cell / n)) and \(columnName(cell % n)).", rule: words)

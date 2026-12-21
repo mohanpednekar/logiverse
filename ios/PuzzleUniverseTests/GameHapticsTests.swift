@@ -393,8 +393,8 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
-    func testSkyscrapersAndDotsPlaceNumbersLikeALatinSquare() async throws {
-        for kind in [PuzzleKind.skyscrapers, .kropki] {
+    func testLatinVariantsPlaceNumbersLikeALatinSquare() async throws {
+        for kind in [PuzzleKind.skyscrapers, .kropki, .jigsawSudoku, .sumCages] {
             let (model, _, haptics) = try await makeGame(.new(kind, .easy), suite: "GameHaptics-\(kind)")
             defer { model.stop() }
             let puzzle = try XCTUnwrap(model.puzzle)
