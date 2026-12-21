@@ -23,62 +23,69 @@ struct TinyPuzzleView: View {
     @State private var pendingType: TinyPuzzle?
     @State private var showRules = false
     @State private var haptics = WatchHaptics()
+    @State private var selectedCell: Int?
+    @FocusState private var crownFocused: Bool
 
     var body: some View {
         Group {
             if onBoard, let game {
                 GeometryReader { proxy in
-                    let n = game.puzzle.size
-                    let side = max(0, min(proxy.size.width - 2, proxy.size.height - 47))
+                    let side = max(0, min(proxy.size.width - 2, proxy.size.height - 28))
                     VStack(spacing: 3) {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 3) {
+                            Button { onBoard = false } label: {
+                                Image(systemName: "chevron.backward")
+                                    .frame(width: 20, height: 24)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Puzzle menu")
                             Button { showRules = true } label: {
                                 HStack(spacing: 2) {
-                                    Text(type.title).font(.caption2.weight(.semibold)).lineLimit(1)
+                                    Text(type == .latin ? "Latin" : "Binary")
+                                        .font(.caption2.weight(.semibold))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
                                     Image(systemName: "info.circle").font(.caption2)
                                 }
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Puzzle rules")
-                            Spacer(minLength: 2)
+                            Spacer(minLength: 1)
                             Text(game.completed ? "Solved!" : "\(filled(game))/\(game.puzzle.cellCount)")
-                                .font(.caption2.monospacedDigit()).foregroundStyle(game.completed ? Color.green : Color.secondary)
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(game.completed ? Color.green : Color.secondary)
                                 .accessibilityIdentifier("tiny-progress")
-                        }
-                        TinyBoard(game: game, side: side, tap: tap)
-                        HStack(spacing: 4) {
-                            Button { onBoard = false } label: {
-                                Image(systemName: "chevron.backward")
-                                    .frame(width: 44, height: 24)
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Puzzle menu")
-                            .buttonStyle(.plain)
-                            Spacer(minLength: 0)
                             if game.completed {
                                 Button { start(type) } label: {
-                                    Label("Next", systemImage: "chevron.forward")
-                                        .labelStyle(.titleAndIcon)
-                                        .font(.caption2.weight(.semibold))
-                                        .frame(minHeight: 24)
+                                    Image(systemName: "chevron.forward")
+                                        .frame(width: 24, height: 24)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel("Next")
                             } else {
                                 Button(action: undo) {
                                     Image(systemName: "arrow.uturn.backward")
-                                        .frame(width: 44, height: 24)
+                                        .frame(width: 24, height: 24)
                                         .contentShape(Rectangle())
                                 }
-                                .accessibilityLabel("Undo")
                                 .buttonStyle(.plain)
+                                .accessibilityLabel("Undo")
                                 .disabled(!game.canUndo)
                             }
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.caption2)
+                        TinyBoard(game: game, side: side, selectedCell: selectedCell, tap: tap)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                     .contentShape(Rectangle())
+                    .focusable()
+                    .focused($crownFocused)
+                    .digitalCrownRotation(crownValue, from: 0, through: Double(symbols.count - 1),
+                                          by: 1, sensitivity: .medium, isContinuous: true,
+                                          isHapticFeedbackEnabled: hapticsEnabled)
+                    .onAppear { crownFocused = true }
                     .highPriorityGesture(DragGesture(minimumDistance: 20).onEnded { value in
                         let dx = value.translation.width
                         let dy = value.translation.height
@@ -88,19 +95,34 @@ struct TinyPuzzleView: View {
                     })
                 }
             } else {
-                VStack(spacing: 5) {
-                    Text("Tiny puzzles").font(.headline).foregroundStyle(.primary)
+                VStack(spacing: 4) {
+                    HStack {
+                        Text("Tiny puzzles").font(.caption.weight(.semibold))
+                        Spacer(minLength: 2)
+                        Button { hapticsEnabled.toggle(); if hapticsEnabled { play(.toggle) } } label: {
+                            Image(systemName: hapticsEnabled ? "waveform" : "waveform.slash")
+                                .font(.caption)
+                                .frame(width: 26, height: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(hapticsEnabled ? "Turn haptics off" : "Turn haptics on")
+                    }
                     if let game, !game.completed {
                         Button { onBoard = true } label: {
-                            Text("Resume").frame(maxWidth: .infinity)
-                        }.buttonStyle(.borderedProminent)
+                            Text("Resume").font(.caption.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                                .background(Color.accentColor.opacity(0.45), in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
                     ForEach(TinyPuzzle.allCases) { option in
                         Button {
                             if let game, !game.completed { pendingType = option }
                             else { start(option) }
                         } label: {
-                            HStack(spacing: 5) {
+                            HStack(spacing: 4) {
                                 Text(option.title)
                                     .font(.caption2.weight(.semibold))
                                     .lineLimit(1)
@@ -109,17 +131,14 @@ struct TinyPuzzleView: View {
                                 Spacer(minLength: 0)
                                 Text("\(option.size)×\(option.size)").font(.caption2).foregroundStyle(.secondary)
                             }
-                            .frame(minHeight: 34)
+                            .padding(.horizontal, 10)
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                            .background(Color.secondary.opacity(0.28), in: Capsule())
+                            .contentShape(Capsule())
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.plain)
                         .accessibilityLabel(option.title)
                     }
-                    Button { hapticsEnabled.toggle(); if hapticsEnabled { play(.toggle) } } label: {
-                        Image(systemName: hapticsEnabled ? "waveform" : "waveform.slash")
-                            .font(.caption)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(hapticsEnabled ? "Turn haptics off" : "Turn haptics on")
                 }
             }
         }
@@ -138,7 +157,7 @@ struct TinyPuzzleView: View {
         .alert(type.title, isPresented: $showRules) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(type.instruction + "\n\nSwipe right for menu. Swipe left to undo.")
+            Text(type.instruction + "\n\nTap a tile; turn the Crown to change its value. Swipe right for menu, left to undo.")
         }
         .confirmationDialog("Replace unfinished puzzle?", isPresented: Binding(
             get: { pendingType != nil },
@@ -158,27 +177,55 @@ struct TinyPuzzleView: View {
 
     private func start(_ next: TinyPuzzle, replacing: Bool = false) {
         type = next
+        selectedCell = nil
         game = GameSession(puzzle: next.generate(seed: UInt64.random(in: 1...UInt64.max)))
         persist()
         onBoard = true
         play(replacing ? .destructive : .confirm)
     }
 
+    private var symbols: [Int?] {
+        type == .latin ? [nil, 1, 2, 3] : [nil, 1, 0]
+    }
+
+    private var crownValue: Binding<Double> {
+        Binding {
+            guard let game, let selectedCell, game.entries.indices.contains(selectedCell) else { return 0 }
+            return Double(symbols.firstIndex(of: game.entries[selectedCell]) ?? 0)
+        } set: { value in
+            guard value.isFinite, let cell = selectedCell, var current = game,
+                  current.entries.indices.contains(cell), !current.isGiven(cell) else { return }
+            let index = Int(value.rounded())
+            guard symbols.indices.contains(index) else { return }
+            let previousGroups = current.completedGroups
+            guard current.set(cell, to: symbols[index]) else { return }
+            commitCell(current, cell: cell, previousGroups: previousGroups)
+        }
+    }
+
     private func tap(_ cell: Int) {
         guard var current = game else { return }
-        let oldGroups = current.completedGroups
+        let previousGroups = current.completedGroups
         guard type.tap(cell, session: &current) else { return }
+        selectedCell = cell
+        crownFocused = true
+        commitCell(current, cell: cell, previousGroups: previousGroups)
+    }
+
+    private func commitCell(_ current: GameSession, cell: Int, previousGroups: Set<Int>) {
         game = current
         persist()
         let event: HapticEvent = current.completed ? .solved :
             current.conflicts.contains(cell) ? .conflict :
-            !current.completedGroups.subtracting(oldGroups).isEmpty ? .lineComplete :
+            !current.completedGroups.subtracting(previousGroups).isEmpty ? .lineComplete :
             current.entries[cell] == nil ? .clear : .place
         play(event)
     }
 
     private func undo() {
-        guard var current = game, current.undo() != nil else { return }
+        guard var current = game, let cell = current.undo() else { return }
+        selectedCell = cell
+        crownFocused = true
         game = current
         persist()
         play(.undo)
@@ -198,6 +245,7 @@ struct TinyPuzzleView: View {
 private struct TinyBoard: View {
     let game: GameSession
     let side: CGFloat
+    let selectedCell: Int?
     let tap: (Int) -> Void
 
     var body: some View {
@@ -213,12 +261,13 @@ private struct TinyBoard: View {
                         let value = game.entries[index]
                         let given = game.isGiven(index)
                         let conflict = conflicts.contains(index)
+                        let selected = index == selectedCell && !game.completed
                         Button { tap(index) } label: {
                             ZStack {
                                 RoundedRectangle(cornerRadius: 5)
                                     .fill(given ? Color.secondary.opacity(0.34) : Color.accentColor.opacity(0.22))
                                 RoundedRectangle(cornerRadius: 5)
-                                    .strokeBorder(conflict ? Color.orange : Color.accentColor.opacity(given ? 0.1 : 0.45), lineWidth: conflict ? 2 : 1)
+                                    .strokeBorder(conflict ? Color.orange : selected ? Color.cyan : Color.accentColor.opacity(given ? 0.1 : 0.45), lineWidth: conflict || selected ? 2 : 1)
                                 if let value {
                                     if game.puzzle.kind == .takuzu {
                                         Image(systemName: value == 1 ? "sun.max.fill" : "moon.fill")
@@ -238,6 +287,7 @@ private struct TinyBoard: View {
                         .disabled(given || game.completed)
                         .accessibilityLabel("Row \(row + 1), column \(col + 1)")
                         .accessibilityValue(symbol(value) + (given ? ", given" : "") + (conflict ? ", conflict" : ""))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                         .accessibilityIdentifier("tiny-cell-\(index)")
                     }
                 }
