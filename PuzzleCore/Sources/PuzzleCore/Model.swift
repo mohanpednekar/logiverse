@@ -138,8 +138,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     }
 
     /// Kinds played by making moves (jumps, sowings) from a starting position rather than by
-    /// filling in cells. Their hints make the next move of a solution, and *Check* steps back to
-    /// the last position that can still be finished.
+    /// filling in cells. Their hints point at the next move of a solution without making it, and
+    /// *Check* steps back to the last position that can still be finished.
     public var isMoveBased: Bool {
         self == .pegSolitaire || self == .sowing
     }

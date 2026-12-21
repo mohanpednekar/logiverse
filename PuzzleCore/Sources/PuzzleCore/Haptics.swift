@@ -24,7 +24,7 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     case paint
     /// A move was taken back.
     case undo
-    /// A hint revealed a cell.
+    /// A hint pointed at the next step: where to look, then (second tap) which rule applies.
     case hint
 
     // Rule feedback (only when the player keeps conflict highlighting on)

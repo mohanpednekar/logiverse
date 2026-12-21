@@ -65,9 +65,13 @@ final class MazeTests: XCTestCase {
         XCTAssertTrue(t.conflicts.contains(junction))
         XCTAssertFalse(t.completed)
 
-        // A hint on a wrong mark takes it away rather than writing a 0.
-        t.hint(preferring: side)
-        XCTAssertNil(t.entries[side])
+        // A hint points at the wrong mark and leaves the path alone.
+        let before = t.entries
+        let hint = try XCTUnwrap(t.nextHint)
+        XCTAssertEqual(hint.step, .mistake)
+        XCTAssertEqual(hint.focus, [side])
+        XCTAssertEqual(t.entries, before)
+        t.set(side, to: nil)
         XCTAssertEqual(t.clearMistakes(), 0)
     }
 }

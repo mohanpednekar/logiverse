@@ -61,7 +61,7 @@ enum Futoshiki {
         return g
     }
 
-    private static func candidates(_ i: Int, _ n: Int, _ cons: Constraints, _ g: [Int], _ rows: [UInt16], _ cols: [UInt16]) -> UInt16 {
+    static func candidates(_ i: Int, _ n: Int, _ cons: Constraints, _ g: [Int], _ rows: [UInt16], _ cols: [UInt16]) -> UInt16 {
         let full = UInt16((1 << (n + 1)) - 2)
         var mask = full & ~(rows[i / n] | cols[i % n])
         // Values must be below every assigned greater neighbour and above every assigned smaller one.

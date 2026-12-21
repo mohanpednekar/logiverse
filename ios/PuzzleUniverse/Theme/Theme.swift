@@ -13,6 +13,8 @@ enum Theme {
     static let conflict = Color(red: 1.0, green: 0.38, blue: 0.42)
     /// A line that is full and follows the rules (e.g. a magic square line that hits its total).
     static let lineDone = Color(red: 0.42, green: 0.92, blue: 0.62)
+    /// Where a hint points.
+    static let hint = Color(red: 1.0, green: 0.86, blue: 0.35)
 }
 
 extension PuzzleKind {

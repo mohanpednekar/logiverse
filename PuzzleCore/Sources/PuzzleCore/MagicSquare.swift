@@ -31,7 +31,7 @@ enum MagicSquare {
     }
 
     /// Shared state for the solver and the logic grader.
-    private struct Board {
+    struct Board {
         let n: Int
         let magic: Int
         let lines: [[Int]]
