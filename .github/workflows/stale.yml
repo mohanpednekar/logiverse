@@ -14,5 +14,6 @@ jobs:
   stale:
     uses: mohanpednekar/.github/.github/workflows/stale.yml@main
     permissions:
+      actions: write # lets a run that hits its operation limit resume next time
       issues: write
       pull-requests: write
