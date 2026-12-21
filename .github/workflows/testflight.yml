@@ -42,5 +42,8 @@ jobs:
       dev-group: ${{ vars.TESTFLIGHT_DEV_GROUP || 'Logiverse Dev' }}
       nightly-group: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Logiverse Nightly' }}
       runner: xcode-27
+      # Cloud signing: archive with no local certificate, then let Apple sign the export with its
+      # cloud-managed distribution certificate, so uploads never create new certificates.
+      ad-hoc-archive: true
       internal-only: ${{ github.event_name != 'workflow_dispatch' || inputs.internal_only }}
     secrets: inherit
