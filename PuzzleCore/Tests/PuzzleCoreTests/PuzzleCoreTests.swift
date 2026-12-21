@@ -32,14 +32,41 @@ final class GenerationTests: XCTestCase {
                           PuzzleGenerator.generate(kind: .takuzu, difficulty: .hard, seed: 7).size)
     }
 
-    func testEasyPuzzlesNeedNoGuessing() {
-        for seed in UInt64(1)...8 {
-            let s = PuzzleGenerator.generate(kind: .sudoku, difficulty: .easy, seed: seed)
-            XCTAssertTrue(Sudoku.solvableWithSingles(s.givens.map { $0 ?? 0 }))
-            let t = PuzzleGenerator.generate(kind: .takuzu, difficulty: .easy, seed: seed)
-            XCTAssertTrue(Takuzu.solvableByLogic(t.givens.map { $0 ?? -1 }, n: t.size))
-            let g = PuzzleGenerator.generate(kind: .nonogram, difficulty: .easy, seed: seed)
-            XCTAssertTrue(Nonogram.solvableByLineLogic(n: g.size, rows: g.rowClues, cols: g.columnClues))
+    func testEasyAndMediumPuzzlesNeedNoGuessing() {
+        let seeds = Array(UInt64(0)...64) + [UInt64.max, UInt64.max - 1, 0x8000_0000_0000_0000]
+        for difficulty in [Difficulty.easy, .medium] {
+            for seed in seeds {
+                let s = PuzzleGenerator.generateUnchecked(kind: .sudoku, difficulty: difficulty, seed: seed)
+                XCTAssertTrue(Sudoku.solvableWithSingles(s.givens.map { $0 ?? 0 }), "Sudoku \(difficulty) \(seed)")
+                let f = PuzzleGenerator.generateUnchecked(kind: .futoshiki, difficulty: difficulty, seed: seed)
+                XCTAssertTrue(Futoshiki.solvableByLogic(n: f.size, grid: f.givens.map { $0 ?? 0 }, inequalities: f.inequalities), "Futoshiki \(difficulty) \(seed)")
+                let t = PuzzleGenerator.generateUnchecked(kind: .takuzu, difficulty: difficulty, seed: seed)
+                XCTAssertTrue(Takuzu.solvableByLogic(t.givens.map { $0 ?? -1 }, n: t.size), "Takuzu \(difficulty) \(seed)")
+                let g = PuzzleGenerator.generateUnchecked(kind: .nonogram, difficulty: difficulty, seed: seed)
+                XCTAssertTrue(Nonogram.solvableByLineLogic(n: g.size, rows: g.rowClues, cols: g.columnClues), "Nonogram \(difficulty) \(seed)")
+                for puzzle in [s, f, t, g] {
+                    XCTAssertTrue(PuzzleValidator.validate(puzzle).isValid)
+                    XCTAssertEqual(puzzle.seed, seed)
+                    XCTAssertEqual(puzzle, PuzzleGenerator.generateUnchecked(kind: puzzle.kind, difficulty: difficulty, seed: seed))
+                }
+            }
+        }
+    }
+
+    func testNonogramFallbackIsBoundedDeterministicAndSolvable() {
+        // Force the fallback rather than hoping rare slow random seeds hit it.
+        for difficulty in Difficulty.allCases {
+            for seed in [UInt64(0), 1, 42, UInt64.max] {
+                let g = Nonogram.generate(difficulty: difficulty, seed: seed, attemptLimit: 0)
+                XCTAssertEqual(g, Nonogram.generate(difficulty: difficulty, seed: seed, attemptLimit: 0))
+                XCTAssertEqual(g.seed, seed)
+                XCTAssertEqual(g.size, Nonogram.size(for: difficulty))
+                XCTAssertTrue(Nonogram.solvableByLineLogic(n: g.size, rows: g.rowClues, cols: g.columnClues))
+                XCTAssertTrue(PuzzleValidator.validate(g).isValid)
+                let filled = g.solution.reduce(0, +)
+                XCTAssertGreaterThan(filled, g.cellCount / 4)
+                XCTAssertLessThan(filled, g.cellCount * 4 / 5)
+            }
         }
     }
 }
@@ -50,6 +77,25 @@ final class ValidatorTests: XCTestCase {
         let empty = Puzzle(kind: .sudoku, difficulty: .easy, seed: 0, size: 9,
                            givens: Array(repeating: nil, count: 81), solution: p.solution)
         XCTAssertTrue(PuzzleValidator.validate(empty).issues.contains(.multipleSolutions))
+    }
+
+    func testUniqueHardSudokuCannotBeLabelledEasyOrMedium() {
+        let given = "100007090030020008009600500005300900010080002600004000300000010040000007007000300"
+            .compactMap { $0.wholeNumberValue }
+        let solution = "162857493534129678789643521475312986913586742628794135356478219241935867897261354"
+            .compactMap { $0.wholeNumberValue }
+        XCTAssertEqual(Sudoku.countSolutions(given), 1)
+        XCTAssertFalse(Sudoku.solvableWithSingles(given))
+        for difficulty in [Difficulty.easy, .medium, .hard] {
+            let p = Puzzle(kind: .sudoku, difficulty: difficulty, seed: 0, size: 9,
+                           givens: given.map { $0 == 0 ? nil : $0 }, solution: solution)
+            let report = PuzzleValidator.validate(p)
+            if difficulty == .hard {
+                XCTAssertTrue(report.isValid)
+            } else {
+                XCTAssertEqual(report.issues, [.requiresGuessing])
+            }
+        }
     }
 
     func testRejectsWrongSolution() {
@@ -173,6 +219,23 @@ final class DailyTests: XCTestCase {
         let d = DayKey(year: 2026, month: 12, day: 23)
         XCTAssertEqual(DailyChallenge.puzzle(for: .takuzu, day: d), DailyChallenge.puzzle(for: .takuzu, day: d))
         XCTAssertNotEqual(DailyChallenge.seed(for: .takuzu, day: d), DailyChallenge.seed(for: .takuzu, day: d.adding(days: 1)))
+    }
+
+    func testGregorianDayKeyUsesLocalBoundaryNotDeviceCalendar() throws {
+        let utc = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = utc
+        var buddhist = Calendar(identifier: .buddhist)
+        buddhist.timeZone = utc
+        let date = try XCTUnwrap(gregorian.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 2)))
+        let expected = DayKey(year: 2026, month: 12, day: 21)
+        XCTAssertEqual(DayKey(date: date, calendar: buddhist), expected)
+        XCTAssertEqual(expected.date(calendar: buddhist), expected.date(calendar: gregorian))
+        XCTAssertEqual(expected.adding(days: 1, calendar: buddhist), DayKey(year: 2026, month: 12, day: 22))
+        // UTC is already Monday; UTC-5 is still Sunday. Calendar choice does not modify either seed.
+        buddhist.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: -5 * 3600))
+        XCTAssertEqual(DayKey(date: date, calendar: buddhist), DayKey(year: 2026, month: 12, day: 20))
+        XCTAssertEqual(expected.isoWeekday, 1)
     }
 
     /// Golden values pin the RNG so the Android port can verify it matches.

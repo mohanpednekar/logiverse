@@ -103,6 +103,56 @@ enum Futoshiki {
         }
     }
 
+    /// Human-style forced moves: candidates constrained by rows, columns and
+    /// inequalities, then naked or hidden singles. No branch is ever guessed.
+    static func solvableByLogic(n: Int, grid: [Int], inequalities: [Inequality]) -> Bool {
+        let cons = Constraints(n: n, inequalities: inequalities)
+        var g = grid
+        while true {
+            var rows = [UInt16](repeating: 0, count: n)
+            var cols = rows
+            for i in 0..<(n * n) where g[i] != 0 {
+                guard (1...n).contains(g[i]) else { return false }
+                let bit = UInt16(1) << g[i]
+                if rows[i / n] & bit != 0 || cols[i % n] & bit != 0 { return false }
+                rows[i / n] |= bit; cols[i % n] |= bit
+            }
+            for q in inequalities where g[q.less] != 0 && g[q.greater] != 0 && g[q.less] >= g[q.greater] {
+                return false
+            }
+            if !g.contains(0) { return isValidSolution(n: n, g, inequalities: inequalities) }
+
+            var masks = [UInt16](repeating: 0, count: n * n)
+            for i in 0..<(n * n) where g[i] == 0 {
+                masks[i] = candidates(i, n, cons, g, rows, cols)
+                if masks[i] == 0 { return false }
+            }
+            // Naked single.
+            if let cell = masks.firstIndex(where: { $0.nonzeroBitCount == 1 }) {
+                g[cell] = masks[cell].trailingZeroBitCount
+                continue
+            }
+            // Hidden single: an unused number has only one legal place in a line.
+            var forced: (cell: Int, value: Int)?
+            for k in 0..<n {
+                for (line, used) in [
+                    ((0..<n).map { k * n + $0 }, rows[k]),
+                    ((0..<n).map { $0 * n + k }, cols[k])
+                ] {
+                    for v in 1...n where used & (UInt16(1) << v) == 0 {
+                        let places = line.filter { masks[$0] & (UInt16(1) << v) != 0 }
+                        if places.isEmpty { return false }
+                        if places.count == 1 && forced == nil {
+                            forced = (places[0], v)
+                        }
+                    }
+                }
+            }
+            guard let forced else { return false }
+            g[forced.cell] = forced.value
+        }
+    }
+
     // MARK: Generation
 
     static func generate(difficulty: Difficulty, seed: UInt64) -> Puzzle {
@@ -136,7 +186,10 @@ enum Futoshiki {
             if givens <= minGivens { break }
             let saved = grid[i]
             grid[i] = 0
-            if countSolutions(n: n, grid: grid, inequalities: inequalities) == 1 {
+            let acceptable = difficulty == .hard
+                ? countSolutions(n: n, grid: grid, inequalities: inequalities) == 1
+                : solvableByLogic(n: n, grid: grid, inequalities: inequalities)
+            if acceptable {
                 givens -= 1
             } else {
                 grid[i] = saved

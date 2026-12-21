@@ -37,6 +37,7 @@ public enum PuzzleValidator {
         case givensContradictSolution
         case noSolution
         case multipleSolutions
+        case requiresGuessing
     }
 
     public struct Report: Sendable {
@@ -81,6 +82,21 @@ public enum PuzzleValidator {
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
 
+        // A unique answer is necessary, but isn't enough for easy/medium.
+        if issues.isEmpty && p.difficulty != .hard {
+            let logicOK: Bool
+            switch p.kind {
+            case .sudoku:
+                logicOK = Sudoku.solvableWithSingles(p.givens.map { $0 ?? 0 })
+            case .futoshiki:
+                logicOK = Futoshiki.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, inequalities: p.inequalities)
+            case .takuzu:
+                logicOK = Takuzu.solvableByLogic(p.givens.map { $0 ?? -1 }, n: n)
+            case .nonogram:
+                logicOK = Nonogram.solvableByLineLogic(n: n, rows: p.rowClues, cols: p.columnClues)
+            }
+            if !logicOK { issues.append(.requiresGuessing) }
+        }
         return Report(issues: issues)
     }
 }

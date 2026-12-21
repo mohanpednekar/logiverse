@@ -132,14 +132,12 @@ enum Nonogram {
 
     /// Random noise smoothed by a majority filter, so the result reads as shapes
     /// rather than static, then accepted only if the clues pin down one picture.
-    static func generate(difficulty: Difficulty, seed: UInt64) -> Puzzle {
+    static func generate(difficulty: Difficulty, seed: UInt64, attemptLimit: Int = 400) -> Puzzle {
         var rng = SeededRandom(seed: seed)
         let n = size(for: difficulty)
         let needsLineLogic = difficulty != .hard
 
-        var attempt = 0
-        while true {
-            attempt += 1
+        for _ in 0..<max(0, attemptLimit) {
             let density = 0.5 + rng.unit() * 0.15
             var s = (0..<(n * n)).map { _ in rng.unit() < density ? 1 : 0 }
             if n > 5 { s = smooth(s, n: n) }
@@ -149,16 +147,41 @@ enum Nonogram {
             let ok = needsLineLogic
                 ? solvableByLineLogic(n: n, rows: rows, cols: cols)
                 : countSolutions(n: n, rows: rows, cols: cols) == 1
-            // Line-logic solvability implies uniqueness; a fallback after many
-            // attempts relaxes the human-solvable requirement but never uniqueness.
-            let fallback = attempt > 400 && countSolutions(n: n, rows: rows, cols: cols) == 1
-            if ok || fallback {
+            if ok {
                 return Puzzle(
                     kind: .nonogram, difficulty: difficulty, seed: seed, size: n,
                     givens: Array(repeating: nil, count: n * n), solution: s,
                     rowClues: rows, columnClues: cols
                 )
             }
+        }
+        // A finite search must never weaken the difficulty guarantee. Build a
+        // deterministic one-run silhouette with a full edge column instead.
+        // That column anchors every row's single run, so line logic alone
+        // reconstructs the entire picture. Reflections/transpose preserve this.
+        let solution = fallbackSilhouette(n: n, rng: &rng)
+        let (rows, cols) = clues(solution, n: n)
+        return Puzzle(
+            kind: .nonogram, difficulty: difficulty, seed: seed, size: n,
+            givens: Array(repeating: nil, count: n * n), solution: solution,
+            rowClues: rows, columnClues: cols
+        )
+    }
+
+    private static func fallbackSilhouette(n: Int, rng: inout SeededRandom) -> [Int] {
+        // 1/3 to 2/3-width runs with one full row guarantee a useful density.
+        let low = max(1, n / 3)
+        let high = max(low, n * 2 / 3)
+        var lengths = (0..<(n - 1)).map { _ in low + rng.int(below: high - low + 1) }
+        lengths.append(n)
+        lengths.sort(by: >)
+        let flipRows = rng.int(below: 2) == 1
+        let flipCols = rng.int(below: 2) == 1
+        let transpose = rng.int(below: 2) == 1
+        return (0..<(n * n)).map { i in
+            let r = transpose ? i % n : i / n
+            let c = transpose ? i / n : i % n
+            return (flipCols ? n - 1 - c : c) < lengths[flipRows ? n - 1 - r : r] ? 1 : 0
         }
     }
 
