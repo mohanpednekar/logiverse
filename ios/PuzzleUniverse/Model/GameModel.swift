@@ -160,14 +160,17 @@ final class GameModel {
             var left = seconds
             while left > 0 {
                 guard let self, !Task.isCancelled else { return }
-                let paused = self.isPaused
-                if !paused {
-                    self.countdown = left
-                    self.haptics.play(.countdownTick)
-                }
                 let sleep = self.sleep
+                if self.isPaused {
+                    await sleep(.seconds(1))
+                    continue
+                }
+                self.countdown = left
+                self.haptics.play(.countdownTick)
                 await sleep(.seconds(1))
-                if !paused { left -= 1 }
+                // A pause during the second holds the count: that second runs again on resume.
+                guard !Task.isCancelled, !self.isPaused else { continue }
+                left -= 1
             }
             guard let self, !Task.isCancelled else { return }
             self.countdown = nil
@@ -182,7 +185,8 @@ final class GameModel {
             var ticks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                guard let self, var s = self.session, !s.completed else { return }
+                // A cancelled timer (restart, stop) must not tick into the next game.
+                guard !Task.isCancelled, let self, var s = self.session, !s.completed else { return }
                 if !self.isPaused {
                     s.elapsed += 1
                     self.session = s
