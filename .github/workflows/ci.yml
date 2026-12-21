@@ -17,7 +17,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Test PuzzleCore
-        run: swift test --package-path PuzzleCore -c release
+        run: swift test --package-path PuzzleCore -c release --enable-code-coverage
+      - name: Report engine coverage
+        # Reporting only: the number shows in the run summary and as an lcov artifact.
+        run: |
+          set -eu
+          data=$(swift test --package-path PuzzleCore -c release --show-codecov-path)
+          profdata="$(dirname "$data")/default.profdata"
+          binary=$(find -L PuzzleCore/.build/release -maxdepth 1 -name 'PuzzleCorePackageTests.xctest' | head -n 1)
+          llvm-cov report "$binary" -instr-profile="$profdata" \
+            -ignore-filename-regex='(\.build|Tests)/' > coverage.txt
+          llvm-cov export "$binary" -instr-profile="$profdata" -format=lcov \
+            -ignore-filename-regex='(\.build|Tests)/' > coverage.lcov
+          {
+            echo '### Puzzle engine coverage'
+            echo '```'
+            cat coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          tail -n 1 coverage.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-coverage
+          path: coverage.lcov
 
   release-tools:
     name: TestFlight script tests
