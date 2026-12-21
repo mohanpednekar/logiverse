@@ -1,0 +1,229 @@
+import PuzzleCore
+import SwiftUI
+
+/// The four places in Logiverse. Each tab is short enough to take in at a glance on any
+/// iPhone; deeper content (a pack's levels, a planet's records, settings) opens on demand.
+enum AppTab: Hashable {
+    case today, worlds, explore, profile
+}
+
+struct RootView: View {
+    @State private var tab: AppTab = .today
+    @State private var today = DayKey(date: .now)
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        // Switching tabs is navigation, so it deliberately plays no haptic (see HAPTICS.md).
+        TabView(selection: $tab) {
+            GameStack { TodayView(today: today) }
+                .tabItem { Label("Today", systemImage: "sun.horizon.fill") }
+                .tag(AppTab.today)
+            GameStack { WorldsView() }
+                .tabItem { Label("Worlds", systemImage: "globe.asia.australia.fill") }
+                .tag(AppTab.worlds)
+            GameStack { ExploreView() }
+                .tabItem { Label("Explore", systemImage: "sparkles") }
+                .tag(AppTab.explore)
+            GameStack { ProfileView(today: today) }
+                .tabItem { Label("Profile", systemImage: "person.crop.circle.fill") }
+                .tag(AppTab.profile)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { today = DayKey(date: .now) }
+        }
+    }
+}
+
+/// Starts a game from anywhere inside a tab: `@Environment(\.playGame) var play; play(route)`.
+struct PlayGameAction {
+    let run: (GameRoute) -> Void
+    func callAsFunction(_ route: GameRoute) { run(route) }
+}
+
+private struct PlayGameKey: EnvironmentKey {
+    static let defaultValue = PlayGameAction { _ in }
+}
+
+extension EnvironmentValues {
+    var playGame: PlayGameAction {
+        get { self[PlayGameKey.self] }
+        set { self[PlayGameKey.self] = newValue }
+    }
+}
+
+/// A tab's navigation stack. Games push full screen over it, with the tab bar hidden so the
+/// board has the whole screen.
+struct GameStack<Content: View>: View {
+    @Environment(ProgressStore.self) private var store
+    @State private var path: [GameRoute] = []
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            content
+                .navigationDestination(for: GameRoute.self) { route in
+                    GameView(route: route, store: store) { next in
+                        // "Next puzzle" from the completion screen replaces the current game.
+                        if !path.isEmpty { path.removeLast() }
+                        if let next { path.append(next) }
+                    }
+                    .toolbar(.hidden, for: .tabBar)
+                }
+        }
+        .environment(\.playGame, PlayGameAction { route in
+            // Every way into a puzzle feels the same.
+            Haptics.shared.play(.confirm)
+            path.append(route)
+        })
+    }
+}
+
+/// A tab's root screen: a compact header and content laid out to fit one screen. It still
+/// scrolls when it has to (large Dynamic Type, landscape), but doesn't bounce when it fits.
+struct TabScreen<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                content
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .background { StarfieldBackground() }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+struct TabHeader<Trailing: View>: View {
+    let title: String
+    let subtitle: String
+    private let trailing: Trailing
+
+    init(title: String, subtitle: String, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.subtitle = subtitle
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                    .foregroundStyle(
+                        LinearGradient(colors: [.white, Color(red: 0.78, green: 0.70, blue: 1.0)], startPoint: .leading, endPoint: .trailing)
+                    )
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.65))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            trailing
+        }
+        .padding(.top, 8)
+    }
+}
+
+extension TabHeader where Trailing == EmptyView {
+    init(title: String, subtitle: String) {
+        self.init(title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+/// A small planet without its ring, for dense grids where the full badge won't fit.
+struct PlanetDot: View {
+    let kind: PuzzleKind
+    var size: CGFloat = 30
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(
+                    RadialGradient(colors: [kind.secondaryColor, kind.color, kind.color.opacity(0.6)],
+                                   center: UnitPoint(x: 0.3, y: 0.25), startRadius: 1, endRadius: size * 0.75)
+                )
+                .shadow(color: kind.color.opacity(0.5), radius: size * 0.15)
+            Image(systemName: kind.symbol)
+                .font(.system(size: size * 0.42, weight: .bold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+struct SectionTitle: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.title3.bold())
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// The tinted glass card used for tiles across the app.
+    func cosmicCard(_ color: Color, radius: CGFloat = 18, emphasis: Double = 1) -> some View {
+        background(
+            LinearGradient(colors: [color.opacity(0.22 * emphasis), color.opacity(0.05 * emphasis)], startPoint: .top, endPoint: .bottom),
+            in: RoundedRectangle(cornerRadius: radius, style: .continuous)
+        )
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(color.opacity(0.35 * emphasis)))
+    }
+}
+
+/// Grid columns that adapt to the width and to accessibility text sizes.
+func tileColumns(compact: Int, regular: Int, sizeClass: UserInterfaceSizeClass?, typeSize: DynamicTypeSize,
+                 spacing: CGFloat = 10) -> [GridItem] {
+    let count = typeSize.isAccessibilitySize ? 1 : (sizeClass == .regular ? regular : compact)
+    return Array(repeating: GridItem(.flexible(), spacing: spacing), count: count)
+}
+
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.white)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// The close button on sheets: a clear way out that doesn't rely on the swipe-down gesture.
+struct SheetCloseButton: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        // Closing a sheet is navigation: no haptic.
+        Button { dismiss() } label: {
+            Image(systemName: "xmark")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white.opacity(0.8))
+                .frame(width: 32, height: 32)
+                .background(Theme.panel, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.panelStroke))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close")
+        .accessibilityIdentifier("sheet-close")
+        .padding(.top, 8)
+        .padding(.trailing, 12)
+    }
+}

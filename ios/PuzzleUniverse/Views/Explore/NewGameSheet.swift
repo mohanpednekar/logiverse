@@ -5,30 +5,27 @@ struct NewGameSheet: View {
     let kind: PuzzleKind
     let start: (Difficulty) -> Void
     @Environment(ProgressStore.self) private var store
+    @State private var showRules = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 16) {
-                    PlanetBadge(kind: kind, size: 56)
+                    PlanetBadge(kind: kind, size: 48)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(kind.displayName).font(.title.bold())
                         Text(kind.planetName).font(.subheadline).foregroundStyle(kind.color)
                     }
                 }
-                .padding(.top, 24)
+                .padding(.top, 20)
+                .padding(.trailing, 36)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(kind.rules, id: \.self) { rule in
-                        Label {
-                            Text(rule).font(.subheadline)
-                        } icon: {
-                            Image(systemName: "sparkle").foregroundStyle(kind.color)
-                        }
-                    }
-                }
+                Text(kind.tagline)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .fixedSize(horizontal: false, vertical: true)
 
-                VStack(spacing: 12) {
+                VStack(spacing: 10) {
                     ForEach(Difficulty.allCases) { difficulty in
                         Button { start(difficulty) } label: {
                             HStack {
@@ -46,17 +43,38 @@ struct NewGameSheet: View {
                                 }
                                 DifficultyStars(difficulty: difficulty, color: kind.color)
                             }
-                            .padding(16)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
                             .background(kind.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(kind.color.opacity(0.3)))
                         }
                         .buttonStyle(PressableStyle())
+                        .accessibilityIdentifier("new-game-\(difficulty.rawValue)")
                     }
                 }
+
+                // Reading the rules is not playing: no haptic.
+                DisclosureGroup(isExpanded: $showRules) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(kind.rules, id: \.self) { rule in
+                            Label {
+                                Text(rule).font(.subheadline)
+                            } icon: {
+                                Image(systemName: "sparkle").foregroundStyle(kind.color)
+                            }
+                        }
+                    }
+                    .padding(.top, 8)
+                } label: {
+                    Text("How to play").font(.subheadline.weight(.semibold))
+                }
+                .tint(kind.color)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .overlay(alignment: .topTrailing) { SheetCloseButton() }
     }
 
     private func detail(for difficulty: Difficulty) -> String {
