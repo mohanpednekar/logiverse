@@ -30,7 +30,8 @@ struct TinyPuzzleView: View {
         Group {
             if onBoard, let game {
                 GeometryReader { proxy in
-                    let side = max(0, min(proxy.size.width - 2, proxy.size.height - 28))
+                    let boardHeight = max(0, proxy.size.height - 28)
+                    let boardWidth = max(0, min(proxy.size.width - 4, boardHeight * 1.35))
                     VStack(spacing: 3) {
                         HStack(spacing: 3) {
                             Button { onBoard = false } label: {
@@ -76,7 +77,7 @@ struct TinyPuzzleView: View {
                             }
                         }
                         .font(.caption2)
-                        TinyBoard(game: game, side: side, selectedCell: selectedCell, tap: tap)
+                        TinyBoard(game: game, width: boardWidth, height: boardHeight, selectedCell: selectedCell, tap: tap)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                     .contentShape(Rectangle())
@@ -244,14 +245,17 @@ struct TinyPuzzleView: View {
 
 private struct TinyBoard: View {
     let game: GameSession
-    let side: CGFloat
+    let width: CGFloat
+    let height: CGFloat
     let selectedCell: Int?
     let tap: (Int) -> Void
 
     var body: some View {
         let n = game.puzzle.size
         let gap: CGFloat = 2
-        let cell = max(1, (side - CGFloat(n - 1) * gap) / CGFloat(n))
+        let cellWidth = max(1, (width - CGFloat(n - 1) * gap) / CGFloat(n))
+        let cellHeight = max(1, (height - CGFloat(n - 1) * gap) / CGFloat(n))
+        let cell = min(cellWidth, cellHeight)
         let conflicts = game.conflicts
         VStack(spacing: gap) {
             ForEach(0..<n, id: \.self) { row in
@@ -280,7 +284,7 @@ private struct TinyBoard: View {
                                     Circle().fill(Color.secondary.opacity(0.3)).frame(width: 4, height: 4)
                                 }
                             }
-                            .frame(width: cell, height: cell)
+                            .frame(width: cellWidth, height: cellHeight)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -293,7 +297,7 @@ private struct TinyBoard: View {
                 }
             }
         }
-        .frame(width: side, height: side)
+        .frame(width: width, height: height)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(game.puzzle.kind == .takuzu ? "Two suns and two moons per line; no identical lines" : "Each row and column contains 1, 2, 3")
     }
