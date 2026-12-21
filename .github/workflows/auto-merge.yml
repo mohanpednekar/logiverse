@@ -1,0 +1,24 @@
+name: Auto-merge
+
+# Merges the owner's PRs (squash) once CI passes on their latest commit, with the shared workflow in
+# mohanpednekar/.github, so they ship to internal TestFlight without waiting. A new push or a CI
+# failure turns auto-merge off again until CI passes. Never for drafts, forks or community PRs;
+# add the "hold" label to keep a PR open. Needs the AUTO_MERGE_TOKEN secret.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  pull_request_target: # runs main's copy, so a PR can't loosen its own rules
+    types: [synchronize, labeled, unlabeled, ready_for_review, converted_to_draft]
+
+permissions:
+  contents: read
+
+jobs:
+  auto-merge:
+    uses: mohanpednekar/.github/.github/workflows/auto-merge.yml@main
+    with:
+      ci-workflows: CI
+      merge-method: squash
+    secrets:
+      AUTO_MERGE_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN }}

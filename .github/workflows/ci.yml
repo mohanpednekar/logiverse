@@ -49,7 +49,7 @@ jobs:
           path: coverage.lcov
 
   release-tools:
-    name: TestFlight script tests
+    name: Script tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
