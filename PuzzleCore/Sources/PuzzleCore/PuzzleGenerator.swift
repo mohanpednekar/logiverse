@@ -50,6 +50,7 @@ public enum PuzzleGenerator {
         case .shapeFit: return ShapeFit.generate(difficulty: difficulty, seed: seed)
         case .sowing: return Sowing.generate(difficulty: difficulty, seed: seed)
         case .queens: return Queens.generate(difficulty: difficulty, seed: seed)
+        case .mapColouring: return MapColouring.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
@@ -93,6 +94,9 @@ public enum PuzzleValidator {
         case .shapeFit: rulesOK = ShapeFit.isValidSolution(n: n, p.solution, givens: p.givens)
         case .sowing: rulesOK = Sowing.isWellFormed(p)
         case .queens: rulesOK = Queens.isValidSolution(n: n, p.solution) && p.givens.allSatisfy { $0 == nil || $0 == 1 }
+        case .mapColouring:
+            rulesOK = MapColouring.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
+                && MapColouring.givensColourWholeRegions(p)
         }
         if !rulesOK { issues.append(.solutionBreaksRules) }
 
@@ -128,6 +132,11 @@ public enum PuzzleValidator {
         case .pegSolitaire: count = rulesOK && PegSolitaire.solve(p, entries: p.startEntries) != nil ? 1 : 0
         case .sowing: count = rulesOK && Sowing.isSolvable(p) ? 1 : 0
         case .queens: count = Queens.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 })
+        case .mapColouring:
+            let layout = p.layout ?? []
+            count = rulesOK ? MapColouring.countSolutions(
+                borders: MapColouring.borders(n: n, layout: layout),
+                colour: MapColouring.regionColours(p.givens.map { $0 ?? 0 }, layout: layout)) : 0
         }
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
@@ -150,6 +159,11 @@ public enum PuzzleValidator {
                 logicOK = MagicSquare.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
             case .queens:
                 logicOK = Queens.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
+            case .mapColouring:
+                let layout = p.layout ?? []
+                logicOK = MapColouring.solvableByLogic(
+                    borders: MapColouring.borders(n: n, layout: layout),
+                    colour: MapColouring.regionColours(p.givens.map { $0 ?? 0 }, layout: layout))
             case .maze:
                 // Filling in dead ends always solves a perfect maze; no guessing is needed.
                 logicOK = true
@@ -186,6 +200,7 @@ public enum Rules {
         case .maze: Maze.conflicts(n: p.size, entries, layout: p.layout ?? [])
         case .shapeFit: ShapeFit.conflicts(in: p, entries: entries)
         case .queens: Queens.conflicts(n: p.size, entries)
+        case .mapColouring: MapColouring.conflicts(in: p, entries: entries)
         // Every move the board accepts is legal, so a move-based position never breaks a rule.
         case .pegSolitaire, .sowing: []
         }
@@ -195,9 +210,9 @@ public enum Rules {
     /// or (magic squares only) the two long diagonals.
     public static func groups(of p: Puzzle) -> [[Int]] {
         let n = p.size
-        // Mazes, move puzzles and shape fitting have no lines to complete.
+        // Mazes, move puzzles, shape fitting and maps have no lines to complete.
         switch p.kind {
-        case .maze, .pegSolitaire, .shapeFit, .sowing: return []
+        case .maze, .pegSolitaire, .shapeFit, .sowing, .mapColouring: return []
         default: break
         }
         var groups = (0..<n).map { r in (0..<n).map { r * n + $0 } }

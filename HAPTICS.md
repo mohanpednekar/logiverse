@@ -30,20 +30,20 @@ A higher tier wins when several fire together and shields lower tiers for its *h
 | Event | Tier | Pattern (iOS) | When | Status |
 | --- | --- | --- | --- | --- |
 | `select` | ambient | selection tick | Focus moves to a cell (Sudoku, Futoshiki, Latin and magic squares), or a peg is picked up | Used: `GameModel.tap` |
-| `place` | feedback | rigid impact, 0.6 | A value is written into a cell, or a cell is added to a maze path | Used: `GameModel.apply` |
+| `place` | feedback | rigid impact, 0.6 | A value is written into a cell, a cell is added to a maze path, or a map region is painted | Used: `GameModel.apply` |
 | `clear` | feedback | soft impact, 0.5 | A value is removed (erase, tap off, cycle to empty, a cell taken off a maze path) | Used: `GameModel.apply` |
 | `mark` | ambient | soft impact, 0.35 | A pencil note toggles, or a nonogram cell or an Eight Queens square is crossed out | Used: `GameModel.enter`, `GameModel.apply` |
 | `paint` | ambient | light impact, 0.4, at most every 30 ms | Each cell of a nonogram or maze drag stroke | Used: `GameModel.paint` |
 | `undo` | feedback | soft impact, 0.6 | A move is taken back | Used: `GameModel.undo` |
 | `hint` | feedback | two soft-to-bright taps (fallback: medium impact) | A hint points at the next step: the first tap shows where to look, the second names the rule. Hints never fill a cell or make a move. Competitive rounds have no hints | Used: `GameModel.hint` |
-| `conflict` | signal | warning notification | The move broke a rule (a maze path now branches; a shape-fit piece has too many squares or the wrong shape; a queen can take another) | Used: `GameModel.apply` |
+| `conflict` | signal | warning notification | The move broke a rule (a maze path now branches; a shape-fit piece has too many squares or the wrong shape; a queen can take another; a map region matches a neighbour) | Used: `GameModel.apply` |
 | `lineComplete` | signal | two rising taps (fallback: medium impact) | A row, column or box (or a magic square's long diagonal) is full and valid; a nonogram line matches its clue; a shape-fit piece has all its squares placed in its shape; an Eight Queens row or column holds one queen that no other queen attacks. Mazes have no lines, so the solve itself is their only completion | Used: `GameModel.apply` |
 | `checkClean` | signal | success notification | *Check* found no mistakes (move puzzles: the position can still be finished) | Used: `GameModel.clearMistakes` |
 | `mistakesRemoved` | signal | error notification | *Check* removed wrong entries (move puzzles: stepped back to a position that can still be finished) | Used: `GameModel.clearMistakes` |
 | `solved` | celebration | crescendo: three rising taps and a warm swell (Reduce Motion: success) | The puzzle is solved | Used: `GameModel.commit` |
 | `streakExtended` | celebration | crescendo plus a double heartbeat (Reduce Motion: success) | A daily solve grows the streak to 2+ days | Used: `GameModel.commit` |
 | `personalBest` | celebration | crescendo plus two bright sparkles (Reduce Motion: success) | A solve sets a new best time | Used: `GameModel.commit` |
-| `toggle` | ambient | selection tick | Notes, paint mode, choosing a shape-fit piece, pause, turning haptics on | Used: `GameModel`, `SettingsView` |
+| `toggle` | ambient | selection tick | Notes, paint mode, choosing a shape-fit piece or a map colour, pause, turning haptics on | Used: `GameModel`, `SettingsView` |
 | `confirm` | feedback | medium impact, 0.7 | Opening a puzzle or a pack level from any tab (a daily tile, *Continue*, a difficulty, *Play level*); *Next puzzle* or *Next level*. Switching tabs, choosing a region, opening or closing a sheet, a planet's records or Settings, and unfolding a story or the rules are navigation and play nothing; locked levels can't be pressed | Used: `GameStack` (`playGame`), `GameView` |
 | `destructive` | feedback | heavy impact, 0.8 | Restart puzzle; reset all progress | Used: `GameModel.restart`, `SettingsView` |
 | `unlock` | celebration | two bright taps and a short swell (Reduce Motion: success) | Something new becomes available or is earned: a planet, a theme, an achievement. Today: solving the last unsolved level of a puzzle pack (it replaces `solved` for that one solve) | Used: `GameModel.commit` |

@@ -290,6 +290,40 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
+    func testPaintingAMapRegionIsOnePlacement() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.mapColouring, .easy), suite: "GameHaptics-map")
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+        let region = (0..<puzzle.cellCount).filter { puzzle.regions[$0] == puzzle.regions[cell] }
+
+        model.choosePiece(puzzle.solution[cell] == 2 ? 3 : 2)
+        model.choosePiece(puzzle.solution[cell])
+        XCTAssertEqual(haptics.events, [.toggle, .toggle])
+        haptics.clear()
+        model.tap(cell)
+        XCTAssertTrue(region.allSatisfy { model.session?.entries[$0] == puzzle.solution[cell] })
+        // A map with one open region is solved by that tap.
+        if model.session?.completed == true { return }
+        XCTAssertEqual(haptics.events, [.place])
+        model.tap(cell)
+        XCTAssertTrue(region.allSatisfy { model.session?.entries[$0] == nil })
+        XCTAssertEqual(haptics.events.last, .clear)
+        // A colour that matches a given neighbour breaks the rule.
+        let n = puzzle.size
+        if let pair = (0..<puzzle.cellCount).lazy.compactMap({ i -> (Int, Int)? in
+            guard puzzle.givens[i] == nil else { return nil }
+            let next = [i - n, i + n, i % n > 0 ? i - 1 : -1, i % n < n - 1 ? i + 1 : -1]
+                .first { (0..<puzzle.cellCount).contains($0) && puzzle.givens[$0] != nil }
+            return next.map { (i, $0) }
+        }).first, let colour = puzzle.givens[pair.1] {
+            model.choosePiece(colour)
+            model.tap(pair.0)
+            XCTAssertEqual(haptics.events.last, .conflict)
+        }
+    }
+
+    @MainActor
     func testTurningHapticsOffSilencesEverything() async throws {
         let (model, store, haptics) = try await makeGame(.new(.takuzu, .easy), suite: "GameHaptics-off")
         defer { model.stop() }

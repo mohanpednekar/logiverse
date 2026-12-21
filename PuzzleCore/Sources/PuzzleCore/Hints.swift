@@ -86,6 +86,7 @@ public enum Hints {
         case .maze: return mazeHint(s)
         case .shapeFit: return shapeHint(s)
         case .queens: return queensHint(s)
+        case .mapColouring: return mapHint(s)
         case .pegSolitaire, .sowing: return nil
         }
     }
@@ -142,6 +143,7 @@ public enum Hints {
         case .maze: thing = "square on your path"
         case .shapeFit: thing = "piece square"
         case .queens: thing = s.entries[cell] == 1 ? "queen" : "cross"
+        case .mapColouring: thing = "colour"
         default: thing = "square"
         }
         return Hint(
@@ -517,6 +519,31 @@ public enum Hints {
     }
 
     // MARK: Shape fit
+
+    // MARK: Map colouring
+
+    static func mapHint(_ s: GameSession) -> Hint? {
+        let p = s.puzzle, n = p.size
+        let layout = p.regions
+        guard layout.count == p.cellCount else { return nil }
+        let cells = MapColouring.regionCells(layout)
+        let edges = MapColouring.borders(n: n, layout: layout)
+        let colour = MapColouring.regionColours(s.entries.map { $0 ?? 0 }, layout: layout)
+        let open = colour.indices.filter { colour[$0] == 0 }
+        guard !open.isEmpty else { return nil }
+        let options = Dictionary(uniqueKeysWithValues: open.map { ($0, MapColouring.options($0, colour: colour, borders: edges)) })
+        let neighbourhood = { (k: Int) in cells[k] + edges[k].sorted().flatMap { cells[$0] } }
+        if let k = open.first(where: { options[$0]?.count == 1 }) {
+            return Hint(step: .onlyNumber, area: neighbourhood(k), focus: cells[k],
+                        look: "Look at this part of the map.",
+                        rule: "The regions bordering the highlighted one already use three of the four colours, so only one colour is left for it.")
+        }
+        let k = open.min { a, b in (options[a]?.count ?? 0, a) < (options[b]?.count ?? 0, b) }!
+        let ways = options[k]?.count ?? 0
+        return Hint(step: .fewestOptions, area: neighbourhood(k), focus: cells[k],
+                    look: "Start with the region that has the fewest colours left, around here.",
+                    rule: "Only \(ways) colours fit the highlighted region. Try one and see whether the rest of the map can still be coloured.")
+    }
 
     // MARK: Eight queens
 

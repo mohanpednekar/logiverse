@@ -34,7 +34,8 @@ final class GameModel {
     var selected: Int?
     var noteMode = false
     var paintMode: PaintMode = .fill
-    /// Shape fit: the piece the player is placing (pieces are numbered from 1).
+    /// Shape fit: the piece the player is placing (pieces are numbered from 1). Map colouring:
+    /// the colour the player is painting with.
     private(set) var brush = 1
     var isPaused = false
     /// When the clock starts: solo games wait for the first move, multiplayer counts down.
@@ -261,6 +262,10 @@ final class GameModel {
             selected = cell
             let value: Int? = s.entries[cell] == brush ? nil : brush
             apply(&s, cell: cell) { $0.set(cell, to: value) }
+        case .mapColouring:
+            selected = cell
+            let value: Int? = s.entries[cell] == brush ? nil : brush
+            apply(&s, cell: cell) { $0.setRegion(of: cell, to: value) }
         case .queens:
             selected = cell
             // Empty → queen → cross → empty.

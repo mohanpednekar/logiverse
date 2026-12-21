@@ -100,6 +100,9 @@ struct NewGameSheet: View {
         case (.queens, .easy): "6×6 · 6 queens, pure logic"
         case (.queens, .medium): "7×7 · 7 queens, pure logic"
         case (.queens, .hard): "8×8 · Bezzel's eight, fewest queens given"
+        case (.mapColouring, .easy): "6×6 · 10 regions, pure logic"
+        case (.mapColouring, .medium): "7×7 · 14 regions, pure logic"
+        case (.mapColouring, .hard): "9×9 · 22 regions, fewest colours given"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
         }
