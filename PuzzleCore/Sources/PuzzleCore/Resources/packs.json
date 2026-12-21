@@ -349,6 +349,28 @@
       "blurb": "Two Belgian puzzle makers, Peter De Schepper and Frank Coussement, created this two-symbol puzzle in 2009 and called it Binairo. It has since spread under several other names; here it is played with suns and moons."
     },
     {
+      "id": "eight-queens",
+      "name": "The Eight Queens",
+      "region": "europe",
+      "origin": "Germany",
+      "kind": "queens",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 3
+        },
+        {
+          "difficulty": "medium",
+          "count": 4
+        },
+        {
+          "difficulty": "hard",
+          "count": 5
+        }
+      ],
+      "blurb": "In 1848 the chess composer Max Bezzel asked readers of a Berlin chess paper how eight queens could stand on a chessboard with none able to take another. Franz Nauck counted all 92 answers in 1850, and the great mathematician Carl Friedrich Gauss worked on it too. Here the board grows from six squares a side to the full eight, with a few queens already placed so that only one answer is left."
+    },
+    {
       "id": "indiana-to-tokyo",
       "name": "From Indiana to Tokyo",
       "region": "americas",
