@@ -72,6 +72,8 @@ final class MonetisationTests: XCTestCase {
         XCTAssertEqual(free.archiveDays(today: today).first, today)
         XCTAssertEqual(free.archiveDays(today: today).last, rules.launchDay)
         XCTAssertEqual(free.archiveDays(today: day(12, 1)), [])
+        // Today is always free, even before launch.
+        XCTAssertEqual(free.access(toDaily: day(12, 1), today: day(12, 1)), .free)
     }
 
     func testHardStaysFreeAndPlusSkipsHintAds() {
@@ -118,7 +120,7 @@ final class StreakTests: XCTestCase {
     func testEmptyAndToday() {
         let none = summary([:], today: 0)
         XCTAssertEqual(none.current, 0)
-        XCTAssertEqual(none.freezeSlots, 2)
+        XCTAssertEqual(none.freezeSlots, 1)
         XCTAssertFalse(none.todayDone)
         let one = summary(solves([0]), today: 0)
         XCTAssertEqual(one.current, 1)
@@ -141,7 +143,7 @@ final class StreakTests: XCTestCase {
         XCTAssertEqual(s.freezes, 1)
         XCTAssertEqual(s.keysEarned, 1)
         XCTAssertEqual(s.milestonesReached, [7])
-        XCTAssertEqual(s.freezeSlots, 3)
+        XCTAssertEqual(s.freezeSlots, 2)
     }
 
     func testFreezeCoversAMissedDay() {
@@ -167,18 +169,18 @@ final class StreakTests: XCTestCase {
     func testFreezesCapAtSlotsAndSlotsGrowWithMilestones() {
         let s = summary(solves(Array(0..<100)), today: 99)
         XCTAssertEqual(s.milestonesReached, [7, 30, 100])
-        XCTAssertEqual(s.freezeSlots, 5)
-        // 14 freezes earned in 100 days, capped by the 4 slots held when the last one came.
-        XCTAssertEqual(s.freezes, 4)
+        XCTAssertEqual(s.freezeSlots, 4)
+        // 14 freezes earned in 100 days, capped by the 3 slots held when the last one came.
+        XCTAssertEqual(s.freezes, 3)
         XCTAssertEqual(s.keysEarned, 14)
         let year = summary(solves(Array(0..<365)), today: 364)
-        XCTAssertEqual(year.freezeSlots, 6)
+        XCTAssertEqual(year.freezeSlots, 5)
     }
 
     func testSlotsStayAfterABreak() {
         let s = summary(solves(Array(0..<7) + Array(20..<22)), today: 21)
         XCTAssertEqual(s.current, 2)
-        XCTAssertEqual(s.freezeSlots, 3)
+        XCTAssertEqual(s.freezeSlots, 2)
         // A freeze held day 7, day 8 broke the run.
         XCTAssertEqual(s.best, 7)
     }

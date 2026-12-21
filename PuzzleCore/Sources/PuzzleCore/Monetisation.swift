@@ -144,7 +144,9 @@ public struct AccessPolicy: Sendable {
     /// Dailies: today and the rest of the free window are free; older days back to launch
     /// are in Plus. Every daily keeps its own difficulty, Hard included.
     public func access(toDaily day: DayKey, today: DayKey) -> Access {
-        guard day <= today, day >= rules.launchDay else { return .locked(.unavailable) }
+        // Today's dailies are always free, even on a device whose clock is before launch.
+        if day == today { return .free }
+        guard day < today, day >= rules.launchDay else { return .locked(.unavailable) }
         if day.days(to: today) < rules.freeArchiveDays { return .free }
         return entitlements.hasPlus ? .unlocked : .locked(.archive)
     }

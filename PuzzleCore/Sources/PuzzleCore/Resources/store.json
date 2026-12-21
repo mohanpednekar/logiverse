@@ -14,7 +14,7 @@
   "streak": {
     "repairWindowDays": 7,
     "freezeEveryDays": 7,
-    "baseFreezeSlots": 2,
+    "baseFreezeSlots": 1,
     "milestones": [
       7,
       30,

@@ -5,8 +5,8 @@ import Foundation
 // - Solving any one daily keeps a day alive.
 // - A missed day can be repaired by solving that day's daily within the free archive window.
 // - Freezes cover a missed day by themselves. One is earned for every 7 days in a row, and
-//   they're never sold. Slots start at 2 and grow by one at each milestone (7, 30, 100,
-//   365 days), up to 6; a slot, once earned, stays.
+//   they're never sold. Players start with 1 slot, and each milestone (7, 30, 100, 365
+//   days) adds one, up to 5; a slot, once earned, stays.
 // - Every 7 days in a row earns a key that opens one pack level.
 //
 // Everything is recomputed from the record of solves, so a late repair puts back a freeze
@@ -23,7 +23,7 @@ public struct StreakRules: Codable, Hashable, Sendable {
     /// A pack-level key is earned for each run of this many days.
     public var keyEveryDays: Int
 
-    public static let standard = StreakRules(repairWindowDays: 7, freezeEveryDays: 7, baseFreezeSlots: 2,
+    public static let standard = StreakRules(repairWindowDays: 7, freezeEveryDays: 7, baseFreezeSlots: 1,
                                              milestones: [7, 30, 100, 365], keyEveryDays: 7)
 }
 
