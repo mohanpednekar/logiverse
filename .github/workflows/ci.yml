@@ -9,9 +9,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its older run. Runs on main always finish: TestFlight
+# uploads only after a green run on main, so cancelling them on every merge meant a busy day
+# of merges never shipped a build.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   core-tests:
