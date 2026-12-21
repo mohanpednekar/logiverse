@@ -7,13 +7,13 @@ A collection of procedurally generated logic and number puzzles, with a variety 
 | Planet | Puzzle | Easy | Medium | Hard |
 | --- | --- | --- | --- | --- |
 | Planet Nine | **Sudoku** | 9×9, ~40 clues, singles only | 9×9, ~31 clues, singles only | 9×9, minimal clues |
-| The Inequal Moons | **Futoshiki** | 4×4 | 5×5 | 6×6, redundant signs stripped |
+| The Inequal Moons | **Futoshiki** | 4×4, singles and inequality logic | 5×5, singles and inequality logic | 6×6, redundant signs stripped |
 | Binary Star | **Takuzu** (suns & moons) | 6×6, pure logic | 8×8, pure logic | 10×10, minimal clues |
 | Pixel Nebula | **Nonogram** | 5×5, line logic | 8×8, line logic | 10×10 |
 
 - **Endless puzzles:** every game is generated on device from a seed.
-- **Guaranteed solvable:** each puzzle passes `PuzzleValidator` before it reaches the player. The validator checks that the stored solution obeys the rules, that the givens agree with it, and that the clues allow **exactly one** solution. Easy and medium puzzles also need no guessing: they are graded with human-style solvers (naked/hidden singles for Sudoku, forced-move rules for Takuzu, line logic for Nonograms).
-- **Daily Challenge:** one puzzle of each type per day, the same for every player. Difficulty rises through the week (Mon–Tue easy, Wed–Fri medium, weekends hard). The app tracks your streak.
+- **Guaranteed solvable:** each puzzle passes `PuzzleValidator` before it reaches the player. The validator checks that the stored solution obeys the rules, that the givens agree with it, and that the clues allow **exactly one** solution. Easy and medium puzzles also need no guessing: they are graded with human-style solvers (naked/hidden singles for Sudoku and Futoshiki (including inequality bounds), forced-move rules for Takuzu, line logic for Nonograms). Nonogram generation attempts at most 400 random pictures; its deterministic fallback is still uniquely solvable by line logic.
+- **Daily Challenge:** one puzzle of each type per Gregorian civil day, the same for every player on that date regardless of device calendar or locale. The day rolls over at local midnight. Difficulty rises through the week (Mon–Tue easy, Wed–Fri medium, weekends hard). The app tracks your streak.
 - **Play features:** pencil notes with automatic cleanup, unlimited undo (a nonogram drag stroke undoes in one step), hints, "check for mistakes", conflict highlighting, pause, resume of unfinished games, best times and statistics, haptics, VoiceOver labels and Reduce Motion support. The layout adapts to iPhone and iPad.
 
 ## Repository layout

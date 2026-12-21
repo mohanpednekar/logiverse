@@ -1,6 +1,8 @@
 import Foundation
 
-/// A calendar day, independent of time zone once constructed.
+/// A Gregorian civil day, independent of time zone once constructed.
+/// Local time zone controls the day boundary; the device calendar/locale does
+/// not change the puzzle seed for that same civil date.
 public struct DayKey: Codable, Hashable, Comparable, Sendable, CustomStringConvertible {
     public let year: Int
     public let month: Int
@@ -13,7 +15,7 @@ public struct DayKey: Codable, Hashable, Comparable, Sendable, CustomStringConve
     }
 
     public init(date: Date, calendar: Calendar = .current) {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        let c = Self.gregorian(in: calendar.timeZone).dateComponents([.year, .month, .day], from: date)
         self.init(year: c.year ?? 2026, month: c.month ?? 1, day: c.day ?? 1)
     }
 
@@ -21,12 +23,19 @@ public struct DayKey: Codable, Hashable, Comparable, Sendable, CustomStringConve
 
     public static func < (a: DayKey, b: DayKey) -> Bool { (a.year, a.month, a.day) < (b.year, b.month, b.day) }
 
+    private static func gregorian(in timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar
+    }
+
     public func date(calendar: Calendar = .current) -> Date {
-        calendar.date(from: DateComponents(year: year, month: month, day: day)) ?? Date()
+        Self.gregorian(in: calendar.timeZone).date(from: DateComponents(year: year, month: month, day: day)) ?? Date()
     }
 
     public func adding(days: Int, calendar: Calendar = .current) -> DayKey {
-        DayKey(date: calendar.date(byAdding: .day, value: days, to: date(calendar: calendar)) ?? Date(), calendar: calendar)
+        let civil = Self.gregorian(in: calendar.timeZone)
+        return DayKey(date: civil.date(byAdding: .day, value: days, to: date(calendar: civil)) ?? Date(), calendar: civil)
     }
 
     /// ISO weekday, Monday = 1 ... Sunday = 7 (Zeller-free, via day count).
