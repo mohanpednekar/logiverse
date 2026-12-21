@@ -71,11 +71,10 @@ extension XCUIApplication {
     /// Scrolls down (never up) until `element` sits fully on screen above the tab bar, then checks it
     /// as `assertOnScreen` does. Lists that grow with the puzzle types scroll; walk them top to bottom.
     func assertReachable(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(what) exists", file: file, line: line)
+        // Lazy grids only create a tile once it scrolls near the screen, so scroll before waiting.
         let tabBar = tabBars.firstMatch
-        for _ in 0..<8 {
-            let aboveTabs = !tabBar.exists || element.frame.maxY <= tabBar.frame.minY + 1
-            if element.isHittable && aboveTabs { break }
+        for _ in 0..<12 {
+            if element.exists && element.isHittable && (!tabBar.exists || element.frame.maxY <= tabBar.frame.minY + 1) { break }
             swipeUp(velocity: .slow)
         }
         assertOnScreen(element, what, file: file, line: line)
