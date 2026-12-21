@@ -56,6 +56,8 @@ struct SettingsView: View {
                     Toggle("Highlight rule conflicts", isOn: $store.settings.highlightConflicts)
                     Toggle("Highlight row, column & box", isOn: $store.settings.highlightPeers)
                     Toggle("Haptic feedback", isOn: $store.settings.haptics)
+                        // Turning haptics on gives a taste of them; turning them off stays silent.
+                        .onChange(of: store.settings.haptics) { _, isOn in if isOn { Haptics.shared.play(.toggle) } }
                 }
                 Section {
                     Button("Reset all progress", role: .destructive) { confirmReset = true }
@@ -74,7 +76,10 @@ struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .confirmationDialog("Reset all statistics, streaks and saved games?", isPresented: $confirmReset, titleVisibility: .visible) {
-                Button("Reset", role: .destructive) { store.resetAll() }
+                Button("Reset", role: .destructive) {
+                    Haptics.shared.play(.destructive)
+                    store.resetAll()
+                }
             }
         }
     }

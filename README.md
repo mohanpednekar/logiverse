@@ -14,19 +14,20 @@ A collection of procedurally generated logic and number puzzles, with a variety 
 - **Endless puzzles:** every game is generated on device from a seed.
 - **Guaranteed solvable:** each puzzle passes `PuzzleValidator` before it reaches the player. The validator checks that the stored solution obeys the rules, that the givens agree with it, and that the clues allow **exactly one** solution. Easy and medium puzzles also need no guessing: they are graded with human-style solvers (naked/hidden singles for Sudoku and Futoshiki (including inequality bounds), forced-move rules for Takuzu, line logic for Nonograms). Nonogram generation attempts at most 400 random pictures; its deterministic fallback is still uniquely solvable by line logic.
 - **Daily Challenge:** one puzzle of each type per Gregorian civil day, the same for every player on that date regardless of device calendar or locale. The day rolls over at local midnight. Difficulty rises through the week (Mon–Tue easy, Wed–Fri medium, weekends hard). The app tracks your streak.
-- **Play features:** pencil notes with automatic cleanup, unlimited undo (a nonogram drag stroke undoes in one step), hints, "check for mistakes", conflict highlighting, pause, resume of unfinished games, best times and statistics, haptics, VoiceOver labels and Reduce Motion support. The layout adapts to iPhone and iPad.
+- **Play features:** pencil notes with automatic cleanup, unlimited undo (a nonogram drag stroke undoes in one step), hints, "check for mistakes", conflict highlighting, pause, resume of unfinished games, best times and statistics, designed haptics (see [HAPTICS.md](HAPTICS.md)), VoiceOver labels and Reduce Motion support. The layout adapts to iPhone and iPad.
 
 ## Repository layout
 
 ```
-PuzzleCore/          Pure-Swift engine (no UI): generators, solvers, validator, daily seeds, game session
+PuzzleCore/          Pure-Swift engine (no UI): generators, solvers, validator, daily seeds, game session, haptic vocabulary
   Sources/PuzzleCore
   Tests/PuzzleCoreTests
 ios/
   project.yml        XcodeGen spec (the .xcodeproj is generated, not committed)
-  PuzzleUniverse/    SwiftUI app: App, Model, Theme, Views (Home, Game, Boards), Resources
+  PuzzleUniverse/    SwiftUI app: App, Model, Haptics, Theme, Views (Home, Game, Boards), Resources
 tools/make_icon.py   Renders the app icon
 tools/testflight.mjs Adds uploaded builds to the TestFlight dev and nightly groups
+tools/haptics.test.mjs  Guards the haptics design (see HAPTICS.md)
 .github/workflows/   CI (engine tests + simulator build) and TestFlight upload
 ```
 
@@ -34,6 +35,7 @@ tools/testflight.mjs Adds uploaded builds to the TestFlight dev and nightly grou
 
 - **`PuzzleCore`** is platform-neutral Swift with no UIKit or SwiftUI. It builds and tests on Linux, which is how CI runs it. All randomness goes through `SeededRandom` (SplitMix64), so a seed always produces the same puzzle.
 - **The iOS app** is native SwiftUI for iOS 17+, using `@Observable` models. `GameModel` is the bridge between the UI and `GameSession` (a pure value type: entries, notes, undo history, hints, completion). `ProgressStore` persists stats, streaks, settings and in-progress games as one JSON blob.
+- **Haptics** are semantic events (`HapticEvent` in `PuzzleCore`) played through one service, `Haptics`, in `ios/PuzzleUniverse/Haptics/`. [HAPTICS.md](HAPTICS.md) documents the vocabulary, the rules for adding to it, and the Android mapping.
 - **Android (next):** the plan is a native Kotlin + Jetpack Compose app. To keep daily challenges identical across platforms, the engine will be ported 1:1. The algorithms are deterministic and use only `SeededRandom` draws in a fixed order, and `testSeededRandomGoldenValues` pins the RNG output. The Kotlin port should use golden-file tests that compare the generated puzzles for fixed seeds. An alternative is to move the engine to Kotlin Multiplatform and call it from Swift. We can decide this after the first TestFlight round.
 
 ## Building locally

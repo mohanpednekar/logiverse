@@ -40,6 +40,9 @@ public struct GameSession: Codable, Hashable, Sendable {
 
     public var conflicts: Set<Int> { Rules.conflicts(in: puzzle, entries: entries) }
 
+    /// Rule groups (see `Rules.groups(of:)`) that are currently complete and valid.
+    public var completedGroups: Set<Int> { Rules.completedGroups(in: puzzle, entries: entries) }
+
     public var canUndo: Bool { !history.isEmpty && !completed }
 
     /// Fraction of player-fillable cells that currently hold the right value.

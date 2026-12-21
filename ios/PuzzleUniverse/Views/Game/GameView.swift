@@ -31,6 +31,7 @@ struct GameView: View {
             }
             if model.showCompletion, let session = model.session {
                 CompletionView(session: session, isNewBest: model.isNewBest, isDaily: model.daily != nil) {
+                    Haptics.shared.play(.confirm)
                     model.dismissCompletion()
                     onFinish(model.daily == nil ? .new(session.puzzle.kind, session.puzzle.difficulty) : nil)
                 } onHome: {
@@ -51,9 +52,6 @@ struct GameView: View {
                 model.suspend()
             }
         }
-        .sensoryFeedback(.selection, trigger: model.tapTick) { _, _ in store.settings.haptics }
-        .sensoryFeedback(.error, trigger: model.errorTick) { _, _ in store.settings.haptics }
-        .sensoryFeedback(.success, trigger: model.successTick) { _, _ in store.settings.haptics }
         .sheet(isPresented: $showRules) {
             if let kind = model.puzzle?.kind ?? model.route.kind {
                 RulesSheet(kind: kind)
@@ -85,7 +83,7 @@ struct GameView: View {
                     .allowsHitTesting(!model.isPaused)
                 if model.isPaused {
                     Button {
-                        model.isPaused = false
+                        model.togglePause()
                     } label: {
                         Label("Resume", systemImage: "play.fill")
                             .font(.title3.bold())
@@ -121,7 +119,7 @@ struct GameView: View {
                     .accessibilityLabel("\(session.hintsUsed) hints used")
             }
             Button {
-                model.isPaused.toggle()
+                model.togglePause()
             } label: {
                 HStack(spacing: 6) {
                     Text(session.elapsed.clockString)
@@ -168,7 +166,7 @@ struct GameView: View {
                 if kind == .sudoku || kind == .futoshiki {
                     ToolButton(title: "Erase", symbol: "eraser", tint: kind.color) { model.erase() }
                     ToolButton(title: "Notes", symbol: model.noteMode ? "pencil.circle.fill" : "pencil.circle",
-                               tint: kind.color, isOn: model.noteMode) { model.noteMode.toggle() }
+                               tint: kind.color, isOn: model.noteMode) { model.toggleNoteMode() }
                 } else {
                     ToolButton(title: "Check", symbol: "checkmark.circle", tint: kind.color) { check() }
                 }
@@ -190,7 +188,7 @@ struct GameView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Tap a cell to cycle between sun, moon and empty")
             case .nonogram:
-                Picker("Paint mode", selection: Binding(get: { model.paintMode }, set: { model.paintMode = $0 })) {
+                Picker("Paint mode", selection: Binding(get: { model.paintMode }, set: { model.setPaintMode($0) })) {
                     Label("Fill", systemImage: "square.fill").tag(PaintMode.fill)
                     Label("Cross", systemImage: "xmark").tag(PaintMode.cross)
                 }
