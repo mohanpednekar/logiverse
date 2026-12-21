@@ -7,7 +7,7 @@ struct PuzzleUniverseApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HomeView()
+            RootView()
                 .environment(store)
                 .preferredColorScheme(.dark)
                 .tint(Color(red: 0.69, green: 0.58, blue: 1.0))

@@ -6,14 +6,8 @@ final class WorldPacksGameplayTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        // Scroll down to the packs the way a player would.
-        let pack = app.buttons["pack-lo-shu"]
-        for _ in 0..<6 where !(pack.exists && pack.isHittable) {
-            app.swipeUp()
-        }
-        XCTAssertTrue(pack.waitForExistence(timeout: 10))
-        XCTAssertTrue(pack.isHittable)
-        pack.tap()
+        // Open the pack the way a player does: Worlds tab, region, pack.
+        app.openPack("lo-shu", region: "east-asia")
 
         // The sheet tells the puzzle's story and opens level 1; later levels stay locked.
         XCTAssertTrue(app.staticTexts["The Lo Shu Turtle"].waitForExistence(timeout: 5))
@@ -44,12 +38,8 @@ final class WorldPacksGameplayTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        let pack = app.buttons["pack-baghdad-squares"]
-        for _ in 0..<8 where !(pack.exists && pack.isHittable) {
-            app.swipeUp()
-        }
-        XCTAssertTrue(pack.waitForExistence(timeout: 10))
-        pack.tap()
+        // Open the pack the way a player does: Worlds tab, region, pack.
+        app.openPack("baghdad-squares", region: "west-asia")
         let play = app.buttons["pack-play-next"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         play.tap()
@@ -75,12 +65,8 @@ final class WorldPacksGameplayTests: XCTestCase {
     func testLatinSquareBoardFitsTheScreen() throws {
         let app = XCUIApplication()
         app.launch()
-        let pack = app.buttons["pack-choi-squares"]
-        for _ in 0..<6 where !(pack.exists && pack.isHittable) {
-            app.swipeUp()
-        }
-        XCTAssertTrue(pack.waitForExistence(timeout: 10))
-        pack.tap()
+        // Open the pack the way a player does: Worlds tab, region, pack.
+        app.openPack("choi-squares", region: "east-asia")
         let play = app.buttons["pack-play-next"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         play.tap()
