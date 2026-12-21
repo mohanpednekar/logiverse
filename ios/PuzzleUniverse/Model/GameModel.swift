@@ -272,7 +272,7 @@ final class GameModel {
             apply(&s, cell: cell) { $0.cycle(cell, order: [nil, 1, 0]) }
         case .pegSolitaire:
             tapPeg(cell, in: &s)
-        case .sowing:
+        case .sowing, .storehouseSowing:
             selected = nil
             makeMove(&s, PuzzleMove(from: cell, to: cell))
         }

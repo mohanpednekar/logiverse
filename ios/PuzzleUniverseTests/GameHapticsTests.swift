@@ -343,6 +343,25 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
+    func testStorehouseSowingIsAMoveFromYourRowOnly() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.storehouseSowing, .easy), suite: "GameHaptics-storehouse")
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        // The top row can't be sown.
+        let n = puzzle.size
+        if let top = (0..<(n - 1)).first(where: { (model.session?.entries[$0] ?? 0) > 0 }) {
+            model.tap(top)
+            XCTAssertEqual(model.session?.movesMade, 0)
+            XCTAssertEqual(haptics.events, [])
+        }
+        let move = try XCTUnwrap(model.session?.legalMoves.first)
+        model.tap(move.from)
+        XCTAssertEqual(model.session?.movesMade, 1)
+        XCTAssertEqual(haptics.events.count, 1)
+        XCTAssertTrue([HapticEvent.move, .stuck].contains(haptics.events.last), "\(haptics.events)")
+    }
+
+    @MainActor
     func testTurningHapticsOffSilencesEverything() async throws {
         let (model, store, haptics) = try await makeGame(.new(.takuzu, .easy), suite: "GameHaptics-off")
         defer { model.stop() }

@@ -57,6 +57,10 @@ public struct GameSession: Codable, Hashable, Sendable {
             let now = entries.filter { $0 == 1 }.count
             return start > 1 ? Double(start - now) / Double(start - 1) : 1
         }
+        if puzzle.kind == .storehouseSowing, let store = StorehouseSowing.path(puzzle.size).first {
+            let total = puzzle.solution[store]
+            return total > 0 ? Double(entries[store] ?? 0) / Double(total) : 1
+        }
         if puzzle.kind == .sowing, let store = Sowing.ring(puzzle.size).first {
             let total = puzzle.solution[store]
             return total > 0 ? Double(entries[store] ?? 0) / Double(total) : 1

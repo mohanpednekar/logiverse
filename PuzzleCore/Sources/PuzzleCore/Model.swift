@@ -16,6 +16,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case queens
     case mapColouring
     case knightsTour
+    case storehouseSowing
 
     public var id: String { rawValue }
 
@@ -40,6 +41,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .queens: "Eight Queens"
         case .mapColouring: "Map Colouring"
         case .knightsTour: "Knight's Tour"
+        case .storehouseSowing: "Storehouse Sowing"
         }
     }
 
@@ -69,6 +71,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .queens: "Place the queens so that none can take another."
         case .mapColouring: "Four colours, and no two neighbours alike."
         case .knightsTour: "Number the knight's path through every square."
+        case .storehouseSowing: "Sow along two rows and capture across into the storehouse."
         }
     }
 
@@ -153,6 +156,13 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
                 "Each number is a knight's move from the one before: two squares one way and one square to the side, like an L.",
                 "Some numbers are given. Select a square and enter a number; the squares a knight's move away are lit.",
             ]
+        case .storehouseSowing:
+            [
+                "Tap a pit on your row (the bottom one) to lift its seeds. They are dropped one by one to the right, into the storehouse, then along the top row from right to left and back onto your row.",
+                "If the last seed lands in a pit that already had seeds, those are lifted and sown too.",
+                "If it lands in an empty pit on your row, that seed and all the seeds in the pit across from it go to the storehouse.",
+                "The sowing stops in the storehouse, after a capture, or in an empty pit on the top row. Get every seed into the storehouse within the number of sowings shown.",
+            ]
         }
     }
 
@@ -160,7 +170,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     public var usesNumberPad: Bool {
         switch self {
         case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour: true
-        case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring: false
+        case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring, .storehouseSowing: false
         }
     }
 
@@ -168,7 +178,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     /// filling in cells. Their hints point at the next move of a solution without making it, and
     /// *Check* steps back to the last position that can still be finished.
     public var isMoveBased: Bool {
-        self == .pegSolitaire || self == .sowing
+        self == .pegSolitaire || self == .sowing || self == .storehouseSowing
     }
 }
 
@@ -216,6 +226,7 @@ public struct Inequality: Codable, Hashable, Sendable {
 /// - queens: 1 (queen) or 0 (no queen; a cross in entries); givens are queens only
 /// - mapColouring: the colour 1...4 of the cell's region; givens colour whole regions
 /// - knightsTour: 1...size², the order in which the knight lands on the square
+/// - storehouseSowing: seeds in each pit and the storehouse; the solution has every seed stored
 public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     public let kind: PuzzleKind
     public let difficulty: Difficulty
@@ -271,7 +282,7 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         case .maze: [1]
         case .pegSolitaire: [0, 1]
         case .shapeFit: Array(1...max(1, solution.max() ?? 1))
-        case .sowing: []
+        case .sowing, .storehouseSowing: []
         case .mapColouring: Array(1...MapColouring.colours)
         }
     }
@@ -282,6 +293,7 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         switch kind {
         case .pegSolitaire: PegSolitaire.startEntries(self)
         case .sowing: Sowing.startEntries(self)
+        case .storehouseSowing: StorehouseSowing.startEntries(self)
         default: givens
         }
     }

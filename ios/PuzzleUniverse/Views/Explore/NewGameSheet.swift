@@ -106,6 +106,9 @@ struct NewGameSheet: View {
         case (.knightsTour, .easy): "5×5 · 25 squares, pure logic"
         case (.knightsTour, .medium): "6×6 · 36 squares, pure logic"
         case (.knightsTour, .hard): "6×6 · only 8 numbers given"
+        case (.storehouseSowing, .easy): "2 rows of 3 pits · 3 more sowings than the fewest"
+        case (.storehouseSowing, .medium): "2 rows of 4 · 2 more than the fewest"
+        case (.storehouseSowing, .hard): "2 rows of 5 · 1 more than the fewest"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
         }

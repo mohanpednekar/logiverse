@@ -15,6 +15,10 @@
       "name": "South Asia"
     },
     {
+      "id": "southeast-asia",
+      "name": "Southeast Asia"
+    },
+    {
       "id": "west-asia",
       "name": "West Asia"
     },
@@ -216,6 +220,28 @@
         }
       ],
       "blurb": "In the 9th century the Kashmiri poet Rudrata wrote a verse in his Kavyalankara whose syllables can be read in the order of a knight's moves over half a chessboard: the oldest knight's path known. Chess masters in Baghdad and, centuries later, Leonhard Euler studied full tours. Here a knight visits every square of the board once, and you number its path, from five squares a side to six."
+    },
+    {
+      "id": "storehouse-seeds",
+      "name": "Storehouse Seeds",
+      "region": "southeast-asia",
+      "origin": "Indonesia, Malaysia and the Philippines",
+      "kind": "storehouseSowing",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 4
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 3
+        }
+      ],
+      "blurb": "Across Indonesia, Malaysia and the Philippines, families play congklak, congkak and sungka on long wooden boards with two rows of small holes and a storehouse at each end. Seeds or cowrie shells are sown hole by hole, and a last seed that lands in an empty hole on your own side captures the seeds across from it. Here it becomes a puzzle for one: fill your storehouse with every seed within the sowings shown."
     },
     {
       "id": "baghdad-squares",

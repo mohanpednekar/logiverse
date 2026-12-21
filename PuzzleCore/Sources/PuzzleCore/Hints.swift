@@ -88,7 +88,7 @@ public enum Hints {
         case .queens: return queensHint(s)
         case .mapColouring: return mapHint(s)
         case .knightsTour: return knightHint(s)
-        case .pegSolitaire, .sowing: return nil
+        case .pegSolitaire, .sowing, .storehouseSowing: return nil
         }
     }
 
@@ -651,7 +651,7 @@ public enum Hints {
 
     static func moveHint(_ s: GameSession) -> Hint? {
         let p = s.puzzle, n = p.size
-        let word = p.kind == .sowing ? "sowing" : "jump"
+        let word = p.kind == .pegSolitaire ? "jump" : "sowing"
         if !s.canStillFinish {
             var t = s
             var undone = 0
@@ -669,6 +669,17 @@ public enum Hints {
             return Hint(step: .clearPeg, area: around(over, n: n, keep: { !s.isGiven($0) }), focus: [over],
                         look: "Look at the pegs around here.",
                         rule: "Jump a peg over the highlighted one next, so it comes off the board.")
+        }
+
+        if p.kind == .storehouseSowing {
+            // Point at your row, then narrow to the pit and one other.
+            let legal = s.legalMoves.map(\.from)
+            let other = legal.filter { $0 != move.from }.min { (abs($0 - move.from), $0) < (abs($1 - move.from), $1) }
+            return Hint(step: .sowing, area: legal, focus: [move.from] + (other.map { [$0] } ?? []),
+                        look: "The next sowing starts from one of the pits on your row.",
+                        rule: other == nil
+                            ? "Only the highlighted pit can be sown."
+                            : "Follow where each last seed lands: into the storehouse, onward from a pit with seeds, or a capture from an empty pit on your row. One of the highlighted pits starts the best sowing.")
         }
 
         // Sowing: point near the pit, then narrow to it and one other pit.
