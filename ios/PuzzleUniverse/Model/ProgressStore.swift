@@ -146,7 +146,8 @@ final class ProgressStore {
             guard let day = DayKey(key) else { continue }
             solves[day] = data.dailySolvedOn?[key] ?? day
         }
-        return Streak.summary(solves: solves, today: today, rules: StoreRulesSource.current().streak)
+        let rules = StoreRulesSource.current()
+        return Streak.summary(solves: solves, today: today, rules: rules.streak, earliest: rules.launchDay)
     }
 
     func dailyStreak(today: DayKey) -> Int { streak(today: today).current }
