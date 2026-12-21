@@ -129,6 +129,10 @@ schemes:
     build:
       targets:
         PuzzleUniverse: all
+    run:
+      # Local App Store products for running from Xcode. Nothing here exists in App Store
+      # Connect yet; TestFlight builds use the in-app test store instead (see Purchases.live()).
+      storeKitConfiguration: Logiverse.storekit
     test:
       targets:
         - PuzzleUniverseTests

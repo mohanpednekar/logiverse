@@ -6,12 +6,15 @@ import SwiftUI
 struct ProfileView: View {
     let today: DayKey
     @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+    @State private var showPlus = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let packs = PackCatalog.bundled.packs
         let packsDone = packs.filter { store.isComplete($0) }.count
+        let streak = store.streak(today: today)
         let summary = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         TabScreen {
             TabHeader(title: "Profile", subtitle: subtitle) {
@@ -31,10 +34,33 @@ struct ProfileView: View {
 
             summary {
                 SummaryTile(title: "Solved", value: "\(store.totalSolved)", symbol: "checkmark.seal.fill", tint: .green)
-                SummaryTile(title: "Day streak", value: "\(store.dailyStreak(today: today))", symbol: "flame.fill", tint: .orange)
+                SummaryTile(title: "Day streak", value: "\(streak.current)", symbol: "flame.fill", tint: .orange)
                 SummaryTile(title: "Packs", value: "\(packsDone)/\(packs.count)", symbol: "rosette",
                             tint: Color(red: 0.78, green: 0.70, blue: 1.0))
             }
+
+            StreakCard(streak: streak, keys: store.keysAvailable(today: today),
+                       milestones: purchases.rules.streak.milestones)
+
+            // Opening the Plus page is navigation: no haptic.
+            Button { showPlus = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "sparkles").font(.title3).foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Logiverse Plus").font(.subheadline.weight(.semibold))
+                        Text(purchases.hasPlus ? "Active. Every pack and the whole archive are yours."
+                             : "Every pack, the whole archive, and hints without ads.")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.65))
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.5))
+                }
+                .padding(12)
+                .cosmicCard(Color(red: 1.0, green: 0.80, blue: 0.36), radius: 14)
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityIdentifier("profile-plus")
 
             SectionTitle(text: "Planets")
             LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
@@ -49,6 +75,10 @@ struct ProfileView: View {
                     .accessibilityIdentifier("profile-kind-\(kind.rawValue)")
                 }
             }
+        }
+        .sheet(isPresented: $showPlus) {
+            PlusView()
+                .presentationBackground(.ultraThinMaterial)
         }
     }
 
@@ -158,7 +188,9 @@ struct KindStatsView: View {
 
 struct SettingsView: View {
     @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
     @State private var confirmReset = false
+    @State private var storeMessage: String?
 
     var body: some View {
         @Bindable var store = store
@@ -169,6 +201,26 @@ struct SettingsView: View {
                 Toggle("Haptic feedback", isOn: $store.settings.haptics)
                     // Turning haptics on gives a taste of them; turning them off stays silent.
                     .onChange(of: store.settings.haptics) { _, isOn in if isOn { Haptics.shared.play(.toggle) } }
+            }
+            Section {
+                Button("Restore purchases") {
+                    Task { storeMessage = await purchases.restore() ?? "Purchases are up to date." }
+                }
+                .accessibilityIdentifier("settings-restore")
+                if purchases.isTestStore {
+                    Button("Reset test purchases", role: .destructive) {
+                        Haptics.shared.play(.destructive)
+                        Task { await purchases.resetTestPurchases() }
+                    }
+                }
+            } header: {
+                Text("Purchases")
+            } footer: {
+                if let storeMessage {
+                    Text(storeMessage)
+                } else if purchases.isTestStore {
+                    Text("This build uses a test store: purchases are free and stay on this device.")
+                }
             }
             Section {
                 Button("Reset all progress", role: .destructive) { confirmReset = true }
@@ -198,5 +250,59 @@ extension Bundle {
         let v = infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let b = infoDictionary?["CFBundleVersion"] as? String ?? "?"
         return "\(v) (\(b))"
+    }
+}
+
+/// The streak in full: freezes, keys and milestones. All of it is earned by playing, never sold,
+/// and works the same with or without Plus.
+private struct StreakCard: View {
+    let streak: StreakSummary
+    let keys: Int
+    let milestones: [Int]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 16) {
+                Fact(symbol: "flame.fill", tint: .orange, value: "\(streak.best)", label: "Best streak")
+                Fact(symbol: "snowflake", tint: .cyan, value: "\(streak.freezes)/\(streak.freezeSlots)", label: "Freezes")
+                Fact(symbol: "key.fill", tint: .yellow, value: "\(keys)", label: "Level keys")
+            }
+            HStack(spacing: 8) {
+                ForEach(milestones, id: \.self) { days in
+                    let reached = streak.milestonesReached.contains(days)
+                    Label("\(days)", systemImage: reached ? "star.circle.fill" : "star.circle")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(reached ? .yellow : .white.opacity(0.4))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Theme.panel, in: Capsule())
+                        .accessibilityLabel("\(days) day badge, \(reached ? "earned" : "not yet")")
+                }
+            }
+            Text("Every 7 days in a row earns a freeze and a key that opens one pack level. Each badge adds a freeze slot.")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.55))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .cosmicCard(.orange, radius: 16, emphasis: 0.6)
+        .accessibilityIdentifier("profile-streak")
+    }
+
+    private struct Fact: View {
+        let symbol: String
+        let tint: Color
+        let value: String
+        let label: String
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 2) {
+                Label(value, systemImage: symbol)
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(tint)
+                Text(label).font(.caption2).foregroundStyle(.white.opacity(0.6))
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 }

@@ -5,13 +5,15 @@ import SwiftUI
 struct TodayView: View {
     let today: DayKey
     @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let done = store.dailyCompleted(today)
-        let streak = store.dailyStreak(today: today)
+        let summary = store.streak(today: today)
+        let streak = summary.current
         let total = PuzzleKind.allCases.count
         TabScreen {
             TabHeader(title: "Logiverse", subtitle: today.date().formatted(date: .complete, time: .omitted)) {
@@ -25,6 +27,25 @@ struct TodayView: View {
                         .overlay(Capsule().strokeBorder(.orange.opacity(0.4)))
                         .accessibilityLabel("\(streak) day streak")
                 }
+                if summary.freezes > 0 {
+                    Label("\(summary.freezes)", systemImage: "snowflake")
+                        .font(.headline.monospacedDigit())
+                        .foregroundStyle(.cyan)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(.cyan.opacity(0.15), in: Capsule())
+                        .accessibilityLabel("\(summary.freezes) streak freeze\(summary.freezes == 1 ? "" : "s")")
+                }
+            }
+
+            if let missed = repairDay(summary) {
+                NavigationLink {
+                    ArchiveDayView(day: missed, today: today)
+                } label: {
+                    RepairCard(day: missed, today: today, window: purchases.rules.streak.repairWindowDays)
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("today-repair")
             }
 
             if let last = store.lastSession {
@@ -51,11 +72,66 @@ struct TodayView: View {
                 }
                 .padding(.top, 4)
             }
+
+            // Opening the archive is navigation: no haptic.
+            NavigationLink {
+                ArchiveView(today: today)
+            } label: {
+                HStack {
+                    Label("Past dailies", systemImage: "calendar")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(purchases.hasPlus ? "Since launch" : "Last \(purchases.rules.freeArchiveDays) days free")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
+                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.5))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.panelStroke))
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityIdentifier("today-archive")
         }
+    }
+
+    /// The newest missed day that can still mend the streak: after the first day the player
+    /// ever solved, and on or after launch.
+    private func repairDay(_ summary: StreakSummary) -> DayKey? {
+        guard let first = summary.stars.first else { return nil }
+        return summary.repairable.first { $0 > first && $0 >= purchases.rules.launchDay }
     }
 }
 
-private struct DailyTile: View {
+private struct RepairCard: View {
+    let day: DayKey
+    let today: DayKey
+    let window: Int
+
+    var body: some View {
+        let lastChance = day.offset(by: window - 1)
+        let daysLeft = today.days(to: lastChance)
+        HStack(spacing: 12) {
+            Image(systemName: "bandage.fill")
+                .font(.title3)
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Mend your streak")
+                    .font(.subheadline.weight(.semibold))
+                Text("You missed \(day.date().formatted(.dateTime.weekday(.wide))). Solve one of its dailies \(daysLeft == 0 ? "today" : "within \(daysLeft + 1) days") to count it.")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .cosmicCard(.orange, radius: 14)
+    }
+}
+
+struct DailyTile: View {
     let kind: PuzzleKind
     let done: Bool
     let action: () -> Void

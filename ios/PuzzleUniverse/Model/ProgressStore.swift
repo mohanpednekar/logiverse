@@ -25,6 +25,11 @@ private struct SaveData: Codable {
     var settings = Settings()
     /// Solved level indices per pack id. Optional so saves from before packs still decode.
     var packsSolved: [String: Set<Int>]?
+    /// The day each daily day was first solved on, so late solves can repair a streak only
+    /// inside the repair window. Optional so older saves still decode (they count as on time).
+    var dailySolvedOn: [String: DayKey]?
+    /// Pack levels opened with streak keys.
+    var keyedLevels: Set<PackLevelRef>?
 }
 
 @MainActor
@@ -36,6 +41,8 @@ final class ProgressStore {
 
     private let defaults: UserDefaults
     private let key = "puzzle-universe.save.v1"
+    /// The clock, replaceable in tests.
+    @ObservationIgnored var now: () -> Date = Date.init
     @ObservationIgnored private var saveTask: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard) {
@@ -88,6 +95,11 @@ final class ProgressStore {
         data.stats[kind] = s
         if let daily {
             data.dailyCompleted[daily.description, default: []].insert(kind)
+            if data.dailySolvedOn?[daily.description] == nil {
+                var solvedOn = data.dailySolvedOn ?? [:]
+                solvedOn[daily.description] = DayKey(date: now())
+                data.dailySolvedOn = solvedOn
+            }
         }
         if let level = session.packLevel {
             markPackLevelSolved(level)
@@ -126,15 +138,36 @@ final class ProgressStore {
 
     func dailyCompleted(_ day: DayKey) -> Set<PuzzleKind> { data.dailyCompleted[day.description] ?? [] }
 
-    /// Consecutive days (ending today or yesterday) on which at least one daily was solved.
-    func dailyStreak(today: DayKey) -> Int {
-        var day = dailyCompleted(today).isEmpty ? today.adding(days: -1) : today
-        var streak = 0
-        while !dailyCompleted(day).isEmpty {
-            streak += 1
-            day = day.adding(days: -1)
+    /// The streak as of `today`: any one daily keeps a day, late solves inside the repair window
+    /// count, and earned freezes cover missed days (see `Streak` in PuzzleCore).
+    func streak(today: DayKey) -> StreakSummary {
+        var solves: [DayKey: DayKey] = [:]
+        for (key, kinds) in data.dailyCompleted where !kinds.isEmpty {
+            guard let day = DayKey(key) else { continue }
+            solves[day] = data.dailySolvedOn?[key] ?? day
         }
-        return streak
+        return Streak.summary(solves: solves, today: today, rules: StoreRulesSource.current().streak)
+    }
+
+    func dailyStreak(today: DayKey) -> Int { streak(today: today).current }
+
+    // MARK: Streak keys
+
+    var keyedLevels: Set<PackLevelRef> { data.keyedLevels ?? [] }
+
+    /// Keys earned by streaks and not yet used. Each opens one pack level for good.
+    func keysAvailable(today: DayKey) -> Int {
+        max(0, streak(today: today).keysEarned - keyedLevels.count)
+    }
+
+    /// Opens a level with a key. Returns false when no key is left.
+    @discardableResult
+    func useKey(on level: PackLevelRef, today: DayKey) -> Bool {
+        guard keysAvailable(today: today) > 0, !keyedLevels.contains(level) else { return false }
+        var levels = keyedLevels
+        levels.insert(level)
+        data.keyedLevels = levels
+        return true
     }
 
     // MARK: In-progress games
@@ -185,5 +218,14 @@ final class ProgressStore {
         if let blob = try? JSONEncoder().encode(data) {
             defaults.set(blob, forKey: key)
         }
+    }
+}
+
+extension DayKey {
+    /// Reads the `yyyy-mm-dd` form that `description` writes.
+    init?(_ text: String) {
+        let parts = text.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, (1...12).contains(parts[1]), (1...31).contains(parts[2]) else { return nil }
+        self.init(year: parts[0], month: parts[1], day: parts[2])
     }
 }

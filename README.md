@@ -59,6 +59,17 @@ tools/haptics.test.mjs  Guards the haptics design (see HAPTICS.md)
 - **Haptics** are semantic events (`HapticEvent` in `PuzzleCore`) played through one service, `Haptics`, in `ios/PuzzleUniverse/Haptics/`. [HAPTICS.md](HAPTICS.md) documents the vocabulary, the rules for adding to it, and the Android mapping.
 - **Android (next):** the plan is a native Kotlin + Jetpack Compose app. To keep daily challenges identical across platforms, the engine will be ported 1:1. The algorithms are deterministic and use only `SeededRandom` draws in a fixed order, and `testSeededRandomGoldenValues` pins the RNG output. The Kotlin port should use golden-file tests that compare the generated puzzles for fixed seeds. An alternative is to move the engine to Kotlin Multiplatform and call it from Swift. We can decide this after the first TestFlight round.
 
+## Free and paid
+
+The split lives in `PuzzleCore/Sources/PuzzleCore/Resources/store.json` and can be served remotely (set `LogiverseStoreRulesURL` in Info.plist; a downloaded copy applies from the next launch). Paying never buys an edge.
+
+- **Free for everyone:** today's dailies and the last 7 days of the archive, the first 3 levels of every pack, Easy to Hard quick play, and unlimited hints (each new one after a short ad).
+- **Packs:** sold one by one (non-consumable, product id `com.mohanpednekar.logiverse.pack.<pack_id>`).
+- **Logiverse Plus:** monthly or yearly subscription (`…plus.monthly`, `…plus.yearly`): every pack including new ones, the whole archive since launch, no ads before hints, and later Expert puzzles, deeper stats and cosmetics.
+- **Streaks:** any daily keeps the day; missed days can be mended within 7 days; freezes and level keys are earned every 7 days, never sold.
+
+No products exist in App Store Connect yet. Running from Xcode uses `ios/Logiverse.storekit`; TestFlight builds use an in-app test store (free, on the device only, resettable in Settings); `-test-store` forces it in UI tests. The ad before a hint is a placeholder until an ad network is chosen.
+
 ## Adding a pack
 
 Every new pack or puzzle type needs a row in [docs/puzzle-clearance.md](docs/puzzle-clearance.md) before merge (see CLAUDE.md).
