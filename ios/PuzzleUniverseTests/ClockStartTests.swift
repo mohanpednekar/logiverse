@@ -1,0 +1,103 @@
+import Foundation
+import PuzzleCore
+import XCTest
+@testable import PuzzleUniverse
+
+/// When the clock starts: solo games on the first move, multiplayer after a countdown.
+final class ClockStartTests: XCTestCase {
+    @MainActor
+    private func makeStore(_ suite: String) throws -> ProgressStore {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        return ProgressStore(defaults: defaults)
+    }
+
+    @MainActor
+    func testSoloClockWaitsForTheFirstMove() async throws {
+        let store = try makeStore("ClockStart-solo")
+        let recorder = RecordingHapticPlayer()
+        let haptics = Haptics(player: recorder, reduceMotion: { false }, clock: { recorder.tick() })
+        let model = GameModel(route: .daily(.sudoku, DayKey(year: 2026, month: 5, day: 6)), store: store, haptics: haptics)
+        await model.load()
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        XCTAssertEqual(model.clockStart, .solo)
+        XCTAssertNil(model.countdown, "solo games have no countdown")
+        XCTAssertFalse(model.clockRunning)
+
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+        model.tap(cell)
+        XCTAssertFalse(model.clockRunning, "choosing a cell isn't a move")
+        model.enter(puzzle.solution[cell])
+        XCTAssertTrue(model.clockRunning, "the first entry starts the clock")
+        XCTAssertFalse(recorder.events.contains(.countdownTick))
+
+        // A restart is a fresh start: the clock waits again.
+        model.restart()
+        XCTAssertFalse(model.clockRunning)
+    }
+
+    @MainActor
+    func testAPencilNoteCountsAsTheFirstMove() async throws {
+        let store = try makeStore("ClockStart-note")
+        let model = GameModel(route: .daily(.sudoku, DayKey(year: 2026, month: 5, day: 7)), store: store)
+        await model.load()
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+        model.tap(cell)
+        model.toggleNoteMode()
+        model.enter(1)
+        XCTAssertTrue(model.clockRunning)
+    }
+
+    @MainActor
+    func testAResumedGameKeepsItsClockRunning() async throws {
+        let suite = "ClockStart-resume"
+        let store = try makeStore(suite)
+        let first = GameModel(route: .daily(.sudoku, DayKey(year: 2026, month: 5, day: 8)), store: store)
+        await first.load()
+        let puzzle = try XCTUnwrap(first.puzzle)
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+        first.tap(cell)
+        first.enter(puzzle.solution[cell])
+        first.stop()
+
+        let saved = try XCTUnwrap(store.savedSession(id: puzzle.id))
+        let resumed = GameModel(route: .resume(saved.puzzle.id), store: store)
+        await resumed.load()
+        defer { resumed.stop() }
+        XCTAssertTrue(resumed.clockRunning)
+    }
+
+    @MainActor
+    func testMultiplayerCountsDownWithTicksThenGoes() async throws {
+        let store = try makeStore("ClockStart-multiplayer")
+        let recorder = RecordingHapticPlayer()
+        let haptics = Haptics(player: recorder, reduceMotion: { false }, clock: { recorder.tick() })
+        // Seconds pass instantly here; the game itself waits a real second per tick.
+        let model = GameModel(route: .daily(.sudoku, DayKey(year: 2026, month: 5, day: 9)), store: store,
+                              haptics: haptics, clockStart: .countdown(seconds: 3), sleep: { _ in })
+        await model.load()
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+
+        // Before the countdown finishes the board is locked, and nothing waits on a move.
+        XCTAssertEqual(model.countdown, 3)
+        XCTAssertTrue(model.isLocked)
+        model.tap(cell)
+        model.enter(puzzle.solution[cell])
+        XCTAssertNil(model.session?.entries[cell] ?? nil, "input is ignored during the countdown")
+
+        await model.countdownTask?.value
+        XCTAssertNil(model.countdown)
+        XCTAssertFalse(model.isLocked)
+        XCTAssertTrue(model.clockRunning, "the clock runs after go, without waiting for a move")
+        XCTAssertEqual(recorder.events, [.countdownTick, .countdownTick, .countdownTick, .countdownGo])
+    }
+
+    func testMultiplayerCountdownIsTenSeconds() {
+        XCTAssertEqual(ClockStart.multiplayer.countdownSeconds, 10)
+    }
+}
