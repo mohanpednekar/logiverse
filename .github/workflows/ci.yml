@@ -40,7 +40,8 @@ jobs:
             echo "app=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          changed=$(git diff --name-only "$BASE_SHA" HEAD)
+          # --no-renames lists both sides of a move, so moving app code into the engine still counts.
+          changed=$(git diff --name-only --no-renames "$BASE_SHA" HEAD)
           echo "$changed"
           # Anything outside the engine package, docs, Markdown and the release tools needs a Mac.
           if echo "$changed" | grep -qvE '^(PuzzleCore/|docs/|tools/)|\.md$'; then
