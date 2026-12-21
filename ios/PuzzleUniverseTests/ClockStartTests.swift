@@ -97,6 +97,45 @@ final class ClockStartTests: XCTestCase {
         XCTAssertEqual(recorder.events, [.countdownTick, .countdownTick, .countdownTick, .countdownGo])
     }
 
+    @MainActor
+    func testOnlyMultiplayerClocksTickEachSecond() async throws {
+        let recorder = RecordingHapticPlayer()
+        let haptics = Haptics(player: recorder, reduceMotion: { false }, clock: { recorder.tick() })
+
+        let solo = GameModel(route: .daily(.sudoku, DayKey(year: 2026, month: 5, day: 10)),
+                             store: try makeStore("ClockStart-solo-tick"), haptics: haptics)
+        await solo.load()
+        defer { solo.stop() }
+        let puzzle = try XCTUnwrap(solo.puzzle)
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+        solo.secondPassed()
+        XCTAssertEqual(solo.session?.elapsed, 0, "no time passes before the first move")
+        solo.tap(cell)
+        solo.enter(puzzle.solution[cell])
+        recorder.clear()
+        solo.secondPassed()
+        XCTAssertEqual(solo.session?.elapsed, 1)
+        XCTAssertEqual(recorder.events, [], "solo play has no clock tick")
+
+        let duel = GameModel(route: .daily(.sudoku, DayKey(year: 2026, month: 5, day: 11)),
+                             store: try makeStore("ClockStart-multiplayer-tick"), haptics: haptics,
+                             clockStart: .countdown(seconds: 1), sleep: { _ in })
+        await duel.load()
+        defer { duel.stop() }
+        await duel.countdownTask?.value
+        recorder.clear()
+        duel.secondPassed()
+        duel.secondPassed()
+        XCTAssertEqual(duel.session?.elapsed, 2)
+        XCTAssertEqual(recorder.events, [.clockTick, .clockTick])
+
+        duel.togglePause()
+        recorder.clear()
+        duel.secondPassed()
+        XCTAssertEqual(recorder.events, [], "a paused round neither counts nor ticks")
+        XCTAssertEqual(duel.session?.elapsed, 2)
+    }
+
     func testMultiplayerCountdownIsTenSeconds() {
         XCTAssertEqual(ClockStart.multiplayer.countdownSeconds, 10)
     }

@@ -21,6 +21,10 @@ public enum ClockStart: Hashable, Sendable {
         return 0
     }
 
+    /// Whether the running clock ticks (a faint haptic each second). Multiplayer only: solo
+    /// play stays quiet.
+    public var ticksDuringPlay: Bool { countdownSeconds > 0 }
+
     /// Whether the clock of a game in this state should already be running: a game that has
     /// been played (time on the clock, or any move made) keeps running when it's resumed.
     public static func isRunning(_ session: GameSession) -> Bool {

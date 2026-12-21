@@ -35,7 +35,7 @@ final class HapticVocabularyTests: XCTestCase {
 
     func testTiersFollowTheDesign() {
         // Frequent touches stay quiet; the rare moments carry the weight.
-        for e in [HapticEvent.select, .mark, .paint, .toggle, .countdownTick] { XCTAssertEqual(e.spec.tier, .ambient, "\(e)") }
+        for e in [HapticEvent.select, .mark, .paint, .toggle, .countdownTick, .clockTick] { XCTAssertEqual(e.spec.tier, .ambient, "\(e)") }
         for e in [HapticEvent.place, .clear, .undo, .hint, .confirm, .destructive, .move] {
             XCTAssertEqual(e.spec.tier, .feedback, "\(e)")
         }
@@ -58,7 +58,7 @@ final class HapticVocabularyTests: XCTestCase {
             "toggle", "confirm", "destructive",
             "unlock", "reward",
             "move", "stuck",
-            "countdownTick", "countdownGo",
+            "countdownTick", "countdownGo", "clockTick",
         ])
     }
 
@@ -72,10 +72,12 @@ final class HapticVocabularyTests: XCTestCase {
 }
 
 final class CountdownHapticTests: XCTestCase {
-    func testCountdownTicksAreSofterThanAnyGameplayHaptic() {
-        guard case .impact(_, let tick) = HapticEvent.countdownTick.spec.pattern else {
-            return XCTFail("the countdown tick is a plain impact")
+    func testClockTicksAreSofterThanAnyGameplayHaptic() {
+        guard case .impact(_, let tick) = HapticEvent.countdownTick.spec.pattern,
+              case .impact(_, let playTick) = HapticEvent.clockTick.spec.pattern else {
+            return XCTFail("clock ticks are plain impacts")
         }
+        XCTAssertLessThanOrEqual(playTick, tick, "ticks during play are no stronger than the countdown")
         let gameplay: [HapticEvent] = [.select, .place, .clear, .mark, .paint, .undo, .hint, .move]
         for event in gameplay {
             switch event.spec.pattern {
