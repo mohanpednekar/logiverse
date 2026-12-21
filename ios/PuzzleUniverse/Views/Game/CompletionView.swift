@@ -1,0 +1,112 @@
+import PuzzleCore
+import SwiftUI
+
+struct CompletionView: View {
+    let session: GameSession
+    let isNewBest: Bool
+    let isDaily: Bool
+    let onNext: () -> Void
+    let onHome: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+            ConfettiView(colors: [session.puzzle.kind.color, session.puzzle.kind.secondaryColor, .white, .yellow])
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            VStack(spacing: 18) {
+                PlanetBadge(kind: session.puzzle.kind, size: 72)
+                    .padding(.top, 8)
+                Text(isDaily ? "Daily complete!" : "Solved!")
+                    .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                if isNewBest {
+                    Label("New best time", systemImage: "trophy.fill")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                }
+                HStack(spacing: 28) {
+                    stat("Time", session.elapsed.clockString)
+                    stat("Hints", "\(session.hintsUsed)")
+                    stat("Level", session.puzzle.difficulty.displayName)
+                }
+                VStack(spacing: 10) {
+                    if !isDaily {
+                        Button(action: onNext) {
+                            Text("Next puzzle")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(session.puzzle.kind.color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(PressableStyle())
+                    }
+                    Button(action: onHome) {
+                        Text("Back to the universe")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(PressableStyle())
+                }
+                .padding(.top, 6)
+            }
+            .padding(28)
+            .frame(maxWidth: 380)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(session.puzzle.kind.color.opacity(0.5)))
+            .padding(24)
+        }
+    }
+
+    private func stat(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 4) {
+            Text(value).font(.title3.bold().monospacedDigit())
+            Text(title).font(.caption).foregroundStyle(.white.opacity(0.6))
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A short burst of falling confetti, drawn in a single Canvas.
+struct ConfettiView: View {
+    let colors: [Color]
+    @State private var start = Date()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Piece {
+        let x: Double, delay: Double, speed: Double, spin: Double, size: Double, sway: Double, color: Int
+    }
+
+    private let pieces: [Piece] = {
+        var rng = SeededRandom(seed: UInt64.random(in: 1...UInt64.max))
+        return (0..<90).map { _ in
+            Piece(x: rng.unit(), delay: rng.unit() * 0.6, speed: 0.25 + rng.unit() * 0.35,
+                  spin: rng.unit() * 8 - 4, size: 5 + rng.unit() * 6, sway: rng.unit() * 2 * .pi, color: rng.int(below: 64))
+        }
+    }()
+
+    var body: some View {
+        if reduceMotion {
+            EmptyView()
+        } else {
+            TimelineView(.animation) { context in
+                let t = context.date.timeIntervalSince(start)
+                Canvas { ctx, size in
+                    for p in pieces {
+                        let life = t - p.delay
+                        guard life > 0 else { continue }
+                        let y = -20 + life * p.speed * size.height
+                        guard y < size.height + 20 else { continue }
+                        let x = p.x * size.width + sin(life * 3 + p.sway) * 18
+                        var c = ctx
+                        c.translateBy(x: x, y: y)
+                        c.rotate(by: .radians(life * p.spin))
+                        let rect = CGRect(x: -p.size / 2, y: -p.size / 4, width: p.size, height: p.size / 2)
+                        c.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(colors[p.color % colors.count]))
+                    }
+                }
+            }
+        }
+    }
+}

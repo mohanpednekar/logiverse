@@ -1,0 +1,277 @@
+import PuzzleCore
+import SwiftUI
+
+struct GameView: View {
+    @State private var model: GameModel
+    @State private var showRules = false
+    @State private var toast: String?
+    @Environment(ProgressStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
+    private let onFinish: (GameRoute?) -> Void
+
+    init(route: GameRoute, store: ProgressStore, onFinish: @escaping (GameRoute?) -> Void) {
+        _model = State(initialValue: GameModel(route: route, store: store))
+        self.onFinish = onFinish
+    }
+
+    private var accent: Color { model.puzzle?.kind.color ?? model.route.kind?.color ?? .purple }
+
+    var body: some View {
+        ZStack {
+            StarfieldBackground(accent: accent)
+            if let session = model.session {
+                content(session)
+            } else {
+                VStack(spacing: 14) {
+                    ProgressView().controlSize(.large)
+                    Text("Charting a new puzzle…")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            if model.showCompletion, let session = model.session {
+                CompletionView(session: session, isNewBest: model.isNewBest, isDaily: model.daily != nil) {
+                    model.dismissCompletion()
+                    onFinish(model.daily == nil ? .new(session.puzzle.kind, session.puzzle.difficulty) : nil)
+                } onHome: {
+                    model.dismissCompletion()
+                    onFinish(nil)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.showCompletion)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { toolbarContent }
+        .task { await model.load() }
+        .onDisappear { model.stop() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                model.isPaused = true
+                model.suspend()
+            }
+        }
+        .sensoryFeedback(.selection, trigger: model.tapTick) { _, _ in store.settings.haptics }
+        .sensoryFeedback(.error, trigger: model.errorTick) { _, _ in store.settings.haptics }
+        .sensoryFeedback(.success, trigger: model.successTick) { _, _ in store.settings.haptics }
+        .sheet(isPresented: $showRules) {
+            if let kind = model.puzzle?.kind ?? model.route.kind {
+                RulesSheet(kind: kind)
+                    .presentationDetents([.medium])
+            }
+        }
+        .overlay(alignment: .top) {
+            if let toast {
+                Text(toast)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut, value: toast)
+    }
+
+    @ViewBuilder
+    private func content(_ session: GameSession) -> some View {
+        let puzzle = session.puzzle
+        VStack(spacing: 16) {
+            header(session)
+            ZStack {
+                board(session)
+                    .blur(radius: model.isPaused ? 18 : 0)
+                    .allowsHitTesting(!model.isPaused)
+                if model.isPaused {
+                    Button {
+                        model.isPaused = false
+                    } label: {
+                        Label("Resume", systemImage: "play.fill")
+                            .font(.title3.bold())
+                            .padding(.horizontal, 28)
+                            .padding(.vertical, 14)
+                            .background(puzzle.kind.color, in: Capsule())
+                    }
+                    .buttonStyle(PressableStyle())
+                }
+            }
+            .frame(maxWidth: 640)
+            Spacer(minLength: 0)
+            controls(session)
+                .frame(maxWidth: 560)
+                .disabled(model.isPaused || session.completed)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private func header(_ session: GameSession) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.daily != nil ? "Daily \(session.puzzle.kind.displayName)" : session.puzzle.kind.displayName)
+                    .font(.headline)
+                DifficultyStars(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color)
+            }
+            Spacer()
+            if session.hintsUsed > 0 {
+                Label("\(session.hintsUsed)", systemImage: "lightbulb.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.yellow.opacity(0.8))
+                    .accessibilityLabel("\(session.hintsUsed) hints used")
+            }
+            Button {
+                model.isPaused.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(session.elapsed.clockString)
+                        .font(.body.monospacedDigit().weight(.semibold))
+                        .contentTransition(.numericText())
+                    Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
+                        .font(.caption)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Theme.panel, in: Capsule())
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel(model.isPaused ? "Resume, \(session.elapsed.clockString)" : "Pause, \(session.elapsed.clockString)")
+        }
+        .padding(.horizontal, 8)
+    }
+
+    @ViewBuilder
+    private func board(_ session: GameSession) -> some View {
+        let conflicts = store.settings.highlightConflicts ? model.conflicts : []
+        switch session.puzzle.kind {
+        case .sudoku, .futoshiki:
+            NumberGridBoard(session: session, selected: model.selected, conflicts: conflicts,
+                            highlightPeers: store.settings.highlightPeers) { model.tap($0) }
+        case .takuzu:
+            TakuzuBoard(session: session, conflicts: conflicts) { model.tap($0) }
+        case .nonogram:
+            NonogramBoard(session: session, conflicts: conflicts, selected: model.selected) { cell, isFirst in
+                model.paint(cell, isFirst: isFirst)
+            } onEnd: {
+                model.endPaint()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func controls(_ session: GameSession) -> some View {
+        let kind = session.puzzle.kind
+        VStack(spacing: 14) {
+            HStack(spacing: 10) {
+                ToolButton(title: "Undo", symbol: "arrow.uturn.backward", tint: kind.color) { model.undo() }
+                    .disabled(!session.canUndo)
+                if kind == .sudoku || kind == .futoshiki {
+                    ToolButton(title: "Erase", symbol: "eraser", tint: kind.color) { model.erase() }
+                    ToolButton(title: "Notes", symbol: model.noteMode ? "pencil.circle.fill" : "pencil.circle",
+                               tint: kind.color, isOn: model.noteMode) { model.noteMode.toggle() }
+                } else {
+                    ToolButton(title: "Check", symbol: "checkmark.circle", tint: kind.color) { check() }
+                }
+                ToolButton(title: "Hint", symbol: "lightbulb", tint: kind.color) { model.hint() }
+            }
+            switch kind {
+            case .sudoku, .futoshiki:
+                NumberPad(session: session, tint: kind.color, noteMode: model.noteMode) { model.enter($0) }
+            case .takuzu:
+                HStack(spacing: 18) {
+                    Label("Sun", systemImage: "sun.max.fill").foregroundStyle(TakuzuBoard.sunColor)
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Label("Moon", systemImage: "moon.fill").foregroundStyle(TakuzuBoard.moonColor)
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Text("Empty").foregroundStyle(.white.opacity(0.6))
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Tap a cell to cycle between sun, moon and empty")
+            case .nonogram:
+                Picker("Paint mode", selection: Binding(get: { model.paintMode }, set: { model.paintMode = $0 })) {
+                    Label("Fill", systemImage: "square.fill").tag(PaintMode.fill)
+                    Label("Cross", systemImage: "xmark").tag(PaintMode.cross)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 24)
+                Text("Drag across cells to paint several at once.")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+        }
+    }
+
+    private func check() {
+        let removed = model.clearMistakes()
+        toast = removed == 0 ? "No mistakes so far ✨" : "Removed \(removed) mistake\(removed == 1 ? "" : "s")"
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            toast = nil
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button { showRules = true } label: { Label("How to play", systemImage: "questionmark.circle") }
+                if model.puzzle?.kind == .sudoku || model.puzzle?.kind == .futoshiki {
+                    Button { check() } label: { Label("Check for mistakes", systemImage: "checkmark.circle") }
+                }
+                Button(role: .destructive) { model.restart() } label: { Label("Restart puzzle", systemImage: "arrow.counterclockwise") }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .disabled(model.session == nil)
+        }
+    }
+}
+
+struct ToolButton: View {
+    let title: String
+    let symbol: String
+    var tint: Color
+    var isOn = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: symbol).font(.title3)
+                Text(title).font(.caption2.weight(.medium))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(isOn ? tint.opacity(0.35) : Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(isOn ? tint : Theme.panelStroke))
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+struct RulesSheet: View {
+    let kind: PuzzleKind
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                PlanetBadge(kind: kind, size: 40)
+                Text("How to play \(kind.displayName)").font(.title3.bold())
+            }
+            ForEach(Array(kind.rules.enumerated()), id: \.offset) { index, rule in
+                HStack(alignment: .top, spacing: 12) {
+                    Text("\(index + 1)")
+                        .font(.caption.bold())
+                        .frame(width: 22, height: 22)
+                        .background(kind.color.opacity(0.4), in: Circle())
+                    Text(rule)
+                }
+            }
+            Spacer()
+        }
+        .padding(24)
+    }
+}

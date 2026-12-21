@@ -1,0 +1,108 @@
+import Foundation
+
+public enum PuzzleGenerator {
+    /// Deterministically generates a puzzle. The result has already passed
+    /// `PuzzleValidator`: a puzzle that fails validation is never returned.
+    public static func generate(kind: PuzzleKind, difficulty: Difficulty, seed: UInt64) -> Puzzle {
+        var attemptSeed = seed
+        while true {
+            let puzzle = generateUnchecked(kind: kind, difficulty: difficulty, seed: attemptSeed)
+            if PuzzleValidator.validate(puzzle).isValid {
+                return puzzle
+            }
+            // Should never happen; derive a new seed rather than ship a broken puzzle.
+            attemptSeed = Seeds.combine(attemptSeed, 0xBAD)
+        }
+    }
+
+    /// A fresh random puzzle (seed drawn from the system RNG).
+    public static func random(kind: PuzzleKind, difficulty: Difficulty) -> Puzzle {
+        generate(kind: kind, difficulty: difficulty, seed: UInt64.random(in: 1...UInt64.max))
+    }
+
+    static func generateUnchecked(kind: PuzzleKind, difficulty: Difficulty, seed: UInt64) -> Puzzle {
+        switch kind {
+        case .sudoku: Sudoku.generate(difficulty: difficulty, seed: seed)
+        case .futoshiki: Futoshiki.generate(difficulty: difficulty, seed: seed)
+        case .takuzu: Takuzu.generate(difficulty: difficulty, seed: seed)
+        case .nonogram: Nonogram.generate(difficulty: difficulty, seed: seed)
+        }
+    }
+}
+
+public enum PuzzleValidator {
+    public enum Issue: Equatable, Sendable {
+        case malformed(String)
+        case solutionBreaksRules
+        case givensContradictSolution
+        case noSolution
+        case multipleSolutions
+    }
+
+    public struct Report: Sendable {
+        public let issues: [Issue]
+        public var isValid: Bool { issues.isEmpty }
+    }
+
+    /// Independently checks that a puzzle is well-formed, that its stored solution
+    /// obeys the rules, and that the clues admit exactly that one solution.
+    public static func validate(_ p: Puzzle) -> Report {
+        let n = p.size
+        guard n > 0, p.givens.count == n * n, p.solution.count == n * n else {
+            return Report(issues: [.malformed("cell count")])
+        }
+        var issues: [Issue] = []
+
+        let rulesOK: Bool
+        switch p.kind {
+        case .sudoku: rulesOK = n == 9 && Sudoku.isValidSolution(p.solution)
+        case .futoshiki: rulesOK = Futoshiki.isValidSolution(n: n, p.solution, inequalities: p.inequalities)
+        case .takuzu: rulesOK = Takuzu.isValidSolution(n: n, p.solution)
+        case .nonogram:
+            rulesOK = p.rowClues.count == n && p.columnClues.count == n
+                && Nonogram.isValidSolution(n: n, p.solution, rows: p.rowClues, cols: p.columnClues)
+        }
+        if !rulesOK { issues.append(.solutionBreaksRules) }
+
+        for i in 0..<(n * n) {
+            if let g = p.givens[i], g != p.solution[i] {
+                issues.append(.givensContradictSolution)
+                break
+            }
+        }
+
+        let count: Int
+        switch p.kind {
+        case .sudoku: count = Sudoku.countSolutions(p.givens.map { $0 ?? 0 })
+        case .futoshiki: count = Futoshiki.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, inequalities: p.inequalities)
+        case .takuzu: count = Takuzu.countSolutions(p.givens.map { $0 ?? -1 }, n: n)
+        case .nonogram: count = Nonogram.countSolutions(n: n, rows: p.rowClues, cols: p.columnClues)
+        }
+        if count == 0 { issues.append(.noSolution) }
+        if count > 1 { issues.append(.multipleSolutions) }
+
+        return Report(issues: issues)
+    }
+}
+
+public enum Rules {
+    /// Lengths of consecutive filled runs in a nonogram line (unknown/crossed count as empty).
+    public static func runs(_ line: [Int?]) -> [Int] {
+        Nonogram.clue(for: line.map { $0 ?? 0 })
+    }
+
+    /// True when a nonogram line's current marks can no longer satisfy its clue.
+    public static func lineIsContradictory(clue: [Int], line: [Int?]) -> Bool {
+        Nonogram.solveLine(clue, line.map { $0 ?? -1 }) == nil
+    }
+
+    /// Cells that currently break a rule, for highlighting in the UI.
+    public static func conflicts(in p: Puzzle, entries: [Int?]) -> Set<Int> {
+        switch p.kind {
+        case .sudoku: Sudoku.conflicts(entries)
+        case .futoshiki: Futoshiki.conflicts(n: p.size, entries, inequalities: p.inequalities)
+        case .takuzu: Takuzu.conflicts(n: p.size, entries)
+        case .nonogram: Nonogram.conflicts(n: p.size, entries, rows: p.rowClues, cols: p.columnClues)
+        }
+    }
+}

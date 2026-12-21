@@ -1,0 +1,167 @@
+import PuzzleCore
+import SwiftUI
+
+enum Theme {
+    static let space = Color(red: 0.035, green: 0.031, blue: 0.094)
+    static let spaceTop = Color(red: 0.11, green: 0.07, blue: 0.27)
+    static let panel = Color.white.opacity(0.07)
+    static let panelStroke = Color.white.opacity(0.12)
+    static let boardBackground = Color(red: 0.09, green: 0.08, blue: 0.18)
+    static let gridLine = Color.white.opacity(0.16)
+    static let gridLineBold = Color.white.opacity(0.55)
+    static let given = Color.white
+    static let conflict = Color(red: 1.0, green: 0.38, blue: 0.42)
+}
+
+extension PuzzleKind {
+    /// Each puzzle type is a planet with its own palette.
+    var color: Color {
+        switch self {
+        case .sudoku: Color(red: 0.36, green: 0.62, blue: 1.0)
+        case .futoshiki: Color(red: 0.70, green: 0.48, blue: 1.0)
+        case .takuzu: Color(red: 1.0, green: 0.70, blue: 0.30)
+        case .nonogram: Color(red: 1.0, green: 0.42, blue: 0.68)
+        }
+    }
+
+    var secondaryColor: Color {
+        switch self {
+        case .sudoku: Color(red: 0.16, green: 0.86, blue: 0.95)
+        case .futoshiki: Color(red: 0.98, green: 0.45, blue: 0.85)
+        case .takuzu: Color(red: 1.0, green: 0.42, blue: 0.30)
+        case .nonogram: Color(red: 0.75, green: 0.36, blue: 1.0)
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .sudoku: "square.grid.3x3.fill"
+        case .futoshiki: "lessthan"
+        case .takuzu: "circle.lefthalf.filled"
+        case .nonogram: "paintbrush.pointed.fill"
+        }
+    }
+
+    var planetName: String {
+        switch self {
+        case .sudoku: "Planet Nine"
+        case .futoshiki: "The Inequal Moons"
+        case .takuzu: "Binary Star"
+        case .nonogram: "Pixel Nebula"
+        }
+    }
+}
+
+extension Difficulty {
+    var stars: Int {
+        switch self {
+        case .easy: 1
+        case .medium: 2
+        case .hard: 3
+        }
+    }
+}
+
+extension TimeInterval {
+    var clockString: String {
+        let total = Int(self)
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+}
+
+/// A slowly twinkling starfield drawn with Canvas; cheap enough to sit behind every screen.
+struct StarfieldBackground: View {
+    var accent: Color = .purple
+
+    private struct Star {
+        let x: Double, y: Double, r: Double, phase: Double, speed: Double
+    }
+
+    private static let stars: [Star] = {
+        var rng = SeededRandom(seed: 2026)
+        return (0..<140).map { _ in
+            Star(x: rng.unit(), y: rng.unit(), r: 0.5 + rng.unit() * 1.4, phase: rng.unit() * .pi * 2, speed: 0.4 + rng.unit())
+        }
+    }()
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Theme.spaceTop, Theme.space], startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [accent.opacity(0.28), .clear], center: .topTrailing, startRadius: 10, endRadius: 520)
+            TimelineView(.animation(minimumInterval: 1 / 15, paused: reduceMotion)) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                Canvas { ctx, size in
+                    for star in Self.stars {
+                        let twinkle = reduceMotion ? 0.8 : 0.55 + 0.45 * sin(t * star.speed + star.phase)
+                        let rect = CGRect(x: star.x * size.width, y: star.y * size.height, width: star.r * 2, height: star.r * 2)
+                        ctx.fill(Path(ellipseIn: rect), with: .color(.white.opacity(twinkle)))
+                    }
+                }
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// The round "planet" emblem used for each puzzle type.
+struct PlanetBadge: View {
+    let kind: PuzzleKind
+    var size: CGFloat = 56
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [kind.secondaryColor, kind.color, kind.color.opacity(0.6)],
+                        center: UnitPoint(x: 0.3, y: 0.25), startRadius: 1, endRadius: size * 0.75
+                    )
+                )
+                .shadow(color: kind.color.opacity(0.6), radius: size * 0.2)
+            Ellipse()
+                .stroke(Color.white.opacity(0.55), lineWidth: max(1.5, size * 0.04))
+                .frame(width: size * 1.45, height: size * 0.38)
+                .rotationEffect(.degrees(-18))
+            Image(systemName: kind.symbol)
+                .font(.system(size: size * 0.38, weight: .bold))
+                .foregroundStyle(.white)
+                .shadow(radius: 2)
+        }
+        .frame(width: size * 1.45, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Frosted panel used for cards across the app.
+struct Panel<Content: View>: View {
+    var tint: Color = .white
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.ultraThinMaterial.opacity(0.6), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.panelStroke))
+    }
+}
+
+struct DifficultyStars: View {
+    let difficulty: Difficulty
+    var color: Color = .yellow
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(0..<3, id: \.self) { i in
+                Image(systemName: i < difficulty.stars ? "star.fill" : "star")
+                    .font(.caption2)
+                    .foregroundStyle(i < difficulty.stars ? color : .white.opacity(0.3))
+            }
+        }
+        .accessibilityLabel(difficulty.displayName)
+    }
+}
