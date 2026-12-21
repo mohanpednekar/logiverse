@@ -113,7 +113,7 @@ struct GameView: View {
             if let text = model.hintText, !session.completed {
                 hintBanner(text, color: puzzle.kind.color)
                     .frame(maxWidth: 560)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.opacity)
             }
             controls(session)
                 .frame(maxWidth: 560)
