@@ -21,13 +21,13 @@ Last reviewed: 2026-12-21. Markets considered: India, United States, European Un
 | **Latin Square** | Mathematical term, generic. | Free (Euler, 1782; Choi Seok-jeong, c. 1700). | Generated; rules and blurbs original. | Common usage | Keep. |
 | **Magic Square** (3×3, 4×4) | Mathematical term, generic. | Free (Lo Shu, Khajuraho, Dürer: all centuries out of copyright). | Generated; the historic squares are only described, not reproduced. | Common usage, [Lo Shu (Wikipedia)](https://en.wikipedia.org/wiki/Lo_Shu_Square) | Keep. |
 | **Magic Square** 5×5, *Squares of Baghdad* pack | Generic. "Squares of Baghdad" is a descriptive phrase with a place name. | Free (10th-century Arabic mathematics). | Generated from orthogonal Latin squares on device; no historic square is reproduced; blurb original. | Common usage | Keep. |
-| **Maze**, *The Labyrinth of Crete* pack (open PR 10) | Generic word; the Cretan labyrinth is ancient myth. | Free. | Generated; blurb original. | Common usage | Keep. Clears with PR 10. |
+| **Maze**, *The Labyrinth of Crete* pack | Generic word; the Cretan labyrinth is ancient myth. Avoid branded maze names as the puzzle's name. | Free (mazes and labyrinths are ancient). | Generated on device (growing-tree carving); blurb original. | Common usage | Keep. |
 
 ## Packs, planets and the app
 
 | Item | Status | Decision |
 | --- | --- | --- |
-| Pack names (The Grand Tour, The Lo Shu Turtle, Choi Seok-jeong's Squares, Pictures in the Windows, The Unequal Grid, Temple Numbers of Khajuraho, Squares of Baghdad, Euler's Thirty-Six Officers, Dürer's Engraving, Binary Lowlands, From Indiana to Tokyo) | Original phrases or names of historical people and places. Not searched one by one in registers. | Keep. |
+| Pack names (The Grand Tour, The Lo Shu Turtle, Choi Seok-jeong's Squares, Pictures in the Windows, The Unequal Grid, Temple Numbers of Khajuraho, Squares of Baghdad, Euler's Thirty-Six Officers, Dürer's Engraving, The Labyrinth of Crete, Binary Lowlands, From Indiana to Tokyo) | Original phrases or names of historical people and places. Not searched one by one in registers. | Keep. |
 | Pack histories | Written in our own words; checked against the closest public sources (Wikipedia's Nonogram and Lo Shu pages) and not copied. Each states facts and credits the inventors. | Keep. |
 | Planet names (Planet Nine, The Inequal Moons, Binary Star, Pixel Nebula, The Officers' Ring, Turtle Shell Cluster, The Labyrinth Belt) | Original, descriptive. | Keep. |
 | App icon | Drawn by `tools/make_icon.py`; no third-party art. | Keep. |

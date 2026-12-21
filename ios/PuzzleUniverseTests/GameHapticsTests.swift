@@ -180,6 +180,33 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
+    func testMazePathIsPlacedClearedAndPainted() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.maze, .easy), suite: "GameHaptics-maze")
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        let path = (0..<puzzle.cellCount).filter { puzzle.solution[$0] == 1 && puzzle.givens[$0] == nil }
+        XCTAssertGreaterThan(path.count, 2)
+
+        model.tap(path[0])
+        model.tap(path[0])
+        XCTAssertEqual(haptics.events, [.place, .clear])
+
+        haptics.clear()
+        model.paint(path[0], isFirst: true)
+        model.paint(path[1], isFirst: false)
+        model.endPaint()
+        XCTAssertEqual(model.session?.entries[path[1]], 1)
+        XCTAssertEqual(haptics.events.count, 2)
+        XCTAssertTrue(haptics.events.allSatisfy { [.paint, .conflict].contains($0) }, "\(haptics.events)")
+
+        // Marking the rest of the route solves it, with one celebration.
+        for cell in path.dropFirst(2) { model.tap(cell) }
+        XCTAssertEqual(model.session?.completed, true)
+        XCTAssertEqual(haptics.events.filter { $0.spec.tier == .celebration }.count, 1)
+        XCTAssertEqual(haptics.events.last?.spec.tier, .celebration)
+    }
+
+    @MainActor
     func testTurningHapticsOffSilencesEverything() async throws {
         let (model, store, haptics) = try await makeGame(.new(.takuzu, .easy), suite: "GameHaptics-off")
         defer { model.stop() }
