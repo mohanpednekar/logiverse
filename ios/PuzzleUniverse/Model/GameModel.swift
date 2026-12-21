@@ -242,7 +242,7 @@ final class GameModel {
     func tap(_ cell: Int) {
         guard var s = session, !s.completed, !isLocked else { return }
         switch s.puzzle.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages:
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
             selected = cell
             haptics.play(.select)
         case .takuzu:

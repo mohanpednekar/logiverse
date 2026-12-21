@@ -41,6 +41,7 @@ extension PuzzleKind {
         case .kropki: Color(red: 0.92, green: 0.92, blue: 0.96)
         case .jigsawSudoku: Color(red: 0.98, green: 0.52, blue: 0.62)
         case .sumCages: Color(red: 0.98, green: 0.84, blue: 0.36)
+        case .cageMath: Color(red: 0.46, green: 0.90, blue: 0.56)
         }
     }
 
@@ -66,6 +67,7 @@ extension PuzzleKind {
         case .kropki: Color(red: 0.60, green: 0.60, blue: 0.70)
         case .jigsawSudoku: Color(red: 0.52, green: 0.86, blue: 0.80)
         case .sumCages: Color(red: 0.86, green: 0.48, blue: 0.94)
+        case .cageMath: Color(red: 0.98, green: 0.62, blue: 0.36)
         }
     }
 
@@ -91,6 +93,7 @@ extension PuzzleKind {
         case .kropki: "circle.circle.fill"
         case .jigsawSudoku: "puzzlepiece.fill"
         case .sumCages: "plus.square.dashed"
+        case .cageMath: "plusminus.circle.fill"
         }
     }
 
@@ -116,6 +119,7 @@ extension PuzzleKind {
         case .kropki: "The Dotted Rings"
         case .jigsawSudoku: "The Jigsaw Nebula"
         case .sumCages: "The Cage Cluster"
+        case .cageMath: "The Arithmetic Moons"
         }
     }
 }

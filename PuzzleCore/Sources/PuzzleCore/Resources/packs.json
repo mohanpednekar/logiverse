@@ -221,6 +221,28 @@
       "blurb": "Two twists on the number grid. Sum Cages began in Japanese puzzle books as a sum version of number place, then became a favourite of British newspapers from 2005: dashed cages give totals, and some grids start with no numbers at all. Jigsaw Sudoku keeps the rows and columns but trades the square boxes for regions of any shape, so each grid draws its own map."
     },
     {
+      "id": "arithmetic-cages",
+      "name": "Arithmetic Cages",
+      "region": "east-asia",
+      "origin": "Japan, 2004",
+      "kind": "cageMath",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 4
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 3
+        }
+      ],
+      "blurb": "In 2004 Tetsuya Miyamoto, a maths teacher in Yokohama, drew cages on a Latin square to help his pupils practise arithmetic and patience. He wanted them to learn by working things out, not by being told. The puzzle spread from his classroom to newspapers around the world. Here the cages are almost always the only clues you get."
+    },
+    {
       "id": "khajuraho",
       "name": "Temple Numbers of Khajuraho",
       "region": "south-asia",

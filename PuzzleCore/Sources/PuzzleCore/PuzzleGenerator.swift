@@ -66,6 +66,7 @@ public enum PuzzleGenerator {
         case .kropki: return Kropki.generate(difficulty: difficulty, seed: seed)
         case .jigsawSudoku: return JigsawSudoku.generate(difficulty: difficulty, seed: seed)
         case .sumCages: return SumCages.generate(difficulty: difficulty, seed: seed)
+        case .cageMath: return CageMath.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
@@ -122,6 +123,7 @@ public enum PuzzleValidator {
         case .kropki: rulesOK = Kropki.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
         case .jigsawSudoku: rulesOK = JigsawSudoku.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
         case .sumCages: rulesOK = SumCages.isValidSolution(n: n, p.solution, cages: p.cages ?? [])
+        case .cageMath: rulesOK = CageMath.isValidSolution(n: n, p.solution, cages: p.cages ?? [])
         }
         if !rulesOK { issues.append(.solutionBreaksRules) }
 
@@ -175,6 +177,7 @@ public enum PuzzleValidator {
             // Every level is generated to be solved by deductions alone, which also proves it has
             // one answer; a forced solve is much cheaper than searching a 9×9 cage grid.
             count = rulesOK && SumCages.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, cages: p.cages ?? []) ? 1 : 0
+        case .cageMath: count = CageMath.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, cages: p.cages ?? [])
         }
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
@@ -210,6 +213,8 @@ public enum PuzzleValidator {
                 logicOK = JigsawSudoku.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, layout: p.layout ?? [])
             case .sumCages:
                 logicOK = true // checked above: the count is a forced solve
+            case .cageMath:
+                logicOK = CageMath.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, cages: p.cages ?? [])
             case .knightsTour:
                 logicOK = KnightsTour.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
             case .maze:
@@ -254,6 +259,7 @@ public enum Rules {
         case .kropki: Kropki.conflicts(in: p, entries: entries)
         case .jigsawSudoku: JigsawSudoku.conflicts(in: p, entries: entries)
         case .sumCages: SumCages.conflicts(in: p, entries: entries)
+        case .cageMath: CageMath.conflicts(in: p, entries: entries)
         // Every move the board accepts is legal, so a move-based position never breaks a rule.
         case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: []
         }

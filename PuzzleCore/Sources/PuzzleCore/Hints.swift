@@ -106,6 +106,9 @@ public enum Hints {
             return latinRuleHint(s, rule: SumCages.rule(n: n, cages: s.puzzle.cages ?? []), units: SumCages.units(n),
                                  unitWord: "box",
                                  words: "Work out which numbers can make the total of the highlighted cell's cage: only one of them fits the cell.")
+        case .cageMath:
+            return latinRuleHint(s, rule: CageMath.rule(n: s.puzzle.size, cages: s.puzzle.cages ?? []),
+                                 words: "Work out which numbers can make the target of the highlighted cell's cage with its sign: only one of them fits the cell.")
         case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: return nil
         }
     }
@@ -157,7 +160,7 @@ public enum Hints {
         let r = cell / n
         let thing: String
         switch p.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages:
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
             thing = "number"
         case .takuzu: thing = "symbol"
         case .maze: thing = "square on your path"

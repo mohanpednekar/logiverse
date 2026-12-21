@@ -23,6 +23,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case kropki
     case jigsawSudoku
     case sumCages
+    case cageMath
 
     public var id: String { rawValue }
 
@@ -54,6 +55,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .kropki: "Dots"
         case .jigsawSudoku: regionCode?.uppercased() == "JP" ? "Jigsaw Number Place" : "Jigsaw Sudoku"
         case .sumCages: "Sum Cages"
+        case .cageMath: "Cage Math"
         }
     }
 
@@ -90,6 +92,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .kropki: "A Latin square where dots tell neighbours apart."
         case .jigsawSudoku: "Sudoku with wandering regions instead of boxes."
         case .sumCages: "Sudoku drawn in cages, each with a total to make."
+        case .cageMath: "A Latin square of cages, each with a sum to work out."
         }
     }
 
@@ -217,13 +220,19 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
                 "The numbers in each dashed cage add up to the total in its corner, and never repeat inside the cage.",
                 "Some grids give you no numbers at all: the cage totals are enough to work everything out.",
             ]
+        case .cageMath:
+            [
+                "Place a number from 1 to N in every cell (N is the grid size). Each row and column contains every number once.",
+                "Each bold cage shows a target and a sign. Its numbers must make the target with that sign: added (+), multiplied (×), or for two cells, the bigger minus the smaller (−) or the bigger divided by the smaller (÷).",
+                "A number may repeat inside a cage, as long as it isn't in the same row or column. A cage with no sign is just that number.",
+            ]
         }
     }
 
     /// Kinds played by selecting a cell and entering a number from a pad.
     public var usesNumberPad: Bool {
         switch self {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages: true
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath: true
         case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring, .storehouseSowing, .towerOfHanoi, .waterJugs: false
         }
     }
@@ -231,6 +240,33 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     /// Kinds played by making moves (jumps, sowings) from a starting position rather than by
     /// filling in cells. Their hints point at the next move of a solution without making it, and
     /// *Check* steps back to the last position that can still be finished.
+    /// The name this type is sold under as a brand, if it has one. Branded types keep a generic
+    /// name in the game, sit in their own group, and carry a credit line. See
+    /// docs/puzzle-clearance.md.
+    public var brand: String? {
+        switch self {
+        case .cageMath: "KenKen"
+        default: nil
+        }
+    }
+
+    public var isBranded: Bool { brand != nil }
+
+    /// Who created the type (and, for a branded type, who owns the brand), in plain text.
+    /// Only types with a known creator have one.
+    public var credit: String? {
+        switch self {
+        case .sudoku: "Created by Howard Garns and first printed in the United States in 1979."
+        case .nonogram: "Created independently by Non Ishida and Tetsuya Nishio in Japan in 1987."
+        case .futoshiki: "Created by Tamaki Seto in Japan in 2001."
+        case .takuzu: "Created by Peter De Schepper and Frank Coussement in Belgium, and separately by Adolfo Zanellati."
+        case .cageMath:
+            "Based on the puzzle known as KenKen, created by Tetsuya Miyamoto. KenKen is a trademark of KenKen Puzzle LLC. "
+                + "Logiverse is not affiliated with or endorsed by KenKen Puzzle LLC."
+        default: nil
+        }
+    }
+
     public var isMoveBased: Bool {
         [.pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs].contains(self)
     }
@@ -300,7 +336,7 @@ public struct Cage: Codable, Hashable, Sendable {
 /// - storehouseSowing: seeds in each pit and the storehouse; the solution has every seed stored
 /// - towerOfHanoi: the peg (0…2) of each disc, smallest first; the solution has all on the target
 /// - waterJugs: the water in each of three jugs; the solution is the target amounts
-/// - skyscrapers, kropki, jigsawSudoku, sumCages: 1...size (a Latin square)
+/// - skyscrapers, kropki, jigsawSudoku, sumCages, cageMath: 1...size (a Latin square)
 public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     public let kind: PuzzleKind
     public let difficulty: Difficulty
@@ -354,7 +390,7 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     /// The values a player can enter into a cell.
     public var symbols: [Int] {
         switch kind {
-        case .sudoku, .futoshiki, .latinSquare, .skyscrapers, .kropki, .jigsawSudoku, .sumCages: Array(1...size)
+        case .sudoku, .futoshiki, .latinSquare, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath: Array(1...size)
         case .magicSquare, .knightsTour: Array(1...(size * size))
         case .takuzu, .nonogram, .queens: [0, 1]
         case .maze: [1]

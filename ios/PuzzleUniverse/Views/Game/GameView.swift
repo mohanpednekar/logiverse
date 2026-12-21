@@ -241,7 +241,7 @@ struct GameView: View {
         let conflicts = store.settings.highlightConflicts ? model.conflicts : []
         let hinted = model.hintCells
         switch session.puzzle.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages:
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
             NumberGridBoard(session: session, selected: model.selected, conflicts: conflicts,
                             highlightPeers: store.settings.highlightPeers,
                             showRuleColors: store.settings.highlightConflicts, hintCells: hinted) { model.tap($0) }
@@ -302,7 +302,7 @@ struct GameView: View {
                 }
             }
             switch kind {
-            case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages:
+            case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
                 NumberPad(session: session, tint: kind.color, noteMode: model.noteMode) { model.enter($0) }
             case .takuzu:
                 HStack(spacing: 18) {
@@ -477,6 +477,12 @@ struct RulesSheet: View {
                         .background(kind.color.opacity(0.4), in: Circle())
                     Text(rule)
                 }
+            }
+            if let credit = kind.credit {
+                Text(credit)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
         }
