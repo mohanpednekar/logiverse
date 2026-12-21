@@ -5,11 +5,11 @@ name: TestFlight
 #
 # - After each green CI run on a push to main: archive that exact commit, upload it as an
 #   internal-testing-only build, wait for Apple to process it and add it to the internal group
-#   "Puzzle Universe Dev". Skipped when main has already moved on (only the newest commit ships).
+#   "Logiverse Dev". Skipped when main has already moved on (only the newest commit ships).
 #   The wait ends 55 minutes after the distribute job starts; on timeout the error names the
 #   newest build the group does list.
 # - Nightly at 05:37 IST: add the newest valid build from the dev group to the internal group
-#   "Puzzle Universe Nightly" (automatic distribution off). No rebuild; no external testers.
+#   "Logiverse Nightly" (automatic distribution off). No rebuild; no external testers.
 # - Manual: Actions › TestFlight › Run workflow on main uploads and distributes like a merge.
 #   Untick "internal_only" to upload a build that can later go to external testers by hand.
 # Signing is Xcode's automatic (cloud-managed) signing through the App Store Connect API key.
@@ -33,9 +33,9 @@ permissions:
   contents: read
 
 env:
-  BUNDLE_ID: ${{ vars.BUNDLE_ID || 'com.mohanpednekar.puzzleuniverse' }}
-  TESTFLIGHT_DEV_GROUP: ${{ vars.TESTFLIGHT_DEV_GROUP || 'Puzzle Universe Dev' }}
-  TESTFLIGHT_NIGHTLY_GROUP: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Puzzle Universe Nightly' }}
+  BUNDLE_ID: ${{ vars.BUNDLE_ID || 'com.mohanpednekar.logiverse' }}
+  TESTFLIGHT_DEV_GROUP: ${{ vars.TESTFLIGHT_DEV_GROUP || 'Logiverse Dev' }}
+  TESTFLIGHT_NIGHTLY_GROUP: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Logiverse Nightly' }}
 
 jobs:
   plan:

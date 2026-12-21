@@ -11,8 +11,8 @@
 import { createPrivateKey, sign } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
-export const DEFAULT_DEV_GROUP = 'Puzzle Universe Dev';
-export const DEFAULT_NIGHTLY_GROUP = 'Puzzle Universe Nightly';
+export const DEFAULT_DEV_GROUP = 'Logiverse Dev';
+export const DEFAULT_NIGHTLY_GROUP = 'Logiverse Nightly';
 const API = 'https://api.appstoreconnect.apple.com';
 const POLL_MS = 30_000;
 const versionPattern = /^\d+\.\d+\.\d+$/;
