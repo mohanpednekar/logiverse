@@ -248,6 +248,8 @@ struct ToolButton: View {
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(isOn ? tint : Theme.panelStroke))
         }
         .buttonStyle(PressableStyle())
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("game-tool-\(title.lowercased())")
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

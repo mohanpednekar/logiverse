@@ -29,6 +29,7 @@ struct NumberPad: View {
                 .buttonStyle(PressableStyle())
                 .opacity(remaining > 0 || noteMode ? 1 : 0.4)
                 .accessibilityLabel(noteMode ? "Note \(v)" : "\(v), \(remaining) remaining")
+                .accessibilityIdentifier("number-pad-\(v)")
             }
         }
     }

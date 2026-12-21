@@ -91,16 +91,11 @@ struct NumberGridBoard: View {
         }
         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: session.entries[i])
         .accessibilityElement()
-        .accessibilityLabel(accessibilityLabel(i))
+        .accessibilityLabel(NumberGridAccessibility.label(for: i, in: session, conflicts: conflicts))
+        .accessibilityIdentifier("number-grid-cell-\(i)")
         .accessibilityAddTraits(given ? [] : .isButton)
+        .accessibilityAddTraits(i == selected ? .isSelected : [])
         .accessibilityAction { onTap(i) }
-    }
-
-    private func accessibilityLabel(_ i: Int) -> String {
-        let pos = "Row \(i / n + 1), column \(i % n + 1)"
-        if let v = session.entries[i] { return "\(pos), \(v)\(session.isGiven(i) ? ", given" : "")" }
-        if !session.notes[i].isEmpty { return "\(pos), notes \(session.notes[i].sorted().map(String.init).joined(separator: " "))" }
-        return "\(pos), empty"
     }
 
     private func inequalitySign(_ q: Inequality, cell: CGFloat, gap: CGFloat) -> some View {
@@ -123,6 +118,37 @@ struct NumberGridBoard: View {
             .position(x: x, y: y)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+/// Describes the same information shown on the board. Connecting each
+/// inequality to both cells lets a player navigate in any VoiceOver order
+/// without having to focus tiny, separate chevrons.
+enum NumberGridAccessibility {
+    static func label(for cell: Int, in session: GameSession, conflicts: Set<Int>) -> String {
+        let puzzle = session.puzzle
+        let n = puzzle.size
+        var parts = ["Row \(cell / n + 1), column \(cell % n + 1)"]
+        if let value = session.entries[cell] {
+            parts.append(String(value))
+            if session.isGiven(cell) { parts.append("given") }
+        } else if !session.notes[cell].isEmpty {
+            parts.append("notes \(session.notes[cell].sorted().map(String.init).joined(separator: " "))")
+        } else {
+            parts.append("empty")
+        }
+        if conflicts.contains(cell) { parts.append("conflict") }
+        if puzzle.kind == .futoshiki {
+            let clues = puzzle.inequalities.compactMap { inequality -> (neighbor: Int, relation: String)? in
+                if inequality.less == cell { return (inequality.greater, "less than") }
+                if inequality.greater == cell { return (inequality.less, "greater than") }
+                return nil
+            }.sorted { $0.neighbor < $1.neighbor }
+            for clue in clues {
+                parts.append("\(clue.relation) row \(clue.neighbor / n + 1), column \(clue.neighbor % n + 1)")
+            }
+        }
+        return parts.joined(separator: ", ")
     }
 }
 
