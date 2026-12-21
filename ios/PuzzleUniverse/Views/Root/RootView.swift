@@ -82,8 +82,8 @@ struct GameStack<Content: View>: View {
     }
 }
 
-/// A tab's root screen: a compact header and content laid out to fit one screen. It still
-/// scrolls when it has to (large Dynamic Type, landscape), but doesn't bounce when it fits.
+/// A tab's root screen: a compact header and its content. It scrolls when the content is longer
+/// than the screen (the puzzle lists grow with every type), and doesn't bounce when it fits.
 struct TabScreen<Content: View>: View {
     private let content: Content
 

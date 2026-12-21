@@ -1,7 +1,7 @@
 import PuzzleCore
 import SwiftUI
 
-/// Today: pick up where you left off, and today's ten daily puzzles in one compact grid.
+/// Today: pick up where you left off, and today's daily puzzles in one compact grid.
 struct TodayView: View {
     let today: DayKey
     @Environment(ProgressStore.self) private var store
