@@ -30,14 +30,14 @@ A higher tier wins when several fire together and shields lower tiers for its *h
 | Event | Tier | Pattern (iOS) | When | Status |
 | --- | --- | --- | --- | --- |
 | `select` | ambient | selection tick | Focus moves to a cell (Sudoku, Futoshiki, Latin and magic squares) | Used: `GameModel.tap` |
-| `place` | feedback | rigid impact, 0.6 | A value is written into a cell | Used: `GameModel.apply` |
-| `clear` | feedback | soft impact, 0.5 | A value is removed (erase, tap off, cycle to empty) | Used: `GameModel.apply` |
+| `place` | feedback | rigid impact, 0.6 | A value is written into a cell, or a cell is added to a maze path | Used: `GameModel.apply` |
+| `clear` | feedback | soft impact, 0.5 | A value is removed (erase, tap off, cycle to empty, a cell taken off a maze path) | Used: `GameModel.apply` |
 | `mark` | ambient | soft impact, 0.35 | A pencil note toggles, or a nonogram cell is crossed out | Used: `GameModel.enter`, `GameModel.apply` |
-| `paint` | ambient | light impact, 0.4, at most every 30 ms | Each cell of a nonogram drag stroke | Used: `GameModel.paint` |
+| `paint` | ambient | light impact, 0.4, at most every 30 ms | Each cell of a nonogram or maze drag stroke | Used: `GameModel.paint` |
 | `undo` | feedback | soft impact, 0.6 | A move is taken back | Used: `GameModel.undo` |
 | `hint` | feedback | two soft-to-bright taps (fallback: medium impact) | A hint reveals a cell | Used: `GameModel.hint` |
-| `conflict` | signal | warning notification | The move broke a rule | Used: `GameModel.apply` |
-| `lineComplete` | signal | two rising taps (fallback: medium impact) | A row, column or box (or a magic square's long diagonal) is full and valid; a nonogram line matches its clue | Used: `GameModel.apply` |
+| `conflict` | signal | warning notification | The move broke a rule (for a maze: the path now branches) | Used: `GameModel.apply` |
+| `lineComplete` | signal | two rising taps (fallback: medium impact) | A row, column or box (or a magic square's long diagonal) is full and valid; a nonogram line matches its clue. Mazes have no lines, so the solve itself is their only completion | Used: `GameModel.apply` |
 | `checkClean` | signal | success notification | *Check* found no mistakes | Used: `GameModel.clearMistakes` |
 | `mistakesRemoved` | signal | error notification | *Check* removed wrong entries | Used: `GameModel.clearMistakes` |
 | `solved` | celebration | crescendo: three rising taps and a warm swell (Reduce Motion: success) | The puzzle is solved | Used: `GameModel.commit` |
@@ -91,7 +91,7 @@ Fall back to the primitive pattern when `Vibrator.areAllPrimitivesSupported` is 
 The simulator plays no haptics, so after a haptics change, try on an iPhone 8 or newer:
 
 - Tapping cells, placing digits and toggling notes feel light and distinct from each other.
-- A fast nonogram drag ticks evenly without a continuous buzz.
+- A fast nonogram or maze drag ticks evenly without a continuous buzz.
 - Completing a row, column or box gives a rising double tap; a mistake gives a warning.
 - Solving plays the crescendo once, with no stray tap after it. A first clean solve adds the sparkle.
 - With Reduce Motion on, a solve is a single success tap. With *Haptic feedback* off, nothing plays.

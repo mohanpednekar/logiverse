@@ -164,11 +164,18 @@ struct GameView: View {
         switch session.puzzle.kind {
         case .sudoku, .futoshiki, .latinSquare, .magicSquare:
             NumberGridBoard(session: session, selected: model.selected, conflicts: conflicts,
-                            highlightPeers: store.settings.highlightPeers) { model.tap($0) }
+                            highlightPeers: store.settings.highlightPeers,
+                            showRuleColors: store.settings.highlightConflicts) { model.tap($0) }
         case .takuzu:
             TakuzuBoard(session: session, conflicts: conflicts) { model.tap($0) }
         case .nonogram:
             NonogramBoard(session: session, conflicts: conflicts, selected: model.selected) { cell, isFirst in
+                model.paint(cell, isFirst: isFirst)
+            } onEnd: {
+                model.endPaint()
+            }
+        case .maze:
+            MazeBoard(session: session, conflicts: conflicts) { cell, isFirst in
                 model.paint(cell, isFirst: isFirst)
             } onEnd: {
                 model.endPaint()
@@ -217,6 +224,12 @@ struct GameView: View {
                 Text("Drag across cells to paint several at once.")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.5))
+            case .maze:
+                Text("Tap a cell to add it to your path, or drag to draw through several.")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 12)
             }
         }
     }

@@ -11,6 +11,8 @@ enum Theme {
     static let gridLineBold = Color.white.opacity(0.55)
     static let given = Color.white
     static let conflict = Color(red: 1.0, green: 0.38, blue: 0.42)
+    /// A line that is full and follows the rules (e.g. a magic square line that hits its total).
+    static let lineDone = Color(red: 0.42, green: 0.92, blue: 0.62)
 }
 
 extension PuzzleKind {
@@ -23,6 +25,7 @@ extension PuzzleKind {
         case .nonogram: Color(red: 1.0, green: 0.42, blue: 0.68)
         case .latinSquare: Color(red: 0.26, green: 0.84, blue: 0.72)
         case .magicSquare: Color(red: 0.98, green: 0.84, blue: 0.36)
+        case .maze: Color(red: 0.55, green: 0.88, blue: 0.36)
         }
     }
 
@@ -34,6 +37,7 @@ extension PuzzleKind {
         case .nonogram: Color(red: 0.75, green: 0.36, blue: 1.0)
         case .latinSquare: Color(red: 0.45, green: 0.78, blue: 1.0)
         case .magicSquare: Color(red: 1.0, green: 0.60, blue: 0.40)
+        case .maze: Color(red: 0.95, green: 0.98, blue: 0.55)
         }
     }
 
@@ -45,6 +49,7 @@ extension PuzzleKind {
         case .nonogram: "paintbrush.pointed.fill"
         case .latinSquare: "tablecells.fill"
         case .magicSquare: "sum"
+        case .maze: "arrow.triangle.turn.up.right.diamond.fill"
         }
     }
 
@@ -56,6 +61,7 @@ extension PuzzleKind {
         case .nonogram: "Pixel Nebula"
         case .latinSquare: "The Officers' Ring"
         case .magicSquare: "Turtle Shell Cluster"
+        case .maze: "The Labyrinth Belt"
         }
     }
 }

@@ -58,8 +58,8 @@ public struct GameSession: Codable, Hashable, Sendable {
     }
 
     private func cellIsCorrect(_ cell: Int) -> Bool {
-        if puzzle.kind == .nonogram {
-            // Crossed and blank both mean "empty".
+        if puzzle.kind == .nonogram || puzzle.kind == .maze {
+            // Crossed (nonogram), blank and off-path all mean "empty".
             return (entries[cell] == 1) == (puzzle.solution[cell] == 1)
         }
         return entries[cell] == puzzle.solution[cell]
@@ -136,7 +136,8 @@ public struct GameSession: Codable, Hashable, Sendable {
         if let selected, candidates.contains(selected) { target = selected } else { target = wrong.first ?? candidates.first }
         guard let cell = target else { return nil }
         hintsUsed += 1
-        set(cell, to: puzzle.solution[cell])
+        // A maze cell off the path is shown by taking the mark away.
+        set(cell, to: puzzle.kind == .maze && puzzle.solution[cell] == 0 ? nil : puzzle.solution[cell])
         return cell
     }
 
