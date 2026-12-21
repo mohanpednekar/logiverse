@@ -18,6 +18,7 @@ struct NewGameSheet: View {
                     }
                 }
                 .padding(.top, 20)
+                .padding(.trailing, 36)
 
                 Text(kind.tagline)
                     .font(.subheadline)
@@ -73,6 +74,7 @@ struct NewGameSheet: View {
             .padding(.bottom, 24)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .overlay(alignment: .topTrailing) { SheetCloseButton() }
     }
 
     private func detail(for difficulty: Difficulty) -> String {

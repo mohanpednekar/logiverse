@@ -55,6 +55,16 @@ extension XCUIApplication {
         pack.tap()
     }
 
+    /// Closes the open sheet with its close button and waits for it to go.
+    @MainActor
+    func closeSheet(file: StaticString = #filePath, line: UInt = #line) {
+        let close = buttons["sheet-close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "sheet has a close button", file: file, line: line)
+        close.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "sheet closed", file: file, line: line)
+    }
+
     /// Asserts an element is fully on screen: visible, and not under the tab bar.
     @MainActor
     func assertOnScreen(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {

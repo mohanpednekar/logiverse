@@ -23,8 +23,8 @@ def pick(types, patterns):
     for pattern in patterns:
         found = [t for t in types if re.search(pattern, t["name"])]
         if found:
-            # Device types list oldest first; the newest model of a family is the last.
-            return found[-1]
+            # simctl lists device types newest first.
+            return found[0]
     return None
 
 

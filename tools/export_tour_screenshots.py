@@ -5,6 +5,7 @@ Usage: export_tour_screenshots.py <result.xcresult> <output folder> <prefix>
 """
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -33,9 +34,12 @@ def main():
         for item in attachments(manifest):
             source = pathlib.Path(tmp) / item["exportedFileName"]
             name = item.get("suggestedHumanReadableName") or source.name
-            # Xcode appends "_<n>_<uuid>" to the attachment's name; keep the name we gave it.
-            stem = name.split("_")[0] if name[:2].isdigit() else pathlib.Path(name).stem
-            shutil.copy(source, out / f"{prefix}-{stem}{source.suffix or '.png'}")
+            # Keep only the tour's own screenshots ("01-today_0_<uuid>.png"), not the
+            # debug descriptions XCTest attaches to failures.
+            if source.suffix.lower() not in (".png", ".jpg", ".jpeg") or not name[:2].isdigit():
+                continue
+            stem = re.sub(r"[^A-Za-z0-9-]", "", name.split("_")[0])
+            shutil.copy(source, out / f"{prefix}-{stem}{source.suffix}")
             count += 1
     print(f"exported {count} screenshots to {out}")
 

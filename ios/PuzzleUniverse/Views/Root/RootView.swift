@@ -203,3 +203,27 @@ struct PressableStyle: ButtonStyle {
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
+
+/// The close button on sheets: a clear way out that doesn't rely on the swipe-down gesture.
+struct SheetCloseButton: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        // Closing a sheet is navigation: no haptic.
+        Button { dismiss() } label: {
+            Image(systemName: "xmark")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white.opacity(0.8))
+                .frame(width: 32, height: 32)
+                .background(Theme.panel, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.panelStroke))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close")
+        .accessibilityIdentifier("sheet-close")
+        .padding(.top, 8)
+        .padding(.trailing, 12)
+    }
+}

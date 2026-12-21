@@ -174,6 +174,7 @@ struct PackSheet: View {
                     }
                 }
                 .padding(.top, 24)
+                .padding(.trailing, 36)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(pack.blurb)
@@ -217,6 +218,7 @@ struct PackSheet: View {
             .padding(.bottom, 24)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .overlay(alignment: .topTrailing) { SheetCloseButton() }
     }
 }
 

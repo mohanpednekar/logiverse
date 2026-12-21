@@ -37,7 +37,7 @@ final class NavigationTourTests: XCTestCase {
         let lastLevel = app.buttons["pack-level-12"]
         XCTAssertTrue(lastLevel.exists && lastLevel.isHittable, "the whole level grid fits the sheet")
         attachScreenshot(app, "04-pack-sheet")
-        app.staticTexts["Dürer's Engraving"].firstMatch.swipeDown(velocity: .fast)
+        app.closeSheet()
         for id in ["euler-officers", "durer-engraving", "cretan-labyrinth", "court-solitaire", "binary-lowlands"] {
             app.assertOnScreen(app.buttons["pack-\(id)"], "pack \(id)")
         }
@@ -51,7 +51,7 @@ final class NavigationTourTests: XCTestCase {
         let hard = app.buttons["new-game-hard"]
         XCTAssertTrue(hard.waitForExistence(timeout: 5) && hard.isHittable, "all three difficulties fit")
         attachScreenshot(app, "06-new-game")
-        app.staticTexts["The Inequal Moons"].firstMatch.swipeDown(velocity: .fast)
+        app.closeSheet()
 
         // Profile: totals and every planet tile; records and settings open on their own pages.
         app.openTab("Profile")
