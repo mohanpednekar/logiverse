@@ -21,24 +21,30 @@ struct NumberGridBoard: View {
     private var n: Int { puzzle.size }
     private var isSudoku: Bool { puzzle.kind == .sudoku }
     /// Grids drawn edge to edge with bold lines around boxes, regions or cages.
-    private var isBlockGrid: Bool { [.sudoku, .jigsawSudoku, .sumCages].contains(puzzle.kind) }
+    private var isBlockGrid: Bool { [.sudoku, .jigsawSudoku, .sumCages, .cageMath].contains(puzzle.kind) }
     /// Gap between cells as a fraction of cell size (Futoshiki needs room for signs).
     private var gapRatio: CGFloat {
         switch puzzle.kind {
-        case .sudoku, .jigsawSudoku, .sumCages: 0
+        case .sudoku, .jigsawSudoku, .sumCages, .cageMath: 0
         case .futoshiki: 0.42
         case .kropki: 0.3
         default: 0.08
         }
     }
 
-    /// The region (jigsaw) or box (sum cages) of each cell, for bold lines and peer highlights.
+    /// The region (jigsaw), box (sum cages) or cage (Cage Math) of each cell, for bold lines and
+    /// peer highlights.
     private var blockRegions: [Int] {
         switch puzzle.kind {
         case .jigsawSudoku: return puzzle.layout ?? []
         case .sumCages:
             let (h, w) = n == 9 ? (3, 3) : (2, 3)
             return (0..<(n * n)).map { i in (i / n / h) * (n / w) + (i % n) / w }
+        case .cageMath:
+            // Cage Math draws its cages with bold lines, so each cage is a region here.
+            var region = [Int](repeating: 0, count: n * n)
+            for (k, cage) in (puzzle.cages ?? []).enumerated() { for c in cage.cells where c < n * n { region[c] = k } }
+            return region
         default: return []
         }
     }
@@ -82,7 +88,7 @@ struct NumberGridBoard: View {
                     SudokuGridLines()
                         .allowsHitTesting(false)
                 } else if isBlockGrid {
-                    RegionGridLines(n: n, regionOf: blockRegions, cages: puzzle.cages ?? [])
+                    RegionGridLines(n: n, regionOf: blockRegions, cages: puzzle.cages ?? [], dashed: puzzle.kind == .sumCages)
                         .allowsHitTesting(false)
                 } else {
                     ForEach(puzzle.inequalities, id: \.self) { q in
@@ -240,7 +246,7 @@ struct NumberGridBoard: View {
             // The long diagonals are lines too.
             return (r == c && sr == sc) || (r + c == n - 1 && sr + sc == n - 1)
         }
-        if puzzle.kind == .jigsawSudoku || puzzle.kind == .sumCages {
+        if [.jigsawSudoku, .sumCages, .cageMath].contains(puzzle.kind) {
             return blockRegions.indices.contains(i) && blockRegions.indices.contains(s) && blockRegions[i] == blockRegions[s]
         }
         return isSudoku && r / 3 == sr / 3 && c / 3 == sc / 3
@@ -394,6 +400,8 @@ private struct RegionGridLines: View {
     let n: Int
     let regionOf: [Int]
     let cages: [Cage]
+    /// Sum cages are dashed inside the box lines; Cage Math cages are the bold lines themselves.
+    var dashed = true
 
     var body: some View {
         Canvas { ctx, size in
@@ -421,7 +429,7 @@ private struct RegionGridLines: View {
             for (k, cage) in cages.enumerated() { for cell in cage.cells where cell < n * n { cageOf[cell] = k } }
             let inset = step * 0.1
             let dash = StrokeStyle(lineWidth: 1, dash: [3, 3])
-            for i in 0..<(n * n) where cageOf[i] >= 0 {
+            for i in 0..<(n * n) where dashed && cageOf[i] >= 0 {
                 let r = i / n, c = i % n
                 let x0 = CGFloat(c) * step + inset, x1 = CGFloat(c + 1) * step - inset
                 let y0 = CGFloat(r) * step + inset, y1 = CGFloat(r + 1) * step - inset

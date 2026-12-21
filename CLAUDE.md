@@ -22,6 +22,7 @@ New puzzle types and packs are legal decisions as much as design ones. Read [doc
 
 - **No new puzzle type or pack merges without a row in `docs/puzzle-clearance.md`**: name status in the main markets (India, US, EU, UK, Japan), mechanics, content origin, sources checked and the decision. Add it in the same PR as the puzzle, next to its haptic decision.
 - **Player-facing names are generic or original.** Never show a registered puzzle brand (for example Takuzu, Binairo, Picross, KenKen, Kakuro) as a puzzle's name. Internal identifiers and save-data raw values can keep older names.
+- **A type best known by a brand sits in the branded group and credits the brand.** Set `PuzzleKind.brand` (which puts it under *Named puzzles* on Explore) and `PuzzleKind.credit` with the creator, the trademark owner and "Logiverse is not affiliated with or endorsed by …". The brand name appears only in that plain-text credit line: no logo, colours or styling, and not in the name, rules or pack blurb. `BrandCreditTests` checks this.
 - **Write everything ourselves.** Rules text, pack histories and art are original; levels are generated from seeds, never copied from books, sites or apps. Histories may name inventors and other puzzle names as facts.
 - **Flag, don't decide, risky household names** (such as Sudoku in Japan): record the risk and options in the doc and leave the call to the owner.
 

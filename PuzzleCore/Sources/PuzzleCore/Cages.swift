@@ -94,6 +94,170 @@ enum Regions {
     }
 }
 
+extension Regions {
+    /// Whether `values` (in the order of `cage.cells`) make the cage's target with its operation.
+    static func makesTarget(_ values: [Int], _ cage: Cage) -> Bool {
+        switch cage.operation {
+        case .add: return values.reduce(0, +) == cage.target
+        case .multiply: return values.reduce(1, *) == cage.target
+        case .subtract:
+            return values.count == 2 && abs(values[0] - values[1]) == cage.target
+        case .divide:
+            guard values.count == 2, let lo = values.min(), let hi = values.max(), lo > 0 else { return false }
+            return hi % lo == 0 && hi / lo == cage.target
+        }
+    }
+
+    /// The cage rule: keep a number in a cell only if some way of filling the whole cage uses it
+    /// there, makes the target, and repeats no number in a row or column (or, with `distinct`,
+    /// anywhere in the cage).
+    static func cageRule(n: Int, cages: [Cage], distinct: Bool) -> LatinCSP.Rule {
+        { c in
+            for cage in cages {
+                let cells = cage.cells
+                let options = cells.map { LatinCSP.values(c[$0], n: n) }
+                var seen = [UInt16](repeating: 0, count: cells.count)
+                var chosen = [Int](repeating: 0, count: cells.count)
+                func fits(_ k: Int, _ v: Int) -> Bool {
+                    for j in 0..<k where chosen[j] == v {
+                        if distinct || cells[j] / n == cells[k] / n || cells[j] % n == cells[k] % n { return false }
+                    }
+                    return true
+                }
+                func fill(_ k: Int, _ acc: Int) {
+                    switch cage.operation {
+                    case .add where acc > cage.target: return
+                    case .multiply where acc > cage.target || cage.target % acc != 0: return
+                    default: break
+                    }
+                    if k == cells.count {
+                        if makesTarget(chosen, cage) { for (i, v) in chosen.enumerated() { seen[i] |= 1 << v } }
+                        return
+                    }
+                    for v in options[k] where fits(k, v) {
+                        chosen[k] = v
+                        fill(k + 1, cage.operation == .multiply ? acc * v : acc + v)
+                    }
+                }
+                fill(0, cage.operation == .multiply ? 1 : 0)
+                for (i, cell) in cells.enumerated() {
+                    c[cell] &= seen[i]
+                    if c[cell] == 0 { return false }
+                }
+            }
+            return true
+        }
+    }
+
+    /// Cells of cages that are full but miss their target, or (for sums and products) already
+    /// went past it.
+    static func brokenCages(_ cages: [Cage], entries: [Int?]) -> Set<Int> {
+        var bad = Set<Int>()
+        for cage in cages {
+            let values = cage.cells.compactMap { entries[$0] }
+            let filled = cage.cells.filter { entries[$0] != nil }
+            if values.count == cage.cells.count {
+                if !makesTarget(values, cage) { bad.formUnion(filled) }
+            } else if cage.operation == .add && values.reduce(0, +) >= cage.target && !values.isEmpty {
+                bad.formUnion(filled)
+            } else if cage.operation == .multiply, !values.isEmpty {
+                let product = values.reduce(1, *)
+                if product > cage.target || cage.target % product != 0 { bad.formUnion(filled) }
+            }
+        }
+        return bad
+    }
+}
+
+/// Cage Math (known as KenKen): a Latin square cut into cages. Each cage shows a target and an
+/// operation; its numbers must make the target with that operation (for − and ÷, the larger
+/// number goes first). Numbers may repeat in a cage if they don't share a row or column.
+enum CageMath {
+    static func size(for difficulty: Difficulty) -> Int {
+        switch difficulty {
+        case .easy: 4
+        case .medium: 5
+        case .hard: 6
+        }
+    }
+
+    static func rule(n: Int, cages: [Cage]) -> LatinCSP.Rule { Regions.cageRule(n: n, cages: cages, distinct: false) }
+
+    static func check(n: Int, cages: [Cage]) -> ([Int]) -> Bool {
+        { s in LatinCSP.isLatin(n: n, s) && cages.allSatisfy { Regions.makesTarget($0.cells.map { s[$0] }, $0) } }
+    }
+
+    static func isValidSolution(n: Int, _ s: [Int], cages: [Cage]) -> Bool {
+        s.count == n * n && SumCages.coversGrid(n: n, cages: cages)
+            && cages.allSatisfy { $0.operation == .add || $0.operation == .multiply || $0.cells.count == 2 }
+            && check(n: n, cages: cages)(s)
+    }
+
+    static func countSolutions(n: Int, grid: [Int], cages: [Cage], limit: Int = 2) -> Int {
+        LatinCSP.countSolutions(n: n, grid: grid, rule: rule(n: n, cages: cages), check: check(n: n, cages: cages), limit: limit)
+    }
+
+    static func solvableByLogic(n: Int, grid: [Int], cages: [Cage]) -> Bool {
+        LatinCSP.solvableByLogic(n: n, grid: grid, rule: rule(n: n, cages: cages), check: check(n: n, cages: cages))
+    }
+
+    /// Picks an operation for a group of cells: − and ÷ only for pairs (÷ only when it divides
+    /// evenly), + and × for any size. Easy grids use + and − only; a single cell just shows its
+    /// number.
+    static func cage(_ cells: [Int], solution: [Int], difficulty: Difficulty, rng: inout SeededRandom) -> Cage {
+        let values = cells.map { solution[$0] }
+        var ops: [Cage.Operation] = [.add]
+        if values.count == 2 { ops.append(.subtract) }
+        if difficulty != .easy && values.count > 1 {
+            ops.append(.multiply)
+            if values.count == 2, let lo = values.min(), let hi = values.max(), hi % lo == 0 { ops.append(.divide) }
+        }
+        let op = ops[rng.int(below: ops.count)]
+        let target: Int
+        switch op {
+        case .add: target = values.reduce(0, +)
+        case .multiply: target = values.reduce(1, *)
+        case .subtract: target = abs(values[0] - values[1])
+        case .divide: target = values.max()! / values.min()!
+        }
+        return Cage(cells: cells, target: target, operation: op)
+    }
+
+    static func generate(difficulty: Difficulty, seed: UInt64) -> Puzzle {
+        var rng = SeededRandom(seed: seed)
+        let n = size(for: difficulty)
+        let noRule: LatinCSP.Rule = { _ in true }
+        func ok(_ g: [Int], _ cages: [Cage]) -> Bool {
+            difficulty == .hard ? countSolutions(n: n, grid: g, cages: cages) == 1 : solvableByLogic(n: n, grid: g, cages: cages)
+        }
+        var attempt = 0
+        while true {
+            attempt += 1
+            guard let solution = LatinCSP.randomSolution(n: n, grid: [Int](repeating: 0, count: n * n), rule: noRule,
+                                                         check: { LatinCSP.isLatin(n: n, $0) }, rng: &rng) else { continue }
+            let groups = Regions.cages(n: n, solution: solution, sizes: 1...(difficulty == .easy ? 2 : 3), distinct: false, rng: &rng)
+            let cages = groups.map { cage($0, solution: solution, difficulty: difficulty, rng: &rng) }
+            let empty = [Int](repeating: 0, count: n * n)
+            if ok(empty, cages) {
+                return Puzzle(kind: .cageMath, difficulty: difficulty, seed: seed, size: n,
+                              givens: empty.map { _ in nil }, solution: solution, cages: cages)
+            }
+            // Most seeds find cages that decide the grid alone within a few tries; past that, give
+            // the fewest numbers needed so every level still ends.
+            guard attempt >= 25 else { continue }
+            var grid = empty
+            for i in rng.shuffled(Array(0..<(n * n))) where !ok(grid, cages) { grid[i] = solution[i] }
+            grid = LatinCSP.thin(grid, rng: &rng) { ok($0, cages) }
+            return Puzzle(kind: .cageMath, difficulty: difficulty, seed: seed, size: n,
+                          givens: grid.map { $0 == 0 ? nil : $0 }, solution: solution, cages: cages)
+        }
+    }
+
+    static func conflicts(in p: Puzzle, entries: [Int?]) -> Set<Int> {
+        LatinCSP.repeats(n: p.size, entries).union(Regions.brokenCages(p.cages ?? [], entries: entries))
+    }
+}
+
 /// Jigsaw Sudoku: a Latin square whose n irregular regions of n cells must also hold every
 /// number once. `Puzzle.layout` holds each cell's region.
 enum JigsawSudoku {
@@ -181,32 +345,7 @@ enum SumCages {
 
     /// The cage rule: keep each number only if some way of filling its cage (no repeats,
     /// right total) uses it there.
-    static func rule(n: Int, cages: [Cage]) -> LatinCSP.Rule {
-        { c in
-            for cage in cages {
-                let options = cage.cells.map { LatinCSP.values(c[$0], n: n) }
-                var seen = [UInt16](repeating: 0, count: cage.cells.count)
-                var chosen = [Int](repeating: 0, count: cage.cells.count)
-                func fill(_ k: Int, _ sum: Int, _ used: UInt16) {
-                    if sum > cage.target { return }
-                    if k == cage.cells.count {
-                        if sum == cage.target { for (i, v) in chosen.enumerated() { seen[i] |= 1 << v } }
-                        return
-                    }
-                    for v in options[k] where used & (1 << v) == 0 {
-                        chosen[k] = v
-                        fill(k + 1, sum + v, used | (1 << v))
-                    }
-                }
-                fill(0, 0, 0)
-                for (i, cell) in cage.cells.enumerated() {
-                    c[cell] &= seen[i]
-                    if c[cell] == 0 { return false }
-                }
-            }
-            return true
-        }
-    }
+    static func rule(n: Int, cages: [Cage]) -> LatinCSP.Rule { Regions.cageRule(n: n, cages: cages, distinct: true) }
 
     static func cagesHold(_ s: [Int], cages: [Cage]) -> Bool {
         cages.allSatisfy { cage in

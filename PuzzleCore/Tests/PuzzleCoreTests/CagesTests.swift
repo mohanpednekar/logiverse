@@ -126,6 +126,80 @@ final class SumCagesTests: XCTestCase {
     }
 }
 
+final class CageMathTests: XCTestCase {
+    func testOperations() {
+        XCTAssertTrue(Regions.makesTarget([2, 3, 4], Cage(cells: [0, 1, 2], target: 24, operation: .multiply)))
+        XCTAssertTrue(Regions.makesTarget([1, 4], Cage(cells: [0, 1], target: 3, operation: .subtract)))
+        XCTAssertTrue(Regions.makesTarget([4, 1], Cage(cells: [0, 1], target: 3, operation: .subtract)))
+        XCTAssertTrue(Regions.makesTarget([2, 6], Cage(cells: [0, 1], target: 3, operation: .divide)))
+        XCTAssertFalse(Regions.makesTarget([2, 5], Cage(cells: [0, 1], target: 2, operation: .divide)))
+    }
+
+    func testANumberMayRepeatInACageAcrossRowsAndColumns() {
+        // An L-shaped 4×4 cage (cells 0, 1 and 4) with product 4. Cell 0 shares a row with cell 1
+        // and a column with cell 4, but cells 1 and 4 share neither, so they may repeat: the cage
+        // is 1 with 2 and 2, or 4 with 1 and 1. Cell 0 can't be 2.
+        let cage = Cage(cells: [0, 1, 4], target: 4, operation: .multiply)
+        var masks = LatinCSP.masks(n: 4, grid: [Int](repeating: 0, count: 16))
+        XCTAssertTrue(CageMath.rule(n: 4, cages: [cage])(&masks))
+        XCTAssertEqual(LatinCSP.values(masks[0], n: 4), [1, 4])
+        XCTAssertTrue(LatinCSP.values(masks[1], n: 4).contains(2))
+    }
+
+    func testGeneratedLevelsAreValidAndGraded() {
+        for difficulty in Difficulty.allCases {
+            for seed in UInt64(0)...5 {
+                let p = CageMath.generate(difficulty: difficulty, seed: seed)
+                XCTAssertEqual(p.size, CageMath.size(for: difficulty))
+                XCTAssertTrue(PuzzleValidator.validate(p).isValid, "\(difficulty) \(seed): \(PuzzleValidator.validate(p).issues)")
+                if difficulty == .easy {
+                    XCTAssertTrue(p.cages?.allSatisfy { $0.operation == .add || $0.operation == .subtract } ?? false)
+                }
+            }
+        }
+    }
+
+    func testAFullCageThatMissesItsTargetIsAConflict() throws {
+        let p = CageMath.generate(difficulty: .medium, seed: 3)
+        let cage = try XCTUnwrap(p.cages?.first { $0.cells.count >= 2 })
+        var entries = [Int?](repeating: nil, count: p.cellCount)
+        for c in cage.cells { entries[c] = p.solution[c] }
+        XCTAssertTrue(Rules.conflicts(in: p, entries: entries).isEmpty)
+        let cell = cage.cells[0]
+        let wrong = (1...p.size).filter { v in
+            v != p.solution[cell] && !Regions.makesTarget(cage.cells.map { $0 == cell ? v : p.solution[$0] }, cage)
+        }
+        entries[cell] = try XCTUnwrap(wrong.first)
+        XCTAssertTrue(Rules.conflicts(in: p, entries: entries).contains(cell))
+    }
+
+    func testHintsLeadToTheEnd() throws {
+        for difficulty in Difficulty.allCases {
+            let p = PuzzleGenerator.generate(kind: .cageMath, difficulty: difficulty, seed: 4)
+            try followHints(p)
+        }
+    }
+}
+
+final class BrandCreditTests: XCTestCase {
+    func testBrandedTypesKeepAGenericNameAndCreditTheBrand() throws {
+        let brands = PuzzleKind.allCases.compactMap(\.brand)
+        XCTAssertFalse(brands.isEmpty)
+        for kind in PuzzleKind.allCases {
+            for brand in brands {
+                XCTAssertFalse(kind.displayName(regionCode: "US").localizedCaseInsensitiveContains(brand), "\(kind) shows \(brand)")
+                XCTAssertFalse(kind.rules.joined().localizedCaseInsensitiveContains(brand), "\(kind) rules mention \(brand)")
+            }
+            guard let brand = kind.brand else { continue }
+            let credit = try XCTUnwrap(kind.credit, "\(kind) needs a credit")
+            XCTAssertTrue(credit.contains(brand))
+            XCTAssertTrue(credit.contains("not affiliated with or endorsed by"))
+        }
+        XCTAssertTrue(PuzzleKind.cageMath.isBranded)
+        XCTAssertFalse(PuzzleKind.sudoku.isBranded)
+    }
+}
+
 private func followHints(_ p: Puzzle, file: StaticString = #filePath, line: UInt = #line) throws {
     var s = GameSession(puzzle: p)
     var steps = 0
