@@ -53,4 +53,5 @@ jobs:
             -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tee "$RUNNER_TEMP/ios-test.log" | tail -n 120
       - name: Show UI test failures
         if: failure()
-        run: grep -E "error: |XCTAssert|Assertion Failure|failed \(" "$RUNNER_TEMP/ios-test.log" | head -n 60 || true
+        run: |
+          grep -E 'error: |XCTAssert|Assertion Failure|failed \(' "$RUNNER_TEMP/ios-test.log" | head -n 60 || true
