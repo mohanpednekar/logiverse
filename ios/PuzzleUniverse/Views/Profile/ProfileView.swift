@@ -18,6 +18,19 @@ struct ProfileView: View {
         let summary = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         TabScreen {
             TabHeader(title: "Profile", subtitle: subtitle) {
+                // Opening the Plus page is navigation: no haptic.
+                Button { showPlus = true } label: {
+                    Label(purchases.hasPlus ? "Plus" : "Get Plus", systemImage: "sparkles")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(plusGold)
+                        .padding(.horizontal, 12)
+                        .frame(height: 44)
+                        .background(plusGold.opacity(0.15), in: Capsule())
+                        .overlay(Capsule().strokeBorder(plusGold.opacity(0.4)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(purchases.hasPlus ? "Logiverse Plus, active" : "Get Logiverse Plus")
+                .accessibilityIdentifier("profile-plus")
                 NavigationLink {
                     SettingsView()
                 } label: {
@@ -34,33 +47,18 @@ struct ProfileView: View {
 
             summary {
                 SummaryTile(title: "Solved", value: "\(store.totalSolved)", symbol: "checkmark.seal.fill", tint: .green)
-                SummaryTile(title: "Day streak", value: "\(streak.current)", symbol: "flame.fill", tint: .orange)
+                // The streak's freezes, keys and badges open on their own page: navigation, no haptic.
+                NavigationLink {
+                    StreakDetailView(streak: streak, keys: store.keysAvailable(today: today),
+                                     milestones: purchases.rules.streak.milestones)
+                } label: {
+                    SummaryTile(title: "Day streak", value: "\(streak.current)", symbol: "flame.fill", tint: .orange)
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("profile-streak")
                 SummaryTile(title: "Packs", value: "\(packsDone)/\(packs.count)", symbol: "rosette",
                             tint: Color(red: 0.78, green: 0.70, blue: 1.0))
             }
-
-            StreakCard(streak: streak, keys: store.keysAvailable(today: today),
-                       milestones: purchases.rules.streak.milestones)
-
-            // Opening the Plus page is navigation: no haptic.
-            Button { showPlus = true } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "sparkles").font(.title3).foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Logiverse Plus").font(.subheadline.weight(.semibold))
-                        Text(purchases.hasPlus ? "Active. Every pack and the whole archive are yours."
-                             : "Every pack, the whole archive, and hints without ads.")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.65))
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.5))
-                }
-                .padding(12)
-                .cosmicCard(Color(red: 1.0, green: 0.80, blue: 0.36), radius: 14)
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityIdentifier("profile-plus")
 
             SectionTitle(text: "Planets")
             LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
@@ -81,6 +79,8 @@ struct ProfileView: View {
                 .presentationBackground(.ultraThinMaterial)
         }
     }
+
+    private var plusGold: Color { Color(red: 1.0, green: 0.80, blue: 0.36) }
 
     private var subtitle: String {
         let solved = store.totalSolved
@@ -286,7 +286,6 @@ private struct StreakCard: View {
         }
         .padding(12)
         .cosmicCard(.orange, radius: 16, emphasis: 0.6)
-        .accessibilityIdentifier("profile-streak")
     }
 
     private struct Fact: View {
@@ -304,5 +303,28 @@ private struct StreakCard: View {
             }
             .accessibilityElement(children: .combine)
         }
+    }
+}
+
+/// The streak in full, opened from the Day streak tile.
+private struct StreakDetailView: View {
+    let streak: StreakSummary
+    let keys: Int
+    let milestones: [Int]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                StreakCard(streak: streak, keys: keys, milestones: milestones)
+                Text("Solving any one daily keeps the day. Missed one? Solve that day's daily within a week to mend it, or a freeze covers it for you. Freezes, keys and badges are earned by playing and are the same with or without Plus.")
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(20)
+        }
+        .background { StarfieldBackground(accent: .orange) }
+        .navigationTitle("Day streak")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
