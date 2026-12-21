@@ -51,6 +51,7 @@ public enum PuzzleGenerator {
         case .sowing: return Sowing.generate(difficulty: difficulty, seed: seed)
         case .queens: return Queens.generate(difficulty: difficulty, seed: seed)
         case .mapColouring: return MapColouring.generate(difficulty: difficulty, seed: seed)
+        case .knightsTour: return KnightsTour.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
@@ -97,6 +98,7 @@ public enum PuzzleValidator {
         case .mapColouring:
             rulesOK = MapColouring.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
                 && MapColouring.givensColourWholeRegions(p)
+        case .knightsTour: rulesOK = KnightsTour.isValidSolution(n: n, p.solution)
         }
         if !rulesOK { issues.append(.solutionBreaksRules) }
 
@@ -137,6 +139,7 @@ public enum PuzzleValidator {
             count = rulesOK ? MapColouring.countSolutions(
                 borders: MapColouring.borders(n: n, layout: layout),
                 colour: MapColouring.regionColours(p.givens.map { $0 ?? 0 }, layout: layout)) : 0
+        case .knightsTour: count = KnightsTour.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 })
         }
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
@@ -164,6 +167,8 @@ public enum PuzzleValidator {
                 logicOK = MapColouring.solvableByLogic(
                     borders: MapColouring.borders(n: n, layout: layout),
                     colour: MapColouring.regionColours(p.givens.map { $0 ?? 0 }, layout: layout))
+            case .knightsTour:
+                logicOK = KnightsTour.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
             case .maze:
                 // Filling in dead ends always solves a perfect maze; no guessing is needed.
                 logicOK = true
@@ -201,6 +206,7 @@ public enum Rules {
         case .shapeFit: ShapeFit.conflicts(in: p, entries: entries)
         case .queens: Queens.conflicts(n: p.size, entries)
         case .mapColouring: MapColouring.conflicts(in: p, entries: entries)
+        case .knightsTour: KnightsTour.conflicts(n: p.size, entries)
         // Every move the board accepts is legal, so a move-based position never breaks a rule.
         case .pegSolitaire, .sowing: []
         }
@@ -210,9 +216,9 @@ public enum Rules {
     /// or (magic squares only) the two long diagonals.
     public static func groups(of p: Puzzle) -> [[Int]] {
         let n = p.size
-        // Mazes, move puzzles, shape fitting and maps have no lines to complete.
+        // Mazes, move puzzles, shape fitting, maps and tours have no lines to complete.
         switch p.kind {
-        case .maze, .pegSolitaire, .shapeFit, .sowing, .mapColouring: return []
+        case .maze, .pegSolitaire, .shapeFit, .sowing, .mapColouring, .knightsTour: return []
         default: break
         }
         var groups = (0..<n).map { r in (0..<n).map { r * n + $0 } }

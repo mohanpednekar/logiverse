@@ -103,6 +103,9 @@ struct NewGameSheet: View {
         case (.mapColouring, .easy): "6×6 · 10 regions, pure logic"
         case (.mapColouring, .medium): "7×7 · 14 regions, pure logic"
         case (.mapColouring, .hard): "9×9 · 22 regions, fewest colours given"
+        case (.knightsTour, .easy): "5×5 · 25 squares, pure logic"
+        case (.knightsTour, .medium): "6×6 · 36 squares, pure logic"
+        case (.knightsTour, .hard): "6×6 · only 8 numbers given"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
         }

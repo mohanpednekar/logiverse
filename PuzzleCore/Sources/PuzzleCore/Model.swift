@@ -15,6 +15,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case sowing
     case queens
     case mapColouring
+    case knightsTour
 
     public var id: String { rawValue }
 
@@ -38,6 +39,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .sowing: "Sowing"
         case .queens: "Eight Queens"
         case .mapColouring: "Map Colouring"
+        case .knightsTour: "Knight's Tour"
         }
     }
 
@@ -66,6 +68,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .sowing: "Sow seeds around the ring until all of them reach the store."
         case .queens: "Place the queens so that none can take another."
         case .mapColouring: "Four colours, and no two neighbours alike."
+        case .knightsTour: "Number the knight's path through every square."
         }
     }
 
@@ -144,13 +147,19 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
                 "Regions that share a border must have different colours. Touching only at a corner is fine.",
                 "Choose a colour below, then tap a region to paint it. Tap it again to clear it.",
             ]
+        case .knightsTour:
+            [
+                "A knight visits every square once. Number the squares 1, 2, 3 and so on, in the order it lands on them.",
+                "Each number is a knight's move from the one before: two squares one way and one square to the side, like an L.",
+                "Some numbers are given. Select a square and enter a number; the squares a knight's move away are lit.",
+            ]
         }
     }
 
     /// Kinds played by selecting a cell and entering a number from a pad.
     public var usesNumberPad: Bool {
         switch self {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare: true
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour: true
         case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring: false
         }
     }
@@ -206,6 +215,7 @@ public struct Inequality: Codable, Hashable, Sendable {
 /// - sowing: seeds in each pit; the solution is the finish, every seed in the store
 /// - queens: 1 (queen) or 0 (no queen; a cross in entries); givens are queens only
 /// - mapColouring: the colour 1...4 of the cell's region; givens colour whole regions
+/// - knightsTour: 1...size², the order in which the knight lands on the square
 public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     public let kind: PuzzleKind
     public let difficulty: Difficulty
@@ -256,7 +266,7 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     public var symbols: [Int] {
         switch kind {
         case .sudoku, .futoshiki, .latinSquare: Array(1...size)
-        case .magicSquare: Array(1...(size * size))
+        case .magicSquare, .knightsTour: Array(1...(size * size))
         case .takuzu, .nonogram, .queens: [0, 1]
         case .maze: [1]
         case .pegSolitaire: [0, 1]
