@@ -118,6 +118,18 @@ jobs:
             echo "::endgroup::"
           done < "$RUNNER_TEMP/devices.txt"
           exit $status
+      - name: Print screenshots into the log
+        # Some reviewers can read job logs but not download artifacts, so the screenshots
+        # are also printed, shrunk to JPEG, between markers that tools/ can decode.
+        if: always()
+        run: |
+          for f in screenshots/*.png; do
+            [ -e "$f" ] || continue
+            sips -Z 1100 -s format jpeg -s formatOptions 72 "$f" --out "$RUNNER_TEMP/shot.jpg" > /dev/null
+            echo "SCREENSHOT-BEGIN $(basename "${f%.png}").jpg"
+            base64 -i "$RUNNER_TEMP/shot.jpg" | fold -w 4000
+            echo "SCREENSHOT-END"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

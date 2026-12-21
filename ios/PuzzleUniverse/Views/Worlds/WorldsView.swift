@@ -116,9 +116,9 @@ private struct PackCard: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: -6) {
-                    ForEach(pack.kinds.prefix(4), id: \.self) { k in PlanetDot(kind: k, size: 24) }
+                    ForEach(pack.kinds.prefix(4), id: \.self) { k in PlanetDot(kind: k, size: 20) }
                     Spacer(minLength: 0)
                     if complete {
                         Image(systemName: "rosette").foregroundStyle(kind.color)
@@ -140,7 +140,7 @@ private struct PackCard: View {
                         .foregroundStyle(.white.opacity(0.6))
                 }
             }
-            .padding(12)
+            .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .cosmicCard(kind.color)
         }

@@ -81,7 +81,7 @@ private struct SummaryTile: View {
                 .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
         .cosmicCard(tint, radius: 16, emphasis: 0.7)
         .accessibilityElement(children: .combine)
     }
@@ -97,7 +97,7 @@ private struct KindStatTile: View {
     var body: some View {
         HStack(spacing: 10) {
             PlanetDot(kind: kind, size: dot)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(kind.displayName)
                     .font(.subheadline.weight(.bold))
                     .lineLimit(1)
@@ -113,8 +113,9 @@ private struct KindStatTile: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.35))
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
         .cosmicCard(kind.color, radius: 16, emphasis: stats.solved > 0 ? 1 : 0.6)
     }
 }
