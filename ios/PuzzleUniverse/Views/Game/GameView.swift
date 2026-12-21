@@ -275,6 +275,10 @@ struct GameView: View {
             SowingBoard(session: session, hintCells: hinted) { model.tap($0) }
         case .storehouseSowing:
             StorehouseBoard(session: session, hintCells: hinted) { model.tap($0) }
+        case .towerOfHanoi:
+            HanoiBoard(session: session, selected: model.selected, hintCells: hinted) { model.tap($0) }
+        case .waterJugs:
+            JugsBoard(session: session, selected: model.selected, hintCells: hinted) { model.tap($0) }
         }
     }
 
@@ -348,9 +352,17 @@ struct GameView: View {
             case .shapeFit:
                 PieceTray(pieces: session.puzzle.shapePieces, selected: model.brush,
                           placed: session.completedGroups) { model.choosePiece($0) }
-            case .pegSolitaire, .sowing, .storehouseSowing:
+            case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs:
                 moveStatus(session)
             }
+        }
+    }
+
+    private func moveNoun(_ kind: PuzzleKind) -> String {
+        switch kind {
+        case .towerOfHanoi: "Moves"
+        case .waterJugs: "Pours"
+        default: "Sowings"
         }
     }
 
@@ -362,6 +374,12 @@ struct GameView: View {
         case .pegSolitaire:
             advice = stuck ? "No jumps left. Undo, or tap Check to step back."
                 : "Tap a peg, then the hole to jump into. End with one peg in the ringed hole."
+        case .towerOfHanoi:
+            advice = stuck ? "No moves left. Undo, or tap Check to step back."
+                : "Tap a peg to pick up its top disc, then the peg to put it on."
+        case .waterJugs:
+            advice = stuck ? "No pours left. Undo, or tap Check to step back."
+                : "Tap a jug, then the jug to pour it into."
         case .storehouseSowing:
             advice = stuck ? "No sowings left. Undo, or tap Check to step back."
                 : "Tap a pit on your row to sow. Land in an empty pit of your row to capture across."
@@ -371,7 +389,7 @@ struct GameView: View {
         }
         return VStack(spacing: 6) {
             if let limit = session.puzzle.moveLimit {
-                Text("Sowings: \(session.movesMade) of \(limit)")
+                Text("\(moveNoun(session.puzzle.kind)): \(session.movesMade) of \(limit)")
                     .font(.headline.monospacedDigit())
                     .foregroundStyle(session.movesMade >= limit && !session.completed ? Theme.conflict : session.puzzle.kind.color)
                     .contentTransition(.numericText())

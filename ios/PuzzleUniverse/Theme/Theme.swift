@@ -35,6 +35,8 @@ extension PuzzleKind {
         case .mapColouring: Color(red: 0.40, green: 0.80, blue: 0.62)
         case .knightsTour: Color(red: 0.62, green: 0.70, blue: 1.0)
         case .storehouseSowing: Color(red: 0.62, green: 0.82, blue: 0.40)
+        case .towerOfHanoi: Color(red: 1.0, green: 0.58, blue: 0.30)
+        case .waterJugs: Color(red: 0.30, green: 0.76, blue: 1.0)
         }
     }
 
@@ -54,6 +56,8 @@ extension PuzzleKind {
         case .mapColouring: Color(red: 1.0, green: 0.62, blue: 0.48)
         case .knightsTour: Color(red: 0.86, green: 0.94, blue: 1.0)
         case .storehouseSowing: Color(red: 0.95, green: 0.92, blue: 0.62)
+        case .towerOfHanoi: Color(red: 1.0, green: 0.86, blue: 0.50)
+        case .waterJugs: Color(red: 0.70, green: 0.92, blue: 1.0)
         }
     }
 
@@ -73,6 +77,8 @@ extension PuzzleKind {
         case .mapColouring: "map.fill"
         case .knightsTour: "point.topleft.down.to.point.bottomright.curvepath.fill"
         case .storehouseSowing: "tray.2.fill"
+        case .towerOfHanoi: "square.stack.3d.up.fill"
+        case .waterJugs: "drop.fill"
         }
     }
 
@@ -92,6 +98,8 @@ extension PuzzleKind {
         case .mapColouring: "The Four Colour Globe"
         case .knightsTour: "The Knight's Orbit"
         case .storehouseSowing: "The Storehouse Isles"
+        case .towerOfHanoi: "The Brahma Towers"
+        case .waterJugs: "The Water Moons"
         }
     }
 }

@@ -441,6 +441,45 @@
       "blurb": "In 1852 Francis Guthrie was colouring a map of the counties of England when he noticed that four colours always seemed to be enough to keep neighbouring counties apart. His question puzzled mathematicians for over a century, until Kenneth Appel and Wolfgang Haken proved it in 1976 with the help of a computer. Each map here has a few regions coloured already and only one way to finish."
     },
     {
+      "id": "towers-and-jugs",
+      "name": "Towers and Jugs",
+      "region": "europe",
+      "origin": "France",
+      "curve": [
+        {
+          "kind": "towerOfHanoi",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "waterJugs",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "towerOfHanoi",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "waterJugs",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "towerOfHanoi",
+          "difficulty": "hard",
+          "count": 2
+        },
+        {
+          "kind": "waterJugs",
+          "difficulty": "hard",
+          "count": 2
+        }
+      ],
+      "blurb": "Two French puzzles about counting moves. In 1612 Claude-Gaspard Bachet asked how to share eight pints of wine equally using only jugs that hold eight, five and three. In 1883 Édouard Lucas sold a toy of eight discs on three pegs, with a legend he made up himself: temple priests moving 64 golden discs, and the world ending when they finish. Every level here has a move limit and a way to meet it."
+    },
+    {
       "id": "indiana-to-tokyo",
       "name": "From Indiana to Tokyo",
       "region": "americas",

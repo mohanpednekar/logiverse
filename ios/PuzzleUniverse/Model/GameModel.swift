@@ -275,6 +275,8 @@ final class GameModel {
         case .sowing, .storehouseSowing:
             selected = nil
             makeMove(&s, PuzzleMove(from: cell, to: cell))
+        case .towerOfHanoi, .waterJugs:
+            tapPair(cell, in: &s)
         }
     }
 
@@ -290,6 +292,22 @@ final class GameModel {
         let into = s.legalMoves.filter { $0.to == cell }
         guard let move = into.first(where: { $0.from == selected }) ?? (into.count == 1 ? into[0] : nil) else { return }
         makeMove(&s, move)
+    }
+
+    /// Tower of Hanoi and water jugs (`spot` is a peg or a jug): the first tap picks where from,
+    /// the second where to. Tapping the picked one again puts it back.
+    private func tapPair(_ spot: Int, in s: inout GameSession) {
+        let legal = s.legalMoves
+        if let from = selected, from != spot, legal.contains(PuzzleMove(from: from, to: spot)) {
+            makeMove(&s, PuzzleMove(from: from, to: spot))
+            return
+        }
+        if selected == spot || !legal.contains(where: { $0.from == spot }) {
+            selected = nil
+            return
+        }
+        selected = spot
+        haptics.play(.select)
     }
 
     /// Makes a jump or a sowing, then plays one haptic: the move itself, or a warning when it

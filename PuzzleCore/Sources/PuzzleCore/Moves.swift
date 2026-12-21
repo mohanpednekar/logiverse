@@ -12,7 +12,8 @@ public struct PuzzleMove: Codable, Hashable, Sendable {
     }
 }
 
-/// Rules shared by the move-based kinds (peg solitaire and the sowing games).
+/// Rules shared by the move-based kinds (peg solitaire, the sowing games, the Tower of Hanoi
+/// and water jugs).
 public enum MoveRules {
     /// The board after `move`, or nil if the move isn't allowed in this position.
     public static func result(of move: PuzzleMove, in p: Puzzle, entries: [Int?]) -> [Int?]? {
@@ -20,6 +21,8 @@ public enum MoveRules {
         case .pegSolitaire: PegSolitaire.result(of: move, in: p, entries: entries)
         case .sowing: Sowing.result(of: move, in: p, entries: entries)
         case .storehouseSowing: StorehouseSowing.result(of: move, in: p, entries: entries)
+        case .towerOfHanoi: TowerOfHanoi.result(of: move, in: p, entries: entries)
+        case .waterJugs: WaterJugs.result(of: move, in: p, entries: entries)
         default: nil
         }
     }
@@ -30,15 +33,19 @@ public enum MoveRules {
         case .pegSolitaire: PegSolitaire.legalMoves(in: p, entries: entries)
         case .sowing: Sowing.legalMoves(in: p, entries: entries)
         case .storehouseSowing: StorehouseSowing.legalMoves(in: p, entries: entries)
+        case .towerOfHanoi: TowerOfHanoi.legalMoves(in: p, entries: entries)
+        case .waterJugs: WaterJugs.legalMoves(in: p, entries: entries)
         default: []
         }
     }
 
-    /// The move limit, for kinds that have one (the sowing games).
+    /// The move limit, for kinds that have one (all but peg solitaire).
     public static func moveLimit(of p: Puzzle) -> Int? {
         switch p.kind {
         case .sowing: Sowing.limit(p)
         case .storehouseSowing: StorehouseSowing.limit(p)
+        case .towerOfHanoi: TowerOfHanoi.limit(p)
+        case .waterJugs: WaterJugs.limit(p)
         default: nil
         }
     }
@@ -57,6 +64,14 @@ public enum MoveRules {
             let budget = (moveLimit(of: p) ?? 0) - movesMade
             guard budget > 0 else { return nil }
             return StorehouseSowing.solve(p, entries: entries, budget: budget)?.first
+        case .towerOfHanoi:
+            let budget = (moveLimit(of: p) ?? 0) - movesMade
+            guard budget > 0 else { return nil }
+            return TowerOfHanoi.solve(p, entries: entries, budget: budget)?.first
+        case .waterJugs:
+            let budget = (moveLimit(of: p) ?? 0) - movesMade
+            guard budget > 0 else { return nil }
+            return WaterJugs.solve(p, entries: entries, budget: budget)?.first
         default:
             return nil
         }

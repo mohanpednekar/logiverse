@@ -109,6 +109,12 @@ struct NewGameSheet: View {
         case (.storehouseSowing, .easy): "2 rows of 3 pits · 3 more sowings than the fewest"
         case (.storehouseSowing, .medium): "2 rows of 4 · 2 more than the fewest"
         case (.storehouseSowing, .hard): "2 rows of 5 · 1 more than the fewest"
+        case (.towerOfHanoi, .easy): "4 discs · 2 spare moves"
+        case (.towerOfHanoi, .medium): "5 discs · 1 spare move"
+        case (.towerOfHanoi, .hard): "6 discs · not a move to spare"
+        case (.waterJugs, .easy): "3 jugs · 2 spare pours"
+        case (.waterJugs, .medium): "3 bigger jugs · 1 spare pour"
+        case (.waterJugs, .hard): "3 jugs, deep targets · no spare pours"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
         }

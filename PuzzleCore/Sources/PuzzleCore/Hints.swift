@@ -53,6 +53,8 @@ public struct Hint: Hashable, Sendable {
         case clearPeg
         /// Sowing: where the next sowing starts.
         case sowing
+        /// Tower of Hanoi and water jugs: where the next move or pour starts.
+        case nextMove
         /// Eight queens: a queen here would leave a row or column with nowhere to go.
         case wouldBlock
     }
@@ -88,7 +90,7 @@ public enum Hints {
         case .queens: return queensHint(s)
         case .mapColouring: return mapHint(s)
         case .knightsTour: return knightHint(s)
-        case .pegSolitaire, .sowing, .storehouseSowing: return nil
+        case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: return nil
         }
     }
 
@@ -651,7 +653,13 @@ public enum Hints {
 
     static func moveHint(_ s: GameSession) -> Hint? {
         let p = s.puzzle, n = p.size
-        let word = p.kind == .pegSolitaire ? "jump" : "sowing"
+        let word: String
+        switch p.kind {
+        case .pegSolitaire: word = "jump"
+        case .towerOfHanoi: word = "move"
+        case .waterJugs: word = "pour"
+        default: word = "sowing"
+        }
         if !s.canStillFinish {
             var t = s
             var undone = 0
@@ -671,6 +679,18 @@ public enum Hints {
                         rule: "Jump a peg over the highlighted one next, so it comes off the board.")
         }
 
+        if p.kind == .towerOfHanoi {
+            // Board cells 0, 1, 2 stand for the pegs here.
+            return Hint(step: .nextMove, area: [move.from, move.to], focus: [move.from],
+                        look: "The next move is between the highlighted pegs.",
+                        rule: "Move the top disc of the highlighted peg next. Think about which disc has to reach the ringed peg first.")
+        }
+        if p.kind == .waterJugs {
+            // Board cells 0, 1, 2 stand for the jugs here.
+            return Hint(step: .nextMove, area: [move.from, move.to], focus: [move.from],
+                        look: "The next pour is between the highlighted jugs.",
+                        rule: "Pour out of the highlighted jug next. Work out which amount you need to measure first.")
+        }
         if p.kind == .storehouseSowing {
             // Point at your row, then narrow to the pit and one other.
             let legal = s.legalMoves.map(\.from)

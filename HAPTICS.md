@@ -29,7 +29,7 @@ A higher tier wins when several fire together and shields lower tiers for its *h
 
 | Event | Tier | Pattern (iOS) | When | Status |
 | --- | --- | --- | --- | --- |
-| `select` | ambient | selection tick | Focus moves to a cell (Sudoku, Futoshiki, Latin and magic squares), or a peg is picked up | Used: `GameModel.tap` |
+| `select` | ambient | selection tick | Focus moves to a cell (Sudoku, Futoshiki, Latin and magic squares), or a peg, a disc or a jug is picked up | Used: `GameModel.tap` |
 | `place` | feedback | rigid impact, 0.6 | A value is written into a cell, a cell is added to a maze path, or a map region is painted | Used: `GameModel.apply` |
 | `clear` | feedback | soft impact, 0.5 | A value is removed (erase, tap off, cycle to empty, a cell taken off a maze path) | Used: `GameModel.apply` |
 | `mark` | ambient | soft impact, 0.35 | A pencil note toggles, or a nonogram cell or an Eight Queens square is crossed out | Used: `GameModel.enter`, `GameModel.apply` |
@@ -47,8 +47,8 @@ A higher tier wins when several fire together and shields lower tiers for its *h
 | `confirm` | feedback | medium impact, 0.7 | Opening a puzzle or a pack level from any tab (a daily tile, *Continue*, a difficulty, *Play level*); *Next puzzle* or *Next level*. Switching tabs, choosing a region, opening or closing a sheet, a planet's records or Settings, and unfolding a story or the rules are navigation and play nothing; locked levels can't be pressed | Used: `GameStack` (`playGame`), `GameView` |
 | `destructive` | feedback | heavy impact, 0.8 | Restart puzzle; reset all progress | Used: `GameModel.restart`, `SettingsView` |
 | `unlock` | celebration | two bright taps and a short swell (Reduce Motion: success) | Something new becomes available or is earned: a planet, a theme, an achievement. Today: solving the last unsolved level of a puzzle pack (it replaces `solved` for that one solve) | Used: `GameModel.commit` |
-| `move` | feedback | firm tap then a softer one, 80 ms apart (fallback: rigid impact) | A peg jumps and takes another, or a pit's seeds are sown | Used: `GameModel.makeMove` |
-| `stuck` | signal | two soft taps falling away (fallback: soft impact) | A jump or sowing leaves no move to make and the puzzle isn't solved. Plays whatever the conflict setting, because the board says so in words too | Used: `GameModel.makeMove` |
+| `move` | feedback | firm tap then a softer one, 80 ms apart (fallback: rigid impact) | A peg jumps and takes another, a pit's seeds are sown, a disc is moved or a jug is poured | Used: `GameModel.makeMove` |
+| `stuck` | signal | two soft taps falling away (fallback: soft impact) | A jump, sowing, disc move or pour leaves no move to make and the puzzle isn't solved. Plays whatever the conflict setting, because the board says so in words too | Used: `GameModel.makeMove` |
 | `countdownTick` | ambient | soft impact, 0.25: softer than any gameplay touch | Each second of the 10-second countdown before a multiplayer round. Solo games have no countdown: their clock waits for the first move and plays nothing | Used: `GameModel.startCountdown` |
 | `countdownGo` | signal | one sharp full tap with a short tail (fallback and Reduce Motion: rigid impact, 1.0) | The countdown ends: the board opens and the clock runs | Used: `GameModel.startCountdown` |
 | `clockTick` | ambient | soft impact, 0.2: the faintest event | Each second of a multiplayer round's running clock (not while paused). Solo play has no clock tick | Used: `GameModel.secondPassed` |

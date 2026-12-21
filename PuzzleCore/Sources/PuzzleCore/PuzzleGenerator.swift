@@ -53,6 +53,8 @@ public enum PuzzleGenerator {
         case .mapColouring: return MapColouring.generate(difficulty: difficulty, seed: seed)
         case .knightsTour: return KnightsTour.generate(difficulty: difficulty, seed: seed)
         case .storehouseSowing: return StorehouseSowing.generate(difficulty: difficulty, seed: seed)
+        case .towerOfHanoi: return TowerOfHanoi.generate(difficulty: difficulty, seed: seed)
+        case .waterJugs: return WaterJugs.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
@@ -101,6 +103,8 @@ public enum PuzzleValidator {
                 && MapColouring.givensColourWholeRegions(p)
         case .knightsTour: rulesOK = KnightsTour.isValidSolution(n: n, p.solution)
         case .storehouseSowing: rulesOK = StorehouseSowing.isWellFormed(p)
+        case .towerOfHanoi: rulesOK = TowerOfHanoi.isWellFormed(p)
+        case .waterJugs: rulesOK = WaterJugs.isWellFormed(p)
         }
         if !rulesOK { issues.append(.solutionBreaksRules) }
 
@@ -143,6 +147,8 @@ public enum PuzzleValidator {
                 colour: MapColouring.regionColours(p.givens.map { $0 ?? 0 }, layout: layout)) : 0
         case .knightsTour: count = KnightsTour.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 })
         case .storehouseSowing: count = rulesOK && StorehouseSowing.isSolvable(p) ? 1 : 0
+        case .towerOfHanoi: count = rulesOK && TowerOfHanoi.isSolvable(p) ? 1 : 0
+        case .waterJugs: count = rulesOK && WaterJugs.isSolvable(p) ? 1 : 0
         }
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
@@ -175,7 +181,7 @@ public enum PuzzleValidator {
             case .maze:
                 // Filling in dead ends always solves a perfect maze; no guessing is needed.
                 logicOK = true
-            case .pegSolitaire, .shapeFit, .sowing, .storehouseSowing:
+            case .pegSolitaire, .shapeFit, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs:
                 // Planning puzzles: difficulty comes from board size, pieces and move limits.
                 logicOK = true
             }
@@ -211,7 +217,7 @@ public enum Rules {
         case .mapColouring: MapColouring.conflicts(in: p, entries: entries)
         case .knightsTour: KnightsTour.conflicts(n: p.size, entries)
         // Every move the board accepts is legal, so a move-based position never breaks a rule.
-        case .pegSolitaire, .sowing, .storehouseSowing: []
+        case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: []
         }
     }
 
@@ -221,7 +227,7 @@ public enum Rules {
         let n = p.size
         // Mazes, move puzzles, shape fitting, maps and tours have no lines to complete.
         switch p.kind {
-        case .maze, .pegSolitaire, .shapeFit, .sowing, .mapColouring, .knightsTour, .storehouseSowing: return []
+        case .maze, .pegSolitaire, .shapeFit, .sowing, .mapColouring, .knightsTour, .storehouseSowing, .towerOfHanoi, .waterJugs: return []
         default: break
         }
         var groups = (0..<n).map { r in (0..<n).map { r * n + $0 } }

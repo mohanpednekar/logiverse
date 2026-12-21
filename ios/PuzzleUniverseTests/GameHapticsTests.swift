@@ -362,6 +362,32 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
+    func testPickingAPegThenMovingADisc() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.towerOfHanoi, .easy), suite: "GameHaptics-hanoi")
+        defer { model.stop() }
+        let move = try XCTUnwrap(model.session?.legalMoves.first)
+        model.tap(move.from)
+        XCTAssertEqual(model.selected, move.from)
+        XCTAssertEqual(haptics.events, [.select])
+        model.tap(move.to)
+        XCTAssertEqual(model.session?.movesMade, 1)
+        XCTAssertNil(model.selected)
+        XCTAssertTrue([HapticEvent.move, .stuck, .solved, .personalBest].contains(haptics.events.last), "\(haptics.events)")
+    }
+
+    @MainActor
+    func testPouringBetweenJugsIsAMove() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.waterJugs, .easy), suite: "GameHaptics-jugs")
+        defer { model.stop() }
+        let move = try XCTUnwrap(model.session?.legalMoves.first)
+        model.tap(move.from)
+        model.tap(move.to)
+        XCTAssertEqual(model.session?.movesMade, 1)
+        XCTAssertEqual(haptics.events.first, .select)
+        XCTAssertTrue([HapticEvent.move, .stuck, .solved, .personalBest].contains(haptics.events.last), "\(haptics.events)")
+    }
+
+    @MainActor
     func testTurningHapticsOffSilencesEverything() async throws {
         let (model, store, haptics) = try await makeGame(.new(.takuzu, .easy), suite: "GameHaptics-off")
         defer { model.stop() }

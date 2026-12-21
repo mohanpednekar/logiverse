@@ -17,6 +17,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case mapColouring
     case knightsTour
     case storehouseSowing
+    case towerOfHanoi
+    case waterJugs
 
     public var id: String { rawValue }
 
@@ -42,6 +44,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .mapColouring: "Map Colouring"
         case .knightsTour: "Knight's Tour"
         case .storehouseSowing: "Storehouse Sowing"
+        case .towerOfHanoi: "Tower of Hanoi"
+        case .waterJugs: "Water Jugs"
         }
     }
 
@@ -72,6 +76,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .mapColouring: "Four colours, and no two neighbours alike."
         case .knightsTour: "Number the knight's path through every square."
         case .storehouseSowing: "Sow along two rows and capture across into the storehouse."
+        case .towerOfHanoi: "Stack every disc on the ringed peg, never a big one on a small one."
+        case .waterJugs: "Pour between three jugs until each holds the amount shown."
         }
     }
 
@@ -163,6 +169,18 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
                 "If it lands in an empty pit on your row, that seed and all the seeds in the pit across from it go to the storehouse.",
                 "The sowing stops in the storehouse, after a capture, or in an empty pit on the top row. Get every seed into the storehouse within the number of sowings shown.",
             ]
+        case .towerOfHanoi:
+            [
+                "Tap a peg to pick up its top disc, then tap another peg to put it there.",
+                "Move one disc at a time, and never put a disc on a smaller one.",
+                "Get every disc onto the ringed peg within the number of moves shown.",
+            ]
+        case .waterJugs:
+            [
+                "Tap a jug, then another jug to pour into it. The pouring stops when the first jug is empty or the second is full.",
+                "The jugs have no markings, and no water is added or spilled.",
+                "Make each jug hold the amount shown under it, within the number of pours shown.",
+            ]
         }
     }
 
@@ -170,7 +188,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     public var usesNumberPad: Bool {
         switch self {
         case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour: true
-        case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring, .storehouseSowing: false
+        case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring, .storehouseSowing, .towerOfHanoi, .waterJugs: false
         }
     }
 
@@ -178,7 +196,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     /// filling in cells. Their hints point at the next move of a solution without making it, and
     /// *Check* steps back to the last position that can still be finished.
     public var isMoveBased: Bool {
-        self == .pegSolitaire || self == .sowing || self == .storehouseSowing
+        [.pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs].contains(self)
     }
 }
 
@@ -227,6 +245,8 @@ public struct Inequality: Codable, Hashable, Sendable {
 /// - mapColouring: the colour 1...4 of the cell's region; givens colour whole regions
 /// - knightsTour: 1...size², the order in which the knight lands on the square
 /// - storehouseSowing: seeds in each pit and the storehouse; the solution has every seed stored
+/// - towerOfHanoi: the peg (0…2) of each disc, smallest first; the solution has all on the target
+/// - waterJugs: the water in each of three jugs; the solution is the target amounts
 public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     public let kind: PuzzleKind
     public let difficulty: Difficulty
@@ -282,7 +302,7 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         case .maze: [1]
         case .pegSolitaire: [0, 1]
         case .shapeFit: Array(1...max(1, solution.max() ?? 1))
-        case .sowing, .storehouseSowing: []
+        case .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: []
         case .mapColouring: Array(1...MapColouring.colours)
         }
     }
@@ -294,6 +314,8 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         case .pegSolitaire: PegSolitaire.startEntries(self)
         case .sowing: Sowing.startEntries(self)
         case .storehouseSowing: StorehouseSowing.startEntries(self)
+        case .towerOfHanoi: TowerOfHanoi.startEntries(self)
+        case .waterJugs: WaterJugs.startEntries(self)
         default: givens
         }
     }
