@@ -21,13 +21,13 @@ final class MapColouringTests: XCTestCase {
 
     func testCountsColouringsAndLogic() {
         let edges = MapColouring.borders(n: 3, layout: ring)
-        // Centre red, two opposite regions blue: the other two are forced to green and yellow,
-        // but either way round, so two answers.
-        XCTAssertEqual(MapColouring.countSolutions(borders: edges, colour: [2, 0, 2, 0, 1], limit: 10), 2)
+        // Centre red, two opposite regions blue: the other two can each be green or yellow,
+        // and they don't touch, so four answers.
+        XCTAssertEqual(MapColouring.countSolutions(borders: edges, colour: [2, 0, 2, 0, 1], limit: 10), 4)
         XCTAssertFalse(MapColouring.solvableByLogic(borders: edges, colour: [2, 0, 2, 0, 1]))
-        // Fix one more and everything follows.
-        XCTAssertEqual(MapColouring.countSolutions(borders: edges, colour: [2, 3, 2, 0, 1]), 1)
-        XCTAssertTrue(MapColouring.solvableByLogic(borders: edges, colour: [2, 3, 2, 0, 1]))
+        // Colour the ring and the centre is left with one colour.
+        XCTAssertEqual(MapColouring.countSolutions(borders: edges, colour: [2, 3, 2, 4, 0]), 1)
+        XCTAssertTrue(MapColouring.solvableByLogic(borders: edges, colour: [2, 3, 2, 4, 0]))
         // Neighbours with one colour have no answer.
         XCTAssertEqual(MapColouring.countSolutions(borders: edges, colour: [1, 0, 0, 0, 1]), 0)
     }
