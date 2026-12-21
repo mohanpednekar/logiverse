@@ -28,7 +28,9 @@ struct TinyPuzzleView: View {
 
     var body: some View {
         Group {
-            if onBoard, let game {
+            if showRules {
+                TinyRulesView(type: type) { showRules = false }
+            } else if onBoard, let game {
                 GeometryReader { proxy in
                     let boardHeight = max(0, proxy.size.height - 28)
                     let boardWidth = max(0, min(proxy.size.width - 4, boardHeight * 1.35))
@@ -155,11 +157,6 @@ struct TinyPuzzleView: View {
                 game = state.session
             }
         }
-        .alert(type.title, isPresented: $showRules) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(type.instruction + "\n\nTap a tile; turn the Crown to change its value. Swipe right for menu, left to undo.")
-        }
         .confirmationDialog("Replace unfinished puzzle?", isPresented: Binding(
             get: { pendingType != nil },
             set: { if !$0 { pendingType = nil } }
@@ -240,6 +237,74 @@ struct TinyPuzzleView: View {
     private func play(_ event: HapticEvent) {
         guard hapticsEnabled else { return }
         haptics.play(event)
+    }
+}
+
+/// The Watch help is a compact screen, not a scrolling system alert.
+private struct TinyRulesView: View {
+    let type: TinyPuzzle
+    let dismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text(type.title)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                Button(action: dismiss) {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("OK")
+            }
+            if type == .latin {
+                HStack(spacing: 6) {
+                    ForEach(1...3, id: \.self) { value in
+                        Text("\(value)").font(.caption.weight(.bold))
+                            .frame(width: 20, height: 20)
+                            .background(Color.secondary.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityHidden(true)
+            } else {
+                HStack(spacing: 7) {
+                    Image(systemName: "sun.max.fill").foregroundStyle(.yellow)
+                    Image(systemName: "moon.fill").foregroundStyle(.cyan)
+                    Image(systemName: "sun.max.fill").foregroundStyle(.yellow)
+                    Image(systemName: "moon.fill").foregroundStyle(.cyan)
+                }
+                .font(.caption)
+                .frame(maxWidth: .infinity)
+                .accessibilityHidden(true)
+            }
+            Text(type == .latin ? "Use 1–3 once per row and column." :
+                    "2 suns + 2 moons per row/column. No duplicate lines.")
+                .font(.caption2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("tiny-rules-description")
+            Divider()
+            Text("Tap to cycle · Crown to edit")
+                .font(.caption2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .accessibilityIdentifier("tiny-rules-edit")
+            HStack {
+                Label("Undo", systemImage: "arrow.left")
+                Spacer(minLength: 2)
+                Text("Menu →")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("tiny-rules-swipe")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
     }
 }
 

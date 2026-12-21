@@ -16,6 +16,7 @@ final class TinyPuzzleUITests: XCTestCase {
         capture(app, named: "02-tiny-latin-square")
         app.buttons["Puzzle rules"].tap()
         XCTAssertTrue(app.buttons["OK"].waitForExistence(timeout: 5))
+        assertRulesFit(app)
         capture(app, named: "06-latin-rules")
         app.buttons["OK"].tap()
         guard let editable = cells.first(where: { $0.isEnabled && $0.isHittable && ($0.value as? String) == "Empty" }) else {
@@ -68,6 +69,7 @@ final class TinyPuzzleUITests: XCTestCase {
         capture(app, named: "03-tiny-binary-puzzle")
         app.buttons["Puzzle rules"].tap()
         XCTAssertTrue(app.buttons["OK"].waitForExistence(timeout: 5))
+        assertRulesFit(app)
         capture(app, named: "08-binary-rules")
         app.buttons["OK"].tap()
 
@@ -105,6 +107,15 @@ final class TinyPuzzleUITests: XCTestCase {
         let board = cells.reduce(CGRect.null) { $0.union($1.frame) }
         XCTAssertGreaterThanOrEqual(board.width / app.frame.width, 0.75)
         XCTAssertGreaterThanOrEqual(board.height / app.frame.height, 0.48)
+    }
+
+    private func assertRulesFit(_ app: XCUIApplication) {
+        for id in ["tiny-rules-description", "tiny-rules-edit", "tiny-rules-swipe"] {
+            let element = app.descendants(matching: .any)[id]
+            XCTAssertTrue(element.exists, id)
+            XCTAssertTrue(app.frame.contains(element.frame), id + " must fit without scrolling")
+        }
+        XCTAssertTrue(app.buttons["OK"].isHittable)
     }
 
     private func capture(_ app: XCUIApplication, named name: String) {
