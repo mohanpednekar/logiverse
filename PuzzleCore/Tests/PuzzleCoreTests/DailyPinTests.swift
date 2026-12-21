@@ -9,7 +9,43 @@ import XCTest
 /// on a day nobody has played yet. Only add new pins, never edit existing ones.
 final class DailyPinTests: XCTestCase {
     /// Launch day and a weekend (Hard) day, for every kind, plus the first level of each pack.
-    static let pinned: [String: UInt64] = [:]
+    static let pinned: [String: UInt64] = [
+        "daily 2026-12-21 sudoku": 4287466572474040214,
+        "daily 2026-12-21 futoshiki": 2131413852125105470,
+        "daily 2026-12-21 takuzu": 16558561102121490819,
+        "daily 2026-12-21 nonogram": 5349217480061917659,
+        "daily 2026-12-21 latinSquare": 8112051860415045789,
+        "daily 2026-12-21 magicSquare": 5262092461851303274,
+        "daily 2026-12-21 maze": 11253463340134537561,
+        "daily 2026-12-21 pegSolitaire": 14093635200093326421,
+        "daily 2026-12-21 shapeFit": 5040033364886473575,
+        "daily 2026-12-21 sowing": 8574850445758146436,
+        "daily 2026-12-26 sudoku": 10178890669751754331,
+        "daily 2026-12-26 futoshiki": 16221785817171941344,
+        "daily 2026-12-26 takuzu": 12147640729083012995,
+        "daily 2026-12-26 nonogram": 5041483146904085742,
+        "daily 2026-12-26 latinSquare": 4922520958857377497,
+        "daily 2026-12-26 magicSquare": 17471955954548265922,
+        "daily 2026-12-26 maze": 11275327379386307429,
+        "daily 2026-12-26 pegSolitaire": 16108878036680724099,
+        "daily 2026-12-26 shapeFit": 17680417684242436330,
+        "daily 2026-12-26 sowing": 18279196479939917094,
+        "pack grand-tour 1": 11848131225453460702,
+        "pack lo-shu 1": 8916222148744365810,
+        "pack choi-squares 1": 738041973203426116,
+        "pack pictures-in-windows 1": 2398945348212355792,
+        "pack unequal-grid 1": 10591079460164837913,
+        "pack seven-boards 1": 14283131878908017215,
+        "pack khajuraho 1": 6985816566116381917,
+        "pack baghdad-squares 1": 10153010674530663608,
+        "pack sowing-seeds 1": 1408418756765799696,
+        "pack euler-officers 1": 9124988660978441511,
+        "pack durer-engraving 1": 6804551761060902524,
+        "pack cretan-labyrinth 1": 11247637730820132130,
+        "pack court-solitaire 1": 7962454775778004045,
+        "pack binary-lowlands 1": 1327366062671673955,
+        "pack indiana-to-tokyo 1": 16767313873169249000,
+    ]
 
     static func cases() -> [(String, Puzzle)] {
         var result: [(String, Puzzle)] = []
