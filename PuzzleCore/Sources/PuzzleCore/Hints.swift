@@ -737,7 +737,7 @@ public enum Hints {
         let st = LoneNumbers.state(s)
         func place(_ i: Int) -> String { "row \(i / n + 1), column \(i % n + 1)" }
         func lineOf(_ a: Int, _ b: Int) -> [Int] { a / n == b / n ? rowCells(a / n, n) : columnCells(a % n, n) }
-        if case .deduce(let d) = LoneNumbers.next(n: n, numbers: g, st) {
+        if case .deduce(let d) = LoneNumbers.nextWithTrial(n: n, numbers: g, st) {
             switch d.reason {
             case .besideShaded(let cell):
                 return Hint(step: .keepJoined, area: [cell] + LoneNumbers.neighbours(cell, n: n), focus: [d.cell],
@@ -755,10 +755,10 @@ public enum Hints {
                 return Hint(step: .twinNumbers, area: lineOf(a, b), focus: [d.cell],
                             look: "Look at the two \(g[a])s with one cell between them.",
                             rule: "One of the two \(g[a])s will be shaded, and shaded cells never touch, so the cell between them stays.")
-            case .alone:
-                return Hint(step: .onlyPlace, area: rowCells(d.cell / n, n) + columnCells(d.cell % n, n), focus: [d.cell],
-                            look: "Look along \(rowName(d.cell / n)) and \(columnName(d.cell % n)).",
-                            rule: "The highlighted number has no copy left in its row or column, so it never needs shading.")
+            case .tryBoth:
+                return Hint(step: .tryBoth, area: LoneNumbers.neighbours(d.cell, n: n) + [d.cell], focus: [d.cell],
+                            look: "Look at \(place(d.cell)) and the cells around it.",
+                            rule: "Try shading the highlighted cell, then try keeping it, and follow the rules each time: one choice soon breaks a rule.")
             case .keepsJoined:
                 return Hint(step: .keepJoined, area: LoneNumbers.neighbours(d.cell, n: n) + [d.cell], focus: [d.cell],
                             look: "Look at how the cells around \(place(d.cell)) connect.",

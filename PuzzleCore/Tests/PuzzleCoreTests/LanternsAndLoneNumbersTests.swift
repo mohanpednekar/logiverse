@@ -64,6 +64,30 @@ final class LoneNumbersTests: XCTestCase {
         XCTAssertFalse(LoneNumbers.isValidSolution(n: 3, [1, 1, 0, 0, 0, 0, 0, 0, 0], numbers: numbers))
     }
 
+    func testAnyLegalShadingCounts() {
+        // A Latin square needs no shading, but shading a corner also breaks no rule, so the grid
+        // has more than one answer under the real rules.
+        let numbers = [1, 2, 3, 2, 3, 1, 3, 1, 2]
+        XCTAssertTrue(LoneNumbers.isValidSolution(n: 3, [1, 0, 0, 0, 0, 0, 0, 0, 0], numbers: numbers))
+        XCTAssertEqual(LoneNumbers.countSolutions(n: 3, numbers: numbers), 2)
+        XCTAssertFalse(LoneNumbers.solvableByLogic(n: 3, numbers: numbers))
+    }
+
+    func testNoExtraCellCanBeShaded() {
+        for difficulty in Difficulty.allCases {
+            for seed in UInt64(0)...8 {
+                let p = LoneNumbers.generate(difficulty: difficulty, seed: seed)
+                let numbers = p.layout ?? []
+                for i in p.solution.indices where p.solution[i] == 0 {
+                    var more = p.solution
+                    more[i] = 1
+                    XCTAssertFalse(LoneNumbers.isValidSolution(n: p.size, more, numbers: numbers),
+                                   "\(difficulty) \(seed): shading cell \(i) as well is legal")
+                }
+            }
+        }
+    }
+
     func testSandwichKeepsTheMiddle() {
         let numbers = [2, 1, 2, 3,
                        1, 2, 3, 4,

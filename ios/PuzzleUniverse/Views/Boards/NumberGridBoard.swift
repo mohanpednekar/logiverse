@@ -341,7 +341,46 @@ enum NumberGridAccessibility {
                 parts.append("\(clue.relation) row \(clue.neighbor / n + 1), column \(clue.neighbor % n + 1)")
             }
         }
+        parts += clues(for: cell, in: puzzle)
         return parts.joined(separator: ", ")
+    }
+
+    /// What the board draws around a cell beyond its value: its jigsaw region, its cage, or the
+    /// dots that join it to its neighbours, so VoiceOver players get every clue.
+    static func clues(for cell: Int, in puzzle: Puzzle) -> [String] {
+        let n = puzzle.size
+        func place(_ i: Int) -> String { "row \(i / n + 1), column \(i % n + 1)" }
+        switch puzzle.kind {
+        case .jigsawSudoku:
+            guard let layout = puzzle.layout, layout.indices.contains(cell) else { return [] }
+            return ["region \(layout[cell] + 1)"]
+        case .sumCages, .cageMath:
+            guard let cage = puzzle.cages?.first(where: { $0.cells.contains(cell) }) else { return [] }
+            let sign: String
+            switch cage.operation {
+            case .add: sign = cage.cells.count == 1 ? "" : " by adding"
+            case .subtract: sign = " by subtracting"
+            case .multiply: sign = " by multiplying"
+            case .divide: sign = " by dividing"
+            }
+            let others = cage.cells.filter { $0 != cell }.map(place).joined(separator: " and ")
+            return others.isEmpty ? ["cage of one cell, \(cage.target)"]
+                : ["cage of \(cage.cells.count) cells making \(cage.target)\(sign), with \(others)"]
+        case .kropki:
+            guard let layout = puzzle.layout, layout.count == n * n else { return [] }
+            var out: [String] = []
+            func dot(_ code: Int, _ neighbour: Int) {
+                if code == 1 { out.append("white dot with \(place(neighbour))") }
+                if code == 2 { out.append("black dot with \(place(neighbour))") }
+            }
+            if cell / n > 0 { dot(layout[cell - n] / 3, cell - n) }
+            if cell % n > 0 { dot(layout[cell - 1] % 3, cell - 1) }
+            if cell % n < n - 1 { dot(layout[cell] % 3, cell + 1) }
+            if cell / n < n - 1 { dot(layout[cell] / 3, cell + n) }
+            return out
+        default:
+            return []
+        }
     }
 }
 

@@ -23,10 +23,10 @@ enum LoneNumbers {
         case pairInLine(a: Int, b: Int)
         /// Between two equal numbers: one of them is shaded, so this cell stays.
         case sandwich(a: Int, b: Int)
-        /// No copy of this number is left in its row or column.
-        case alone
         /// Shading this cell would cut the unshaded cells apart.
         case keepsJoined
+        /// Trying the other choice here breaks a rule as soon as its consequences are followed.
+        case tryBoth
     }
 
     struct Deduction: Equatable {
@@ -84,10 +84,6 @@ enum LoneNumbers {
                 if g[a] == g[b] && st[m] == -1 { return .deduce(Deduction(cell: m, shaded: false, reason: .sandwich(a: a, b: b))) }
             }
         }
-        for i in st.indices where st[i] == -1 {
-            let twin = lines.contains { line in line.contains(i) && line.contains { $0 != i && g[$0] == g[i] && st[$0] != 1 } }
-            if !twin { return .deduce(Deduction(cell: i, shaded: false, reason: .alone)) }
-        }
         if !joined(n: n, st) { return .contradiction }
         for i in st.indices where st[i] == -1 && !joined(n: n, st, without: i) {
             return .deduce(Deduction(cell: i, shaded: false, reason: .keepsJoined))
@@ -105,9 +101,32 @@ enum LoneNumbers {
         return true
     }
 
+    /// The rules above, then one step of trial: a cell where one choice breaks a rule once its
+    /// consequences are followed takes the other. A number with no twin left may still be shaded,
+    /// so nothing here assumes it stays.
+    static func nextWithTrial(n: Int, numbers: [Int], _ st: [Int]) -> Step? {
+        if let step = next(n: n, numbers: numbers, st) { return step }
+        for i in st.indices where st[i] == -1 {
+            for shade in [true, false] {
+                var trial = st
+                trial[i] = shade ? 1 : 0
+                if !propagate(n: n, numbers: numbers, &trial) {
+                    return .deduce(Deduction(cell: i, shaded: !shade, reason: .tryBoth))
+                }
+            }
+        }
+        return nil
+    }
+
     static func solvableByLogic(n: Int, numbers: [Int]) -> Bool {
         var st = [Int](repeating: -1, count: n * n)
-        return propagate(n: n, numbers: numbers, &st) && !st.contains(-1)
+        while let step = nextWithTrial(n: n, numbers: numbers, st) {
+            switch step {
+            case .contradiction: return false
+            case .deduce(let d): st[d.cell] = d.shaded ? 1 : 0
+            }
+        }
+        return !st.contains(-1)
     }
 
     static func countSolutions(n: Int, numbers: [Int], limit: Int = 2) -> Int {
@@ -137,13 +156,13 @@ enum LoneNumbers {
         while true {
             guard let latin = LatinCSP.randomSolution(n: n, grid: [Int](repeating: 0, count: n * n), rule: { _ in true },
                                                       check: { LatinCSP.isLatin(n: n, $0) }, rng: &rng) else { continue }
-            // Shade about three cells in ten: never side by side, never cutting the rest apart.
+            // Shade as many cells as fit: never side by side, never cutting the rest apart. Then
+            // nearly every kept cell touches a shaded one, so no extra shading is possible.
             var shade = [Int](repeating: 0, count: n * n)
-            var count = 0
-            for i in rng.shuffled(Array(0..<(n * n))) where count < n * n * 3 / 10 {
+            for i in rng.shuffled(Array(0..<(n * n))) {
                 guard !neighbours(i, n: n).contains(where: { shade[$0] == 1 }) else { continue }
                 shade[i] = 1
-                if joined(n: n, shade) { count += 1 } else { shade[i] = 0 }
+                if !joined(n: n, shade) { shade[i] = 0 }
             }
             // Each shaded cell copies a kept number from its row or column, so it has to go.
             var numbers = latin
@@ -152,8 +171,10 @@ enum LoneNumbers {
                 let kept = (lines[r] + lines[n + c]).filter { shade[$0] == 0 }.map { latin[$0] }
                 numbers[i] = kept[rng.int(below: kept.count)]
             }
-            let ok = difficulty == .hard ? countSolutions(n: n, numbers: numbers) == 1 : solvableByLogic(n: n, numbers: numbers)
-            guard ok else { continue }
+            // One answer under the full rules, where any legal shading counts; below hard, logic
+            // must also find it.
+            guard countSolutions(n: n, numbers: numbers) == 1,
+                  difficulty == .hard || solvableByLogic(n: n, numbers: numbers) else { continue }
             return Puzzle(kind: .loneNumbers, difficulty: difficulty, seed: seed, size: n,
                           givens: [Int?](repeating: nil, count: n * n), solution: shade, layout: numbers)
         }
