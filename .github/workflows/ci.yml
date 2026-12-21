@@ -51,8 +51,8 @@ jobs:
           node-version: 22
       - run: node --test 'tools/*.test.mjs'
 
-  ios-build:
-    name: iOS app build
+  ios-simulator:
+    name: iPhone simulator tests
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
@@ -66,6 +66,32 @@ jobs:
           xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
             -destination 'generic/platform=iOS Simulator' -configuration Debug \
             CODE_SIGNING_ALLOWED=NO build | tail -n 60
+      - name: Test iOS session persistence and visible gameplay
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for key in sorted(d,reverse=True) for x in d[key] if x["name"].startswith("iPhone") and x["isAvailable"]))')
+          # Boot the simulator before testing: a cold boot inside the first UI test
+          # can exceed XCUIApplication's launch timeout on hosted runners.
+          xcrun simctl boot "$DEVICE_ID" || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" -configuration Debug \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tee "$RUNNER_TEMP/ios-test.log"
+      - name: Show UI test failures
+        if: failure()
+        run: |
+          grep -E 'error: |XCTAssert|Assertion Failure|failed \(' "$RUNNER_TEMP/ios-test.log" | head -n 60 || true
+
+  watch-simulator:
+    name: Apple Watch simulator tests
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
       - name: Build and test tiny puzzles on Apple Watch
         run: |
           set -o pipefail
@@ -89,18 +115,19 @@ jobs:
             ${{ runner.temp }}/watch-attachments/*.png
             ${{ runner.temp }}/watch-attachments/manifest.json
           if-no-files-found: warn
-      - name: Test iOS session persistence and visible gameplay
+
+  # Preserve the existing check name and require both native suites to succeed.
+  # Separate runners prevent simultaneous simulator memory contention.
+  ios-build:
+    name: iOS app build
+    needs: [ios-simulator, watch-simulator]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both native suites
+        env:
+          IOS_RESULT: ${{ needs.ios-simulator.result }}
+          WATCH_RESULT: ${{ needs.watch-simulator.result }}
         run: |
-          set -o pipefail
-          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for key in sorted(d,reverse=True) for x in d[key] if x["name"].startswith("iPhone") and x["isAvailable"]))')
-          # Boot the simulator before testing: a cold boot inside the first UI test
-          # can exceed XCUIApplication's launch timeout on hosted runners.
-          xcrun simctl boot "$DEVICE_ID" || true
-          xcrun simctl bootstatus "$DEVICE_ID" -b
-          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
-            -destination "platform=iOS Simulator,id=$DEVICE_ID" -configuration Debug \
-            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tee "$RUNNER_TEMP/ios-test.log" | tail -n 120
-      - name: Show UI test failures
-        if: failure()
-        run: |
-          grep -E 'error: |XCTAssert|Assertion Failure|failed \(' "$RUNNER_TEMP/ios-test.log" | head -n 60 || true
+          echo "iPhone: $IOS_RESULT; Apple Watch: $WATCH_RESULT"
+          test "$IOS_RESULT" = success && test "$WATCH_RESULT" = success
