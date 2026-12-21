@@ -32,7 +32,7 @@ ios/
 tools/make_icon.py   Renders the app icon
 tools/testflight.mjs Adds uploaded builds to the TestFlight dev and nightly groups
 tools/haptics.test.mjs  Guards the haptics design (see HAPTICS.md)
-.github/workflows/   CI (engine tests with coverage + simulator build), CodeQL scanning and TestFlight upload
+.github/workflows/   CI (engine tests with coverage + simulator build) and TestFlight upload; CodeQL runs as GitHub default setup
 ```
 
 ### Architecture
