@@ -1,0 +1,187 @@
+import XCTest
+@testable import PuzzleCore
+
+final class MonetisationTests: XCTestCase {
+    private let rules = StoreRules.standard
+    private func day(_ m: Int, _ d: Int, _ y: Int = 2026) -> DayKey { DayKey(year: y, month: m, day: d) }
+
+    func testBundledRulesMatchTheAgreedSplit() {
+        XCTAssertEqual(StoreRules.bundled, StoreRules.standard)
+        XCTAssertEqual(StoreRules.bundled.freeArchiveDays, 7)
+        XCTAssertEqual(StoreRules.bundled.freeLevelsPerPack, 3)
+    }
+
+    func testDecodeIgnoresUnknownDifficultiesAndRejectsNegatives() throws {
+        func json(_ change: (inout [String: Any]) -> Void) throws -> Data {
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(rules)) as? [String: Any])
+            change(&object)
+            return try JSONSerialization.data(withJSONObject: object)
+        }
+        let newer = try StoreRules.decode(json { $0["plusDifficulties"] = ["expert", "grandmaster"]; $0["note"] = "extra keys load" })
+        XCTAssertFalse(newer.needsPlus(.hard))
+        XCTAssertThrowsError(try StoreRules.decode(json { $0["freeArchiveDays"] = 0 }))
+    }
+
+    func testEveryPackHasAValidRoundTrippingProductID() {
+        let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._")
+        for pack in PackCatalog.bundled.packs {
+            let product = rules.productID(forPack: pack.id)
+            XCTAssertTrue(product.allSatisfy { allowed.contains($0) }, product)
+            XCTAssertEqual(rules.packID(forProduct: product), pack.id)
+        }
+        XCTAssertNil(rules.packID(forProduct: rules.products.plusMonthly))
+    }
+
+    func testFirstThreeLevelsOfEveryPackAreFree() {
+        let free = AccessPolicy(rules: rules, entitlements: .none)
+        for pack in PackCatalog.bundled.packs {
+            for level in pack.levels {
+                let access = free.access(to: level.ref)
+                if level.ref.index < 3 {
+                    XCTAssertEqual(access, .free)
+                } else {
+                    XCTAssertEqual(access, .locked(.pack(pack.id)))
+                }
+            }
+        }
+    }
+
+    func testPackPurchasePlusAndKeysOpenLevels() {
+        let level = PackLevelRef(packID: "lo-shu", index: 5)
+        XCTAssertEqual(AccessPolicy(rules: rules, entitlements: .init(ownedPacks: ["lo-shu"])).access(to: level), .unlocked)
+        XCTAssertEqual(AccessPolicy(rules: rules, entitlements: .init(hasPlus: true)).access(to: level), .unlocked)
+        let keyed = AccessPolicy(rules: rules, entitlements: .init(keyedLevels: [level]))
+        XCTAssertEqual(keyed.access(to: level), .unlocked)
+        XCTAssertEqual(keyed.access(to: PackLevelRef(packID: "lo-shu", index: 6)), .locked(.pack("lo-shu")))
+        XCTAssertEqual(AccessPolicy(rules: rules, entitlements: .init(ownedPacks: ["choi-squares"])).access(to: level),
+                       .locked(.pack("lo-shu")))
+    }
+
+    func testDailyArchiveFreeWindowAndLaunchDay() {
+        let today = day(12, 31)
+        let free = AccessPolicy(rules: rules, entitlements: .none)
+        let plus = AccessPolicy(rules: rules, entitlements: .init(hasPlus: true))
+        XCTAssertEqual(free.access(toDaily: today, today: today), .free)
+        XCTAssertEqual(free.access(toDaily: day(12, 25), today: today), .free)       // 6 days ago
+        XCTAssertEqual(free.access(toDaily: day(12, 24), today: today), .locked(.archive)) // 7 days ago
+        XCTAssertEqual(plus.access(toDaily: day(12, 24), today: today), .unlocked)
+        XCTAssertEqual(plus.access(toDaily: day(12, 21), today: today), .unlocked)  // launch day
+        XCTAssertEqual(plus.access(toDaily: day(12, 20), today: today), .locked(.unavailable))
+        XCTAssertEqual(plus.access(toDaily: day(1, 1, 2027), today: today), .locked(.unavailable))
+        XCTAssertEqual(free.archiveDays(today: today).count, 11)
+        XCTAssertEqual(free.archiveDays(today: today).first, today)
+        XCTAssertEqual(free.archiveDays(today: today).last, rules.launchDay)
+        XCTAssertEqual(free.archiveDays(today: day(12, 1)), [])
+        // Today is always free, even before launch.
+        XCTAssertEqual(free.access(toDaily: day(12, 1), today: day(12, 1)), .free)
+    }
+
+    func testHardStaysFreeAndPlusSkipsHintAds() {
+        let free = AccessPolicy(rules: rules, entitlements: .none)
+        for difficulty in Difficulty.allCases { XCTAssertEqual(free.access(to: difficulty), .free) }
+        XCTAssertTrue(free.hintNeedsAd)
+        XCTAssertFalse(AccessPolicy(rules: rules, entitlements: .init(hasPlus: true)).hintNeedsAd)
+    }
+
+    func testDayNumbersRoundTrip() {
+        XCTAssertEqual(DayKey(year: 1970, month: 1, day: 1).dayNumber, 0)
+        XCTAssertEqual(day(1, 1, 2027).dayNumber - day(12, 31).dayNumber, 1)
+        XCTAssertEqual(day(3, 1, 2024).dayNumber - DayKey(year: 2024, month: 2, day: 28).dayNumber, 2)
+        for n in stride(from: -800_000, through: 800_000, by: 997) {
+            XCTAssertEqual(DayKey(dayNumber: n).dayNumber, n)
+        }
+        XCTAssertEqual(day(12, 21).offset(by: 11), day(1, 1, 2027))
+        XCTAssertEqual(day(12, 21).days(to: day(12, 14)), -7)
+    }
+
+    func testDailiesUseTheirDaysGeneratorVersion() {
+        XCTAssertEqual(DailyChallenge.generatorVersion(on: day(12, 21)), PuzzleGenerator.currentVersion)
+        XCTAssertEqual(DailyChallenge.generatorVersion(on: DayKey(year: 2020, month: 1, day: 1)), 1)
+    }
+}
+
+final class StreakTests: XCTestCase {
+    private let start = DayKey(year: 2027, month: 1, day: 1)
+
+    /// Solves on the given day offsets from `start`, each solved on its own day.
+    private func solves(_ offsets: [Int], late: [Int: Int] = [:]) -> [DayKey: DayKey] {
+        var result: [DayKey: DayKey] = [:]
+        for offset in offsets {
+            let day = start.offset(by: offset)
+            result[day] = day.offset(by: late[offset] ?? 0)
+        }
+        return result
+    }
+
+    private func summary(_ s: [DayKey: DayKey], today offset: Int) -> StreakSummary {
+        Streak.summary(solves: s, today: start.offset(by: offset))
+    }
+
+    func testEmptyAndToday() {
+        let none = summary([:], today: 0)
+        XCTAssertEqual(none.current, 0)
+        XCTAssertEqual(none.freezeSlots, 1)
+        XCTAssertFalse(none.todayDone)
+        let one = summary(solves([0]), today: 0)
+        XCTAssertEqual(one.current, 1)
+        XCTAssertTrue(one.todayDone)
+        // Today unsolved doesn't break yesterday's streak.
+        XCTAssertEqual(summary(solves([0]), today: 1).current, 1)
+    }
+
+    func testMissedDayWithoutFreezeBreaks() {
+        let s = summary(solves([0, 1, 3]), today: 3)
+        XCTAssertEqual(s.current, 1)
+        XCTAssertEqual(s.best, 2)
+        XCTAssertEqual(s.stars.count, 3)
+        XCTAssertEqual(s.repairable, [start.offset(by: 2)] + (4...6).map { start.offset(by: 3 - $0) })
+    }
+
+    func testSevenDaysEarnFreezeKeyMilestoneAndSlot() {
+        let s = summary(solves(Array(0..<7)), today: 6)
+        XCTAssertEqual(s.current, 7)
+        XCTAssertEqual(s.freezes, 1)
+        XCTAssertEqual(s.keysEarned, 1)
+        XCTAssertEqual(s.milestonesReached, [7])
+        XCTAssertEqual(s.freezeSlots, 2)
+    }
+
+    func testFreezeCoversAMissedDay() {
+        let s = summary(solves(Array(0..<7) + [8]), today: 8)
+        XCTAssertEqual(s.current, 8)
+        XCTAssertEqual(s.freezes, 0)
+        XCTAssertEqual(s.frozenDays, [start.offset(by: 7)])
+    }
+
+    func testRepairInsideWindowRestoresStreakAndFreeze() {
+        // Day 7's daily solved on day 13 (6 days late): it counts, and the freeze stays.
+        let repaired = summary(solves(Array(0..<13), late: [7: 6]), today: 13)
+        XCTAssertEqual(repaired.frozenDays, [])
+        XCTAssertEqual(repaired.current, 13)
+        XCTAssertEqual(repaired.freezes, 1)
+        // Solved 7 days late is outside the window: it doesn't count, so Plus's longer archive
+        // gives no streak advantage.
+        let late = summary(solves(Array(0..<13), late: [7: 7]), today: 14)
+        XCTAssertEqual(late.frozenDays, [start.offset(by: 7)])
+        XCTAssertFalse(late.stars.contains(start.offset(by: 7)))
+    }
+
+    func testFreezesCapAtSlotsAndSlotsGrowWithMilestones() {
+        let s = summary(solves(Array(0..<100)), today: 99)
+        XCTAssertEqual(s.milestonesReached, [7, 30, 100])
+        XCTAssertEqual(s.freezeSlots, 4)
+        // 14 freezes earned in 100 days, capped by the 3 slots held when the last one came.
+        XCTAssertEqual(s.freezes, 3)
+        XCTAssertEqual(s.keysEarned, 14)
+        let year = summary(solves(Array(0..<365)), today: 364)
+        XCTAssertEqual(year.freezeSlots, 5)
+    }
+
+    func testSlotsStayAfterABreak() {
+        let s = summary(solves(Array(0..<7) + Array(20..<22)), today: 21)
+        XCTAssertEqual(s.current, 2)
+        XCTAssertEqual(s.freezeSlots, 2)
+        // A freeze held day 7, day 8 broke the run.
+        XCTAssertEqual(s.best, 7)
+    }
+}

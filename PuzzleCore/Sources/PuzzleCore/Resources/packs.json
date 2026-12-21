@@ -15,6 +15,10 @@
       "name": "South Asia"
     },
     {
+      "id": "southeast-asia",
+      "name": "Southeast Asia"
+    },
+    {
       "id": "west-asia",
       "name": "West Asia"
     },
@@ -196,6 +200,50 @@
       "blurb": "Carved into the Parshvanatha Jain temple at Khajuraho in the 10th century is a 4×4 square whose rows, columns and diagonals all total 34, and so do many of its smaller patterns. About four hundred years later the mathematician Narayana Pandita wrote a whole treatise on building squares like it."
     },
     {
+      "id": "knights-journey",
+      "name": "The Knight's Journey",
+      "region": "south-asia",
+      "origin": "India",
+      "kind": "knightsTour",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 4
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 3
+        }
+      ],
+      "blurb": "In the 9th century the Kashmiri poet Rudrata wrote a verse in his Kavyalankara whose syllables can be read in the order of a knight's moves over half a chessboard: the oldest knight's path known. Chess masters in Baghdad and, centuries later, Leonhard Euler studied full tours. Here a knight visits every square of the board once, and you number its path, from five squares a side to six."
+    },
+    {
+      "id": "storehouse-seeds",
+      "name": "Storehouse Seeds",
+      "region": "southeast-asia",
+      "origin": "Indonesia, Malaysia and the Philippines",
+      "kind": "storehouseSowing",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 4
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 3
+        }
+      ],
+      "blurb": "Across Indonesia, Malaysia and the Philippines, families play congklak, congkak and sungka on long wooden boards with two rows of small holes and a storehouse at each end. Seeds or cowrie shells are sown hole by hole, and a last seed that lands in an empty hole on your own side captures the seeds across from it. Here it becomes a puzzle for one: fill your storehouse with every seed within the sowings shown."
+    },
+    {
       "id": "baghdad-squares",
       "name": "Squares of Baghdad",
       "region": "west-asia",
@@ -369,6 +417,67 @@
         }
       ],
       "blurb": "In 1848 the chess composer Max Bezzel asked readers of a Berlin chess paper how eight queens could stand on a chessboard with none able to take another. Franz Nauck counted all 92 answers in 1850, and the great mathematician Carl Friedrich Gauss worked on it too. Here the board grows from six squares a side to the full eight, with a few queens already placed so that only one answer is left."
+    },
+    {
+      "id": "four-colours",
+      "name": "Four Colours",
+      "region": "europe",
+      "origin": "England",
+      "kind": "mapColouring",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 3
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 4
+        }
+      ],
+      "blurb": "In 1852 Francis Guthrie was colouring a map of the counties of England when he noticed that four colours always seemed to be enough to keep neighbouring counties apart. His question puzzled mathematicians for over a century, until Kenneth Appel and Wolfgang Haken proved it in 1976 with the help of a computer. Each map here has a few regions coloured already and only one way to finish."
+    },
+    {
+      "id": "towers-and-jugs",
+      "name": "Towers and Jugs",
+      "region": "europe",
+      "origin": "France",
+      "curve": [
+        {
+          "kind": "towerOfHanoi",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "waterJugs",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "towerOfHanoi",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "waterJugs",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "towerOfHanoi",
+          "difficulty": "hard",
+          "count": 2
+        },
+        {
+          "kind": "waterJugs",
+          "difficulty": "hard",
+          "count": 2
+        }
+      ],
+      "blurb": "Two French puzzles about counting moves. In 1612 Claude-Gaspard Bachet asked how to share eight pints of wine equally using only jugs that hold eight, five and three. In 1883 Édouard Lucas sold a toy of eight discs on three pegs, with a legend he made up himself: temple priests moving 64 golden discs, and the world ending when they finish. Every level here has a move limit and a way to meet it."
     },
     {
       "id": "indiana-to-tokyo",
