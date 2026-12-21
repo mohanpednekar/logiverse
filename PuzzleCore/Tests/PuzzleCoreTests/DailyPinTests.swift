@@ -48,6 +48,20 @@ final class DailyPinTests: XCTestCase {
         "daily 2026-12-21 queens": 1915664348061933741,
         "daily 2026-12-26 queens": 9151792989909499721,
         "pack eight-queens 1": 5490213586154112861,
+        "daily 2026-12-21 mapColouring": 17285680598716862493,
+        "daily 2026-12-21 knightsTour": 6672347757515586198,
+        "daily 2026-12-21 storehouseSowing": 16294496321299105788,
+        "daily 2026-12-21 towerOfHanoi": 2433406440947120337,
+        "daily 2026-12-21 waterJugs": 14689467891542791424,
+        "daily 2026-12-26 mapColouring": 16880642636180682252,
+        "daily 2026-12-26 knightsTour": 15620502176602040594,
+        "daily 2026-12-26 storehouseSowing": 9181088361403115132,
+        "daily 2026-12-26 towerOfHanoi": 5406867538493567732,
+        "daily 2026-12-26 waterJugs": 11112735714217063438,
+        "pack knights-journey 1": 14291353494478992220,
+        "pack storehouse-seeds 1": 2235634270708880445,
+        "pack four-colours 1": 18100784235918962097,
+        "pack towers-and-jugs 1": 16606225683173172182,
     ]
 
     static func cases() -> [(String, Puzzle)] {
