@@ -121,6 +121,12 @@ struct NewGameSheet: View {
         case (.kropki, .easy): "4×4 · pure logic"
         case (.kropki, .medium): "5×5 · pure logic"
         case (.kropki, .hard): "6×6 · fewest numbers given"
+        case (.jigsawSudoku, .easy): "6×6 · pure logic"
+        case (.jigsawSudoku, .medium): "7×7 · pure logic"
+        case (.jigsawSudoku, .hard): "8×8 · fewest numbers given"
+        case (.sumCages, .easy): "6×6 · small cages"
+        case (.sumCages, .medium): "6×6 · bigger cages"
+        case (.sumCages, .hard): "9×9 · bigger cages"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
         }

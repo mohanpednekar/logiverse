@@ -182,6 +182,45 @@
       "blurb": "The tangram, called qiqiaoban or \"seven boards of skill\" in Chinese, became a craze in China around 1800 and soon spread to Europe and America. Its seven pieces can make thousands of silhouettes. These puzzles keep its spirit on a grid: fit every piece into the outline, turning and flipping them as you like, using each one once. The hardest have seven pieces, and every outline takes its pieces in only one way."
     },
     {
+      "id": "cages-and-jigsaws",
+      "name": "Cages and Jigsaws",
+      "region": "east-asia",
+      "origin": "Japan, then puzzle pages worldwide",
+      "curve": [
+        {
+          "kind": "sumCages",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "jigsawSudoku",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "sumCages",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "jigsawSudoku",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "sumCages",
+          "difficulty": "hard",
+          "count": 2
+        },
+        {
+          "kind": "jigsawSudoku",
+          "difficulty": "hard",
+          "count": 2
+        }
+      ],
+      "blurb": "Two twists on the number grid. Sum Cages began in Japanese puzzle books as a sum version of number place, then became a favourite of British newspapers from 2005: dashed cages give totals, and some grids start with no numbers at all. Jigsaw Sudoku keeps the rows and columns but trades the square boxes for regions of any shape, so each grid draws its own map."
+    },
+    {
       "id": "khajuraho",
       "name": "Temple Numbers of Khajuraho",
       "region": "south-asia",

@@ -21,6 +21,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case waterJugs
     case skyscrapers
     case kropki
+    case jigsawSudoku
+    case sumCages
 
     public var id: String { rawValue }
 
@@ -50,6 +52,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .waterJugs: "Water Jugs"
         case .skyscrapers: "Skyscrapers"
         case .kropki: "Dots"
+        case .jigsawSudoku: regionCode?.uppercased() == "JP" ? "Jigsaw Number Place" : "Jigsaw Sudoku"
+        case .sumCages: "Sum Cages"
         }
     }
 
@@ -84,6 +88,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .waterJugs: "Pour between three jugs until each holds the amount shown."
         case .skyscrapers: "Build a city of towers that matches the view from every side."
         case .kropki: "A Latin square where dots tell neighbours apart."
+        case .jigsawSudoku: "Sudoku with wandering regions instead of boxes."
+        case .sumCages: "Sudoku drawn in cages, each with a total to make."
         }
     }
 
@@ -199,13 +205,25 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
                 "A white dot joins two consecutive numbers, such as 4 and 5. A black dot joins a number and its double, such as 3 and 6.",
                 "Every dot is shown, so neighbours with no dot between them are neither. 1 and 2 always get a white dot.",
             ]
+        case .jigsawSudoku:
+            [
+                "Place a number from 1 to N in every cell (N is the grid size).",
+                "Each row, each column and each region inside the bold lines contains every number once.",
+                "The regions have uneven shapes, but each one has exactly N cells.",
+            ]
+        case .sumCages:
+            [
+                "Place a number from 1 to N in every cell (N is the grid size). Each row, column and box contains every number once.",
+                "The numbers in each dashed cage add up to the total in its corner, and never repeat inside the cage.",
+                "Some grids give you no numbers at all: the cage totals are enough to work everything out.",
+            ]
         }
     }
 
     /// Kinds played by selecting a cell and entering a number from a pad.
     public var usesNumberPad: Bool {
         switch self {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki: true
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages: true
         case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring, .storehouseSowing, .towerOfHanoi, .waterJugs: false
         }
     }
@@ -248,6 +266,23 @@ public struct Inequality: Codable, Hashable, Sendable {
     }
 }
 
+/// Cells that must reach a target together: a sum cage or a cage-math cage.
+public struct Cage: Codable, Hashable, Sendable {
+    public enum Operation: String, Codable, Hashable, Sendable {
+        case add, subtract, multiply, divide
+    }
+
+    public let cells: [Int]
+    public let target: Int
+    public let operation: Operation
+
+    public init(cells: [Int], target: Int, operation: Operation) {
+        self.cells = cells
+        self.target = target
+        self.operation = operation
+    }
+}
+
 /// A fully specified, validated puzzle. Cells are stored row-major.
 ///
 /// Value conventions per kind:
@@ -265,7 +300,7 @@ public struct Inequality: Codable, Hashable, Sendable {
 /// - storehouseSowing: seeds in each pit and the storehouse; the solution has every seed stored
 /// - towerOfHanoi: the peg (0…2) of each disc, smallest first; the solution has all on the target
 /// - waterJugs: the water in each of three jugs; the solution is the target amounts
-/// - skyscrapers, kropki: 1...size (a Latin square)
+/// - skyscrapers, kropki, jigsawSudoku, sumCages: 1...size (a Latin square)
 public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     public let kind: PuzzleKind
     public let difficulty: Difficulty
@@ -284,6 +319,8 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     /// solitaire's holes and starting pegs, sowing's starting seeds and move limit, a map's
     /// regions (see `Maze`, `PegSolitaire`, `Sowing` and `MapColouring`). Optional so saves from before it existed still load.
     public let layout: [Int]?
+    /// Sum cages and cage math only. Optional so saves from before it existed still load.
+    public let cages: [Cage]?
 
     public var id: String { "\(kind.rawValue)-\(difficulty.rawValue)-\(seed)" }
     public var cellCount: Int { size * size }
@@ -298,7 +335,8 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         inequalities: [Inequality] = [],
         rowClues: [[Int]] = [],
         columnClues: [[Int]] = [],
-        layout: [Int]? = nil
+        layout: [Int]? = nil,
+        cages: [Cage]? = nil
     ) {
         self.kind = kind
         self.difficulty = difficulty
@@ -310,12 +348,13 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         self.rowClues = rowClues
         self.columnClues = columnClues
         self.layout = layout
+        self.cages = cages
     }
 
     /// The values a player can enter into a cell.
     public var symbols: [Int] {
         switch kind {
-        case .sudoku, .futoshiki, .latinSquare, .skyscrapers, .kropki: Array(1...size)
+        case .sudoku, .futoshiki, .latinSquare, .skyscrapers, .kropki, .jigsawSudoku, .sumCages: Array(1...size)
         case .magicSquare, .knightsTour: Array(1...(size * size))
         case .takuzu, .nonogram, .queens: [0, 1]
         case .maze: [1]

@@ -20,13 +20,26 @@ struct NumberGridBoard: View {
     private var puzzle: Puzzle { session.puzzle }
     private var n: Int { puzzle.size }
     private var isSudoku: Bool { puzzle.kind == .sudoku }
+    /// Grids drawn edge to edge with bold lines around boxes, regions or cages.
+    private var isBlockGrid: Bool { [.sudoku, .jigsawSudoku, .sumCages].contains(puzzle.kind) }
     /// Gap between cells as a fraction of cell size (Futoshiki needs room for signs).
     private var gapRatio: CGFloat {
         switch puzzle.kind {
-        case .sudoku: 0
+        case .sudoku, .jigsawSudoku, .sumCages: 0
         case .futoshiki: 0.42
         case .kropki: 0.3
         default: 0.08
+        }
+    }
+
+    /// The region (jigsaw) or box (sum cages) of each cell, for bold lines and peer highlights.
+    private var blockRegions: [Int] {
+        switch puzzle.kind {
+        case .jigsawSudoku: return puzzle.layout ?? []
+        case .sumCages:
+            let (h, w) = n == 9 ? (3, 3) : (2, 3)
+            return (0..<(n * n)).map { i in (i / n / h) * (n / w) + (i % n) / w }
+        default: return []
         }
     }
 
@@ -49,14 +62,14 @@ struct NumberGridBoard: View {
                 // layer does, so the grid's top-left corner stays at the board's top-left
                 // instead of the stack shrinking to one cell and being centred.
                 Color.clear.frame(width: side, height: side)
-                if isSudoku {
+                if isBlockGrid {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Theme.boardBackground)
                 }
                 ForEach(0..<(n * n), id: \.self) { i in
                     cellView(i, size: cell)
                         .frame(width: cell, height: cell)
-                        .hintGlow(hintCells.contains(i), cornerRadius: isSudoku ? 2 : cell * 0.18)
+                        .hintGlow(hintCells.contains(i), cornerRadius: isBlockGrid ? 2 : cell * 0.18)
                         .offset(x: inset + CGFloat(i % n) * (cell + gap), y: inset + CGFloat(i / n) * (cell + gap))
                 }
                 if puzzle.kind == .kropki {
@@ -67,6 +80,9 @@ struct NumberGridBoard: View {
                 }
                 if isSudoku {
                     SudokuGridLines()
+                        .allowsHitTesting(false)
+                } else if isBlockGrid {
+                    RegionGridLines(n: n, regionOf: blockRegions, cages: puzzle.cages ?? [])
                         .allowsHitTesting(false)
                 } else {
                     ForEach(puzzle.inequalities, id: \.self) { q in
@@ -224,6 +240,9 @@ struct NumberGridBoard: View {
             // The long diagonals are lines too.
             return (r == c && sr == sc) || (r + c == n - 1 && sr + sc == n - 1)
         }
+        if puzzle.kind == .jigsawSudoku || puzzle.kind == .sumCages {
+            return blockRegions.indices.contains(i) && blockRegions.indices.contains(s) && blockRegions[i] == blockRegions[s]
+        }
         return isSudoku && r / 3 == sr / 3 && c / 3 == sc / 3
     }
 
@@ -233,18 +252,18 @@ struct NumberGridBoard: View {
         if conflicts.contains(i) { return Theme.conflict.opacity(0.28) }
         if let s = selected {
             if let v = session.entries[s], session.entries[i] == v { return accent.opacity(0.28) }
-            if highlightPeers, isPeer(i, of: s) { return Color.white.opacity(isSudoku ? 0.07 : 0.12) }
+            if highlightPeers, isPeer(i, of: s) { return Color.white.opacity(isBlockGrid ? 0.07 : 0.12) }
         }
-        return isSudoku ? .clear : Theme.boardBackground
+        return isBlockGrid ? .clear : Theme.boardBackground
     }
 
     @ViewBuilder
     private func cellView(_ i: Int, size: CGFloat) -> some View {
         let given = session.isGiven(i)
         ZStack {
-            RoundedRectangle(cornerRadius: isSudoku ? 0 : size * 0.18, style: .continuous)
+            RoundedRectangle(cornerRadius: isBlockGrid ? 0 : size * 0.18, style: .continuous)
                 .fill(background(i))
-            if !isSudoku {
+            if !isBlockGrid {
                 RoundedRectangle(cornerRadius: size * 0.18, style: .continuous)
                     .strokeBorder(i == selected ? puzzle.kind.color : Theme.gridLine, lineWidth: i == selected ? 2 : 1)
             }
@@ -364,6 +383,78 @@ private struct SudokuGridLines: View {
                 Path(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 1), cornerRadius: 10),
                 with: .color(Theme.gridLineBold), lineWidth: 2
             )
+        }
+    }
+}
+
+
+/// Thin lines between cells, bold lines between regions (or boxes), and for sum cages a dashed
+/// outline around each cage with its total in the top-left corner.
+private struct RegionGridLines: View {
+    let n: Int
+    let regionOf: [Int]
+    let cages: [Cage]
+
+    var body: some View {
+        Canvas { ctx, size in
+            let step = size.width / CGFloat(n)
+            guard regionOf.count == n * n else { return }
+            for i in 0..<(n * n) {
+                let r = i / n, c = i % n
+                if c < n - 1 {
+                    var p = Path()
+                    p.move(to: CGPoint(x: CGFloat(c + 1) * step, y: CGFloat(r) * step))
+                    p.addLine(to: CGPoint(x: CGFloat(c + 1) * step, y: CGFloat(r + 1) * step))
+                    let bold = regionOf[i] != regionOf[i + 1]
+                    ctx.stroke(p, with: .color(bold ? Theme.gridLineBold : Theme.gridLine), lineWidth: bold ? 2.5 : 0.75)
+                }
+                if r < n - 1 {
+                    var p = Path()
+                    p.move(to: CGPoint(x: CGFloat(c) * step, y: CGFloat(r + 1) * step))
+                    p.addLine(to: CGPoint(x: CGFloat(c + 1) * step, y: CGFloat(r + 1) * step))
+                    let bold = regionOf[i] != regionOf[i + n]
+                    ctx.stroke(p, with: .color(bold ? Theme.gridLineBold : Theme.gridLine), lineWidth: bold ? 2.5 : 0.75)
+                }
+            }
+            // Cage outlines, drawn just inside each cage's edge.
+            var cageOf = [Int](repeating: -1, count: n * n)
+            for (k, cage) in cages.enumerated() { for cell in cage.cells where cell < n * n { cageOf[cell] = k } }
+            let inset = step * 0.1
+            let dash = StrokeStyle(lineWidth: 1, dash: [3, 3])
+            for i in 0..<(n * n) where cageOf[i] >= 0 {
+                let r = i / n, c = i % n
+                let x0 = CGFloat(c) * step + inset, x1 = CGFloat(c + 1) * step - inset
+                let y0 = CGFloat(r) * step + inset, y1 = CGFloat(r + 1) * step - inset
+                func same(_ j: Int, _ ok: Bool) -> Bool { ok && cageOf[j] == cageOf[i] }
+                var p = Path()
+                if !same(i - n, r > 0) { p.move(to: CGPoint(x: x0, y: y0)); p.addLine(to: CGPoint(x: x1, y: y0)) }
+                if !same(i + n, r < n - 1) { p.move(to: CGPoint(x: x0, y: y1)); p.addLine(to: CGPoint(x: x1, y: y1)) }
+                if !same(i - 1, c > 0) { p.move(to: CGPoint(x: x0, y: y0)); p.addLine(to: CGPoint(x: x0, y: y1)) }
+                if !same(i + 1, c < n - 1) { p.move(to: CGPoint(x: x1, y: y0)); p.addLine(to: CGPoint(x: x1, y: y1)) }
+                ctx.stroke(p, with: .color(.white.opacity(0.55)), style: dash)
+            }
+            for cage in cages {
+                guard let first = cage.cells.min() else { continue }
+                let label = Text(cageLabel(cage))
+                    .font(.system(size: max(8, step * 0.2), weight: .semibold, design: .rounded))
+                    .foregroundColor(.white.opacity(0.85))
+                ctx.draw(label, at: CGPoint(x: CGFloat(first % n) * step + inset * 1.4, y: CGFloat(first / n) * step + inset * 1.2),
+                         anchor: .topLeading)
+            }
+            ctx.stroke(
+                Path(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 1), cornerRadius: 10),
+                with: .color(Theme.gridLineBold), lineWidth: 2
+            )
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func cageLabel(_ cage: Cage) -> String {
+        switch cage.operation {
+        case .add: cage.cells.count == 1 ? "\(cage.target)" : "\(cage.target)+"
+        case .subtract: "\(cage.target)−"
+        case .multiply: "\(cage.target)×"
+        case .divide: "\(cage.target)÷"
         }
     }
 }

@@ -21,9 +21,10 @@ enum LatinCSP {
         grid.map { $0 > 0 ? UInt16(1) << $0 : all(n) }
     }
 
-    /// One round of naked and hidden singles in every row and column. False on a contradiction.
-    static func latinRound(_ c: inout [UInt16], n: Int) -> Bool {
-        for line in lines(n) {
+    /// One round of naked and hidden singles in every unit (rows and columns unless given). False
+    /// on a contradiction.
+    static func latinRound(_ c: inout [UInt16], n: Int, units: [[Int]]? = nil) -> Bool {
+        for line in units ?? lines(n) {
             for i in line where c[i].nonzeroBitCount == 1 {
                 for j in line where j != i { c[j] &= ~c[i] }
             }
@@ -38,44 +39,71 @@ enum LatinCSP {
     }
 
     /// Singles and the extra rule, until nothing changes. False on a contradiction.
-    static func propagate(_ c: inout [UInt16], n: Int, rule: Rule) -> Bool {
+    static func propagate(_ c: inout [UInt16], n: Int, units: [[Int]]? = nil, rule: Rule) -> Bool {
         while true {
             let before = c
-            guard latinRound(&c, n: n), rule(&c), !c.contains(0) else { return false }
+            guard latinRound(&c, n: n, units: units), rule(&c), !c.contains(0) else { return false }
             if c == before { return true }
         }
     }
 
     /// True when singles and the extra rule alone fill the grid.
-    static func solvableByLogic(n: Int, grid: [Int], rule: Rule, check: ([Int]) -> Bool) -> Bool {
+    static func solvableByLogic(n: Int, grid: [Int], units: [[Int]]? = nil, rule: Rule, check: ([Int]) -> Bool) -> Bool {
         var c = masks(n: n, grid: grid)
-        guard propagate(&c, n: n, rule: rule), c.allSatisfy({ $0.nonzeroBitCount == 1 }) else { return false }
+        guard propagate(&c, n: n, units: units, rule: rule), c.allSatisfy({ $0.nonzeroBitCount == 1 }) else { return false }
         return check(c.map { $0.trailingZeroBitCount })
     }
 
     /// Counts the grids that fit, up to `limit`. `check` confirms a full grid obeys every rule.
-    static func countSolutions(n: Int, grid: [Int], rule: Rule, check: ([Int]) -> Bool, limit: Int = 2) -> Int {
+    static func countSolutions(n: Int, grid: [Int], units: [[Int]]? = nil, rule: Rule, check: ([Int]) -> Bool,
+                               limit: Int = 2) -> Int {
         var count = 0
-        var c = masks(n: n, grid: grid)
-        search(&c, n: n, rule: rule, check: check, limit: limit, count: &count)
+        var found: [Int] = []
+        var noRandom: SeededRandom? = nil
+        var nodes = Int.max
+        search(masks(n: n, grid: grid), n: n, units: units ?? lines(n), rule: rule, check: check, limit: limit,
+               count: &count, found: &found, rng: &noRandom, nodes: &nodes)
         return count
     }
 
-    private static func search(_ c: inout [UInt16], n: Int, rule: Rule, check: ([Int]) -> Bool,
-                               limit: Int, count: inout Int) {
-        if count >= limit { return }
+    /// A random grid that fits, drawn with `rng`, or nil if none turns up within `effort` search
+    /// steps (a layout with no answer is then given up on quickly).
+    static func randomSolution(n: Int, grid: [Int], units: [[Int]]? = nil, rule: Rule, check: ([Int]) -> Bool,
+                               rng: inout SeededRandom, effort: Int = 20_000) -> [Int]? {
+        var count = 0
+        var found: [Int] = []
+        var r: SeededRandom? = rng
+        var nodes = effort
+        search(masks(n: n, grid: grid), n: n, units: units ?? lines(n), rule: rule, check: check, limit: 1,
+               count: &count, found: &found, rng: &r, nodes: &nodes)
+        rng = r!
+        return count > 0 ? found : nil
+    }
+
+    private static func search(_ c: [UInt16], n: Int, units: [[Int]], rule: Rule, check: ([Int]) -> Bool,
+                               limit: Int, count: inout Int, found: inout [Int], rng: inout SeededRandom?,
+                               nodes: inout Int) {
+        if count >= limit || nodes <= 0 { return }
+        nodes -= 1
         var work = c
-        guard propagate(&work, n: n, rule: rule) else { return }
+        guard propagate(&work, n: n, units: units, rule: rule) else { return }
         guard let cell = work.indices.filter({ work[$0].nonzeroBitCount > 1 })
             .min(by: { (work[$0].nonzeroBitCount, $0) < (work[$1].nonzeroBitCount, $1) }) else {
-            if check(work.map { $0.trailingZeroBitCount }) { count += 1 }
+            let grid = work.map { $0.trailingZeroBitCount }
+            if check(grid) {
+                count += 1
+                found = grid
+            }
             return
         }
-        for v in values(work[cell], n: n) {
+        var options = values(work[cell], n: n)
+        rng?.shuffle(&options)
+        for v in options {
             var next = work
             next[cell] = UInt16(1) << v
-            search(&next, n: n, rule: rule, check: check, limit: limit, count: &count)
-            if count >= limit { return }
+            search(next, n: n, units: units, rule: rule, check: check, limit: limit, count: &count, found: &found,
+                   rng: &rng, nodes: &nodes)
+            if count >= limit || nodes <= 0 { return }
         }
     }
 
