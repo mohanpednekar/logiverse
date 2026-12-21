@@ -88,6 +88,9 @@ jobs:
 
   ios-screenshots:
     name: iOS screenshots on the smallest and largest iPhone
+    # Pull requests only: on main it would hold back the TestFlight upload, which waits for
+    # the whole CI run, and the PR already showed the same screens.
+    if: github.event_name == 'pull_request'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
