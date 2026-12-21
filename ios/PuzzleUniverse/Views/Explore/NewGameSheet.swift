@@ -115,6 +115,12 @@ struct NewGameSheet: View {
         case (.waterJugs, .easy): "3 jugs · 2 spare pours"
         case (.waterJugs, .medium): "3 bigger jugs · 1 spare pour"
         case (.waterJugs, .hard): "3 jugs, deep targets · no spare pours"
+        case (.skyscrapers, .easy): "4×4 · pure logic"
+        case (.skyscrapers, .medium): "5×5 · pure logic"
+        case (.skyscrapers, .hard): "6×6 · fewest clues"
+        case (.kropki, .easy): "4×4 · pure logic"
+        case (.kropki, .medium): "5×5 · pure logic"
+        case (.kropki, .hard): "6×6 · fewest numbers given"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
         }

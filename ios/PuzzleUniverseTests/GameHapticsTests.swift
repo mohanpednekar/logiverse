@@ -393,6 +393,24 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
+    func testSkyscrapersAndDotsPlaceNumbersLikeALatinSquare() async throws {
+        for kind in [PuzzleKind.skyscrapers, .kropki] {
+            let (model, _, haptics) = try await makeGame(.new(kind, .easy), suite: "GameHaptics-\(kind)")
+            defer { model.stop() }
+            let puzzle = try XCTUnwrap(model.puzzle)
+            let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+            model.tap(cell)
+            XCTAssertEqual(haptics.events.last, .select)
+            model.enter(puzzle.solution[cell])
+            if model.session?.completed == false {
+                XCTAssertTrue([HapticEvent.place, .lineComplete].contains(haptics.events.last), "\(kind): \(haptics.events)")
+            }
+            model.erase()
+            XCTAssertTrue([HapticEvent.clear, .solved, .personalBest].contains(haptics.events.last), "\(kind): \(haptics.events)")
+        }
+    }
+
+    @MainActor
     func testTurningHapticsOffSilencesEverything() async throws {
         let (model, store, haptics) = try await makeGame(.new(.takuzu, .easy), suite: "GameHaptics-off")
         defer { model.stop() }

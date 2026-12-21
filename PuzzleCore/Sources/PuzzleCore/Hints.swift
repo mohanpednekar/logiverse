@@ -90,6 +90,12 @@ public enum Hints {
         case .queens: return queensHint(s)
         case .mapColouring: return mapHint(s)
         case .knightsTour: return knightHint(s)
+        case .skyscrapers:
+            return latinRuleHint(s, rule: Skyscrapers.rule(n: s.puzzle.size, rows: s.puzzle.rowClues, cols: s.puzzle.columnClues),
+                                 words: "Count the towers seen from the clues at the ends of its row and column: only one height fits the highlighted cell.")
+        case .kropki:
+            return latinRuleHint(s, rule: Kropki.rule(n: s.puzzle.size, layout: s.puzzle.layout ?? []),
+                                 words: "Check the dots around the highlighted cell, and the gaps with no dot too: only one number fits it.")
         case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: return nil
         }
     }
@@ -141,7 +147,7 @@ public enum Hints {
         let r = cell / n
         let thing: String
         switch p.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour: thing = "number"
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki: thing = "number"
         case .takuzu: thing = "symbol"
         case .maze: thing = "square on your path"
         case .shapeFit: thing = "piece square"
@@ -522,6 +528,41 @@ public enum Hints {
     }
 
     // MARK: Shape fit
+
+    // MARK: Latin squares with extra rules
+
+    /// Skyscrapers and Dots: a line's last gap, then a cell its row and column decide, then a cell
+    /// the extra rule decides, else the cell with the fewest numbers left.
+    static func latinRuleHint(_ s: GameSession, rule: LatinCSP.Rule, words: String) -> Hint? {
+        let p = s.puzzle, n = p.size
+        let g = s.entries.map { $0 ?? 0 }
+        let lines = LatinCSP.lines(n)
+        func name(_ k: Int) -> String { k < n ? rowName(k) : columnName(k - n) }
+        for (k, line) in lines.enumerated() {
+            let empty = line.filter { g[$0] == 0 }
+            if empty.count == 1 {
+                return Hint(step: .lastCell, area: line, focus: empty, look: "Look at \(name(k)).",
+                            rule: "\(capitalized(name(k))) has one empty cell left, and only one number is missing from it.")
+            }
+        }
+        let open = (0..<(n * n)).filter { g[$0] == 0 }
+        var basic = LatinCSP.masks(n: n, grid: g)
+        if LatinCSP.latinRound(&basic, n: n), let cell = open.first(where: { basic[$0].nonzeroBitCount == 1 }) {
+            return Hint(step: .onlyNumber, area: rowCells(cell / n, n), focus: [cell], look: "Look at \(rowName(cell / n)).",
+                        rule: "Only one number fits the highlighted cell once you check its row and column.")
+        }
+        var full = LatinCSP.masks(n: n, grid: g)
+        let consistent = LatinCSP.propagate(&full, n: n, rule: rule)
+        if consistent, let cell = open.first(where: { full[$0].nonzeroBitCount == 1 }) {
+            return Hint(step: .lineLogic, area: rowCells(cell / n, n) + columnCells(cell % n, n), focus: [cell],
+                        look: "Look along \(rowName(cell / n)) and \(columnName(cell % n)).", rule: words)
+        }
+        let masks = consistent ? full : basic
+        guard let cell = open.min(by: { (masks[$0].nonzeroBitCount, $0) < (masks[$1].nonzeroBitCount, $1) }) else { return nil }
+        return Hint(step: .fewestOptions, area: rowCells(cell / n, n), focus: [cell],
+                    look: "No cell is forced by the simple rules yet. Look at \(rowName(cell / n)).",
+                    rule: "The highlighted cell has only \(masks[cell].nonzeroBitCount) numbers that fit. Try one and follow where it leads.")
+    }
 
     // MARK: Knight's tour
 

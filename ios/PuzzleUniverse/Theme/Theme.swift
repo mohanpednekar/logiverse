@@ -37,6 +37,8 @@ extension PuzzleKind {
         case .storehouseSowing: Color(red: 0.62, green: 0.82, blue: 0.40)
         case .towerOfHanoi: Color(red: 1.0, green: 0.58, blue: 0.30)
         case .waterJugs: Color(red: 0.30, green: 0.76, blue: 1.0)
+        case .skyscrapers: Color(red: 0.56, green: 0.64, blue: 0.98)
+        case .kropki: Color(red: 0.92, green: 0.92, blue: 0.96)
         }
     }
 
@@ -58,6 +60,8 @@ extension PuzzleKind {
         case .storehouseSowing: Color(red: 0.95, green: 0.92, blue: 0.62)
         case .towerOfHanoi: Color(red: 1.0, green: 0.86, blue: 0.50)
         case .waterJugs: Color(red: 0.70, green: 0.92, blue: 1.0)
+        case .skyscrapers: Color(red: 1.0, green: 0.74, blue: 0.50)
+        case .kropki: Color(red: 0.60, green: 0.60, blue: 0.70)
         }
     }
 
@@ -79,6 +83,8 @@ extension PuzzleKind {
         case .storehouseSowing: "tray.2.fill"
         case .towerOfHanoi: "square.stack.3d.up.fill"
         case .waterJugs: "drop.fill"
+        case .skyscrapers: "building.2.fill"
+        case .kropki: "circle.circle.fill"
         }
     }
 
@@ -100,6 +106,8 @@ extension PuzzleKind {
         case .storehouseSowing: "The Storehouse Isles"
         case .towerOfHanoi: "The Brahma Towers"
         case .waterJugs: "The Water Moons"
+        case .skyscrapers: "Skyline Station"
+        case .kropki: "The Dotted Rings"
         }
     }
 }
