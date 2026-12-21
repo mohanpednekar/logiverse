@@ -1,0 +1,168 @@
+import Foundation
+
+// What's free and what's paid in Logiverse. Pure rules, no store code: the app asks these
+// types what a player may open, and its purchase layer only reports what they own.
+//
+// The fairness rule behind every line here: paying buys more puzzles, looks and stats, never
+// an edge. Hints, timers, scores and competitive play work the same for everyone.
+
+/// The free and paid split. Bundled as `Resources/store.json` and decodable from a downloaded
+/// copy, so the split can change without an app release. Prices live in the App Store.
+public struct StoreRules: Codable, Hashable, Sendable {
+    /// The first day of the daily archive. No dailies exist before it.
+    public var launchDay: DayKey
+    /// How many days of dailies, today included, everyone can play. Older days need Plus.
+    public var freeArchiveDays: Int
+    /// The opening levels of every pack that everyone can play.
+    public var freeLevelsPerPack: Int
+    /// Packs that are free in full (none at launch).
+    public var freePacks: [String]
+    /// Quick-play difficulties that need Plus, by raw value. Unknown names are ignored, so a
+    /// newer file still loads in an older app.
+    public var plusDifficulties: [String]
+    public var streak: StreakRules
+    public var products: ProductIDs
+
+    public struct ProductIDs: Codable, Hashable, Sendable {
+        public var plusMonthly: String
+        public var plusYearly: String
+        /// A pack's product is this prefix plus its id, with hyphens as underscores.
+        public var packPrefix: String
+    }
+
+    public var plusProductIDs: [String] { [products.plusYearly, products.plusMonthly] }
+
+    /// The App Store product that unlocks a pack. App Store product ids allow letters,
+    /// digits, dots and underscores only.
+    public func productID(forPack packID: String) -> String {
+        products.packPrefix + packID.replacingOccurrences(of: "-", with: "_")
+    }
+
+    /// The pack a product id unlocks, if it is a pack product.
+    public func packID(forProduct productID: String) -> String? {
+        guard productID.hasPrefix(products.packPrefix) else { return nil }
+        let id = productID.dropFirst(products.packPrefix.count).replacingOccurrences(of: "_", with: "-")
+        return id.isEmpty ? nil : id
+    }
+
+    public func needsPlus(_ difficulty: Difficulty) -> Bool { plusDifficulties.contains(difficulty.rawValue) }
+
+    /// The bundled rules. Never fails at runtime: `MonetisationTests` checks the shipped file,
+    /// and a broken file falls back to `standard`.
+    public static let bundled: StoreRules = {
+        guard let url = Bundle.module.url(forResource: "store", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let rules = try? decode(data)
+        else { return standard }
+        return rules
+    }()
+
+    public static func decode(_ data: Data) throws -> StoreRules {
+        let rules = try JSONDecoder().decode(StoreRules.self, from: data)
+        guard rules.freeArchiveDays >= 1, rules.freeLevelsPerPack >= 0 else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "free allowances must not be negative"))
+        }
+        return rules
+    }
+
+    /// The split Mohan chose on 21 Dec 2026, also used if the bundled file can't load.
+    public static let standard = StoreRules(
+        launchDay: DayKey(year: 2026, month: 12, day: 21),
+        freeArchiveDays: 7,
+        freeLevelsPerPack: 3,
+        freePacks: [],
+        plusDifficulties: ["expert"],
+        streak: .standard,
+        products: ProductIDs(plusMonthly: "com.mohanpednekar.logiverse.plus.monthly",
+                             plusYearly: "com.mohanpednekar.logiverse.plus.yearly",
+                             packPrefix: "com.mohanpednekar.logiverse.pack.")
+    )
+}
+
+/// What a player owns, as the purchase layer reports it.
+public struct Entitlements: Hashable, Sendable {
+    public var hasPlus: Bool
+    public var ownedPacks: Set<String>
+    /// Single pack levels opened with streak keys.
+    public var keyedLevels: Set<PackLevelRef>
+
+    public init(hasPlus: Bool = false, ownedPacks: Set<String> = [], keyedLevels: Set<PackLevelRef> = []) {
+        self.hasPlus = hasPlus
+        self.ownedPacks = ownedPacks
+        self.keyedLevels = keyedLevels
+    }
+
+    public static let none = Entitlements()
+}
+
+/// Whether something can be played, and if not, what would open it.
+public enum Access: Hashable, Sendable {
+    /// Free for everyone.
+    case free
+    /// Open because the player bought it, has Plus, or used a streak key on it.
+    case unlocked
+    case locked(Lock)
+
+    public var isPlayable: Bool {
+        if case .locked = self { return false }
+        return true
+    }
+}
+
+public enum Lock: Hashable, Sendable {
+    /// The rest of a pack: buy the pack, get Plus, or use a streak key on one level.
+    case pack(String)
+    /// A daily older than the free window.
+    case archive
+    /// A quick-play difficulty in Plus.
+    case difficulty
+    /// A day before launch or after today: there is nothing to play.
+    case unavailable
+}
+
+public struct AccessPolicy: Sendable {
+    public let rules: StoreRules
+    public let entitlements: Entitlements
+
+    public init(rules: StoreRules = .bundled, entitlements: Entitlements) {
+        self.rules = rules
+        self.entitlements = entitlements
+    }
+
+    public func access(to level: PackLevelRef) -> Access {
+        if level.index < rules.freeLevelsPerPack || rules.freePacks.contains(level.packID) { return .free }
+        if entitlements.hasPlus || entitlements.ownedPacks.contains(level.packID)
+            || entitlements.keyedLevels.contains(level) { return .unlocked }
+        return .locked(.pack(level.packID))
+    }
+
+    /// Whether the whole pack is open to this player.
+    public func ownsAll(of pack: PuzzlePack) -> Bool {
+        pack.levels.allSatisfy { access(to: $0.ref).isPlayable }
+    }
+
+    /// Dailies: today and the rest of the free window are free; older days back to launch
+    /// are in Plus. Every daily keeps its own difficulty, Hard included.
+    public func access(toDaily day: DayKey, today: DayKey) -> Access {
+        // Today's dailies are always free, even on a device whose clock is before launch.
+        if day == today { return .free }
+        guard day < today, day >= rules.launchDay else { return .locked(.unavailable) }
+        if day.days(to: today) < rules.freeArchiveDays { return .free }
+        return entitlements.hasPlus ? .unlocked : .locked(.archive)
+    }
+
+    /// Quick play. Easy to Hard are free; tiers above Hard are in Plus.
+    public func access(to difficulty: Difficulty) -> Access {
+        guard rules.needsPlus(difficulty) else { return .free }
+        return entitlements.hasPlus ? .unlocked : .locked(.difficulty)
+    }
+
+    /// Hints are unlimited for everyone. Without Plus, each one follows a short ad.
+    public var hintNeedsAd: Bool { !entitlements.hasPlus }
+
+    /// Days in the archive, newest first: every day from launch to today.
+    public func archiveDays(today: DayKey) -> [DayKey] {
+        guard today >= rules.launchDay else { return [] }
+        return (0...rules.launchDay.days(to: today)).map { today.offset(by: -$0) }
+    }
+}

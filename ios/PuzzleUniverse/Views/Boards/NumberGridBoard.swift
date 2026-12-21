@@ -138,6 +138,11 @@ struct NumberGridBoard: View {
 
     private func isPeer(_ i: Int, of s: Int) -> Bool {
         let r = i / n, c = i % n, sr = s / n, sc = s % n
+        if puzzle.kind == .knightsTour {
+            // The squares a knight's move away: where the next and previous numbers can go.
+            let dr = abs(r - sr), dc = abs(c - sc)
+            return (dr == 1 && dc == 2) || (dr == 2 && dc == 1)
+        }
         if r == sr || c == sc { return true }
         if puzzle.kind == .magicSquare {
             // The long diagonals are lines too.

@@ -25,6 +25,18 @@ New puzzle types and packs are legal decisions as much as design ones. Read [doc
 - **Write everything ourselves.** Rules text, pack histories and art are original; levels are generated from seeds, never copied from books, sites or apps. Histories may name inventors and other puzzle names as facts.
 - **Flag, don't decide, risky household names** (such as Sudoku in Japan): record the risk and options in the doc and leave the call to the owner.
 
+### Paying never buys an edge
+
+The free and paid split lives in `PuzzleCore/Sources/PuzzleCore/Resources/store.json` (`StoreRules`, `AccessPolicy` in `Monetisation.swift`); read it before adding anything players can buy or unlock.
+
+- **Paid means more puzzles, looks and stats, never an advantage.** Hints, timers, scores, streaks and anything competitive work the same with or without Plus. Hints are unlimited for everyone; free players see an ad first.
+- **Gate through `AccessPolicy`, not ad hoc checks**, so the split stays in one file that can change without a release.
+- **Streak rewards are earned, never sold** (freezes, keys, milestones: see `Streak.swift`).
+
+### Old puzzles never change
+
+Dailies and pack levels are rebuilt from their seeds on every device, so players can come back to them. `DailyPinTests` pins their fingerprints. If a generator change breaks a pin, don't edit the pin: keep the old path under its generator version (`DailyChallenge.generatorHistory`, `PuzzleGenerator.currentVersion`) and start the new one on a day nobody has played yet. New packs only ever add pins.
+
 ### Shipping
 
 Merging to `main` ships to internal TestFlight only. Nothing in this repository submits to the App Store; production releases are a manual decision by the owner.

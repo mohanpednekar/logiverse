@@ -53,6 +53,8 @@ public struct Hint: Hashable, Sendable {
         case clearPeg
         /// Sowing: where the next sowing starts.
         case sowing
+        /// Tower of Hanoi and water jugs: where the next move or pour starts.
+        case nextMove
         /// Eight queens: a queen here would leave a row or column with nowhere to go.
         case wouldBlock
     }
@@ -86,7 +88,9 @@ public enum Hints {
         case .maze: return mazeHint(s)
         case .shapeFit: return shapeHint(s)
         case .queens: return queensHint(s)
-        case .pegSolitaire, .sowing: return nil
+        case .mapColouring: return mapHint(s)
+        case .knightsTour: return knightHint(s)
+        case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: return nil
         }
     }
 
@@ -137,11 +141,12 @@ public enum Hints {
         let r = cell / n
         let thing: String
         switch p.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare: thing = "number"
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour: thing = "number"
         case .takuzu: thing = "symbol"
         case .maze: thing = "square on your path"
         case .shapeFit: thing = "piece square"
         case .queens: thing = s.entries[cell] == 1 ? "queen" : "cross"
+        case .mapColouring: thing = "colour"
         default: thing = "square"
         }
         return Hint(
@@ -518,6 +523,67 @@ public enum Hints {
 
     // MARK: Shape fit
 
+    // MARK: Knight's tour
+
+    static func knightHint(_ s: GameSession) -> Hint? {
+        let p = s.puzzle, n = p.size, total = p.cellCount
+        let grid = s.entries.map { $0 ?? 0 }
+        let d = KnightsTour.distances(n, moves: KnightsTour.moves(n))
+        let options = KnightsTour.candidates(n: n, grid: grid, distances: d)
+        guard !options.isEmpty else { return nil }
+        var square = [Int](repeating: -1, count: total + 1)
+        for (i, v) in grid.enumerated() where v > 0 && v <= total { square[v] = i }
+        // The placed numbers on either side of a missing one.
+        func anchors(_ k: Int) -> [Int] {
+            let below = stride(from: k - 1, through: 1, by: -1).first { square[$0] >= 0 }.map { square[$0] }
+            let above = (k + 1 <= total ? Array((k + 1)...total) : []).first { square[$0] >= 0 }.map { square[$0] }
+            return [below, above].compactMap { $0 }
+        }
+        let missing = options.keys.sorted()
+        if let k = missing.first(where: { options[$0]?.count == 1 }), let target = options[k]?.first {
+            return Hint(step: .onlyPlace, area: anchors(k) + [target], focus: [target],
+                        look: "Look at the gap between the highlighted numbers.",
+                        rule: "Only one empty square can be reached by knight's moves from both sides of the gap, in the right number of moves.")
+        }
+        var reachedBy: [Int: [Int]] = [:]
+        for k in missing { for c in options[k] ?? [] { reachedBy[c, default: []].append(k) } }
+        if let c = reachedBy.keys.sorted().first(where: { reachedBy[$0]?.count == 1 }), let k = reachedBy[c]?.first {
+            return Hint(step: .onlyNumber, area: anchors(k) + [c], focus: [c],
+                        look: "Look at the highlighted square and the numbers around it.",
+                        rule: "Only one of the missing numbers can reach the highlighted square in time, so the square is its.")
+        }
+        let k = missing.min { a, b in (options[a]?.count ?? 0, a) < (options[b]?.count ?? 0, b) }!
+        let squares = options[k] ?? []
+        return Hint(step: .fewestOptions, area: anchors(k) + squares, focus: squares,
+                    look: "Look at the gap between the highlighted numbers.",
+                    rule: "The next missing number can only go on one of the \(squares.count) highlighted squares. Try each and see which lets the knight finish.")
+    }
+
+    // MARK: Map colouring
+
+    static func mapHint(_ s: GameSession) -> Hint? {
+        let p = s.puzzle, n = p.size
+        let layout = p.regions
+        guard layout.count == p.cellCount else { return nil }
+        let cells = MapColouring.regionCells(layout)
+        let edges = MapColouring.borders(n: n, layout: layout)
+        let colour = MapColouring.regionColours(s.entries.map { $0 ?? 0 }, layout: layout)
+        let open = colour.indices.filter { colour[$0] == 0 }
+        guard !open.isEmpty else { return nil }
+        let options = Dictionary(uniqueKeysWithValues: open.map { ($0, MapColouring.options($0, colour: colour, borders: edges)) })
+        let neighbourhood = { (k: Int) in cells[k] + edges[k].sorted().flatMap { cells[$0] } }
+        if let k = open.first(where: { options[$0]?.count == 1 }) {
+            return Hint(step: .onlyNumber, area: neighbourhood(k), focus: cells[k],
+                        look: "Look at this part of the map.",
+                        rule: "The regions bordering the highlighted one already use three of the four colours, so only one colour is left for it.")
+        }
+        let k = open.min { a, b in (options[a]?.count ?? 0, a) < (options[b]?.count ?? 0, b) }!
+        let ways = options[k]?.count ?? 0
+        return Hint(step: .fewestOptions, area: neighbourhood(k), focus: cells[k],
+                    look: "Start with the region that has the fewest colours left, around here.",
+                    rule: "Only \(ways) colours fit the highlighted region. Try one and see whether the rest of the map can still be coloured.")
+    }
+
     // MARK: Eight queens
 
     static func queensHint(_ s: GameSession) -> Hint? {
@@ -587,7 +653,13 @@ public enum Hints {
 
     static func moveHint(_ s: GameSession) -> Hint? {
         let p = s.puzzle, n = p.size
-        let word = p.kind == .sowing ? "sowing" : "jump"
+        let word: String
+        switch p.kind {
+        case .pegSolitaire: word = "jump"
+        case .towerOfHanoi: word = "move"
+        case .waterJugs: word = "pour"
+        default: word = "sowing"
+        }
         if !s.canStillFinish {
             var t = s
             var undone = 0
@@ -605,6 +677,29 @@ public enum Hints {
             return Hint(step: .clearPeg, area: around(over, n: n, keep: { !s.isGiven($0) }), focus: [over],
                         look: "Look at the pegs around here.",
                         rule: "Jump a peg over the highlighted one next, so it comes off the board.")
+        }
+
+        if p.kind == .towerOfHanoi {
+            // Board cells 0, 1, 2 stand for the pegs here.
+            return Hint(step: .nextMove, area: [move.from, move.to], focus: [move.from],
+                        look: "The next move is between the highlighted pegs.",
+                        rule: "Move the top disc of the highlighted peg next. Think about which disc has to reach the ringed peg first.")
+        }
+        if p.kind == .waterJugs {
+            // Board cells 0, 1, 2 stand for the jugs here.
+            return Hint(step: .nextMove, area: [move.from, move.to], focus: [move.from],
+                        look: "The next pour is between the highlighted jugs.",
+                        rule: "Pour out of the highlighted jug next. Work out which amount you need to measure first.")
+        }
+        if p.kind == .storehouseSowing {
+            // Point at your row, then narrow to the pit and one other.
+            let legal = s.legalMoves.map(\.from)
+            let other = legal.filter { $0 != move.from }.min { (abs($0 - move.from), $0) < (abs($1 - move.from), $1) }
+            return Hint(step: .sowing, area: legal, focus: [move.from] + (other.map { [$0] } ?? []),
+                        look: "The next sowing starts from one of the pits on your row.",
+                        rule: other == nil
+                            ? "Only the highlighted pit can be sown."
+                            : "Follow where each last seed lands: into the storehouse, onward from a pit with seeds, or a capture from an empty pit on your row. One of the highlighted pits starts the best sowing.")
         }
 
         // Sowing: point near the pit, then narrow to it and one other pit.

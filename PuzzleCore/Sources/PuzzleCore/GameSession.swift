@@ -57,6 +57,10 @@ public struct GameSession: Codable, Hashable, Sendable {
             let now = entries.filter { $0 == 1 }.count
             return start > 1 ? Double(start - now) / Double(start - 1) : 1
         }
+        if puzzle.kind == .storehouseSowing, let store = StorehouseSowing.path(puzzle.size).first {
+            let total = puzzle.solution[store]
+            return total > 0 ? Double(entries[store] ?? 0) / Double(total) : 1
+        }
         if puzzle.kind == .sowing, let store = Sowing.ring(puzzle.size).first {
             let total = puzzle.solution[store]
             return total > 0 ? Double(entries[store] ?? 0) / Double(total) : 1
@@ -144,6 +148,19 @@ public struct GameSession: Codable, Hashable, Sendable {
         return true
     }
 
+    /// Map colouring: colours (or clears, with nil) every cell of `cell`'s region as one move.
+    @discardableResult
+    public mutating func setRegion(of cell: Int, to value: Int?) -> Bool {
+        let regions = puzzle.regions
+        guard regions.indices.contains(cell), !completed, !isGiven(cell) else { return false }
+        let cells = (0..<puzzle.cellCount).filter { regions[$0] == regions[cell] && entries[$0] != value }
+        guard !cells.isEmpty else { return false }
+        beginBatch()
+        for c in cells { set(c, to: value) }
+        endBatch()
+        return true
+    }
+
     /// Takuzu/Nonogram tap behaviour: cycle through empty → first symbol → second symbol → empty.
     @discardableResult
     public mutating func cycle(_ cell: Int, order: [Int?]) -> Bool {
@@ -192,6 +209,19 @@ public struct GameSession: Codable, Hashable, Sendable {
             while !canStillFinish, undo() != nil { undone += 1 }
             return undone
         }
+        if puzzle.kind == .mapColouring {
+            // A wrong region is one mistake, however many cells it covers.
+            var wrongRegions = Set<Int>()
+            for cell in 0..<puzzle.cellCount where !isGiven(cell) && entries[cell] != nil && !cellIsCorrect(cell) {
+                wrongRegions.insert(puzzle.regions[cell])
+            }
+            beginBatch()
+            for cell in 0..<puzzle.cellCount where wrongRegions.contains(puzzle.regions[cell]) && !isGiven(cell) {
+                set(cell, to: nil)
+            }
+            endBatch()
+            return wrongRegions.count
+        }
         var removed = 0
         for cell in 0..<puzzle.cellCount where !isGiven(cell) && entries[cell] != nil && !cellIsCorrect(cell) {
             if puzzle.kind == .nonogram && entries[cell] == 0 && puzzle.solution[cell] == 0 { continue }
@@ -203,8 +233,8 @@ public struct GameSession: Codable, Hashable, Sendable {
 
     private mutating func clearNotes(_ value: Int, peersOf cell: Int) {
         let n = puzzle.size
-        if puzzle.kind == .magicSquare {
-            // Every number appears once in the whole square.
+        if puzzle.kind == .magicSquare || puzzle.kind == .knightsTour {
+            // Every number appears once on the whole board.
             for other in 0..<puzzle.cellCount { clearPeerNote(value, at: other) }
             return
         }

@@ -34,7 +34,8 @@ final class GameModel {
     var selected: Int?
     var noteMode = false
     var paintMode: PaintMode = .fill
-    /// Shape fit: the piece the player is placing (pieces are numbered from 1).
+    /// Shape fit: the piece the player is placing (pieces are numbered from 1). Map colouring:
+    /// the colour the player is painting with.
     private(set) var brush = 1
     var isPaused = false
     /// When the clock starts: solo games wait for the first move, multiplayer counts down.
@@ -241,7 +242,7 @@ final class GameModel {
     func tap(_ cell: Int) {
         guard var s = session, !s.completed, !isLocked else { return }
         switch s.puzzle.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare:
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour:
             selected = cell
             haptics.play(.select)
         case .takuzu:
@@ -261,15 +262,21 @@ final class GameModel {
             selected = cell
             let value: Int? = s.entries[cell] == brush ? nil : brush
             apply(&s, cell: cell) { $0.set(cell, to: value) }
+        case .mapColouring:
+            selected = cell
+            let value: Int? = s.entries[cell] == brush ? nil : brush
+            apply(&s, cell: cell) { $0.setRegion(of: cell, to: value) }
         case .queens:
             selected = cell
             // Empty → queen → cross → empty.
             apply(&s, cell: cell) { $0.cycle(cell, order: [nil, 1, 0]) }
         case .pegSolitaire:
             tapPeg(cell, in: &s)
-        case .sowing:
+        case .sowing, .storehouseSowing:
             selected = nil
             makeMove(&s, PuzzleMove(from: cell, to: cell))
+        case .towerOfHanoi, .waterJugs:
+            tapPair(cell, in: &s)
         }
     }
 
@@ -285,6 +292,22 @@ final class GameModel {
         let into = s.legalMoves.filter { $0.to == cell }
         guard let move = into.first(where: { $0.from == selected }) ?? (into.count == 1 ? into[0] : nil) else { return }
         makeMove(&s, move)
+    }
+
+    /// Tower of Hanoi and water jugs (`spot` is a peg or a jug): the first tap picks where from,
+    /// the second where to. Tapping the picked one again puts it back.
+    private func tapPair(_ spot: Int, in s: inout GameSession) {
+        let legal = s.legalMoves
+        if let from = selected, from != spot, legal.contains(PuzzleMove(from: from, to: spot)) {
+            makeMove(&s, PuzzleMove(from: from, to: spot))
+            return
+        }
+        if selected == spot || !legal.contains(where: { $0.from == spot }) {
+            selected = nil
+            return
+        }
+        selected = spot
+        haptics.play(.select)
     }
 
     /// Makes a jump or a sowing, then plays one haptic: the move itself, or a warning when it
@@ -355,7 +378,9 @@ final class GameModel {
     func undo() {
         guard var s = session, !isLocked else { return }
         if let cell = s.undo() {
-            selected = cell
+            // Hanoi and jug taps select a peg or jug, but undo returns the disc or amount it
+            // restored, so there the selection is cleared rather than pointed at the wrong spot.
+            selected = [.towerOfHanoi, .waterJugs].contains(s.puzzle.kind) ? nil : cell
             commit(s)
             haptics.play(.undo)
         }
