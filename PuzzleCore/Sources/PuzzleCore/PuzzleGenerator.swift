@@ -6,7 +6,14 @@ public enum PuzzleGenerator {
     ///
     /// `size` overrides the difficulty's usual grid size where the type allows it
     /// (see `supportedSizes(_:)`); packs use it for 5×5 magic squares.
-    public static func generate(kind: PuzzleKind, difficulty: Difficulty, seed: UInt64, size: Int? = nil) -> Puzzle {
+    /// The generator version new puzzles are built with. Puzzles that players can come back to
+    /// (dailies, pack levels) must never change once shipped: see `DailyChallenge.generatorHistory`.
+    public static let currentVersion = 1
+
+    public static func generate(kind: PuzzleKind, difficulty: Difficulty, seed: UInt64, size: Int? = nil,
+                                version: Int = currentVersion) -> Puzzle {
+        // Only version 1 exists so far. A later version keeps this path for older puzzles.
+        precondition(version == 1, "unknown generator version \(version)")
         var attemptSeed = seed
         while true {
             let puzzle = generateUnchecked(kind: kind, difficulty: difficulty, seed: attemptSeed, size: size)

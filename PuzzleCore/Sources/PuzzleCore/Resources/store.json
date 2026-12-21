@@ -1,0 +1,31 @@
+{
+  "about": "What's free and what's paid. Changing this file (or serving a copy remotely) changes the split without an app release; prices live in the App Store. launchDay is the first day of the daily archive. plusDifficulties lists quick-play tiers in Logiverse Plus by name; Easy to Hard stay free everywhere. Streak rules: see Streak.swift. Product ids: see StoreRules.productID(forPack:).",
+  "launchDay": {
+    "year": 2026,
+    "month": 12,
+    "day": 21
+  },
+  "freeArchiveDays": 7,
+  "freeLevelsPerPack": 3,
+  "freePacks": [],
+  "plusDifficulties": [
+    "expert"
+  ],
+  "streak": {
+    "repairWindowDays": 7,
+    "freezeEveryDays": 7,
+    "baseFreezeSlots": 2,
+    "milestones": [
+      7,
+      30,
+      100,
+      365
+    ],
+    "keyEveryDays": 7
+  },
+  "products": {
+    "plusMonthly": "com.mohanpednekar.logiverse.plus.monthly",
+    "plusYearly": "com.mohanpednekar.logiverse.plus.yearly",
+    "packPrefix": "com.mohanpednekar.logiverse.pack."
+  }
+}
