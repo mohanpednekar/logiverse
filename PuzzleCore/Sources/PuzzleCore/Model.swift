@@ -12,15 +12,32 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var id: String { rawValue }
 
-    public var displayName: String {
+    /// The name shown to players in the current device region.
+    public var displayName: String { displayName(regionCode: PuzzleKind.currentRegionCode) }
+
+    /// The name shown to players in a region (ISO 3166 code such as "JP").
+    /// In Japan, 数独/SUDOKU is Nikoli's registered trademark, so Sudoku goes by
+    /// its generic name, Number Place, there. See docs/puzzle-clearance.md.
+    public func displayName(regionCode: String?) -> String {
         switch self {
-        case .sudoku: "Sudoku"
+        case .sudoku: regionCode?.uppercased() == "JP" ? "Number Place" : "Sudoku"
         case .futoshiki: "Futoshiki"
         case .takuzu: "Binary Puzzle"
         case .nonogram: "Nonogram"
         case .latinSquare: "Latin Square"
         case .magicSquare: "Magic Square"
         }
+    }
+
+    /// The device's region code, read from the locale identifier (for example
+    /// "ja_JP" or "en_JP@calendar=japanese" gives "JP") so it works on every platform.
+    public static var currentRegionCode: String? { regionCode(fromLocaleIdentifier: Locale.current.identifier) }
+
+    static func regionCode(fromLocaleIdentifier identifier: String) -> String? {
+        let base = identifier.split(separator: "@").first.map(String.init) ?? identifier
+        let parts = base.split(whereSeparator: { $0 == "_" || $0 == "-" })
+        guard let region = parts.dropFirst().last(where: { $0.count == 2 && $0.allSatisfy(\.isLetter) }) else { return nil }
+        return region.uppercased()
     }
 
     public var tagline: String {
