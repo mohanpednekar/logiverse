@@ -8,7 +8,7 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-  pull_request:
+  pull_request_target: # runs main's copy, so a PR can't loosen its own rules
     types: [synchronize, labeled, unlabeled, ready_for_review, converted_to_draft]
 
 permissions:
