@@ -411,6 +411,22 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
+    func testBulbsAndShadesPlaceAndCrossesMark() async throws {
+        for kind in [PuzzleKind.lightUp, .loneNumbers] {
+            let (model, _, haptics) = try await makeGame(.new(kind, .easy), suite: "GameHaptics-\(kind)")
+            defer { model.stop() }
+            let puzzle = try XCTUnwrap(model.puzzle)
+            let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+            model.tap(cell)
+            XCTAssertTrue([HapticEvent.place, .conflict].contains(haptics.events.last), "\(kind): \(haptics.events)")
+            model.tap(cell)
+            XCTAssertTrue([HapticEvent.mark, .conflict].contains(haptics.events.last), "\(kind): \(haptics.events)")
+            model.tap(cell)
+            XCTAssertEqual(haptics.events.last, .clear, "\(kind): \(haptics.events)")
+        }
+    }
+
+    @MainActor
     func testTurningHapticsOffSilencesEverything() async throws {
         let (model, store, haptics) = try await makeGame(.new(.takuzu, .easy), suite: "GameHaptics-off")
         defer { model.stop() }

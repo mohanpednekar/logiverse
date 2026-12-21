@@ -72,8 +72,8 @@ public struct GameSession: Codable, Hashable, Sendable {
     }
 
     func cellIsCorrect(_ cell: Int) -> Bool {
-        if puzzle.kind == .nonogram || puzzle.kind == .maze || puzzle.kind == .queens {
-            // Crossed (nonogram, queens), blank and off-path all mean "empty".
+        if [.nonogram, .maze, .queens, .lightUp, .loneNumbers].contains(puzzle.kind) {
+            // Crossed (nonogram, queens, light up), kept (lone numbers), blank and off-path all mean "empty".
             return (entries[cell] == 1) == (puzzle.solution[cell] == 1)
         }
         return entries[cell] == puzzle.solution[cell]

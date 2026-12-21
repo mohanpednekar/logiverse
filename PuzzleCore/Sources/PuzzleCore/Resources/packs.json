@@ -243,6 +243,45 @@
       "blurb": "In 2004 Tetsuya Miyamoto, a maths teacher in Yokohama, drew cages on a Latin square to help his pupils practise arithmetic and patience. He wanted them to learn by working things out, not by being told. The puzzle spread from his classroom to newspapers around the world. Here the cages are almost always the only clues you get."
     },
     {
+      "id": "lanterns-and-lone-numbers",
+      "name": "Lanterns and Lone Numbers",
+      "region": "east-asia",
+      "origin": "Japan, Nikoli puzzle magazine",
+      "curve": [
+        {
+          "kind": "lightUp",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "loneNumbers",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "lightUp",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "loneNumbers",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "lightUp",
+          "difficulty": "hard",
+          "count": 2
+        },
+        {
+          "kind": "loneNumbers",
+          "difficulty": "hard",
+          "count": 2
+        }
+      ],
+      "blurb": "Two puzzles from the Japanese magazine Nikoli, whose readers have sent in new puzzle types since 1980. In Light Up you hang lanterns in a dark building until every room is lit, but no lantern may shine on another. In Lone Numbers you shade away repeated numbers, the way a gardener thins seedlings, while keeping the rest of the grid in one piece."
+    },
+    {
       "id": "khajuraho",
       "name": "Temple Numbers of Khajuraho",
       "region": "south-asia",

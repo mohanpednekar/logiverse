@@ -57,6 +57,14 @@ public struct Hint: Hashable, Sendable {
         case nextMove
         /// Eight queens: a queen here would leave a row or column with nowhere to go.
         case wouldBlock
+        /// Light up: a bulb already shines on the cell, or only one cell can light another.
+        case lightReach
+        /// Light up: a numbered wall is full, or needs every open neighbour.
+        case wallCount
+        /// Lone numbers: a kept or paired number decides another copy in its line.
+        case twinNumbers
+        /// Lone numbers: shading the cell would cut the kept cells apart, or touch a shaded one.
+        case keepJoined
     }
 
     public let step: Step
@@ -106,6 +114,8 @@ public enum Hints {
             return latinRuleHint(s, rule: SumCages.rule(n: n, cages: s.puzzle.cages ?? []), units: SumCages.units(n),
                                  unitWord: "box",
                                  words: "Work out which numbers can make the total of the highlighted cell's cage: only one of them fits the cell.")
+        case .lightUp: return lightUpHint(s)
+        case .loneNumbers: return loneNumbersHint(s)
         case .cageMath:
             return latinRuleHint(s, rule: CageMath.rule(n: s.puzzle.size, cages: s.puzzle.cages ?? []),
                                  words: "Work out which numbers can make the target of the highlighted cell's cage with its sign: only one of them fits the cell.")
@@ -167,6 +177,8 @@ public enum Hints {
         case .shapeFit: thing = "piece square"
         case .queens: thing = s.entries[cell] == 1 ? "queen" : "cross"
         case .mapColouring: thing = "colour"
+        case .lightUp: thing = s.entries[cell] == 1 ? "bulb" : "cross"
+        case .loneNumbers: thing = s.entries[cell] == 1 ? "shaded cell" : "circled cell"
         default: thing = "square"
         }
         return Hint(
@@ -675,6 +687,89 @@ public enum Hints {
                         look: "\(capitalized(name(k))) has the fewest places left for its queen.",
                         rule: "Only \(room.count) squares are open in \(name(k)). Try a queen on each in turn and see which leaves room in every other row and column.")
         }
+    }
+
+    // MARK: Light up
+
+    static func lightUpHint(_ s: GameSession) -> Hint? {
+        let p = s.puzzle, n = p.size
+        let b = LightUp.board(p)
+        guard b.layout.count == p.cellCount else { return nil }
+        let st = LightUp.state(s)
+        func place(_ i: Int) -> String { "row \(i / n + 1), column \(i % n + 1)" }
+        if case .deduce(let d) = LightUp.next(b, st) {
+            switch d.reason {
+            case .bulbSees(let bulb):
+                return Hint(step: .lightReach, area: b.sight(bulb), focus: [d.cell],
+                            look: "Look along the row and column of the bulb at \(place(bulb)).",
+                            rule: "That bulb already lights the highlighted cell, and no bulb may shine on another, so no bulb can go there.")
+            case .wallFull(let w):
+                return Hint(step: .wallCount, area: [w] + b.whiteNeighbours(w), focus: [d.cell],
+                            look: "Look at the wall numbered \(b.layout[w]) at \(place(w)).",
+                            rule: "The bulbs beside this wall already make its number, so its other neighbours stay dark.")
+            case .wallNeedsAll(let w):
+                return Hint(step: .wallCount, area: [w] + b.whiteNeighbours(w), focus: [d.cell],
+                            look: "Look at the wall numbered \(b.layout[w]) at \(place(w)).",
+                            rule: "This wall needs a bulb in every open cell beside it to make its number.")
+            case .onlyLight(let cell):
+                return Hint(step: .lightReach, area: b.sight(cell), focus: [d.cell],
+                            look: "Look at the dark cell at \(place(cell)) and everything that could light it.",
+                            rule: "Only one cell can still light it, so that cell needs a bulb.")
+            }
+        }
+        // Nothing simple is forced: the dark cell with the fewest cells that could light it.
+        let dark = st.indices.filter { b.isWhite($0) && !b.sight($0).contains { st[$0] == 1 } }
+        guard let cell = dark.min(by: { a, c in
+            (b.sight(a).filter { st[$0] == -1 }.count, a) < (b.sight(c).filter { st[$0] == -1 }.count, c)
+        }) else { return nil }
+        let can = b.sight(cell).filter { st[$0] == -1 }
+        return Hint(step: .fewestOptions, area: b.sight(cell), focus: can,
+                    look: "Look at the dark cell at \(place(cell)).",
+                    rule: "Only \(can.count) cells can still light it. Try a bulb in each in turn and see which one works.")
+    }
+
+    // MARK: Lone numbers
+
+    static func loneNumbersHint(_ s: GameSession) -> Hint? {
+        let p = s.puzzle, n = p.size
+        let g = p.layout ?? []
+        guard g.count == p.cellCount else { return nil }
+        let st = LoneNumbers.state(s)
+        func place(_ i: Int) -> String { "row \(i / n + 1), column \(i % n + 1)" }
+        func lineOf(_ a: Int, _ b: Int) -> [Int] { a / n == b / n ? rowCells(a / n, n) : columnCells(a % n, n) }
+        if case .deduce(let d) = LoneNumbers.next(n: n, numbers: g, st) {
+            switch d.reason {
+            case .besideShaded(let cell):
+                return Hint(step: .keepJoined, area: [cell] + LoneNumbers.neighbours(cell, n: n), focus: [d.cell],
+                            look: "Look around the shaded cell at \(place(cell)).",
+                            rule: "Shaded cells never touch side by side, so the highlighted cell stays.")
+            case .keptTwin(let cell):
+                return Hint(step: .twinNumbers, area: lineOf(cell, d.cell), focus: [d.cell],
+                            look: "Look at the kept \(g[cell]) at \(place(cell)).",
+                            rule: "That \(g[cell]) stays, so the other \(g[cell]) in its line has to be shaded.")
+            case .pairInLine(let a, let b):
+                return Hint(step: .twinNumbers, area: lineOf(a, b), focus: [d.cell],
+                            look: "Look at the two \(g[a])s side by side at \(place(a)).",
+                            rule: "One of the pair must be shaded and the other kept, so any third \(g[a]) in that line has to be shaded.")
+            case .sandwich(let a, let b):
+                return Hint(step: .twinNumbers, area: lineOf(a, b), focus: [d.cell],
+                            look: "Look at the two \(g[a])s with one cell between them.",
+                            rule: "One of the two \(g[a])s will be shaded, and shaded cells never touch, so the cell between them stays.")
+            case .alone:
+                return Hint(step: .onlyPlace, area: rowCells(d.cell / n, n) + columnCells(d.cell % n, n), focus: [d.cell],
+                            look: "Look along \(rowName(d.cell / n)) and \(columnName(d.cell % n)).",
+                            rule: "The highlighted number has no copy left in its row or column, so it never needs shading.")
+            case .keepsJoined:
+                return Hint(step: .keepJoined, area: LoneNumbers.neighbours(d.cell, n: n) + [d.cell], focus: [d.cell],
+                            look: "Look at how the cells around \(place(d.cell)) connect.",
+                            rule: "Shading the highlighted cell would cut the other cells into two pieces, so it stays.")
+            }
+        }
+        // Nothing simple is forced: a number with copies left in its line.
+        guard let cell = st.indices.first(where: { st[$0] == -1 }) else { return nil }
+        return Hint(step: .fewestOptions, area: rowCells(cell / n, n) + columnCells(cell % n, n), focus: [cell],
+                    look: "No cell is forced by the simple rules yet. Look at \(place(cell)).",
+                    rule: "Try shading the highlighted cell and follow where it leads. If the rules break, it stays.")
     }
 
     static func shapeHint(_ s: GameSession) -> Hint? {

@@ -138,6 +138,12 @@ struct NewGameSheet: View {
         case (.cageMath, .easy): "4×4 · + and − only"
         case (.cageMath, .medium): "5×5 · all four signs"
         case (.cageMath, .hard): "6×6 · all four signs, deeper logic"
+        case (.lightUp, .easy): "7×7 · pure logic"
+        case (.lightUp, .medium): "8×8 · fewer numbers"
+        case (.lightUp, .hard): "10×10 · fewest numbers"
+        case (.loneNumbers, .easy): "5×5 · pure logic"
+        case (.loneNumbers, .medium): "6×6 · pure logic"
+        case (.loneNumbers, .hard): "8×8 · deeper logic"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
         }

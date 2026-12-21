@@ -30,13 +30,13 @@ A higher tier wins when several fire together and shields lower tiers for its *h
 | Event | Tier | Pattern (iOS) | When | Status |
 | --- | --- | --- | --- | --- |
 | `select` | ambient | selection tick | Focus moves to a cell (Sudoku and its jigsaw and cage forms, Futoshiki, Latin and magic squares), or a peg, a disc or a jug is picked up | Used: `GameModel.tap` |
-| `place` | feedback | rigid impact, 0.6 | A value is written into a cell, a cell is added to a maze path, or a map region is painted | Used: `GameModel.apply` |
+| `place` | feedback | rigid impact, 0.6 | A value is written into a cell, a cell is added to a maze path, a map region is painted, a bulb is placed (Light Up) or a cell is shaded (Lone Numbers) | Used: `GameModel.apply` |
 | `clear` | feedback | soft impact, 0.5 | A value is removed (erase, tap off, cycle to empty, a cell taken off a maze path) | Used: `GameModel.apply` |
-| `mark` | ambient | soft impact, 0.35 | A pencil note toggles, or a nonogram cell or an Eight Queens square is crossed out | Used: `GameModel.enter`, `GameModel.apply` |
+| `mark` | ambient | soft impact, 0.35 | A pencil note toggles, a nonogram cell, an Eight Queens square or a Light Up cell is crossed out, or a Lone Numbers cell is circled as kept | Used: `GameModel.enter`, `GameModel.apply` |
 | `paint` | ambient | light impact, 0.4, at most every 30 ms | Each cell of a nonogram or maze drag stroke | Used: `GameModel.paint` |
 | `undo` | feedback | soft impact, 0.6 | A move is taken back | Used: `GameModel.undo` |
 | `hint` | feedback | two soft-to-bright taps (fallback: medium impact) | A hint points at the next step: the first tap shows where to look, the second names the rule. Hints never fill a cell or make a move. Competitive rounds have no hints | Used: `GameModel.hint` |
-| `conflict` | signal | warning notification | The move broke a rule (a maze path now branches; a shape-fit piece has too many squares or the wrong shape; a queen can take another; a map region matches a neighbour; a full cage has the wrong total) | Used: `GameModel.apply` |
+| `conflict` | signal | warning notification | The move broke a rule (a maze path now branches; a shape-fit piece has too many squares or the wrong shape; a queen can take another; a map region matches a neighbour; a full cage has the wrong total; a bulb shines on another or a wall has too many bulbs; shaded cells touch or a kept number repeats) | Used: `GameModel.apply` |
 | `lineComplete` | signal | two rising taps (fallback: medium impact) | A row, column or box (or a jigsaw region, a sum cage, or a magic square's long diagonal) is full and valid; a nonogram line matches its clue; a shape-fit piece has all its squares placed in its shape; an Eight Queens row or column holds one queen that no other queen attacks. Mazes have no lines, so the solve itself is their only completion | Used: `GameModel.apply` |
 | `checkClean` | signal | success notification | *Check* found no mistakes (move puzzles: the position can still be finished) | Used: `GameModel.clearMistakes` |
 | `mistakesRemoved` | signal | error notification | *Check* removed wrong entries (move puzzles: stepped back to a position that can still be finished) | Used: `GameModel.clearMistakes` |

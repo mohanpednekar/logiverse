@@ -266,9 +266,9 @@ final class GameModel {
             selected = cell
             let value: Int? = s.entries[cell] == brush ? nil : brush
             apply(&s, cell: cell) { $0.setRegion(of: cell, to: value) }
-        case .queens:
+        case .queens, .lightUp, .loneNumbers:
             selected = cell
-            // Empty → queen → cross → empty.
+            // Empty → queen, bulb or shade → cross or circle → empty.
             apply(&s, cell: cell) { $0.cycle(cell, order: [nil, 1, 0]) }
         case .pegSolitaire:
             tapPeg(cell, in: &s)
@@ -462,8 +462,8 @@ final class GameModel {
             events = [touch]
         } else if value == nil {
             events = [.clear]
-        } else if [.nonogram, .queens].contains(after.puzzle.kind) && value == 0 {
-            events = [.mark] // A cross is an annotation, not a fill.
+        } else if [.nonogram, .queens, .lightUp, .loneNumbers].contains(after.puzzle.kind) && value == 0 {
+            events = [.mark] // A cross or a circle is an annotation, not a fill.
         } else {
             events = [.place]
         }

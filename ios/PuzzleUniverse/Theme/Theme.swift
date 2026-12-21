@@ -42,6 +42,8 @@ extension PuzzleKind {
         case .jigsawSudoku: Color(red: 0.98, green: 0.52, blue: 0.62)
         case .sumCages: Color(red: 0.98, green: 0.84, blue: 0.36)
         case .cageMath: Color(red: 0.46, green: 0.90, blue: 0.56)
+        case .lightUp: Color(red: 1.0, green: 0.86, blue: 0.36)
+        case .loneNumbers: Color(red: 0.50, green: 0.80, blue: 0.98)
         }
     }
 
@@ -68,6 +70,8 @@ extension PuzzleKind {
         case .jigsawSudoku: Color(red: 0.52, green: 0.86, blue: 0.80)
         case .sumCages: Color(red: 0.86, green: 0.48, blue: 0.94)
         case .cageMath: Color(red: 0.98, green: 0.62, blue: 0.36)
+        case .lightUp: Color(red: 0.40, green: 0.40, blue: 0.62)
+        case .loneNumbers: Color(red: 0.94, green: 0.56, blue: 0.70)
         }
     }
 
@@ -94,6 +98,8 @@ extension PuzzleKind {
         case .jigsawSudoku: "puzzlepiece.fill"
         case .sumCages: "plus.square.dashed"
         case .cageMath: "plusminus.circle.fill"
+        case .lightUp: "lightbulb.fill"
+        case .loneNumbers: "circle.grid.3x3.fill"
         }
     }
 
@@ -120,6 +126,8 @@ extension PuzzleKind {
         case .jigsawSudoku: "The Jigsaw Nebula"
         case .sumCages: "The Cage Cluster"
         case .cageMath: "The Arithmetic Moons"
+        case .lightUp: "The Lantern Belt"
+        case .loneNumbers: "The Lone Stars"
         }
     }
 }

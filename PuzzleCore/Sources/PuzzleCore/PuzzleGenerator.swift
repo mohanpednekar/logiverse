@@ -67,6 +67,8 @@ public enum PuzzleGenerator {
         case .jigsawSudoku: return JigsawSudoku.generate(difficulty: difficulty, seed: seed)
         case .sumCages: return SumCages.generate(difficulty: difficulty, seed: seed)
         case .cageMath: return CageMath.generate(difficulty: difficulty, seed: seed)
+        case .lightUp: return LightUp.generate(difficulty: difficulty, seed: seed)
+        case .loneNumbers: return LoneNumbers.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
@@ -124,6 +126,12 @@ public enum PuzzleValidator {
         case .jigsawSudoku: rulesOK = JigsawSudoku.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
         case .sumCages: rulesOK = SumCages.isValidSolution(n: n, p.solution, cages: p.cages ?? [])
         case .cageMath: rulesOK = CageMath.isValidSolution(n: n, p.solution, cages: p.cages ?? [])
+        case .lightUp:
+            let layout = p.layout ?? []
+            rulesOK = LightUp.isValidSolution(n: n, p.solution, layout: layout)
+                && p.givens.indices.allSatisfy { (p.givens[$0] != nil) == (layout[$0] != LightUp.white) && (p.givens[$0] ?? 0) == 0 }
+        case .loneNumbers:
+            rulesOK = LoneNumbers.isValidSolution(n: n, p.solution, numbers: p.layout ?? []) && p.givens.allSatisfy { $0 == nil }
         }
         if !rulesOK { issues.append(.solutionBreaksRules) }
 
@@ -178,6 +186,8 @@ public enum PuzzleValidator {
             // one answer; a forced solve is much cheaper than searching a 9×9 cage grid.
             count = rulesOK && SumCages.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, cages: p.cages ?? []) ? 1 : 0
         case .cageMath: count = CageMath.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, cages: p.cages ?? [])
+        case .lightUp: count = rulesOK ? LightUp.countSolutions(LightUp.board(p)) : 0
+        case .loneNumbers: count = rulesOK ? LoneNumbers.countSolutions(n: n, numbers: p.layout ?? []) : 0
         }
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
@@ -215,6 +225,10 @@ public enum PuzzleValidator {
                 logicOK = true // checked above: the count is a forced solve
             case .cageMath:
                 logicOK = CageMath.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, cages: p.cages ?? [])
+            case .lightUp:
+                logicOK = LightUp.solvableByLogic(LightUp.board(p))
+            case .loneNumbers:
+                logicOK = LoneNumbers.solvableByLogic(n: n, numbers: p.layout ?? [])
             case .knightsTour:
                 logicOK = KnightsTour.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
             case .maze:
@@ -241,6 +255,11 @@ public enum Rules {
         Nonogram.solveLine(clue, line.map { $0 ?? -1 }) == nil
     }
 
+    /// Light up only: white cells lit by a bulb on the board.
+    public static func litCells(in p: Puzzle, entries: [Int?]) -> Set<Int> {
+        p.kind == .lightUp ? LightUp.litCells(in: p, entries: entries) : []
+    }
+
     /// Cells that currently break a rule, for highlighting in the UI.
     public static func conflicts(in p: Puzzle, entries: [Int?]) -> Set<Int> {
         switch p.kind {
@@ -260,6 +279,8 @@ public enum Rules {
         case .jigsawSudoku: JigsawSudoku.conflicts(in: p, entries: entries)
         case .sumCages: SumCages.conflicts(in: p, entries: entries)
         case .cageMath: CageMath.conflicts(in: p, entries: entries)
+        case .lightUp: LightUp.conflicts(in: p, entries: entries)
+        case .loneNumbers: LoneNumbers.conflicts(in: p, entries: entries)
         // Every move the board accepts is legal, so a move-based position never breaks a rule.
         case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: []
         }
@@ -270,9 +291,10 @@ public enum Rules {
     /// long diagonals.
     public static func groups(of p: Puzzle) -> [[Int]] {
         let n = p.size
-        // Mazes, move puzzles, shape fitting, maps and tours have no lines to complete.
+        // Mazes, move puzzles, shape fitting, maps, tours, light up and lone numbers have no lines to complete.
         switch p.kind {
-        case .maze, .pegSolitaire, .shapeFit, .sowing, .mapColouring, .knightsTour, .storehouseSowing, .towerOfHanoi, .waterJugs: return []
+        case .maze, .pegSolitaire, .shapeFit, .sowing, .mapColouring, .knightsTour, .storehouseSowing, .towerOfHanoi, .waterJugs,
+             .lightUp, .loneNumbers: return []
         default: break
         }
         var groups = (0..<n).map { r in (0..<n).map { r * n + $0 } }
