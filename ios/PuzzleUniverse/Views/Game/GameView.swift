@@ -273,6 +273,8 @@ struct GameView: View {
             PegBoard(session: session, selected: model.selected, hintCells: hinted) { model.tap($0) }
         case .sowing:
             SowingBoard(session: session, hintCells: hinted) { model.tap($0) }
+        case .storehouseSowing:
+            StorehouseBoard(session: session, hintCells: hinted) { model.tap($0) }
         }
     }
 
@@ -346,7 +348,7 @@ struct GameView: View {
             case .shapeFit:
                 PieceTray(pieces: session.puzzle.shapePieces, selected: model.brush,
                           placed: session.completedGroups) { model.choosePiece($0) }
-            case .pegSolitaire, .sowing:
+            case .pegSolitaire, .sowing, .storehouseSowing:
                 moveStatus(session)
             }
         }
@@ -360,6 +362,9 @@ struct GameView: View {
         case .pegSolitaire:
             advice = stuck ? "No jumps left. Undo, or tap Check to step back."
                 : "Tap a peg, then the hole to jump into. End with one peg in the ringed hole."
+        case .storehouseSowing:
+            advice = stuck ? "No sowings left. Undo, or tap Check to step back."
+                : "Tap a pit on your row to sow. Land in an empty pit of your row to capture across."
         default:
             advice = stuck ? "No sowings left. Undo, or tap Check to step back."
                 : "Tap a pit to sow its seeds clockwise."

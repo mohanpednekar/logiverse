@@ -34,6 +34,7 @@ extension PuzzleKind {
         case .queens: Color(red: 0.92, green: 0.56, blue: 0.98)
         case .mapColouring: Color(red: 0.40, green: 0.80, blue: 0.62)
         case .knightsTour: Color(red: 0.62, green: 0.70, blue: 1.0)
+        case .storehouseSowing: Color(red: 0.62, green: 0.82, blue: 0.40)
         }
     }
 
@@ -52,6 +53,7 @@ extension PuzzleKind {
         case .queens: Color(red: 0.98, green: 0.80, blue: 0.40)
         case .mapColouring: Color(red: 1.0, green: 0.62, blue: 0.48)
         case .knightsTour: Color(red: 0.86, green: 0.94, blue: 1.0)
+        case .storehouseSowing: Color(red: 0.95, green: 0.92, blue: 0.62)
         }
     }
 
@@ -70,6 +72,7 @@ extension PuzzleKind {
         case .queens: "crown.fill"
         case .mapColouring: "map.fill"
         case .knightsTour: "point.topleft.down.to.point.bottomright.curvepath.fill"
+        case .storehouseSowing: "tray.2.fill"
         }
     }
 
@@ -88,6 +91,7 @@ extension PuzzleKind {
         case .queens: "The Queens' Court"
         case .mapColouring: "The Four Colour Globe"
         case .knightsTour: "The Knight's Orbit"
+        case .storehouseSowing: "The Storehouse Isles"
         }
     }
 }

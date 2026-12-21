@@ -12,13 +12,14 @@ public struct PuzzleMove: Codable, Hashable, Sendable {
     }
 }
 
-/// Rules shared by the move-based kinds (peg solitaire and sowing).
+/// Rules shared by the move-based kinds (peg solitaire and the sowing games).
 public enum MoveRules {
     /// The board after `move`, or nil if the move isn't allowed in this position.
     public static func result(of move: PuzzleMove, in p: Puzzle, entries: [Int?]) -> [Int?]? {
         switch p.kind {
         case .pegSolitaire: PegSolitaire.result(of: move, in: p, entries: entries)
         case .sowing: Sowing.result(of: move, in: p, entries: entries)
+        case .storehouseSowing: StorehouseSowing.result(of: move, in: p, entries: entries)
         default: nil
         }
     }
@@ -28,13 +29,18 @@ public enum MoveRules {
         switch p.kind {
         case .pegSolitaire: PegSolitaire.legalMoves(in: p, entries: entries)
         case .sowing: Sowing.legalMoves(in: p, entries: entries)
+        case .storehouseSowing: StorehouseSowing.legalMoves(in: p, entries: entries)
         default: []
         }
     }
 
-    /// The move limit, for kinds that have one (sowing).
+    /// The move limit, for kinds that have one (the sowing games).
     public static func moveLimit(of p: Puzzle) -> Int? {
-        p.kind == .sowing ? Sowing.limit(p) : nil
+        switch p.kind {
+        case .sowing: Sowing.limit(p)
+        case .storehouseSowing: StorehouseSowing.limit(p)
+        default: nil
+        }
     }
 
     /// The first move of a way to finish from here within the moves left, or nil if there is
@@ -47,6 +53,10 @@ public enum MoveRules {
             let budget = (moveLimit(of: p) ?? 0) - movesMade
             guard budget > 0 else { return nil }
             return Sowing.solve(p, entries: entries, budget: budget)?.first
+        case .storehouseSowing:
+            let budget = (moveLimit(of: p) ?? 0) - movesMade
+            guard budget > 0 else { return nil }
+            return StorehouseSowing.solve(p, entries: entries, budget: budget)?.first
         default:
             return nil
         }
