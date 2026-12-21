@@ -1,0 +1,80 @@
+import Foundation
+import PuzzleCore
+import XCTest
+@testable import PuzzleUniverse
+
+final class DailySessionTests: XCTestCase {
+    @MainActor
+    func testContinueRetainsDailyIdentityAfterAppReloadAndRestart() async throws {
+        let suite = "DailySessionTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let day = DayKey(year: 2026, month: 12, day: 21)
+        let firstStore = ProgressStore(defaults: defaults)
+        let first = GameModel(route: .daily(.sudoku, day), store: firstStore)
+        await first.load()
+        let original = try XCTUnwrap(first.session)
+        first.stop()
+
+        let secondStore = ProgressStore(defaults: defaults)
+        let saved = try XCTUnwrap(secondStore.lastSession)
+        let continued = GameModel(route: .resume(saved.puzzle.id), store: secondStore)
+        await continued.load()
+        defer { continued.stop() }
+        XCTAssertEqual(continued.daily, day)
+        XCTAssertEqual(continued.session?.puzzle.id, original.puzzle.id)
+        continued.restart()
+        XCTAssertEqual(continued.session?.dailyDay, day)
+        let puzzle = try XCTUnwrap(continued.puzzle)
+        for i in 0..<puzzle.cellCount where puzzle.givens[i] == nil {
+            continued.tap(i)
+            continued.enter(puzzle.solution[i])
+        }
+        XCTAssertEqual(secondStore.dailyCompleted(day), [.sudoku])
+        XCTAssertEqual(secondStore.dailyStreak(today: day), 1)
+        XCTAssertEqual(secondStore.stats(for: .sudoku).solved, 1)
+    }
+
+    @MainActor
+    func testDailyReplayDoesNotInflateStatsOrBestTime() throws {
+        let suite = "DailyReplayTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let day = DayKey(year: 2026, month: 12, day: 21)
+        let puzzle = DailyChallenge.puzzle(for: .sudoku, day: day)
+        var session = GameSession(puzzle: puzzle, dailyDay: day)
+        for i in 0..<puzzle.cellCount where puzzle.givens[i] == nil {
+            session.set(i, to: puzzle.solution[i])
+        }
+        session.elapsed = 60
+        let store = ProgressStore(defaults: defaults)
+        XCTAssertTrue(store.recordSolve(session))
+        store.flush()
+        let restored = ProgressStore(defaults: defaults)
+        session.elapsed = 1
+        XCTAssertFalse(restored.recordSolve(session))
+        let stats = restored.stats(for: .sudoku)
+        XCTAssertEqual(stats.solved, 1)
+        XCTAssertEqual(stats.totalTime, 60)
+        XCTAssertEqual(stats.bestTimes[puzzle.difficulty], 60)
+    }
+
+    @MainActor
+    func testLegacyDailySaveOpenedFromDailyCardGetsIdentity() async throws {
+        let suite = "DailyLegacyTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let day = DayKey(year: 2026, month: 12, day: 21)
+        let store = ProgressStore(defaults: defaults)
+        let puzzle = DailyChallenge.puzzle(for: .sudoku, day: day)
+        var legacy = GameSession(puzzle: puzzle)
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+        legacy.toggleNote(1, at: cell)
+        store.save(legacy)
+        let model = GameModel(route: .daily(.sudoku, day), store: store)
+        await model.load()
+        defer { model.stop() }
+        XCTAssertEqual(model.session?.dailyDay, day)
+        XCTAssertEqual(model.session?.notes[cell], [1])
+    }
+}

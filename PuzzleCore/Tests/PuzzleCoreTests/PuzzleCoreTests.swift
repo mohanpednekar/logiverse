@@ -96,6 +96,9 @@ final class SessionTests: XCTestCase {
         s.toggleNote(p.solution[a], at: peer)
         s.set(a, to: p.solution[a])
         XCTAssertFalse(s.notes[peer].contains(p.solution[a]))
+        XCTAssertEqual(s.undo(), a)
+        XCTAssertNil(s.entries[a])
+        XCTAssertTrue(s.notes[peer].contains(p.solution[a]))
     }
 
     func testHintAndNonogramCompletion() {
@@ -106,6 +109,46 @@ final class SessionTests: XCTestCase {
         var t = GameSession(puzzle: p)
         XCTAssertNotNil(t.hint())
         XCTAssertEqual(t.hintsUsed, 1)
+    }
+
+    func testUndoRestoresNoteCleanupAcrossRowColumnAndBox() {
+        let puzzle = Puzzle(kind: .sudoku, difficulty: .easy, seed: 1, size: 9,
+                            givens: Array(repeating: nil, count: 81),
+                            solution: (0..<81).map { ($0 / 9 * 3 + $0 / 27 + $0 % 9) % 9 + 1 })
+        var s = GameSession(puzzle: puzzle)
+        for cell in [1, 9, 10, 40] {
+            s.toggleNote(1, at: cell)
+            s.toggleNote(2, at: cell)
+        }
+        s.toggleNote(1, at: 0)
+        s.set(0, to: 1)
+        XCTAssertEqual(s.notes[1], [2])
+        XCTAssertEqual(s.notes[9], [2])
+        XCTAssertEqual(s.notes[10], [2])
+        XCTAssertEqual(s.notes[40], [1, 2])
+        XCTAssertEqual(s.undo(), 0)
+        XCTAssertEqual(s.notes[0], [1])
+        for cell in [1, 9, 10, 40] { XCTAssertEqual(s.notes[cell], [1, 2]) }
+        // The previous action, not a peer cleanup submove, is next.
+        XCTAssertEqual(s.undo(), 0)
+        XCTAssertTrue(s.notes[0].isEmpty)
+    }
+
+    func testDailyDayRoundTripAndLegacySessionDecoding() throws {
+        let day = DayKey(year: 2026, month: 12, day: 21)
+        var s = GameSession(puzzle: DailyChallenge.puzzle(for: .sudoku, day: day), dailyDay: day)
+        let cell = (0..<s.puzzle.cellCount).first { !s.isGiven($0) }!
+        s.toggleNote(1, at: cell)
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        XCTAssertEqual(try decoder.decode(GameSession.self, from: encoder.encode(s)), s)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(s)) as? [String: Any])
+        legacy.removeValue(forKey: "dailyDay")
+        var restored = try decoder.decode(GameSession.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertNil(restored.dailyDay)
+        XCTAssertEqual(restored.notes[cell], [1])
+        restored.identifyDaily(day)
+        XCTAssertEqual(restored, s)
     }
 
     func testSessionRoundTripsThroughCodable() throws {

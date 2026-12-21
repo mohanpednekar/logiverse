@@ -50,6 +50,7 @@ final class GameModel {
     }
 
     var daily: DayKey? {
+        if let day = session?.dailyDay { return day }
         if case .daily(_, let day) = route { return day }
         return nil
     }
@@ -72,10 +73,11 @@ final class GameModel {
             let puzzle = await Task.detached(priority: .userInitiated) {
                 DailyChallenge.puzzle(for: kind, day: day)
             }.value
-            if let saved = store.savedSession(id: puzzle.id) {
+            if var saved = store.savedSession(id: puzzle.id) {
+                saved.identifyDaily(day)
                 begin(saved, isNew: false)
             } else {
-                begin(GameSession(puzzle: puzzle), isNew: true)
+                begin(GameSession(puzzle: puzzle, dailyDay: day), isNew: true)
             }
         }
     }
@@ -83,7 +85,9 @@ final class GameModel {
     private func begin(_ s: GameSession, isNew: Bool) {
         session = s
         conflicts = s.conflicts
-        if isNew { store.recordStart(s.puzzle.kind) }
+        if isNew, s.dailyDay.map({ !store.dailyCompleted($0).contains(s.puzzle.kind) }) ?? true {
+            store.recordStart(s.puzzle.kind)
+        }
         startTimer()
     }
 
@@ -204,7 +208,7 @@ final class GameModel {
         guard let p = session?.puzzle else { return }
         store.clearSession(id: p.id)
         selected = nil
-        begin(GameSession(puzzle: p), isNew: false)
+        begin(GameSession(puzzle: p, dailyDay: daily), isNew: false)
     }
 
     private func apply(_ s: inout GameSession, cell: Int, _ change: (inout GameSession) -> Bool) {
@@ -219,7 +223,7 @@ final class GameModel {
         conflicts = s.conflicts
         if s.completed && !showCompletion {
             timerTask?.cancel()
-            isNewBest = store.recordSolve(s, daily: daily)
+            isNewBest = store.recordSolve(s)
             store.flush()
             successTick += 1
             showCompletion = true
