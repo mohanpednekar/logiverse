@@ -35,11 +35,11 @@ final class HapticVocabularyTests: XCTestCase {
 
     func testTiersFollowTheDesign() {
         // Frequent touches stay quiet; the rare moments carry the weight.
-        for e in [HapticEvent.select, .mark, .paint, .toggle] { XCTAssertEqual(e.spec.tier, .ambient, "\(e)") }
+        for e in [HapticEvent.select, .mark, .paint, .toggle, .countdownTick] { XCTAssertEqual(e.spec.tier, .ambient, "\(e)") }
         for e in [HapticEvent.place, .clear, .undo, .hint, .confirm, .destructive, .move] {
             XCTAssertEqual(e.spec.tier, .feedback, "\(e)")
         }
-        for e in [HapticEvent.conflict, .lineComplete, .checkClean, .mistakesRemoved, .reward, .stuck] {
+        for e in [HapticEvent.conflict, .lineComplete, .checkClean, .mistakesRemoved, .reward, .stuck, .countdownGo] {
             XCTAssertEqual(e.spec.tier, .signal, "\(e)")
         }
         for e in [HapticEvent.solved, .streakExtended, .personalBest, .unlock] {
@@ -58,6 +58,7 @@ final class HapticVocabularyTests: XCTestCase {
             "toggle", "confirm", "destructive",
             "unlock", "reward",
             "move", "stuck",
+            "countdownTick", "countdownGo",
         ])
     }
 
@@ -70,7 +71,33 @@ final class HapticVocabularyTests: XCTestCase {
     }
 }
 
+final class CountdownHapticTests: XCTestCase {
+    func testCountdownTicksAreSofterThanAnyGameplayHaptic() {
+        guard case .impact(_, let tick) = HapticEvent.countdownTick.spec.pattern else {
+            return XCTFail("the countdown tick is a plain impact")
+        }
+        let gameplay: [HapticEvent] = [.select, .place, .clear, .mark, .paint, .undo, .hint, .move]
+        for event in gameplay {
+            switch event.spec.pattern {
+            case .impact(_, let intensity): XCTAssertLessThan(tick, intensity, "\(event)")
+            case .custom(let pulses, _): XCTAssertLessThan(tick, pulses.map(\.intensity).min() ?? 1, "\(event)")
+            case .selection, .notification: break // System ticks; the soft impact sits below them.
+            }
+        }
+    }
+}
+
 final class HapticGateTests: XCTestCase {
+    func testACountdownTicksEverySecondThenGoes() {
+        var gate = HapticGate()
+        for second in 0..<10 {
+            XCTAssertTrue(gate.admit(.countdownTick, at: Double(second)), "tick \(second)")
+        }
+        XCTAssertTrue(gate.admit(.countdownGo, at: 10))
+        // The go stands out: a stray tick right after it is dropped.
+        XCTAssertFalse(gate.admit(.countdownTick, at: 10.1))
+    }
+
     func testRapidRepeatsAreDropped() {
         var gate = HapticGate()
         XCTAssertTrue(gate.admit(.paint, at: 0))

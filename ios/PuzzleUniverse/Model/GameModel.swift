@@ -37,6 +37,12 @@ final class GameModel {
     /// Shape fit: the piece the player is placing (pieces are numbered from 1).
     private(set) var brush = 1
     var isPaused = false
+    /// When the clock starts: solo games wait for the first move, multiplayer counts down.
+    let clockStart: ClockStart
+    /// Whether the clock is counting. Solo games start it with their first move.
+    private(set) var clockRunning = false
+    /// Seconds left in the pre-round countdown, while it runs. The board is locked meanwhile.
+    private(set) var countdown: Int?
     private(set) var isNewBest = false
     private(set) var showCompletion = false
     /// True when this solve finished the last unsolved level of a pack.
@@ -44,13 +50,22 @@ final class GameModel {
 
     @ObservationIgnored private let haptics: Haptics
     @ObservationIgnored private var timerTask: Task<Void, Never>?
+    /// The running countdown, if any (tests await it).
+    @ObservationIgnored private(set) var countdownTask: Task<Void, Never>?
+    @ObservationIgnored private let sleep: @MainActor (Duration) async -> Void
     @ObservationIgnored private var paintValue: Int??
 
-    init(route: GameRoute, store: ProgressStore, haptics: Haptics? = nil) {
+    init(route: GameRoute, store: ProgressStore, haptics: Haptics? = nil, clockStart: ClockStart = .solo,
+         sleep: @escaping @MainActor (Duration) async -> Void = { duration in _ = try? await Task.sleep(for: duration) }) {
         self.route = route
         self.store = store
         self.haptics = haptics ?? .shared
+        self.clockStart = clockStart
+        self.sleep = sleep
     }
+
+    /// Input is ignored while paused or while the countdown runs.
+    var isLocked: Bool { isPaused || countdown != nil }
 
     var daily: DayKey? {
         if let day = session?.dailyDay { return day }
@@ -119,7 +134,49 @@ final class GameModel {
         if isNew, s.dailyDay.map({ !store.dailyCompleted($0).contains(s.puzzle.kind) }) ?? true {
             store.recordStart(s.puzzle.kind)
         }
+        timerTask?.cancel()
+        countdownTask?.cancel()
+        countdown = nil
+        clockRunning = false
+        if ClockStart.isRunning(s) {
+            // A game already under way (resumed) carries on at once.
+            startClock()
+        } else if clockStart.countdownSeconds > 0 {
+            startCountdown(clockStart.countdownSeconds)
+        }
+        // Otherwise the clock waits for the first move (see `commit`).
+    }
+
+    private func startClock() {
+        clockRunning = true
         startTimer()
+    }
+
+    /// Multiplayer: a gentle tick each second, then a "go" and the clock runs. Pausing holds
+    /// the count where it is.
+    private func startCountdown(_ seconds: Int) {
+        countdown = seconds
+        countdownTask = Task { [weak self] in
+            var left = seconds
+            while left > 0 {
+                guard let self, !Task.isCancelled else { return }
+                let sleep = self.sleep
+                if self.isPaused {
+                    await sleep(.seconds(1))
+                    continue
+                }
+                self.countdown = left
+                self.haptics.play(.countdownTick)
+                await sleep(.seconds(1))
+                // A pause during the second holds the count: that second runs again on resume.
+                guard !Task.isCancelled, !self.isPaused else { continue }
+                left -= 1
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.countdown = nil
+            self.haptics.play(.countdownGo)
+            self.startClock()
+        }
     }
 
     private func startTimer() {
@@ -128,7 +185,8 @@ final class GameModel {
             var ticks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                guard let self, var s = self.session, !s.completed else { return }
+                // A cancelled timer (restart, stop) must not tick into the next game.
+                guard !Task.isCancelled, let self, var s = self.session, !s.completed else { return }
                 if !self.isPaused {
                     s.elapsed += 1
                     self.session = s
@@ -146,13 +204,14 @@ final class GameModel {
 
     func stop() {
         timerTask?.cancel()
+        countdownTask?.cancel()
         suspend()
     }
 
     // MARK: Input
 
     func tap(_ cell: Int) {
-        guard var s = session, !s.completed, !isPaused else { return }
+        guard var s = session, !s.completed, !isLocked else { return }
         switch s.puzzle.kind {
         case .sudoku, .futoshiki, .latinSquare, .magicSquare:
             selected = cell
@@ -224,7 +283,7 @@ final class GameModel {
 
     /// Nonogram, maze and shape-fit drag-painting: the first cell decides whether the stroke paints or erases.
     func paint(_ cell: Int, isFirst: Bool) {
-        guard var s = session, !s.completed, !isPaused, [.nonogram, .maze, .shapeFit].contains(s.puzzle.kind) else { return }
+        guard var s = session, !s.completed, !isLocked, [.nonogram, .maze, .shapeFit].contains(s.puzzle.kind) else { return }
         let target = strokeTarget
         if isFirst {
             s.beginBatch()
@@ -247,9 +306,9 @@ final class GameModel {
     }
 
     func enter(_ value: Int) {
-        guard var s = session, let cell = selected, !s.completed, !isPaused, !s.isGiven(cell) else { return }
+        guard var s = session, let cell = selected, !s.completed, !isLocked, !s.isGiven(cell) else { return }
         if noteMode {
-            if s.toggleNote(value, at: cell) { session = s; haptics.play(.mark) }
+            if s.toggleNote(value, at: cell) { session = s; startClockOnFirstMove(s); haptics.play(.mark) }
             return
         }
         let newValue: Int? = s.entries[cell] == value ? nil : value
@@ -257,12 +316,12 @@ final class GameModel {
     }
 
     func erase() {
-        guard var s = session, let cell = selected, !isPaused else { return }
+        guard var s = session, let cell = selected, !isLocked else { return }
         apply(&s, cell: cell) { $0.set(cell, to: nil) }
     }
 
     func undo() {
-        guard var s = session, !isPaused else { return }
+        guard var s = session, !isLocked else { return }
         if let cell = s.undo() {
             selected = cell
             commit(s)
@@ -271,7 +330,7 @@ final class GameModel {
     }
 
     func hint() {
-        guard var s = session, !isPaused else { return }
+        guard var s = session, !isLocked else { return }
         if let cell = s.hint(preferring: selected) {
             selected = cell
             commit(s)
@@ -281,7 +340,7 @@ final class GameModel {
 
     @discardableResult
     func clearMistakes() -> Int {
-        guard var s = session else { return 0 }
+        guard var s = session, countdown == nil else { return 0 }
         let removed = s.clearMistakes()
         commit(s)
         haptics.play(removed > 0 ? .mistakesRemoved : .checkClean)
@@ -347,9 +406,15 @@ final class GameModel {
         return events
     }
 
+    /// Solo games start the clock with the first move, whatever kind of move it is.
+    private func startClockOnFirstMove(_ s: GameSession) {
+        if !clockRunning, countdown == nil, ClockStart.isRunning(s) { startClock() }
+    }
+
     private func commit(_ s: GameSession) {
         session = s
         conflicts = s.conflicts
+        startClockOnFirstMove(s)
         if s.completed && !showCompletion {
             timerTask?.cancel()
             let streakBefore = s.dailyDay.map { store.dailyStreak(today: $0) } ?? 0

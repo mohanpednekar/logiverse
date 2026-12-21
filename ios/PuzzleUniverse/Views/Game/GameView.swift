@@ -9,8 +9,10 @@ struct GameView: View {
     @Environment(\.scenePhase) private var scenePhase
     private let onFinish: (GameRoute?) -> Void
 
-    init(route: GameRoute, store: ProgressStore, onFinish: @escaping (GameRoute?) -> Void) {
-        _model = State(initialValue: GameModel(route: route, store: store))
+    /// `clockStart` is `.solo` for every mode today; multiplayer modes pass `.multiplayer`.
+    init(route: GameRoute, store: ProgressStore, clockStart: ClockStart = .solo,
+         onFinish: @escaping (GameRoute?) -> Void) {
+        _model = State(initialValue: GameModel(route: route, store: store, clockStart: clockStart))
         self.onFinish = onFinish
     }
 
@@ -89,9 +91,11 @@ struct GameView: View {
             }
             ZStack {
                 board(session)
-                    .blur(radius: model.isPaused ? 18 : 0)
-                    .allowsHitTesting(!model.isPaused)
-                if model.isPaused {
+                    .blur(radius: model.isLocked ? 18 : 0)
+                    .allowsHitTesting(!model.isLocked)
+                if let left = model.countdown, !model.isPaused {
+                    countdownBadge(left, color: puzzle.kind.color)
+                } else if model.isPaused {
                     Button {
                         model.togglePause()
                     } label: {
@@ -108,7 +112,7 @@ struct GameView: View {
             Spacer(minLength: 0)
             controls(session)
                 .frame(maxWidth: 560)
-                .disabled(model.isPaused || session.completed)
+                .disabled(model.isLocked || session.completed)
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
@@ -137,6 +141,8 @@ struct GameView: View {
                     Text(session.elapsed.clockString)
                         .font(.body.monospacedDigit().weight(.semibold))
                         .contentTransition(.numericText())
+                        // Dimmed until the clock runs: solo play starts it with the first move.
+                        .opacity(model.clockRunning ? 1 : 0.55)
                     Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
                         .font(.caption)
                 }
@@ -145,9 +151,36 @@ struct GameView: View {
                 .background(Theme.panel, in: Capsule())
             }
             .buttonStyle(PressableStyle())
-            .accessibilityLabel(model.isPaused ? "Resume, \(session.elapsed.clockString)" : "Pause, \(session.elapsed.clockString)")
+            .accessibilityLabel(clockLabel(session))
         }
         .padding(.horizontal, 8)
+    }
+
+    private func clockLabel(_ session: GameSession) -> String {
+        if model.isPaused { return "Resume, \(session.elapsed.clockString)" }
+        if model.countdown != nil { return "Pause, the clock starts after the countdown" }
+        if !model.clockRunning { return "Pause, the clock starts with your first move" }
+        return "Pause, \(session.elapsed.clockString)"
+    }
+
+    /// The pre-round countdown over the hidden board (multiplayer).
+    private func countdownBadge(_ left: Int, color: Color) -> some View {
+        VStack(spacing: 4) {
+            Text("Get ready")
+                .font(.headline)
+                .foregroundStyle(.white.opacity(0.8))
+            Text("\(left)")
+                .font(.system(size: 96, weight: .heavy, design: .rounded).monospacedDigit())
+                .foregroundStyle(color)
+                .contentTransition(.numericText(countsDown: true))
+                .animation(.snappy, value: left)
+        }
+        .padding(.horizontal, 36)
+        .padding(.vertical, 20)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Starting in \(left)")
+        .accessibilityIdentifier("countdown")
     }
 
     private func title(_ session: GameSession) -> String {
