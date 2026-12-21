@@ -229,8 +229,8 @@ public struct GameSession: Codable, Hashable, Sendable {
 
     private mutating func clearNotes(_ value: Int, peersOf cell: Int) {
         let n = puzzle.size
-        if puzzle.kind == .magicSquare {
-            // Every number appears once in the whole square.
+        if puzzle.kind == .magicSquare || puzzle.kind == .knightsTour {
+            // Every number appears once on the whole board.
             for other in 0..<puzzle.cellCount { clearPeerNote(value, at: other) }
             return
         }

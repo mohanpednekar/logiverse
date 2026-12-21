@@ -324,6 +324,25 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
+    func testKnightsTourNumbersArePlacedAndOutOfReachIsAConflict() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.knightsTour, .medium), suite: "GameHaptics-knight")
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        // An open square whose number follows a given one: the right number is a plain place.
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { c in
+            puzzle.givens[c] == nil && puzzle.givens.contains(puzzle.solution[c] - 1)
+        })
+        model.tap(cell)
+        model.enter(puzzle.solution[cell])
+        XCTAssertEqual(haptics.events.last, .place)
+        // Writing the given number's own value again repeats it: a conflict.
+        model.erase()
+        let given = try XCTUnwrap(puzzle.givens.compactMap { $0 }.first)
+        model.enter(given)
+        XCTAssertEqual(haptics.events.last, .conflict)
+    }
+
+    @MainActor
     func testTurningHapticsOffSilencesEverything() async throws {
         let (model, store, haptics) = try await makeGame(.new(.takuzu, .easy), suite: "GameHaptics-off")
         defer { model.stop() }

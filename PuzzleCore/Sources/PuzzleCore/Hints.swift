@@ -87,6 +87,7 @@ public enum Hints {
         case .shapeFit: return shapeHint(s)
         case .queens: return queensHint(s)
         case .mapColouring: return mapHint(s)
+        case .knightsTour: return knightHint(s)
         case .pegSolitaire, .sowing: return nil
         }
     }
@@ -138,7 +139,7 @@ public enum Hints {
         let r = cell / n
         let thing: String
         switch p.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare: thing = "number"
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour: thing = "number"
         case .takuzu: thing = "symbol"
         case .maze: thing = "square on your path"
         case .shapeFit: thing = "piece square"
@@ -519,6 +520,42 @@ public enum Hints {
     }
 
     // MARK: Shape fit
+
+    // MARK: Knight's tour
+
+    static func knightHint(_ s: GameSession) -> Hint? {
+        let p = s.puzzle, n = p.size, total = p.cellCount
+        let grid = s.entries.map { $0 ?? 0 }
+        let d = KnightsTour.distances(n, moves: KnightsTour.moves(n))
+        let options = KnightsTour.candidates(n: n, grid: grid, distances: d)
+        guard !options.isEmpty else { return nil }
+        var square = [Int](repeating: -1, count: total + 1)
+        for (i, v) in grid.enumerated() where v > 0 && v <= total { square[v] = i }
+        // The placed numbers on either side of a missing one.
+        func anchors(_ k: Int) -> [Int] {
+            let below = stride(from: k - 1, through: 1, by: -1).first { square[$0] >= 0 }.map { square[$0] }
+            let above = (k + 1 <= total ? Array((k + 1)...total) : []).first { square[$0] >= 0 }.map { square[$0] }
+            return [below, above].compactMap { $0 }
+        }
+        let missing = options.keys.sorted()
+        if let k = missing.first(where: { options[$0]?.count == 1 }), let target = options[k]?.first {
+            return Hint(step: .onlyPlace, area: anchors(k) + [target], focus: [target],
+                        look: "Look at the gap between the highlighted numbers.",
+                        rule: "Only one empty square can be reached by knight's moves from both sides of the gap, in the right number of moves.")
+        }
+        var reachedBy: [Int: [Int]] = [:]
+        for k in missing { for c in options[k] ?? [] { reachedBy[c, default: []].append(k) } }
+        if let c = reachedBy.keys.sorted().first(where: { reachedBy[$0]?.count == 1 }), let k = reachedBy[c]?.first {
+            return Hint(step: .onlyNumber, area: anchors(k) + [c], focus: [c],
+                        look: "Look at the highlighted square and the numbers around it.",
+                        rule: "Only one of the missing numbers can reach the highlighted square in time, so the square is its.")
+        }
+        let k = missing.min { a, b in (options[a]?.count ?? 0, a) < (options[b]?.count ?? 0, b) }!
+        let squares = options[k] ?? []
+        return Hint(step: .fewestOptions, area: anchors(k) + squares, focus: squares,
+                    look: "Look at the gap between the highlighted numbers.",
+                    rule: "The next missing number can only go on one of the \(squares.count) highlighted squares. Try each and see which lets the knight finish.")
+    }
 
     // MARK: Map colouring
 

@@ -2,7 +2,7 @@ import XCTest
 
 /// Every puzzle type, in the app's order, by the raw values used in accessibility identifiers.
 let allKinds = ["sudoku", "futoshiki", "takuzu", "nonogram", "latinSquare",
-                "magicSquare", "maze", "pegSolitaire", "shapeFit", "sowing", "queens", "mapColouring"]
+                "magicSquare", "maze", "pegSolitaire", "shapeFit", "sowing", "queens", "mapColouring", "knightsTour"]
 
 extension XCUIApplication {
     /// A tab's button. Phones show a bottom tab bar; wide layouts (iPad, large or folding
