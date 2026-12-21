@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Board for number-placement puzzles: Sudoku (with boxes), Futoshiki (with inequality signs
 /// in the gaps), Latin squares and magic squares (plain cells with a thin gap, plus running
-/// line totals beside each row, below each column and in the corner for the diagonals).
+/// line totals beside each row, below each column and in the corner for the diagonals),
+/// knight's tours, Skyscrapers (tower clues on all four sides) and Dots (dots in the gaps).
 struct NumberGridBoard: View {
     let session: GameSession
     let selected: Int?
@@ -24,6 +25,7 @@ struct NumberGridBoard: View {
         switch puzzle.kind {
         case .sudoku: 0
         case .futoshiki: 0.42
+        case .kropki: 0.3
         default: 0.08
         }
     }
@@ -31,14 +33,17 @@ struct NumberGridBoard: View {
     private var showsTotals: Bool { puzzle.magicConstant != nil }
     /// Room for the totals beside and below a magic square, as a fraction of cell size.
     private var marginRatio: CGFloat { showsTotals ? 0.95 : 0 }
+    /// Room for Skyscrapers clues on every side, as a fraction of cell size.
+    private var clueRatio: CGFloat { puzzle.kind == .skyscrapers ? 0.75 : 0 }
 
     var body: some View {
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height)
-            let units = CGFloat(n) + CGFloat(n - 1) * gapRatio + (showsTotals ? gapRatio + marginRatio : 0)
+            let units = CGFloat(n) + CGFloat(n - 1) * gapRatio + (showsTotals ? gapRatio + marginRatio : 0) + 2 * clueRatio
             let cell = side / units
             let gap = cell * gapRatio
             let grid = CGFloat(n) * cell + CGFloat(n - 1) * gap
+            let inset = cell * clueRatio
             ZStack(alignment: .topLeading) {
                 // Cells are placed with offsets, which don't size the stack. This fixed-size
                 // layer does, so the grid's top-left corner stays at the board's top-left
@@ -52,7 +57,13 @@ struct NumberGridBoard: View {
                     cellView(i, size: cell)
                         .frame(width: cell, height: cell)
                         .hintGlow(hintCells.contains(i), cornerRadius: isSudoku ? 2 : cell * 0.18)
-                        .offset(x: CGFloat(i % n) * (cell + gap), y: CGFloat(i / n) * (cell + gap))
+                        .offset(x: inset + CGFloat(i % n) * (cell + gap), y: inset + CGFloat(i / n) * (cell + gap))
+                }
+                if puzzle.kind == .kropki {
+                    kropkiDots(cell: cell, gap: gap)
+                }
+                if puzzle.kind == .skyscrapers {
+                    towerClues(cell: cell, gap: gap, grid: grid, inset: inset)
                 }
                 if isSudoku {
                     SudokuGridLines()
@@ -70,16 +81,81 @@ struct NumberGridBoard: View {
             .contentShape(Rectangle())
             .gesture(
                 SpatialTapGesture().onEnded { value in
-                    // Taps on the totals beside the grid select nothing.
-                    guard value.location.x < grid, value.location.y < grid else { return }
-                    let col = min(n - 1, max(0, Int(value.location.x / (cell + gap))))
-                    let row = min(n - 1, max(0, Int(value.location.y / (cell + gap))))
+                    // Taps on the totals or clues around the grid select nothing.
+                    let x = value.location.x - inset, y = value.location.y - inset
+                    guard x >= 0, y >= 0, x < grid, y < grid else { return }
+                    let col = min(n - 1, max(0, Int(x / (cell + gap))))
+                    let row = min(n - 1, max(0, Int(y / (cell + gap))))
                     onTap(row * n + col)
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .aspectRatio(1, contentMode: .fit)
+    }
+
+    // MARK: Dots (Kropki)
+
+    /// White dots between consecutive numbers, black dots between a number and its double.
+    @ViewBuilder
+    private func kropkiDots(cell: CGFloat, gap: CGFloat) -> some View {
+        let layout = puzzle.layout ?? []
+        let size = max(gap * 0.95, 8)
+        ForEach(0..<min(layout.count, n * n), id: \.self) { i in
+            let r = i / n, c = i % n
+            let right = c < n - 1 ? layout[i] % 3 : 0
+            let below = r < n - 1 ? layout[i] / 3 : 0
+            if right > 0 {
+                dotView(right, size: size)
+                    .position(x: CGFloat(c) * (cell + gap) + cell + gap / 2, y: CGFloat(r) * (cell + gap) + cell / 2)
+            }
+            if below > 0 {
+                dotView(below, size: size)
+                    .position(x: CGFloat(c) * (cell + gap) + cell / 2, y: CGFloat(r) * (cell + gap) + cell + gap / 2)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func dotView(_ kind: Int, size: CGFloat) -> some View {
+        Circle()
+            .fill(kind == 1 ? Color.white : Color.black)
+            .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+            .frame(width: size, height: size)
+    }
+
+    // MARK: Tower clues (Skyscrapers)
+
+    @ViewBuilder
+    private func towerClues(cell: CGFloat, gap: CGFloat, grid: CGFloat, inset: CGFloat) -> some View {
+        let font = Font.system(size: min(cell * 0.42, 24), weight: .bold, design: .rounded)
+        let near = inset / 2, far = inset + grid + inset / 2
+        let rows = puzzle.rowClues, cols = puzzle.columnClues
+        ForEach(0..<n, id: \.self) { r in
+            let y = inset + CGFloat(r) * (cell + gap) + cell / 2
+            if rows.indices.contains(r), rows[r].count == 2 {
+                clueLabel(rows[r][0], font: font, name: "Row \(r + 1) from the left").position(x: near, y: y)
+                clueLabel(rows[r][1], font: font, name: "Row \(r + 1) from the right").position(x: far, y: y)
+            }
+        }
+        ForEach(0..<n, id: \.self) { c in
+            let x = inset + CGFloat(c) * (cell + gap) + cell / 2
+            if cols.indices.contains(c), cols[c].count == 2 {
+                clueLabel(cols[c][0], font: font, name: "Column \(c + 1) from the top").position(x: x, y: near)
+                clueLabel(cols[c][1], font: font, name: "Column \(c + 1) from the bottom").position(x: x, y: far)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func clueLabel(_ value: Int, font: Font, name: String) -> some View {
+        if value > 0 {
+            Text("\(value)")
+                .font(font)
+                .foregroundStyle(puzzle.kind.color)
+                .accessibilityLabel("\(name): \(value) towers seen")
+        }
     }
 
     // MARK: Line totals (magic squares)

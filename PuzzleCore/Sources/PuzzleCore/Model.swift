@@ -19,6 +19,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case storehouseSowing
     case towerOfHanoi
     case waterJugs
+    case skyscrapers
+    case kropki
 
     public var id: String { rawValue }
 
@@ -46,6 +48,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .storehouseSowing: "Storehouse Sowing"
         case .towerOfHanoi: "Tower of Hanoi"
         case .waterJugs: "Water Jugs"
+        case .skyscrapers: "Skyscrapers"
+        case .kropki: "Dots"
         }
     }
 
@@ -78,6 +82,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .storehouseSowing: "Sow along two rows and capture across into the storehouse."
         case .towerOfHanoi: "Stack every disc on the ringed peg, never a big one on a small one."
         case .waterJugs: "Pour between three jugs until each holds the amount shown."
+        case .skyscrapers: "Build a city of towers that matches the view from every side."
+        case .kropki: "A Latin square where dots tell neighbours apart."
         }
     }
 
@@ -181,13 +187,25 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
                 "The jugs have no markings, and no water is added or spilled.",
                 "Make each jug hold the amount shown under it, within the number of pours shown.",
             ]
+        case .skyscrapers:
+            [
+                "Each cell holds a tower from 1 to N storeys high (N is the grid size). Every row and column has one tower of each height.",
+                "A number outside the grid says how many towers you can see looking along that row or column from there.",
+                "Taller towers hide the shorter ones behind them.",
+            ]
+        case .kropki:
+            [
+                "Place a number from 1 to N in every cell (N is the grid size). Each row and column contains every number once.",
+                "A white dot joins two consecutive numbers, such as 4 and 5. A black dot joins a number and its double, such as 3 and 6.",
+                "Every dot is shown, so neighbours with no dot between them are neither. 1 and 2 always get a white dot.",
+            ]
         }
     }
 
     /// Kinds played by selecting a cell and entering a number from a pad.
     public var usesNumberPad: Bool {
         switch self {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour: true
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki: true
         case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring, .storehouseSowing, .towerOfHanoi, .waterJugs: false
         }
     }
@@ -247,6 +265,7 @@ public struct Inequality: Codable, Hashable, Sendable {
 /// - storehouseSowing: seeds in each pit and the storehouse; the solution has every seed stored
 /// - towerOfHanoi: the peg (0…2) of each disc, smallest first; the solution has all on the target
 /// - waterJugs: the water in each of three jugs; the solution is the target amounts
+/// - skyscrapers, kropki: 1...size (a Latin square)
 public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     public let kind: PuzzleKind
     public let difficulty: Difficulty
@@ -296,7 +315,7 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     /// The values a player can enter into a cell.
     public var symbols: [Int] {
         switch kind {
-        case .sudoku, .futoshiki, .latinSquare: Array(1...size)
+        case .sudoku, .futoshiki, .latinSquare, .skyscrapers, .kropki: Array(1...size)
         case .magicSquare, .knightsTour: Array(1...(size * size))
         case .takuzu, .nonogram, .queens: [0, 1]
         case .maze: [1]

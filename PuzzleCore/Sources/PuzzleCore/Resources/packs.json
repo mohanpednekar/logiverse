@@ -480,6 +480,45 @@
       "blurb": "Two French puzzles about counting moves. In 1612 Claude-Gaspard Bachet asked how to share eight pints of wine equally using only jugs that hold eight, five and three. In 1883 Édouard Lucas sold a toy of eight discs on three pegs, with a legend he made up himself: temple priests moving 64 golden discs, and the world ending when they finish. Every level here has a move limit and a way to meet it."
     },
     {
+      "id": "towers-and-dots",
+      "name": "Towers and Dots",
+      "region": "europe",
+      "origin": "European puzzle magazines; Poland",
+      "curve": [
+        {
+          "kind": "skyscrapers",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "kropki",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "skyscrapers",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "kropki",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "skyscrapers",
+          "difficulty": "hard",
+          "count": 2
+        },
+        {
+          "kind": "kropki",
+          "difficulty": "hard",
+          "count": 2
+        }
+      ],
+      "blurb": "Two modern grids from European puzzle pages, both built on the Latin square. In Skyscrapers each number is a tower, and the clues around the edge count the towers you would see looking down a street. Dots comes from Poland, where kropki means dots: white ones join neighbours one apart, black ones a number and its double."
+    },
+    {
       "id": "indiana-to-tokyo",
       "name": "From Indiana to Tokyo",
       "region": "americas",

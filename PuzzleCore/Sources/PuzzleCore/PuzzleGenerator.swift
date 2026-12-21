@@ -55,6 +55,8 @@ public enum PuzzleGenerator {
         case .storehouseSowing: return StorehouseSowing.generate(difficulty: difficulty, seed: seed)
         case .towerOfHanoi: return TowerOfHanoi.generate(difficulty: difficulty, seed: seed)
         case .waterJugs: return WaterJugs.generate(difficulty: difficulty, seed: seed)
+        case .skyscrapers: return Skyscrapers.generate(difficulty: difficulty, seed: seed)
+        case .kropki: return Kropki.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
@@ -105,6 +107,10 @@ public enum PuzzleValidator {
         case .storehouseSowing: rulesOK = StorehouseSowing.isWellFormed(p)
         case .towerOfHanoi: rulesOK = TowerOfHanoi.isWellFormed(p)
         case .waterJugs: rulesOK = WaterJugs.isWellFormed(p)
+        case .skyscrapers:
+            rulesOK = p.rowClues.count == n && p.columnClues.count == n
+                && Skyscrapers.isValidSolution(n: n, p.solution, rows: p.rowClues, cols: p.columnClues)
+        case .kropki: rulesOK = Kropki.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
         }
         if !rulesOK { issues.append(.solutionBreaksRules) }
 
@@ -149,6 +155,9 @@ public enum PuzzleValidator {
         case .storehouseSowing: count = rulesOK && StorehouseSowing.isSolvable(p) ? 1 : 0
         case .towerOfHanoi: count = rulesOK && TowerOfHanoi.isSolvable(p) ? 1 : 0
         case .waterJugs: count = rulesOK && WaterJugs.isSolvable(p) ? 1 : 0
+        case .skyscrapers:
+            count = Skyscrapers.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, rows: p.rowClues, cols: p.columnClues)
+        case .kropki: count = Kropki.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, layout: p.layout ?? [])
         }
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
@@ -176,6 +185,10 @@ public enum PuzzleValidator {
                 logicOK = MapColouring.solvableByLogic(
                     borders: MapColouring.borders(n: n, layout: layout),
                     colour: MapColouring.regionColours(p.givens.map { $0 ?? 0 }, layout: layout))
+            case .skyscrapers:
+                logicOK = Skyscrapers.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, rows: p.rowClues, cols: p.columnClues)
+            case .kropki:
+                logicOK = Kropki.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, layout: p.layout ?? [])
             case .knightsTour:
                 logicOK = KnightsTour.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
             case .maze:
@@ -216,6 +229,8 @@ public enum Rules {
         case .queens: Queens.conflicts(n: p.size, entries)
         case .mapColouring: MapColouring.conflicts(in: p, entries: entries)
         case .knightsTour: KnightsTour.conflicts(n: p.size, entries)
+        case .skyscrapers: Skyscrapers.conflicts(in: p, entries: entries)
+        case .kropki: Kropki.conflicts(in: p, entries: entries)
         // Every move the board accepts is legal, so a move-based position never breaks a rule.
         case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: []
         }
