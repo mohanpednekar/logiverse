@@ -34,6 +34,8 @@ final class GameModel {
     var selected: Int?
     var noteMode = false
     var paintMode: PaintMode = .fill
+    /// Shape fit: the piece the player is placing (pieces are numbered from 1).
+    private(set) var brush = 1
     var isPaused = false
     private(set) var isNewBest = false
     private(set) var showCompletion = false
@@ -168,18 +170,61 @@ final class GameModel {
             selected = cell
             let value: Int? = s.entries[cell] == 1 ? nil : 1
             apply(&s, cell: cell) { $0.set(cell, to: value) }
+        case .shapeFit:
+            selected = cell
+            let value: Int? = s.entries[cell] == brush ? nil : brush
+            apply(&s, cell: cell) { $0.set(cell, to: value) }
+        case .pegSolitaire:
+            tapPeg(cell, in: &s)
+        case .sowing:
+            selected = nil
+            makeMove(&s, PuzzleMove(from: cell, to: cell))
         }
+    }
+
+    /// Peg solitaire: tapping a peg picks it up; tapping an empty hole jumps the chosen peg
+    /// there, or the only peg that can reach it.
+    private func tapPeg(_ cell: Int, in s: inout GameSession) {
+        if s.entries[cell] == 1 {
+            selected = cell
+            haptics.play(.select)
+            return
+        }
+        guard !s.isGiven(cell) else { return }
+        let into = s.legalMoves.filter { $0.to == cell }
+        guard let move = into.first(where: { $0.from == selected }) ?? (into.count == 1 ? into[0] : nil) else { return }
+        makeMove(&s, move)
+    }
+
+    /// Makes a jump or a sowing, then plays one haptic: the move itself, or a warning when it
+    /// leaves no move to make.
+    private func makeMove(_ s: inout GameSession, _ move: PuzzleMove) {
+        guard s.make(move) else { return }
+        selected = s.puzzle.kind == .pegSolitaire ? move.to : nil
+        commit(s)
+        if s.completed { return } // The celebration already played.
+        haptics.play(strongestOf: s.isStuck ? [.move, .stuck] : [.move])
+    }
+
+    /// Shape fit: choose the piece to place.
+    func choosePiece(_ piece: Int) {
+        guard piece != brush else { return }
+        brush = piece
+        haptics.play(.toggle)
     }
 
     /// The value a drag stroke paints: nonograms follow the paint mode, mazes mark the path.
     private var strokeTarget: Int {
-        guard session?.puzzle.kind != .maze else { return 1 }
-        return paintMode == .fill ? 1 : 0
+        switch session?.puzzle.kind {
+        case .maze: return 1
+        case .shapeFit: return brush
+        default: return paintMode == .fill ? 1 : 0
+        }
     }
 
-    /// Nonogram and maze drag-painting: the first cell decides whether the stroke paints or erases.
+    /// Nonogram, maze and shape-fit drag-painting: the first cell decides whether the stroke paints or erases.
     func paint(_ cell: Int, isFirst: Bool) {
-        guard var s = session, !s.completed, !isPaused, s.puzzle.kind == .nonogram || s.puzzle.kind == .maze else { return }
+        guard var s = session, !s.completed, !isPaused, [.nonogram, .maze, .shapeFit].contains(s.puzzle.kind) else { return }
         let target = strokeTarget
         if isFirst {
             s.beginBatch()

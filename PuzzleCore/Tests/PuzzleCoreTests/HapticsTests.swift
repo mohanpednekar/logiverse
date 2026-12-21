@@ -36,10 +36,10 @@ final class HapticVocabularyTests: XCTestCase {
     func testTiersFollowTheDesign() {
         // Frequent touches stay quiet; the rare moments carry the weight.
         for e in [HapticEvent.select, .mark, .paint, .toggle] { XCTAssertEqual(e.spec.tier, .ambient, "\(e)") }
-        for e in [HapticEvent.place, .clear, .undo, .hint, .confirm, .destructive] {
+        for e in [HapticEvent.place, .clear, .undo, .hint, .confirm, .destructive, .move] {
             XCTAssertEqual(e.spec.tier, .feedback, "\(e)")
         }
-        for e in [HapticEvent.conflict, .lineComplete, .checkClean, .mistakesRemoved, .reward] {
+        for e in [HapticEvent.conflict, .lineComplete, .checkClean, .mistakesRemoved, .reward, .stuck] {
             XCTAssertEqual(e.spec.tier, .signal, "\(e)")
         }
         for e in [HapticEvent.solved, .streakExtended, .personalBest, .unlock] {
@@ -57,6 +57,7 @@ final class HapticVocabularyTests: XCTestCase {
             "solved", "streakExtended", "personalBest",
             "toggle", "confirm", "destructive",
             "unlock", "reward",
+            "move", "stuck",
         ])
     }
 

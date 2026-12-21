@@ -19,6 +19,10 @@
       "name": "West Asia"
     },
     {
+      "id": "africa",
+      "name": "Africa"
+    },
+    {
       "id": "europe",
       "name": "Europe"
     },
@@ -152,6 +156,28 @@
       "blurb": "Futoshiki means “inequality” in Japanese. The puzzle became popular in Japan in the early 2000s and reached British newspapers a few years later, riding the wave of number-placement puzzles that was sweeping the world."
     },
     {
+      "id": "seven-boards",
+      "name": "Seven Boards of Skill",
+      "region": "east-asia",
+      "origin": "China",
+      "kind": "shapeFit",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 4
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 3
+        }
+      ],
+      "blurb": "The tangram, called qiqiaoban or \"seven boards of skill\" in Chinese, became a craze in China around 1800 and soon spread to Europe and America. Its seven pieces can make thousands of silhouettes. These puzzles keep its spirit on a grid: fit every piece into the outline, turning and flipping them as you like, using each one once. The hardest have seven pieces, and every outline takes its pieces in only one way."
+    },
+    {
       "id": "khajuraho",
       "name": "Temple Numbers of Khajuraho",
       "region": "south-asia",
@@ -193,6 +219,28 @@
         }
       ],
       "blurb": "Scholars in tenth-century Baghdad and Basra wrote down magic squares far beyond the 3×3 Lo Shu, with orders five, six and more, and worked out general ways to build them, such as the bordered square, where each ring is itself magic. These 5×5 squares use every number from 1 to 25, and every row, column and long diagonal adds up to 65."
+    },
+    {
+      "id": "sowing-seeds",
+      "name": "Sowing Seeds",
+      "region": "africa",
+      "origin": "Across Africa",
+      "kind": "sowing",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 4
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 3
+        }
+      ],
+      "blurb": "Mancala games, where seeds are sown one by one around a board of pits, are played right across Africa: Oware in Ghana, Bao in East Africa, Omweso in Uganda and many more. This solitaire puzzle is an original take on the sowing idea. Lift a pit's seeds and drop them one at a time around the ring, keep going when the last one lands in a pit that already had seeds, and get every seed into the store within the sowings allowed."
     },
     {
       "id": "euler-officers",
@@ -255,6 +303,28 @@
         }
       ],
       "blurb": "Greek myth tells of the Labyrinth that Daedalus built at Knossos on Crete to hold the Minotaur, and coins from Knossos carry its winding pattern. Those ancient labyrinths had a single path that never split. The puzzle maze, full of forks and dead ends, came much later, in the hedge gardens of Renaissance Europe. Each maze here has exactly one way through."
+    },
+    {
+      "id": "court-solitaire",
+      "name": "The Court of the Sun King",
+      "region": "europe",
+      "origin": "France",
+      "kind": "pegSolitaire",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 4
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 3
+        }
+      ],
+      "blurb": "Peg solitaire was the rage at the court of Louis XIV in the late 1600s: an engraving from 1697 shows the Princess of Soubise with a solitaire board at her side. Jump a peg over its neighbour into the empty hole beyond, and take the jumped peg away. Each position here was built backwards from the finish, so every board can be cleared down to one peg in the ringed hole, ending on the 37-hole French board."
     },
     {
       "id": "binary-lowlands",

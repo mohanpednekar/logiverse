@@ -10,6 +10,9 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case latinSquare
     case magicSquare
     case maze
+    case pegSolitaire
+    case shapeFit
+    case sowing
 
     public var id: String { rawValue }
 
@@ -28,6 +31,9 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .latinSquare: "Latin Square"
         case .magicSquare: "Magic Square"
         case .maze: "Maze"
+        case .pegSolitaire: "Peg Solitaire"
+        case .shapeFit: "Shape Fit"
+        case .sowing: "Sowing"
         }
     }
 
@@ -51,6 +57,9 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .latinSquare: "Every number once in each row and column."
         case .magicSquare: "Every row, column and diagonal adds up the same."
         case .maze: "Find the one path from the entrance to the exit."
+        case .pegSolitaire: "Jump and take pegs until one is left, in the ringed hole."
+        case .shapeFit: "Fit every piece into the outline. Turn and flip them."
+        case .sowing: "Sow seeds around the ring until all of them reach the store."
         }
     }
 
@@ -98,6 +107,25 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
                 "Tap a cell to add it to your path or take it off, or drag to draw through several.",
                 "The path can't pass through walls, and there is exactly one way through.",
             ]
+        case .pegSolitaire:
+            [
+                "Tap a peg, then the empty hole two steps away in a straight line: the peg jumps over its neighbour, and the jumped peg is taken away.",
+                "Jumps go across or up and down, never diagonally.",
+                "Finish with a single peg, in the ringed hole.",
+            ]
+        case .shapeFit:
+            [
+                "Choose a piece below, then tap or drag across the outline to place its squares.",
+                "Use every piece exactly once. Pieces can be turned and flipped.",
+                "Fill the whole outline. There is only one way to fit the pieces.",
+            ]
+        case .sowing:
+            [
+                "Tap a pit to lift all its seeds and drop them one by one clockwise into the next pits. The store counts as a pit.",
+                "If the last seed lands in a pit that already had seeds, those are lifted and sown too.",
+                "The sowing stops when the last seed lands in the store or in an empty pit.",
+                "Get every seed into the store within the number of sowings shown.",
+            ]
         }
     }
 
@@ -105,8 +133,15 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     public var usesNumberPad: Bool {
         switch self {
         case .sudoku, .futoshiki, .latinSquare, .magicSquare: true
-        case .takuzu, .nonogram, .maze: false
+        case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing: false
         }
+    }
+
+    /// Kinds played by making moves (jumps, sowings) from a starting position rather than by
+    /// filling in cells. Their hints make the next move of a solution, and *Check* steps back to
+    /// the last position that can still be finished.
+    public var isMoveBased: Bool {
+        self == .pegSolitaire || self == .sowing
     }
 }
 
@@ -148,6 +183,9 @@ public struct Inequality: Codable, Hashable, Sendable {
 /// - takuzu: 0 (moon) or 1 (sun)
 /// - nonogram: 0 (empty) or 1 (filled)
 /// - maze: 1 (on the path) or 0; entries use nil for "not on the path"
+/// - pegSolitaire: 1 (peg) or 0 (empty hole); the solution is the finish, one peg
+/// - shapeFit: the piece number (1, 2, …) covering each cell, 0 outside the outline
+/// - sowing: seeds in each pit; the solution is the finish, every seed in the store
 public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     public let kind: PuzzleKind
     public let difficulty: Difficulty
@@ -162,8 +200,9 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     /// Nonogram only.
     public let rowClues: [[Int]]
     public let columnClues: [[Int]]
-    /// Per-cell board data for kinds that need more than clues. Maze: each cell's open sides
-    /// (see `Maze`). Optional so saves from before it existed still load.
+    /// Per-cell board data for kinds that need more than clues: a maze's open sides, peg
+    /// solitaire's holes and starting pegs, sowing's starting seeds and move limit (see `Maze`,
+    /// `PegSolitaire` and `Sowing`). Optional so saves from before it existed still load.
     public let layout: [Int]?
 
     public var id: String { "\(kind.rawValue)-\(difficulty.rawValue)-\(seed)" }
@@ -200,8 +239,29 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         case .magicSquare: Array(1...(size * size))
         case .takuzu, .nonogram: [0, 1]
         case .maze: [1]
+        case .pegSolitaire: [0, 1]
+        case .shapeFit: Array(1...max(1, solution.max() ?? 1))
+        case .sowing: []
         }
     }
+
+    /// The board when play begins. For most kinds that's the givens; move-based kinds start
+    /// from the position in their layout.
+    public var startEntries: [Int?] {
+        switch kind {
+        case .pegSolitaire: PegSolitaire.startEntries(self)
+        case .sowing: Sowing.startEntries(self)
+        default: givens
+        }
+    }
+
+    /// Shape fit only: each piece's squares, numbered from 1 in the order of this array.
+    public var shapePieces: [[GridPoint]] {
+        kind == .shapeFit ? ShapeFit.pieces(of: solution, n: size) : []
+    }
+
+    /// Sowing only: the most sowings allowed.
+    public var moveLimit: Int? { MoveRules.moveLimit(of: self) }
 
     /// Magic squares only: the total every row, column and long diagonal must reach.
     public var magicConstant: Int? {

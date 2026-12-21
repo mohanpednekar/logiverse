@@ -180,6 +180,16 @@ struct GameView: View {
             } onEnd: {
                 model.endPaint()
             }
+        case .shapeFit:
+            ShapeFitBoard(session: session, conflicts: conflicts) { cell, isFirst in
+                model.paint(cell, isFirst: isFirst)
+            } onEnd: {
+                model.endPaint()
+            }
+        case .pegSolitaire:
+            PegBoard(session: session, selected: model.selected) { model.tap($0) }
+        case .sowing:
+            SowingBoard(session: session) { model.tap($0) }
         }
     }
 
@@ -230,13 +240,52 @@ struct GameView: View {
                     .foregroundStyle(.white.opacity(0.6))
                     .multilineTextAlignment(.center)
                     .padding(.vertical, 12)
+            case .shapeFit:
+                PieceTray(pieces: session.puzzle.shapePieces, selected: model.brush,
+                          placed: session.completedGroups) { model.choosePiece($0) }
+            case .pegSolitaire, .sowing:
+                moveStatus(session)
             }
         }
     }
 
+    /// What's left to do in a move puzzle, and a nudge when no move is possible.
+    private func moveStatus(_ session: GameSession) -> some View {
+        let stuck = session.isStuck
+        let advice: String
+        switch session.puzzle.kind {
+        case .pegSolitaire:
+            advice = stuck ? "No jumps left. Undo, or tap Check to step back."
+                : "Tap a peg, then the hole to jump into. End with one peg in the ringed hole."
+        default:
+            advice = stuck ? "No sowings left. Undo, or tap Check to step back."
+                : "Tap a pit to sow its seeds clockwise."
+        }
+        return VStack(spacing: 6) {
+            if let limit = session.puzzle.moveLimit {
+                Text("Sowings: \(session.movesMade) of \(limit)")
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(session.movesMade >= limit && !session.completed ? Theme.conflict : session.puzzle.kind.color)
+                    .contentTransition(.numericText())
+                    .accessibilityIdentifier("sowing-moves")
+            }
+            Text(advice)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(stuck ? Theme.conflict : .white.opacity(0.6))
+                .multilineTextAlignment(.center)
+        }
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+    }
+
     private func check() {
         let removed = model.clearMistakes()
-        toast = removed == 0 ? "No mistakes so far ✨" : "Removed \(removed) mistake\(removed == 1 ? "" : "s")"
+        if model.puzzle?.kind.isMoveBased == true {
+            toast = removed == 0 ? "This can still be finished ✨"
+                : "Stepped back \(removed) move\(removed == 1 ? "" : "s") to where it can still be finished"
+        } else {
+            toast = removed == 0 ? "No mistakes so far ✨" : "Removed \(removed) mistake\(removed == 1 ? "" : "s")"
+        }
         Task {
             try? await Task.sleep(for: .seconds(2))
             toast = nil

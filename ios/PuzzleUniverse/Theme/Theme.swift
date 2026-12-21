@@ -26,6 +26,9 @@ extension PuzzleKind {
         case .latinSquare: Color(red: 0.26, green: 0.84, blue: 0.72)
         case .magicSquare: Color(red: 0.98, green: 0.84, blue: 0.36)
         case .maze: Color(red: 0.55, green: 0.88, blue: 0.36)
+        case .pegSolitaire: Color(red: 1.0, green: 0.50, blue: 0.45)
+        case .shapeFit: Color(red: 0.42, green: 0.84, blue: 0.98)
+        case .sowing: Color(red: 0.86, green: 0.66, blue: 0.40)
         }
     }
 
@@ -38,6 +41,9 @@ extension PuzzleKind {
         case .latinSquare: Color(red: 0.45, green: 0.78, blue: 1.0)
         case .magicSquare: Color(red: 1.0, green: 0.60, blue: 0.40)
         case .maze: Color(red: 0.95, green: 0.98, blue: 0.55)
+        case .pegSolitaire: Color(red: 1.0, green: 0.82, blue: 0.62)
+        case .shapeFit: Color(red: 0.72, green: 0.95, blue: 1.0)
+        case .sowing: Color(red: 0.98, green: 0.86, blue: 0.56)
         }
     }
 
@@ -50,6 +56,9 @@ extension PuzzleKind {
         case .latinSquare: "tablecells.fill"
         case .magicSquare: "sum"
         case .maze: "arrow.triangle.turn.up.right.diamond.fill"
+        case .pegSolitaire: "circle.grid.cross.fill"
+        case .shapeFit: "puzzlepiece.fill"
+        case .sowing: "leaf.fill"
         }
     }
 
@@ -62,6 +71,9 @@ extension PuzzleKind {
         case .latinSquare: "The Officers' Ring"
         case .magicSquare: "Turtle Shell Cluster"
         case .maze: "The Labyrinth Belt"
+        case .pegSolitaire: "Solitaire Station"
+        case .shapeFit: "Seven Board Nebula"
+        case .sowing: "The Seed Ring"
         }
     }
 }

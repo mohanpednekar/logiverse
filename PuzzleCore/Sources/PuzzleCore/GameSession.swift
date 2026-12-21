@@ -31,7 +31,7 @@ public struct GameSession: Codable, Hashable, Sendable {
         self.puzzle = puzzle
         self.dailyDay = dailyDay
         self.packLevel = packLevel
-        entries = puzzle.givens
+        entries = puzzle.startEntries
         notes = Array(repeating: [], count: puzzle.cellCount)
     }
 
@@ -49,8 +49,18 @@ public struct GameSession: Codable, Hashable, Sendable {
 
     public var canUndo: Bool { !history.isEmpty && !completed }
 
-    /// Fraction of player-fillable cells that currently hold the right value.
+    /// Fraction of player-fillable cells that currently hold the right value. For move-based
+    /// kinds: the share of pegs taken, or of seeds in the store.
     public var progress: Double {
+        if puzzle.kind == .pegSolitaire {
+            let start = puzzle.startEntries.filter { $0 == 1 }.count
+            let now = entries.filter { $0 == 1 }.count
+            return start > 1 ? Double(start - now) / Double(start - 1) : 1
+        }
+        if puzzle.kind == .sowing, let store = Sowing.ring(puzzle.size).first {
+            let total = puzzle.solution[store]
+            return total > 0 ? Double(entries[store] ?? 0) / Double(total) : 1
+        }
         let open = (0..<puzzle.cellCount).filter { !isGiven($0) }
         guard !open.isEmpty else { return 1 }
         let right = open.filter { cellIsCorrect($0) }.count
@@ -66,6 +76,44 @@ public struct GameSession: Codable, Hashable, Sendable {
     }
 
     // MARK: Editing
+
+    // MARK: Moves (peg solitaire, sowing)
+
+    /// Moves made so far: each one is a single undo step.
+    public var movesMade: Int {
+        guard puzzle.kind.isMoveBased else { return 0 }
+        return Set(history.map(\.group)).count
+    }
+
+    /// Moves still allowed, for kinds with a limit.
+    public var movesLeft: Int? { puzzle.moveLimit.map { max(0, $0 - movesMade) } }
+
+    public var legalMoves: [PuzzleMove] {
+        guard !completed, movesLeft != 0 else { return [] }
+        return MoveRules.legalMoves(in: puzzle, entries: entries)
+    }
+
+    /// Not solved and no move can be made: the player has to undo.
+    public var isStuck: Bool { puzzle.kind.isMoveBased && !completed && legalMoves.isEmpty }
+
+    /// Makes a move (a jump or a sowing) as one undo step. Returns true if it was allowed.
+    @discardableResult
+    public mutating func make(_ move: PuzzleMove) -> Bool {
+        guard !completed, movesLeft != 0,
+              let next = MoveRules.result(of: move, in: puzzle, entries: entries) else { return false }
+        nextGroup += 1
+        for cell in 0..<puzzle.cellCount where next[cell] != entries[cell] {
+            history.append(Move(cell: cell, oldValue: entries[cell], oldNotes: notes[cell], group: nextGroup))
+            entries[cell] = next[cell]
+        }
+        checkCompletion()
+        return true
+    }
+
+    /// Whether the position can still be finished (within the moves left).
+    public var canStillFinish: Bool {
+        completed || MoveRules.nextMove(in: puzzle, entries: entries, movesMade: movesMade) != nil
+    }
 
     /// Starts grouping subsequent edits into a single undo step.
     public mutating func beginBatch() {
@@ -130,6 +178,7 @@ public struct GameSession: Codable, Hashable, Sendable {
     @discardableResult
     public mutating func hint(preferring selected: Int? = nil) -> Int? {
         guard !completed else { return nil }
+        if puzzle.kind.isMoveBased { return hintMove() }
         let candidates = (0..<puzzle.cellCount).filter { !isGiven($0) && !cellIsCorrect($0) }
         let wrong = candidates.filter { entries[$0] != nil }
         let target: Int?
@@ -141,8 +190,27 @@ public struct GameSession: Codable, Hashable, Sendable {
         return cell
     }
 
-    /// Removes every wrong entry (a gentle "check" for stuck players).
+    /// Move-based hint: steps back to the last position that can still be finished, then makes
+    /// the next move of a solution. Returns the cell the move ends on.
+    private mutating func hintMove() -> Int? {
+        while true {
+            if let move = MoveRules.nextMove(in: puzzle, entries: entries, movesMade: movesMade) {
+                hintsUsed += 1
+                make(move)
+                return move.to
+            }
+            guard undo() != nil else { return nil }
+        }
+    }
+
+    /// Removes every wrong entry (a gentle "check" for stuck players). For move-based kinds,
+    /// takes back moves until the position can be finished again, and returns how many.
     public mutating func clearMistakes() -> Int {
+        if puzzle.kind.isMoveBased {
+            var undone = 0
+            while !canStillFinish, undo() != nil { undone += 1 }
+            return undone
+        }
         var removed = 0
         for cell in 0..<puzzle.cellCount where !isGiven(cell) && entries[cell] != nil && !cellIsCorrect(cell) {
             if puzzle.kind == .nonogram && entries[cell] == 0 && puzzle.solution[cell] == 0 { continue }
@@ -179,5 +247,6 @@ public struct GameSession: Codable, Hashable, Sendable {
 
     private mutating func checkCompletion() {
         completed = (0..<puzzle.cellCount).allSatisfy { isGiven($0) || cellIsCorrect($0) }
+            && (puzzle.moveLimit.map { movesMade <= $0 } ?? true)
     }
 }

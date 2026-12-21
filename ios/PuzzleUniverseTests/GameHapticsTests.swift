@@ -207,6 +207,64 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
+    func testPegJumpsFeelLikeMovesAndPickingUpIsASelect() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.pegSolitaire, .medium), suite: "GameHaptics-peg")
+        defer { model.stop() }
+        let session = try XCTUnwrap(model.session)
+        // The first jump of a winning line, so Check afterwards finds nothing to undo.
+        let move = try XCTUnwrap(MoveRules.nextMove(in: session.puzzle, entries: session.entries, movesMade: 0))
+        model.tap(move.from)
+        XCTAssertEqual(model.selected, move.from)
+        model.tap(move.to)
+        XCTAssertEqual(model.session?.movesMade, 1)
+        XCTAssertEqual(model.selected, move.to, "the jumping peg stays picked up")
+        XCTAssertEqual(haptics.events.first, .select)
+        XCTAssertTrue([HapticEvent.move, .stuck].contains(haptics.events.last), "\(haptics.events)")
+
+        haptics.clear()
+        model.clearMistakes()
+        model.hint()
+        XCTAssertEqual(haptics.events.first, .checkClean)
+        XCTAssertTrue([HapticEvent.hint, .solved, .personalBest].contains(haptics.events.last), "\(haptics.events)")
+    }
+
+    @MainActor
+    func testSowingAPitIsAMove() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.sowing, .easy), suite: "GameHaptics-sowing")
+        defer { model.stop() }
+        let move = try XCTUnwrap(model.session?.legalMoves.first)
+        model.tap(move.from)
+        XCTAssertEqual(model.session?.movesMade, 1)
+        XCTAssertEqual(haptics.events.count, 1)
+        XCTAssertTrue([HapticEvent.move, .stuck].contains(haptics.events.last), "\(haptics.events)")
+
+        // The store and empty pits do nothing.
+        haptics.clear()
+        model.tap(0)
+        XCTAssertEqual(model.session?.movesMade, 1)
+        XCTAssertEqual(haptics.events, [])
+    }
+
+    @MainActor
+    func testChoosingAndPlacingShapePieces() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.shapeFit, .easy), suite: "GameHaptics-shapes")
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        model.choosePiece(2)
+        XCTAssertEqual(model.brush, 2)
+        XCTAssertEqual(haptics.events, [.toggle])
+
+        // Place piece 2 where it belongs: the last square completes the piece.
+        haptics.clear()
+        let cells = (0..<puzzle.cellCount).filter { puzzle.solution[$0] == 2 }
+        for cell in cells { model.tap(cell) }
+        XCTAssertEqual(haptics.events.last, .lineComplete, "\(haptics.events)")
+        XCTAssertEqual(model.session?.completedGroups, [1])
+        model.tap(cells[0])
+        XCTAssertEqual(haptics.events.last, .clear)
+    }
+
+    @MainActor
     func testTurningHapticsOffSilencesEverything() async throws {
         let (model, store, haptics) = try await makeGame(.new(.takuzu, .easy), suite: "GameHaptics-off")
         defer { model.stop() }
