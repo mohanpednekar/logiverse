@@ -111,7 +111,8 @@ jobs:
               -destination "platform=iOS Simulator,id=$udid" \
               -only-testing:PuzzleUniverseUITests/NavigationTourTests \
               -resultBundlePath "$RUNNER_TEMP/tour-$label.xcresult" \
-              CODE_SIGNING_ALLOWED=NO test-without-building < /dev/null | tail -n 40 || status=1
+              CODE_SIGNING_ALLOWED=NO test-without-building < /dev/null > "$RUNNER_TEMP/tour-$label.log" 2>&1 || status=1
+            grep -E 'error: |Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)' "$RUNNER_TEMP/tour-$label.log" | cut -c1-400 | head -n 60 || true
             python3 tools/export_tour_screenshots.py "$RUNNER_TEMP/tour-$label.xcresult" screenshots "$label" < /dev/null || true
             echo "$label: $name" >> screenshots/devices.txt
             echo "::endgroup::"
