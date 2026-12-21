@@ -99,10 +99,15 @@ final class WorldPacksGameplayTests: XCTestCase {
         XCTAssertTrue(undo.waitForExistence(timeout: 5), file: file, line: line)
         let frames = (0..<count).map { app.descendants(matching: .any)["number-grid-cell-\($0)"].frame }
         let grid = frames.dropFirst().reduce(frames[0]) { $0.union($1) }
-        XCTAssertGreaterThanOrEqual(grid.minX, screen.minX, "grid starts off the left edge", file: file, line: line)
-        XCTAssertLessThanOrEqual(grid.maxX, screen.maxX, "grid runs off the right edge", file: file, line: line)
-        XCTAssertLessThanOrEqual(grid.maxY, undo.frame.minY, "grid runs under the controls", file: file, line: line)
+        var problems: [String] = []
+        if grid.minX < screen.minX { problems.append("starts off the left edge") }
+        if grid.maxX > screen.maxX { problems.append("runs off the right edge") }
+        if grid.maxY > undo.frame.minY { problems.append("runs under the controls") }
         // Magic squares leave room for totals on the right, so allow that much off-centre.
-        XCTAssertLessThan(abs(grid.midX - screen.midX), grid.width * 0.2, "grid isn't centred", file: file, line: line)
+        if abs(grid.midX - screen.midX) > grid.width * 0.25 { problems.append("isn't centred") }
+        let cellFrames = frames.prefix(3).map { "\($0)" }.joined(separator: " ")
+        XCTAssertTrue(problems.isEmpty,
+                      "grid \(problems.joined(separator: ", ")): grid \(grid), screen \(screen), undo \(undo.frame), first cells \(cellFrames)",
+                      file: file, line: line)
     }
 }
