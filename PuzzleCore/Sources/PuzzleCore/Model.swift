@@ -7,6 +7,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case futoshiki
     case takuzu
     case nonogram
+    case latinSquare
+    case magicSquare
 
     public var id: String { rawValue }
 
@@ -16,6 +18,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .futoshiki: "Futoshiki"
         case .takuzu: "Takuzu"
         case .nonogram: "Nonogram"
+        case .latinSquare: "Latin Square"
+        case .magicSquare: "Magic Square"
         }
     }
 
@@ -25,6 +29,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .futoshiki: "A Latin square bound by greater-than signs."
         case .takuzu: "Balance suns and moons. No three in a row."
         case .nonogram: "Paint the hidden picture from the number clues."
+        case .latinSquare: "Every number once in each row and column."
+        case .magicSquare: "Every row, column and diagonal adds up the same."
         }
     }
 
@@ -54,6 +60,25 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
                 "Runs are separated by at least one empty cell.",
                 "Tap to fill a cell; switch to ✕ mode to mark cells you know are empty.",
             ]
+        case .latinSquare:
+            [
+                "Place a number from 1 to N in every cell (N is the grid size).",
+                "Each row and column contains every number exactly once.",
+            ]
+        case .magicSquare:
+            [
+                "Place each number from 1 to N² exactly once (N is the grid size).",
+                "Every row, every column and both long diagonals add up to the same total.",
+                "That total is shown above the board: 15 for a 3×3 square, 34 for a 4×4.",
+            ]
+        }
+    }
+
+    /// Kinds played by selecting a cell and entering a number from a pad.
+    public var usesNumberPad: Bool {
+        switch self {
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare: true
+        case .takuzu, .nonogram: false
         }
     }
 }
@@ -91,7 +116,8 @@ public struct Inequality: Codable, Hashable, Sendable {
 /// A fully specified, validated puzzle. Cells are stored row-major.
 ///
 /// Value conventions per kind:
-/// - sudoku / futoshiki: 1...size
+/// - sudoku / futoshiki / latinSquare: 1...size
+/// - magicSquare: 1...size²
 /// - takuzu: 0 (moon) or 1 (sun)
 /// - nonogram: 0 (empty) or 1 (filled)
 public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
@@ -137,8 +163,14 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     /// The values a player can enter into a cell.
     public var symbols: [Int] {
         switch kind {
-        case .sudoku, .futoshiki: Array(1...size)
+        case .sudoku, .futoshiki, .latinSquare: Array(1...size)
+        case .magicSquare: Array(1...(size * size))
         case .takuzu, .nonogram: [0, 1]
         }
+    }
+
+    /// Magic squares only: the total every row, column and long diagonal must reach.
+    public var magicConstant: Int? {
+        kind == .magicSquare ? MagicSquare.constant(size) : nil
     }
 }

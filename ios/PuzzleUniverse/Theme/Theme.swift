@@ -21,6 +21,8 @@ extension PuzzleKind {
         case .futoshiki: Color(red: 0.70, green: 0.48, blue: 1.0)
         case .takuzu: Color(red: 1.0, green: 0.70, blue: 0.30)
         case .nonogram: Color(red: 1.0, green: 0.42, blue: 0.68)
+        case .latinSquare: Color(red: 0.26, green: 0.84, blue: 0.72)
+        case .magicSquare: Color(red: 0.98, green: 0.84, blue: 0.36)
         }
     }
 
@@ -30,6 +32,8 @@ extension PuzzleKind {
         case .futoshiki: Color(red: 0.98, green: 0.45, blue: 0.85)
         case .takuzu: Color(red: 1.0, green: 0.42, blue: 0.30)
         case .nonogram: Color(red: 0.75, green: 0.36, blue: 1.0)
+        case .latinSquare: Color(red: 0.45, green: 0.78, blue: 1.0)
+        case .magicSquare: Color(red: 1.0, green: 0.60, blue: 0.40)
         }
     }
 
@@ -39,6 +43,8 @@ extension PuzzleKind {
         case .futoshiki: "lessthan"
         case .takuzu: "circle.lefthalf.filled"
         case .nonogram: "paintbrush.pointed.fill"
+        case .latinSquare: "tablecells.fill"
+        case .magicSquare: "sum"
         }
     }
 
@@ -48,6 +54,8 @@ extension PuzzleKind {
         case .futoshiki: "The Inequal Moons"
         case .takuzu: "Binary Star"
         case .nonogram: "Pixel Nebula"
+        case .latinSquare: "The Officers' Ring"
+        case .magicSquare: "Turtle Shell Cluster"
         }
     }
 }

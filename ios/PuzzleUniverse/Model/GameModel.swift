@@ -7,10 +7,12 @@ enum GameRoute: Hashable {
     case new(PuzzleKind, Difficulty, nonce: UUID = UUID())
     case daily(PuzzleKind, DayKey)
     case resume(String)
+    case pack(PackLevelRef)
 
     var kind: PuzzleKind? {
         switch self {
         case .new(let k, _, _), .daily(let k, _): k
+        case .pack(let ref): PackCatalog.bundled.level(ref)?.kind
         case .resume: nil
         }
     }
@@ -35,6 +37,8 @@ final class GameModel {
     var isPaused = false
     private(set) var isNewBest = false
     private(set) var showCompletion = false
+    /// True when this solve finished the last unsolved level of a pack.
+    private(set) var finishedPack = false
 
     @ObservationIgnored private let haptics: Haptics
     @ObservationIgnored private var timerTask: Task<Void, Never>?
@@ -52,7 +56,26 @@ final class GameModel {
         return nil
     }
 
+    var packLevel: PackLevelRef? {
+        if let level = session?.packLevel { return level }
+        if case .pack(let ref) = route { return ref }
+        return nil
+    }
+
+    var pack: PuzzlePack? { packLevel.flatMap { PackCatalog.bundled.pack(id: $0.packID) } }
+
     var puzzle: Puzzle? { session?.puzzle }
+
+    /// Where "Next" goes from the completion screen: the next level of a pack, another
+    /// puzzle of the same kind, or nowhere for a daily (there is only one per day).
+    var nextRoute: GameRoute? {
+        guard let s = session, daily == nil else { return nil }
+        if let level = packLevel {
+            guard let next = pack?.level(level.index + 1) else { return nil }
+            return .pack(next.ref)
+        }
+        return .new(s.puzzle.kind, s.puzzle.difficulty)
+    }
 
     // MARK: Lifecycle
 
@@ -75,6 +98,14 @@ final class GameModel {
                 begin(saved, isNew: false)
             } else {
                 begin(GameSession(puzzle: puzzle, dailyDay: day), isNew: true)
+            }
+        case .pack(let ref):
+            guard let level = PackCatalog.bundled.level(ref) else { return }
+            let puzzle = await Task.detached(priority: .userInitiated) { level.puzzle() }.value
+            if let saved = store.savedSession(id: puzzle.id), saved.packLevel == ref {
+                begin(saved, isNew: false)
+            } else {
+                begin(GameSession(puzzle: puzzle, packLevel: ref), isNew: true)
             }
         }
     }
@@ -121,7 +152,7 @@ final class GameModel {
     func tap(_ cell: Int) {
         guard var s = session, !s.completed, !isPaused else { return }
         switch s.puzzle.kind {
-        case .sudoku, .futoshiki:
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare:
             selected = cell
             haptics.play(.select)
         case .takuzu:
@@ -223,7 +254,7 @@ final class GameModel {
         haptics.play(.destructive)
         store.clearSession(id: p.id)
         selected = nil
-        begin(GameSession(puzzle: p, dailyDay: daily), isNew: false)
+        begin(GameSession(puzzle: p, dailyDay: daily, packLevel: packLevel), isNew: false)
     }
 
     /// Applies a change to one cell, then plays the single haptic that best describes it.
@@ -267,10 +298,14 @@ final class GameModel {
         if s.completed && !showCompletion {
             timerTask?.cancel()
             let streakBefore = s.dailyDay.map { store.dailyStreak(today: $0) } ?? 0
+            let packWasComplete = pack.map { store.isComplete($0) } ?? true
             isNewBest = store.recordSolve(s)
             let streakAfter = s.dailyDay.map { store.dailyStreak(today: $0) } ?? 0
+            finishedPack = !packWasComplete && pack.map { store.isComplete($0) } == true
             store.flush()
+            // Finishing a whole pack is the rarest moment, so it leads.
             let celebrations: [HapticEvent?] = [
+                finishedPack ? .unlock : nil,
                 isNewBest ? .personalBest : nil,
                 streakAfter > streakBefore && streakAfter >= 2 ? .streakExtended : nil,
                 .solved,

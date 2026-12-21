@@ -30,10 +30,13 @@ struct GameView: View {
                 }
             }
             if model.showCompletion, let session = model.session {
-                CompletionView(session: session, isNewBest: model.isNewBest, isDaily: model.daily != nil) {
+                CompletionView(session: session, isNewBest: model.isNewBest, isDaily: model.daily != nil,
+                               pack: model.pack, finishedPack: model.finishedPack,
+                               hasNext: model.nextRoute != nil) {
                     Haptics.shared.play(.confirm)
+                    let next = model.nextRoute
                     model.dismissCompletion()
-                    onFinish(model.daily == nil ? .new(session.puzzle.kind, session.puzzle.difficulty) : nil)
+                    onFinish(next)
                 } onHome: {
                     model.dismissCompletion()
                     onFinish(nil)
@@ -77,6 +80,13 @@ struct GameView: View {
         let puzzle = session.puzzle
         VStack(spacing: 16) {
             header(session)
+            if let total = puzzle.magicConstant {
+                Text("Every row, column and long diagonal adds up to \(total)")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(puzzle.kind.color)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("magic-total")
+            }
             ZStack {
                 board(session)
                     .blur(radius: model.isPaused ? 18 : 0)
@@ -107,8 +117,10 @@ struct GameView: View {
     private func header(_ session: GameSession) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.daily != nil ? "Daily \(session.puzzle.kind.displayName)" : session.puzzle.kind.displayName)
+                Text(title(session))
                     .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 DifficultyStars(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color)
             }
             Spacer()
@@ -138,11 +150,19 @@ struct GameView: View {
         .padding(.horizontal, 8)
     }
 
+    private func title(_ session: GameSession) -> String {
+        if model.daily != nil { return "Daily \(session.puzzle.kind.displayName)" }
+        if let pack = model.pack, let level = model.packLevel {
+            return "\(pack.name) · \(level.index + 1)/\(pack.levels.count)"
+        }
+        return session.puzzle.kind.displayName
+    }
+
     @ViewBuilder
     private func board(_ session: GameSession) -> some View {
         let conflicts = store.settings.highlightConflicts ? model.conflicts : []
         switch session.puzzle.kind {
-        case .sudoku, .futoshiki:
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare:
             NumberGridBoard(session: session, selected: model.selected, conflicts: conflicts,
                             highlightPeers: store.settings.highlightPeers) { model.tap($0) }
         case .takuzu:
@@ -163,7 +183,7 @@ struct GameView: View {
             HStack(spacing: 10) {
                 ToolButton(title: "Undo", symbol: "arrow.uturn.backward", tint: kind.color) { model.undo() }
                     .disabled(!session.canUndo)
-                if kind == .sudoku || kind == .futoshiki {
+                if kind.usesNumberPad {
                     ToolButton(title: "Erase", symbol: "eraser", tint: kind.color) { model.erase() }
                     ToolButton(title: "Notes", symbol: model.noteMode ? "pencil.circle.fill" : "pencil.circle",
                                tint: kind.color, isOn: model.noteMode) { model.toggleNoteMode() }
@@ -173,7 +193,7 @@ struct GameView: View {
                 ToolButton(title: "Hint", symbol: "lightbulb", tint: kind.color) { model.hint() }
             }
             switch kind {
-            case .sudoku, .futoshiki:
+            case .sudoku, .futoshiki, .latinSquare, .magicSquare:
                 NumberPad(session: session, tint: kind.color, noteMode: model.noteMode) { model.enter($0) }
             case .takuzu:
                 HStack(spacing: 18) {
@@ -215,7 +235,7 @@ struct GameView: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Button { showRules = true } label: { Label("How to play", systemImage: "questionmark.circle") }
-                if model.puzzle?.kind == .sudoku || model.puzzle?.kind == .futoshiki {
+                if model.puzzle?.kind.usesNumberPad == true {
                     Button { check() } label: { Label("Check for mistakes", systemImage: "checkmark.circle") }
                 }
                 Button(role: .destructive) { model.restart() } label: { Label("Restart puzzle", systemImage: "arrow.counterclockwise") }

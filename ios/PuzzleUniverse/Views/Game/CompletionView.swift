@@ -5,6 +5,9 @@ struct CompletionView: View {
     let session: GameSession
     let isNewBest: Bool
     let isDaily: Bool
+    var pack: PuzzlePack? = nil
+    var finishedPack = false
+    var hasNext = true
     let onNext: () -> Void
     let onHome: () -> Void
 
@@ -17,8 +20,14 @@ struct CompletionView: View {
             VStack(spacing: 18) {
                 PlanetBadge(kind: session.puzzle.kind, size: 72)
                     .padding(.top, 8)
-                Text(isDaily ? "Daily complete!" : "Solved!")
+                Text(finishedPack ? "Pack complete!" : isDaily ? "Daily complete!" : "Solved!")
                     .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                if finishedPack, let pack {
+                    Label("Every level of \(pack.name)", systemImage: "rosette")
+                        .font(.headline)
+                        .foregroundStyle(session.puzzle.kind.color)
+                        .multilineTextAlignment(.center)
+                }
                 if isNewBest {
                     Label("New best time", systemImage: "trophy.fill")
                         .font(.headline)
@@ -30,9 +39,9 @@ struct CompletionView: View {
                     stat("Level", session.puzzle.difficulty.displayName)
                 }
                 VStack(spacing: 10) {
-                    if !isDaily {
+                    if hasNext && !isDaily {
                         Button(action: onNext) {
-                            Text("Next puzzle")
+                            Text(pack != nil ? "Next level" : "Next puzzle")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)

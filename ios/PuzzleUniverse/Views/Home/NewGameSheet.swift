@@ -64,7 +64,10 @@ struct NewGameSheet: View {
         case (.sudoku, .easy): "9×9 · lots of clues, no guessing"
         case (.sudoku, .medium): "9×9 · fewer clues, still no guessing"
         case (.sudoku, .hard): "9×9 · minimal clues, deep deductions"
-        case (.futoshiki, _), (.takuzu, _), (.nonogram, _):
+        case (.magicSquare, .easy): "3×3 · the ancient Lo Shu size, pure logic"
+        case (.magicSquare, .medium): "4×4 · solvable by line totals alone"
+        case (.magicSquare, .hard): "4×4 · fewest clues, deep deductions"
+        case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
         }
     }
@@ -81,6 +84,11 @@ struct NewGameSheet: View {
         case (.nonogram, .easy): n = 5
         case (.nonogram, .medium): n = 8
         case (.nonogram, .hard): n = 10
+        case (.latinSquare, .easy): n = 5
+        case (.latinSquare, .medium): n = 6
+        case (.latinSquare, .hard): n = 7
+        case (.magicSquare, .easy): n = 3
+        case (.magicSquare, _): n = 4
         default: n = 9
         }
         return "\(n)×\(n)"

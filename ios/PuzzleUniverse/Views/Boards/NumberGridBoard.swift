@@ -1,7 +1,8 @@
 import PuzzleCore
 import SwiftUI
 
-/// Board for number-placement puzzles: Sudoku (with boxes) and Futoshiki (with inequality signs in the gaps).
+/// Board for number-placement puzzles: Sudoku (with boxes), Futoshiki (with inequality signs
+/// in the gaps), Latin squares and magic squares (plain cells with a thin gap).
 struct NumberGridBoard: View {
     let session: GameSession
     let selected: Int?
@@ -13,7 +14,13 @@ struct NumberGridBoard: View {
     private var n: Int { puzzle.size }
     private var isSudoku: Bool { puzzle.kind == .sudoku }
     /// Gap between cells as a fraction of cell size (Futoshiki needs room for signs).
-    private var gapRatio: CGFloat { isSudoku ? 0 : 0.42 }
+    private var gapRatio: CGFloat {
+        switch puzzle.kind {
+        case .sudoku: 0
+        case .futoshiki: 0.42
+        default: 0.08
+        }
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -56,6 +63,10 @@ struct NumberGridBoard: View {
     private func isPeer(_ i: Int, of s: Int) -> Bool {
         let r = i / n, c = i % n, sr = s / n, sc = s % n
         if r == sr || c == sc { return true }
+        if puzzle.kind == .magicSquare {
+            // The long diagonals are lines too.
+            return (r == c && sr == sc) || (r + c == n - 1 && sr + sc == n - 1)
+        }
         return isSudoku && r / 3 == sr / 3 && c / 3 == sc / 3
     }
 
@@ -86,7 +97,7 @@ struct NumberGridBoard: View {
                     .foregroundStyle(conflicts.contains(i) ? Theme.conflict : (given ? Theme.given : puzzle.kind.secondaryColor))
                     .transition(.scale.combined(with: .opacity))
             } else if !session.notes[i].isEmpty {
-                NotesView(notes: session.notes[i], maxValue: n, size: size, color: .white.opacity(0.75))
+                NotesView(notes: session.notes[i], maxValue: puzzle.symbols.count, size: size, color: .white.opacity(0.75))
             }
         }
         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: session.entries[i])
@@ -159,7 +170,7 @@ struct NotesView: View {
     let color: Color
 
     var body: some View {
-        let cols = maxValue <= 4 ? 2 : 3
+        let cols = maxValue <= 4 ? 2 : (maxValue <= 9 ? 3 : 4)
         let rows = (maxValue + cols - 1) / cols
         VStack(spacing: 0) {
             ForEach(0..<rows, id: \.self) { r in

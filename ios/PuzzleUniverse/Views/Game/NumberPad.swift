@@ -8,15 +8,24 @@ struct NumberPad: View {
     let onEnter: (Int) -> Void
 
     var body: some View {
-        let n = session.puzzle.size
-        HStack(spacing: n > 6 ? 6 : 10) {
-            ForEach(1...n, id: \.self) { v in
-                let remaining = n - session.entries.filter { $0 == v }.count
+        let symbols = session.puzzle.symbols
+        // How often each number appears in a finished grid: once per row in a Latin square
+        // or Sudoku, once in total in a magic square.
+        let perSymbol = max(1, session.puzzle.cellCount / symbols.count)
+        // Up to nine keys fit one row; a 4×4 magic square's sixteen take two rows of eight.
+        let columns = symbols.count > 9 ? 8 : symbols.count
+        let spacing: CGFloat = columns > 6 ? 6 : 10
+        let fontSize: CGFloat = symbols.count > 9 ? 22 : (columns > 6 ? 26 : 30)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing), count: columns), spacing: spacing) {
+            ForEach(symbols, id: \.self) { v in
+                let remaining = perSymbol - session.entries.filter { $0 == v }.count
                 Button { onEnter(v) } label: {
                     VStack(spacing: 2) {
                         Text("\(v)")
-                            .font(.system(size: n > 6 ? 26 : 30, weight: noteMode ? .regular : .semibold, design: .rounded))
+                            .font(.system(size: fontSize, weight: noteMode ? .regular : .semibold, design: .rounded))
                             .foregroundStyle(noteMode ? tint : .white)
+                            .minimumScaleFactor(0.6)
+                            .lineLimit(1)
                         Text(remaining > 0 ? "\(remaining)" : "✓")
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.white.opacity(0.45))

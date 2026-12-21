@@ -23,6 +23,8 @@ private struct SaveData: Codable {
     var lastSessionID: String?
     var recentIDs: [String] = []
     var settings = Settings()
+    /// Solved level indices per pack id. Optional so saves from before packs still decode.
+    var packsSolved: [String: Set<Int>]?
 }
 
 @MainActor
@@ -87,8 +89,37 @@ final class ProgressStore {
         if let daily {
             data.dailyCompleted[daily.description, default: []].insert(kind)
         }
+        if let level = session.packLevel {
+            markPackLevelSolved(level)
+        }
         clearSession(id: session.puzzle.id)
         return isBest
+    }
+
+    // MARK: Packs
+
+    func solvedLevels(in packID: String) -> Set<Int> { data.packsSolved?[packID] ?? [] }
+
+    func markPackLevelSolved(_ level: PackLevelRef) {
+        var all = data.packsSolved ?? [:]
+        all[level.packID, default: []].insert(level.index)
+        data.packsSolved = all
+    }
+
+    /// Levels open in order: the first, every solved one, and the one after each solved one.
+    func isUnlocked(_ level: PackLevelRef) -> Bool {
+        let solved = solvedLevels(in: level.packID)
+        return level.index == 0 || solved.contains(level.index) || solved.contains(level.index - 1)
+    }
+
+    func isComplete(_ pack: PuzzlePack) -> Bool {
+        solvedLevels(in: pack.id).isSuperset(of: pack.levels.map(\.ref.index))
+    }
+
+    /// The first unsolved level, or nil once the pack is complete.
+    func nextLevel(in pack: PuzzlePack) -> PackLevel? {
+        let solved = solvedLevels(in: pack.id)
+        return pack.levels.first { !solved.contains($0.ref.index) }
     }
 
     // MARK: Daily

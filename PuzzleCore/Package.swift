@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "PuzzleCore", targets: ["PuzzleCore"])
     ],
     targets: [
-        .target(name: "PuzzleCore"),
+        .target(name: "PuzzleCore", resources: [.copy("Resources/packs.json")]),
         .testTarget(name: "PuzzleCoreTests", dependencies: ["PuzzleCore"])
     ]
 )

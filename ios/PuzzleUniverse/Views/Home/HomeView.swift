@@ -5,6 +5,7 @@ struct HomeView: View {
     @Environment(ProgressStore.self) private var store
     @State private var path: [GameRoute] = []
     @State private var choosingKind: PuzzleKind?
+    @State private var choosingPack: PuzzlePack?
     @State private var showStats = false
     @State private var showSettings = false
     @State private var today = DayKey(date: .now)
@@ -20,6 +21,7 @@ struct HomeView: View {
                         ContinueCard(session: last) { open(.resume(last.puzzle.id)) }
                     }
                     DailySection(today: today) { kind in open(.daily(kind, today)) }
+                    PacksSection { choosingPack = $0 }
                     exploreSection
                 }
                 .padding(.horizontal, 20)
@@ -52,6 +54,14 @@ struct HomeView: View {
                     open(.new(kind, difficulty))
                 }
                 .presentationDetents([.medium, .large])
+                .presentationBackground(.ultraThinMaterial)
+            }
+            .sheet(item: $choosingPack) { pack in
+                PackSheet(pack: pack) { level in
+                    choosingPack = nil
+                    open(.pack(level.ref))
+                }
+                .presentationDetents([.large])
                 .presentationBackground(.ultraThinMaterial)
             }
             .sheet(isPresented: $showStats) { StatsView(today: today) }
@@ -92,7 +102,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Explore")
                 .font(.title2.bold())
-            let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: sizeClass == .regular ? 4 : 2)
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: sizeClass == .regular ? 3 : 2)
             LazyVGrid(columns: columns, spacing: 14) {
                 ForEach(PuzzleKind.allCases) { kind in
                     PlanetCard(kind: kind, stats: store.stats(for: kind)) { choosingKind = kind }
