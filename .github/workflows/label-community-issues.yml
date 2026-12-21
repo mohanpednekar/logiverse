@@ -1,0 +1,15 @@
+name: Label community issues
+
+# Labels issues from anyone outside the maintainers "community" (bots excluded), using the shared
+# workflow in mohanpednekar/.github. Run it by hand once to label existing open issues.
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    uses: mohanpednekar/.github/.github/workflows/label-community-issues.yml@main
