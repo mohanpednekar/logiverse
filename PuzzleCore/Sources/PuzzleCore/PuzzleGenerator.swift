@@ -26,6 +26,8 @@ public enum PuzzleGenerator {
         case .futoshiki: Futoshiki.generate(difficulty: difficulty, seed: seed)
         case .takuzu: Takuzu.generate(difficulty: difficulty, seed: seed)
         case .nonogram: Nonogram.generate(difficulty: difficulty, seed: seed)
+        case .latinSquare: LatinSquare.generate(difficulty: difficulty, seed: seed)
+        case .magicSquare: MagicSquare.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
@@ -62,6 +64,8 @@ public enum PuzzleValidator {
         case .nonogram:
             rulesOK = p.rowClues.count == n && p.columnClues.count == n
                 && Nonogram.isValidSolution(n: n, p.solution, rows: p.rowClues, cols: p.columnClues)
+        case .latinSquare: rulesOK = Futoshiki.isValidSolution(n: n, p.solution, inequalities: [])
+        case .magicSquare: rulesOK = MagicSquare.isValidSolution(n: n, p.solution)
         }
         if !rulesOK { issues.append(.solutionBreaksRules) }
 
@@ -78,6 +82,8 @@ public enum PuzzleValidator {
         case .futoshiki: count = Futoshiki.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, inequalities: p.inequalities)
         case .takuzu: count = Takuzu.countSolutions(p.givens.map { $0 ?? -1 }, n: n)
         case .nonogram: count = Nonogram.countSolutions(n: n, rows: p.rowClues, cols: p.columnClues)
+        case .latinSquare: count = Futoshiki.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, inequalities: [])
+        case .magicSquare: count = MagicSquare.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 })
         }
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
@@ -94,6 +100,10 @@ public enum PuzzleValidator {
                 logicOK = Takuzu.solvableByLogic(p.givens.map { $0 ?? -1 }, n: n)
             case .nonogram:
                 logicOK = Nonogram.solvableByLineLogic(n: n, rows: p.rowClues, cols: p.columnClues)
+            case .latinSquare:
+                logicOK = Futoshiki.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, inequalities: [])
+            case .magicSquare:
+                logicOK = MagicSquare.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
             }
             if !logicOK { issues.append(.requiresGuessing) }
         }
@@ -119,10 +129,13 @@ public enum Rules {
         case .futoshiki: Futoshiki.conflicts(n: p.size, entries, inequalities: p.inequalities)
         case .takuzu: Takuzu.conflicts(n: p.size, entries)
         case .nonogram: Nonogram.conflicts(n: p.size, entries, rows: p.rowClues, cols: p.columnClues)
+        case .latinSquare: Futoshiki.conflicts(n: p.size, entries, inequalities: [])
+        case .magicSquare: MagicSquare.conflicts(n: p.size, entries)
         }
     }
 
-    /// The rule groups of a puzzle, as cell lists: rows, then columns, then (Sudoku only) boxes.
+    /// The rule groups of a puzzle, as cell lists: rows, then columns, then (Sudoku only) boxes,
+    /// or (magic squares only) the two long diagonals.
     public static func groups(of p: Puzzle) -> [[Int]] {
         let n = p.size
         var groups = (0..<n).map { r in (0..<n).map { r * n + $0 } }
@@ -132,6 +145,10 @@ public enum Rules {
                 let r0 = (b / 3) * 3, c0 = (b % 3) * 3
                 groups.append((0..<9).map { (r0 + $0 / 3) * n + c0 + $0 % 3 })
             }
+        }
+        if p.kind == .magicSquare {
+            groups.append((0..<n).map { $0 * n + $0 })
+            groups.append((0..<n).map { $0 * n + (n - 1 - $0) })
         }
         return groups
     }

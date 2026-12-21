@@ -15,6 +15,9 @@ public struct GameSession: Codable, Hashable, Sendable {
     /// Stored with the session so Continue retains the original daily identity.
     /// Optional for compatibility with saves from the first app version.
     public private(set) var dailyDay: DayKey?
+    /// The pack level this game belongs to, if it was opened from a puzzle pack.
+    /// Optional for compatibility with saves from before packs existed.
+    public private(set) var packLevel: PackLevelRef?
     public private(set) var entries: [Int?]
     public private(set) var notes: [Set<Int>]
     public private(set) var history: [Move] = []
@@ -24,9 +27,10 @@ public struct GameSession: Codable, Hashable, Sendable {
     private var nextGroup = 0
     private var batching = false
 
-    public init(puzzle: Puzzle, dailyDay: DayKey? = nil) {
+    public init(puzzle: Puzzle, dailyDay: DayKey? = nil, packLevel: PackLevelRef? = nil) {
         self.puzzle = puzzle
         self.dailyDay = dailyDay
+        self.packLevel = packLevel
         entries = puzzle.givens
         notes = Array(repeating: [], count: puzzle.cellCount)
     }
@@ -85,7 +89,7 @@ public struct GameSession: Codable, Hashable, Sendable {
         record(cell)
         entries[cell] = value
         if value != nil { notes[cell] = [] }
-        if value != nil, puzzle.kind == .sudoku || puzzle.kind == .futoshiki, let v = value {
+        if let v = value, puzzle.kind.usesNumberPad {
             clearNotes(v, peersOf: cell)
         }
         checkCompletion()
@@ -149,6 +153,11 @@ public struct GameSession: Codable, Hashable, Sendable {
 
     private mutating func clearNotes(_ value: Int, peersOf cell: Int) {
         let n = puzzle.size
+        if puzzle.kind == .magicSquare {
+            // Every number appears once in the whole square.
+            for other in 0..<puzzle.cellCount { clearPeerNote(value, at: other) }
+            return
+        }
         let r = cell / n, c = cell % n
         for k in 0..<n {
             clearPeerNote(value, at: r * n + k)

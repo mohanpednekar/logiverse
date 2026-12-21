@@ -1,0 +1,253 @@
+{
+  "about": "Puzzle packs. Each pack is a run of levels built from its curve: stages of (kind, difficulty, count) in order. A stage without a kind uses the pack's kind. Level seeds come from the pack id and level number unless the pack lists its own seeds (one per level). Pack ids are stored in save data: never rename or reorder levels of a shipped pack; add new packs instead. A pack whose puzzle type the app doesn't know is skipped. PackTests generates and validates every level.",
+  "version": 1,
+  "regions": [
+    {
+      "id": "world",
+      "name": "Around the World"
+    },
+    {
+      "id": "east-asia",
+      "name": "East Asia"
+    },
+    {
+      "id": "south-asia",
+      "name": "South Asia"
+    },
+    {
+      "id": "europe",
+      "name": "Europe"
+    },
+    {
+      "id": "americas",
+      "name": "The Americas"
+    }
+  ],
+  "packs": [
+    {
+      "id": "grand-tour",
+      "name": "The Grand Tour",
+      "region": "world",
+      "origin": "Every corner of the universe",
+      "curve": [
+        {
+          "kind": "magicSquare",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "latinSquare",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "takuzu",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "nonogram",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "futoshiki",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "sudoku",
+          "difficulty": "medium",
+          "count": 2
+        }
+      ],
+      "blurb": "A sampler of every puzzle here, gently rising in difficulty: number squares from ancient China, grid logic from Korea and Switzerland, and modern favourites from Belgium, Japan and the United States."
+    },
+    {
+      "id": "lo-shu",
+      "name": "The Lo Shu Turtle",
+      "region": "east-asia",
+      "origin": "China",
+      "kind": "magicSquare",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 6
+        },
+        {
+          "difficulty": "medium",
+          "count": 6
+        }
+      ],
+      "blurb": "Chinese legend tells of a turtle that crawled out of the Luo River with a pattern of dots on its shell: the numbers 1 to 9 in a 3×3 grid, every line adding up to 15. Written records of the Lo Shu square go back about two thousand years, which makes it one of the oldest puzzles people still play with."
+    },
+    {
+      "id": "choi-squares",
+      "name": "Choi Seok-jeong's Squares",
+      "region": "east-asia",
+      "origin": "Korea",
+      "kind": "latinSquare",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 5
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 2
+        }
+      ],
+      "blurb": "Around 1700 the Korean scholar and chief minister Choi Seok-jeong described pairs of interlocking 9×9 number squares in his book Gusuryak, generations before the idea appeared in Europe. In each of his squares every number appears exactly once in every row and column."
+    },
+    {
+      "id": "pictures-in-windows",
+      "name": "Pictures in the Windows",
+      "region": "east-asia",
+      "origin": "Japan",
+      "kind": "nonogram",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 5
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 2
+        }
+      ],
+      "blurb": "In 1987 the Japanese graphic designer Non Ishida won a competition by switching a skyscraper's window lights on and off to draw a picture. It gave her the idea for grid pictures drawn from number clues, and the puzzle maker Tetsuya Nishio hit on the same idea independently. British newspapers later named the puzzles nonograms after her."
+    },
+    {
+      "id": "unequal-grid",
+      "name": "The Unequal Grid",
+      "region": "east-asia",
+      "origin": "Japan",
+      "kind": "futoshiki",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 5
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 2
+        }
+      ],
+      "blurb": "Futoshiki means “inequality” in Japanese. The puzzle became popular in Japan in the early 2000s and reached British newspapers a few years later, riding the wave of number-placement puzzles that was sweeping the world."
+    },
+    {
+      "id": "khajuraho",
+      "name": "Temple Numbers of Khajuraho",
+      "region": "south-asia",
+      "origin": "India",
+      "kind": "magicSquare",
+      "curve": [
+        {
+          "difficulty": "medium",
+          "count": 8
+        },
+        {
+          "difficulty": "hard",
+          "count": 4
+        }
+      ],
+      "blurb": "Carved into the Parshvanatha Jain temple at Khajuraho in the 10th century is a 4×4 square whose rows, columns and diagonals all total 34, and so do many of its smaller patterns. About four hundred years later the mathematician Narayana Pandita wrote a whole treatise on building squares like it."
+    },
+    {
+      "id": "euler-officers",
+      "name": "Euler's Thirty-Six Officers",
+      "region": "europe",
+      "origin": "Switzerland",
+      "kind": "latinSquare",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 3
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 4
+        }
+      ],
+      "blurb": "In 1782 the Swiss mathematician Leonhard Euler asked whether 36 officers of six ranks and six regiments could stand in a 6×6 square with no rank or regiment repeated in any row or column. He suspected it couldn't be done, and around 1900 Gaston Tarry proved him right. Latin squares are named after the Latin letters Euler wrote in his grids."
+    },
+    {
+      "id": "durer-engraving",
+      "name": "Dürer's Engraving",
+      "region": "europe",
+      "origin": "Germany",
+      "kind": "magicSquare",
+      "curve": [
+        {
+          "difficulty": "medium",
+          "count": 6
+        },
+        {
+          "difficulty": "hard",
+          "count": 6
+        }
+      ],
+      "blurb": "In 1514 the artist Albrecht Dürer hid a 4×4 magic square in the background of his engraving Melencolia I. The two middle cells of its bottom row read 15 and 14: the year he made it."
+    },
+    {
+      "id": "binary-lowlands",
+      "name": "Binary Lowlands",
+      "region": "europe",
+      "origin": "Belgium",
+      "kind": "takuzu",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 5
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 2
+        }
+      ],
+      "blurb": "Two Belgian puzzle makers, Peter De Schepper and Frank Coussement, created this two-symbol puzzle in 2009 and called it Binairo. It has since spread under several other names; here it is played with suns and moons."
+    },
+    {
+      "id": "indiana-to-tokyo",
+      "name": "From Indiana to Tokyo",
+      "region": "americas",
+      "origin": "United States, then Japan",
+      "kind": "sudoku",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 5
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 2
+        }
+      ],
+      "blurb": "The 9×9 number grid first appeared in an American puzzle magazine in 1979, created by Howard Garns, a retired architect from Indiana. A Japanese publisher took it up in 1984 and gave it the name it is known by today, and in 2004 it spread around the world."
+    }
+  ]
+}

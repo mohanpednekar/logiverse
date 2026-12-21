@@ -23,10 +23,12 @@ final class RecordingHapticPlayer: HapticPlaying {
 
 final class GameHapticsTests: XCTestCase {
     @MainActor
-    private func makeGame(_ route: GameRoute, suite: String) async throws -> (GameModel, ProgressStore, RecordingHapticPlayer) {
+    private func makeGame(_ route: GameRoute, suite: String,
+                          prepare: (ProgressStore) -> Void = { _ in }) async throws -> (GameModel, ProgressStore, RecordingHapticPlayer) {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
         let store = ProgressStore(defaults: defaults)
+        prepare(store)
         let recorder = RecordingHapticPlayer()
         let haptics = Haptics(player: recorder, isEnabled: { store.settings.haptics },
                               reduceMotion: { false }, clock: { recorder.tick() })
@@ -116,6 +118,65 @@ final class GameHapticsTests: XCTestCase {
         model.tap(2)
         XCTAssertEqual(haptics.events.first, .toggle)
         XCTAssertTrue([HapticEvent.mark, .lineComplete, .conflict].contains(haptics.events.last), "\(haptics.events)")
+    }
+
+    @MainActor
+    private func solve(_ model: GameModel) throws {
+        let puzzle = try XCTUnwrap(model.puzzle)
+        for c in 0..<puzzle.cellCount where puzzle.givens[c] == nil {
+            model.tap(c)
+            model.enter(puzzle.solution[c])
+        }
+        XCTAssertEqual(model.session?.completed, true)
+    }
+
+    @MainActor
+    func testFinishingAPackIsAnUnlockAndOtherLevelsAreSolves() async throws {
+        let pack = try XCTUnwrap(PackCatalog.bundled.pack(id: "lo-shu"))
+        let last = try XCTUnwrap(pack.levels.last)
+
+        // An ordinary pack level plays the usual celebration and opens the next level.
+        let (first, firstStore, firstHaptics) = try await makeGame(.pack(pack.levels[0].ref), suite: "GameHaptics-pack-first")
+        defer { first.stop() }
+        try solve(first)
+        XCTAssertTrue([HapticEvent.solved, .personalBest].contains(firstHaptics.events.last), "\(firstHaptics.events)")
+        XCTAssertFalse(first.finishedPack)
+        XCTAssertTrue(firstStore.isUnlocked(pack.levels[1].ref))
+        XCTAssertFalse(firstStore.isUnlocked(pack.levels[2].ref))
+        XCTAssertEqual(first.nextRoute, .pack(pack.levels[1].ref))
+
+        // The last unsolved level completes the pack: that moment unlocks, once.
+        let (model, store, haptics) = try await makeGame(.pack(last.ref), suite: "GameHaptics-pack-last") { store in
+            for level in pack.levels.dropLast() { store.markPackLevelSolved(level.ref) }
+        }
+        defer { model.stop() }
+        XCTAssertEqual(model.puzzle?.kind, .magicSquare)
+        XCTAssertEqual(model.session?.packLevel, last.ref)
+        try solve(model)
+        XCTAssertEqual(haptics.events.last, .unlock)
+        XCTAssertEqual(haptics.events.filter { $0.spec.tier == .celebration }.count, 1)
+        XCTAssertTrue(model.finishedPack)
+        XCTAssertTrue(store.isComplete(pack))
+        XCTAssertNil(store.nextLevel(in: pack))
+        XCTAssertNil(model.nextRoute, "the last level has nowhere to go next")
+    }
+
+    @MainActor
+    func testMagicSquareLinesIncludeDiagonals() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.magicSquare, .hard), suite: "GameHaptics-magic")
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        let n = puzzle.size
+        let diagonal = (0..<n).map { $0 * n + $0 }
+        let open = diagonal.filter { puzzle.givens[$0] == nil }
+        // Fill the diagonal; if that also completes a row or column the event is the same.
+        for c in open {
+            model.tap(c)
+            model.enter(puzzle.solution[c])
+        }
+        if !open.isEmpty, model.session?.completed == false {
+            XCTAssertEqual(haptics.events.last, .lineComplete, "\(haptics.events)")
+        }
     }
 
     @MainActor

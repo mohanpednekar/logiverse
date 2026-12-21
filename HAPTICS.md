@@ -29,7 +29,7 @@ A higher tier wins when several fire together and shields lower tiers for its *h
 
 | Event | Tier | Pattern (iOS) | When | Status |
 | --- | --- | --- | --- | --- |
-| `select` | ambient | selection tick | Focus moves to a cell (Sudoku, Futoshiki) | Used: `GameModel.tap` |
+| `select` | ambient | selection tick | Focus moves to a cell (Sudoku, Futoshiki, Latin and magic squares) | Used: `GameModel.tap` |
 | `place` | feedback | rigid impact, 0.6 | A value is written into a cell | Used: `GameModel.apply` |
 | `clear` | feedback | soft impact, 0.5 | A value is removed (erase, tap off, cycle to empty) | Used: `GameModel.apply` |
 | `mark` | ambient | soft impact, 0.35 | A pencil note toggles, or a nonogram cell is crossed out | Used: `GameModel.enter`, `GameModel.apply` |
@@ -37,16 +37,16 @@ A higher tier wins when several fire together and shields lower tiers for its *h
 | `undo` | feedback | soft impact, 0.6 | A move is taken back | Used: `GameModel.undo` |
 | `hint` | feedback | two soft-to-bright taps (fallback: medium impact) | A hint reveals a cell | Used: `GameModel.hint` |
 | `conflict` | signal | warning notification | The move broke a rule | Used: `GameModel.apply` |
-| `lineComplete` | signal | two rising taps (fallback: medium impact) | A row, column or box is full and valid; a nonogram line matches its clue | Used: `GameModel.apply` |
+| `lineComplete` | signal | two rising taps (fallback: medium impact) | A row, column or box (or a magic square's long diagonal) is full and valid; a nonogram line matches its clue | Used: `GameModel.apply` |
 | `checkClean` | signal | success notification | *Check* found no mistakes | Used: `GameModel.clearMistakes` |
 | `mistakesRemoved` | signal | error notification | *Check* removed wrong entries | Used: `GameModel.clearMistakes` |
 | `solved` | celebration | crescendo: three rising taps and a warm swell (Reduce Motion: success) | The puzzle is solved | Used: `GameModel.commit` |
 | `streakExtended` | celebration | crescendo plus a double heartbeat (Reduce Motion: success) | A daily solve grows the streak to 2+ days | Used: `GameModel.commit` |
 | `personalBest` | celebration | crescendo plus two bright sparkles (Reduce Motion: success) | A solve sets a new best time | Used: `GameModel.commit` |
 | `toggle` | ambient | selection tick | Notes, paint mode, pause, turning haptics on | Used: `GameModel`, `SettingsView` |
-| `confirm` | feedback | medium impact, 0.7 | Opening a puzzle; *Next puzzle* | Used: `HomeView.open`, `GameView` |
+| `confirm` | feedback | medium impact, 0.7 | Opening a puzzle or a pack level; *Next puzzle* or *Next level*. Opening a pack's sheet is navigation and plays nothing; locked levels can't be pressed | Used: `HomeView.open`, `GameView` |
 | `destructive` | feedback | heavy impact, 0.8 | Restart puzzle; reset all progress | Used: `GameModel.restart`, `SettingsView` |
-| `unlock` | celebration | two bright taps and a short swell (Reduce Motion: success) | Something new becomes available: a planet, a theme, an achievement | Reserved |
+| `unlock` | celebration | two bright taps and a short swell (Reduce Motion: success) | Something new becomes available or is earned: a planet, a theme, an achievement. Today: solving the last unsolved level of a puzzle pack (it replaces `solved` for that one solve) | Used: `GameModel.commit` |
 | `reward` | signal | three quick sparkles (fallback and Reduce Motion: light impact) | The player earns something: stars, coins, a badge, a purchase | Reserved |
 
 Exact intensities, timings, repeat limits and holds are in `HapticSpec.of(_:)`.

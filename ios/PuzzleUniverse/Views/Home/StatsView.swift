@@ -15,6 +15,8 @@ struct StatsView: View {
                         Label("\(store.dailyStreak(today: today))", systemImage: "flame.fill")
                             .foregroundStyle(.orange)
                     }
+                    let packs = PackCatalog.bundled.packs
+                    LabeledContent("Packs complete", value: "\(packs.filter { store.isComplete($0) }.count) of \(packs.count)")
                 }
                 ForEach(PuzzleKind.allCases) { kind in
                     let s = store.stats(for: kind)
