@@ -19,6 +19,16 @@ jobs:
       - name: Test PuzzleCore
         run: swift test --package-path PuzzleCore -c release
 
+  release-tools:
+    name: TestFlight script tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test 'tools/*.test.mjs'
+
   ios-build:
     name: iOS app build
     runs-on: xcode-27
