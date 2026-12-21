@@ -29,22 +29,34 @@ def pick(types, patterns):
 
 
 def main():
-    data = json.loads(simctl("list", "-j", "devicetypes", "runtimes"))
-    runtimes = [r for r in data["runtimes"] if r.get("isAvailable") and r.get("platform", r.get("name", "")).startswith("iOS")]
+    # `simctl list` takes one section at a time; a second word would filter it.
+    data = {}
+    for section in ("devicetypes", "runtimes", "devices"):
+        data.update(json.loads(simctl("list", "-j", section)))
+    runtimes = [r for r in data["runtimes"]
+                if r.get("isAvailable", True) and "iOS" in (r.get("platform") or r.get("name", ""))]
     if not runtimes:
         sys.exit("no iOS simulator runtime available")
     runtime = max(runtimes, key=version_key)
-    supported = {t["identifier"] for t in runtime.get("supportedDeviceTypes", [])} or None
-    types = [t for t in data["devicetypes"]
-             if t["name"].startswith("iPhone") and (supported is None or t["identifier"] in supported)]
-    small = pick(types, [r"^iPhone SE", r"^iPhone \d+ mini$", r"^iPhone \d+e$"])
-    large = pick(types, [r"Pro Max$", r"Plus$"])
+    iphones = [t for t in data["devicetypes"] if "iPhone" in t.get("name", "")]
+    supported = {t.get("identifier") for t in runtime.get("supportedDeviceTypes", [])}
+    if supported and any(t["identifier"] in supported for t in iphones):
+        iphones = [t for t in iphones if t["identifier"] in supported]
+    print(f"{runtime['name']}: {', '.join(t['name'] for t in iphones)}", file=sys.stderr)
+    existing = [d for d in data.get("devices", {}).get(runtime["identifier"], []) if d.get("isAvailable", True)]
+    small = pick(iphones, [r"iPhone SE", r"iPhone \d+ mini", r"iPhone \d+e\b"])
+    large = pick(iphones, [r"Pro Max", r"Plus"])
+    found = 0
     for label, device in (("small", small), ("large", large)):
         if device is None:
             print(f"no {label} iPhone type for {runtime['name']}", file=sys.stderr)
             continue
-        udid = simctl("create", f"Tour {device['name']}", device["identifier"], runtime["identifier"])
+        same = next((d for d in existing if d.get("deviceTypeIdentifier") == device["identifier"]), None)
+        udid = same["udid"] if same else simctl("create", f"Tour {device['name']}", device["identifier"], runtime["identifier"])
         print(label, udid, device["name"])
+        found += 1
+    if found < 2:
+        sys.exit("could not find both a small and a large iPhone")
 
 
 if __name__ == "__main__":
