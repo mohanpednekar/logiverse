@@ -81,7 +81,7 @@ struct HomeView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Logicosm")
+            Text("Logiverse")
                 .font(.system(.largeTitle, design: .rounded, weight: .heavy))
                 .foregroundStyle(
                     LinearGradient(colors: [.white, Color(red: 0.78, green: 0.70, blue: 1.0)], startPoint: .leading, endPoint: .trailing)

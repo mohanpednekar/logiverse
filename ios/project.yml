@@ -29,7 +29,7 @@ targets:
     info:
       path: PuzzleUniverse/Info.plist
       properties:
-        CFBundleDisplayName: Logicosm
+        CFBundleDisplayName: Logiverse
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.puzzle-games

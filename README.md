@@ -1,6 +1,6 @@
-# Logicosm
+# Logiverse
 
-Logicosm, formerly Puzzle Universe, is a collection of procedurally generated logic and number puzzles, with a variety of puzzle types, difficulty levels and daily challenges. Every puzzle should be automatically validated for solvability.
+Logiverse, formerly Puzzle Universe, is a collection of procedurally generated logic and number puzzles, with a variety of puzzle types, difficulty levels and daily challenges. Every puzzle should be automatically validated for solvability.
 
 ## What's in the first draft
 
@@ -68,7 +68,7 @@ The `TestFlight` workflow archives the app, signs it with Xcode's automatic (clo
 
 One-time setup:
 
-1. **Create the app record.** In [App Store Connect](https://appstoreconnect.apple.com) → *Apps* → *+ New App*: platform iOS, name *Logicosm*, bundle ID `com.mohanpednekar.puzzleuniverse` (register it under *Certificates, IDs & Profiles → Identifiers* if it isn't listed), and any SKU. To use a different bundle ID, set a repository **variable** `BUNDLE_ID`.
+1. **Create the app record.** In [App Store Connect](https://appstoreconnect.apple.com) → *Apps* → *+ New App*: platform iOS, name *Logiverse*, bundle ID `com.mohanpednekar.puzzleuniverse` (register it under *Certificates, IDs & Profiles → Identifiers* if it isn't listed), and any SKU. To use a different bundle ID, set a repository **variable** `BUNDLE_ID`.
 2. **Create an API key.** Go to *Users and Access* → *Integrations* → *App Store Connect API* → *Team Keys*, and generate a key with the **Admin** role. Cloud-managed signing needs it. Download the `.p8` file.
 3. **Add repository secrets** (*Settings → Secrets and variables → Actions*):
    - `ASC_KEY_ID`: the key ID

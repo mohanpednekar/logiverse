@@ -64,7 +64,7 @@ struct SettingsView: View {
                 Section {
                     Button("Reset all progress", role: .destructive) { confirmReset = true }
                 } footer: {
-                    Text("Every puzzle in Logicosm is generated on your device and automatically verified to have exactly one solution.")
+                    Text("Every puzzle in Logiverse is generated on your device and automatically verified to have exactly one solution.")
                 }
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.versionString)
