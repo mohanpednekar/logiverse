@@ -59,9 +59,14 @@ final class HintTests: XCTestCase {
         let p = PuzzleGenerator.generate(kind: .takuzu, difficulty: .easy, seed: 4)
         let n = p.size
         // Keep only two matching neighbours in a row, so the pair is the one thing to go on.
-        let pair = try XCTUnwrap((0..<(n * n)).first { c in
-            c % n < n - 1 && p.solution[c] == p.solution[c + 1]
-        })
+        var found: Int?
+        for c in 0..<(n * n) where c % n < n - 1 {
+            if p.solution[c] == p.solution[c + 1] {
+                found = c
+                break
+            }
+        }
+        let pair = try XCTUnwrap(found)
         var givens: [Int?] = Array(repeating: nil, count: n * n)
         givens[pair] = p.solution[pair]
         givens[pair + 1] = p.solution[pair + 1]
