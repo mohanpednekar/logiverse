@@ -39,12 +39,12 @@ public enum PuzzleGenerator {
             }
         }
         switch kind {
-        case .sudoku: Sudoku.generate(difficulty: difficulty, seed: seed)
-        case .futoshiki: Futoshiki.generate(difficulty: difficulty, seed: seed)
-        case .takuzu: Takuzu.generate(difficulty: difficulty, seed: seed)
-        case .nonogram: Nonogram.generate(difficulty: difficulty, seed: seed)
-        case .latinSquare: LatinSquare.generate(difficulty: difficulty, seed: seed)
-        case .magicSquare: MagicSquare.generate(difficulty: difficulty, seed: seed)
+        case .sudoku: return Sudoku.generate(difficulty: difficulty, seed: seed)
+        case .futoshiki: return Futoshiki.generate(difficulty: difficulty, seed: seed)
+        case .takuzu: return Takuzu.generate(difficulty: difficulty, seed: seed)
+        case .nonogram: return Nonogram.generate(difficulty: difficulty, seed: seed)
+        case .latinSquare: return LatinSquare.generate(difficulty: difficulty, seed: seed)
+        case .magicSquare: return MagicSquare.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
