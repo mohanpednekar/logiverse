@@ -54,6 +54,22 @@ final class JigsawSudokuTests: XCTestCase {
         XCTAssertEqual(Rules.conflicts(in: p, entries: entries), [pair.0, pair.1])
     }
 
+    func testEnteringANumberClearsItsNotesInTheRegion() throws {
+        let p = JigsawSudoku.generate(difficulty: .easy, seed: 5)
+        let n = p.size
+        let region = try XCTUnwrap(Regions.groups(p.layout ?? []).first { $0.contains { p.givens[$0] == nil } })
+        let cell = try XCTUnwrap(region.first { p.givens[$0] == nil })
+        // Another open cell of the region outside the cell's row and column.
+        guard let other = region.first(where: { $0 != cell && p.givens[$0] == nil && $0 / n != cell / n && $0 % n != cell % n })
+        else { return }
+        var s = GameSession(puzzle: p)
+        let v = p.solution[cell]
+        _ = s.toggleNote(v, at: other)
+        XCTAssertTrue(s.notes[other].contains(v))
+        s.set(cell, to: v)
+        XCTAssertFalse(s.notes[other].contains(v))
+    }
+
     func testRegionsAreRuleGroups() {
         let p = JigsawSudoku.generate(difficulty: .medium, seed: 2)
         XCTAssertEqual(Rules.groups(of: p).count, 3 * p.size)

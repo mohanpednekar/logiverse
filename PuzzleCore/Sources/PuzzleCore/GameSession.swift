@@ -247,6 +247,16 @@ public struct GameSession: Codable, Hashable, Sendable {
             let r0 = (r / 3) * 3, c0 = (c / 3) * 3
             for dr in 0..<3 { for dc in 0..<3 { clearPeerNote(value, at: (r0 + dr) * n + c0 + dc) } }
         }
+        // Jigsaw regions, sum-cage boxes and sum cages also hold each number once.
+        var groups: [[Int]] = []
+        switch puzzle.kind {
+        case .jigsawSudoku: groups = Regions.groups(puzzle.layout ?? [])
+        case .sumCages: groups = SumCages.boxes(n) + (puzzle.cages ?? []).map(\.cells)
+        default: break
+        }
+        for group in groups where group.contains(cell) {
+            for other in group { clearPeerNote(value, at: other) }
+        }
     }
 
     private mutating func clearPeerNote(_ value: Int, at cell: Int) {
