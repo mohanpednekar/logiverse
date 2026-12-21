@@ -7,12 +7,12 @@ const build = (id, state, uploadedDate, expired = false) => ({ id, attributes: {
 
 test('groupMatches picks internal groups by exact name', () => {
   const groups = [
-    { attributes: { name: 'Puzzle Universe Dev', isInternalGroup: true } },
-    { attributes: { name: 'Puzzle Universe Dev', isInternalGroup: false } },
+    { attributes: { name: 'Logiverse Dev', isInternalGroup: true } },
+    { attributes: { name: 'Logiverse Dev', isInternalGroup: false } },
     { attributes: { name: 'Other', isInternalGroup: true } },
   ];
-  assert.equal(groupMatches(groups, 'Puzzle Universe Dev').length, 1);
-  assert.equal(groupMatches(groups, 'Puzzle Universe Dev', false).length, 1);
+  assert.equal(groupMatches(groups, 'Logiverse Dev').length, 1);
+  assert.equal(groupMatches(groups, 'Logiverse Dev', false).length, 1);
   assert.equal(groupMatches(groups, 'puzzle universe dev').length, 0);
 });
 
@@ -52,7 +52,7 @@ test('distribute names the newest group build on timeout', async () => {
   const asc = async (path, { method = 'GET' } = {}) => {
     calls.push(`${method} ${path}`);
     if (path.startsWith('/v1/apps?')) return [{ id: 'app' }];
-    if (path.includes('/betaGroups?')) return [{ id: 'dev', attributes: { name: 'Puzzle Universe Dev', isInternalGroup: true } }];
+    if (path.includes('/betaGroups?')) return [{ id: 'dev', attributes: { name: 'Logiverse Dev', isInternalGroup: true } }];
     if (path.startsWith('/v1/betaGroups/dev/builds')) return [build('7', 'VALID', '2026-12-20T00:00:00Z')];
     return [];
   };
