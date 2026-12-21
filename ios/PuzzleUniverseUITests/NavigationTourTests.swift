@@ -1,8 +1,8 @@
 import XCTest
 
 /// Walks every tab and its main pages, checking each fits the screen without scrolling at
-/// the default text size, and attaches a screenshot of each. CI runs this on the smallest
-/// and the largest iPhone it has, and keeps the screenshots as an artifact.
+/// the default text size, and attaches a screenshot of each. CI's iOS app build runs it on
+/// one iPhone; the Screenshots workflow (on request) runs it on the smallest and largest.
 final class NavigationTourTests: XCTestCase {
     @MainActor
     func testEveryTabFitsOneScreen() throws {
