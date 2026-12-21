@@ -18,7 +18,7 @@ Every vibration in Logiverse comes from one small vocabulary of **semantic event
 
 | Tier | Meaning | Events |
 | --- | --- | --- |
-| ambient | Constant, tiny confirmations of touch | `select`, `mark`, `paint`, `toggle`, `countdownTick` |
+| ambient | Constant, tiny confirmations of touch | `select`, `mark`, `paint`, `toggle`, `countdownTick`, `clockTick` |
 | feedback | The result of a deliberate action | `place`, `clear`, `undo`, `hint`, `confirm`, `destructive`, `move` |
 | signal | Puzzle state the player should notice | `conflict`, `lineComplete`, `checkClean`, `mistakesRemoved`, `reward`, `stuck`, `countdownGo` |
 | celebration | Rare moments worth feeling | `solved`, `streakExtended`, `personalBest`, `unlock` |
@@ -51,6 +51,7 @@ A higher tier wins when several fire together and shields lower tiers for its *h
 | `stuck` | signal | two soft taps falling away (fallback: soft impact) | A jump or sowing leaves no move to make and the puzzle isn't solved. Plays whatever the conflict setting, because the board says so in words too | Used: `GameModel.makeMove` |
 | `countdownTick` | ambient | soft impact, 0.25: softer than any gameplay touch | Each second of the 10-second countdown before a multiplayer round. Solo games have no countdown: their clock waits for the first move and plays nothing | Used: `GameModel.startCountdown` |
 | `countdownGo` | signal | one sharp full tap with a short tail (fallback and Reduce Motion: rigid impact, 1.0) | The countdown ends: the board opens and the clock runs | Used: `GameModel.startCountdown` |
+| `clockTick` | ambient | soft impact, 0.2: the faintest event | Each second of a multiplayer round's running clock (not while paused). Solo play has no clock tick | Used: `GameModel.secondPassed` |
 | `reward` | signal | three quick sparkles (fallback and Reduce Motion: light impact) | The player earns something: stars, coins, a badge, a purchase | Reserved |
 
 Exact intensities, timings, repeat limits and holds are in `HapticSpec.of(_:)`.
@@ -98,6 +99,6 @@ The simulator plays no haptics, so after a haptics change, try on an iPhone 8 or
 - A fast nonogram or maze drag ticks evenly without a continuous buzz.
 - Completing a row, column or box gives a rising double tap; a mistake gives a warning.
 - A peg jump or a sowing feels like a lift and a landing; a move that leaves nothing to do falls away softly.
-- A multiplayer countdown ticks gently once a second, fainter than a cell tap, then *go* lands as one sharp tap.
+- A multiplayer countdown ticks gently once a second, fainter than a cell tap, then *go* lands as one sharp tap. During the round the clock keeps ticking, fainter still; a solo game's clock is silent.
 - Solving plays the crescendo once, with no stray tap after it. A first clean solve adds the sparkle.
 - With Reduce Motion on, a solve is a single success tap. With *Haptic feedback* off, nothing plays.

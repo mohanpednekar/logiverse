@@ -50,6 +50,7 @@ final class GameModel {
 
     @ObservationIgnored private let haptics: Haptics
     @ObservationIgnored private var timerTask: Task<Void, Never>?
+    @ObservationIgnored private var secondsSinceSave = 0
     /// The running countdown, if any (tests await it).
     @ObservationIgnored private(set) var countdownTask: Task<Void, Never>?
     @ObservationIgnored private let sleep: @MainActor (Duration) async -> Void
@@ -182,19 +183,27 @@ final class GameModel {
     private func startTimer() {
         timerTask?.cancel()
         timerTask = Task { [weak self] in
-            var ticks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 // A cancelled timer (restart, stop) must not tick into the next game.
-                guard !Task.isCancelled, let self, var s = self.session, !s.completed else { return }
-                if !self.isPaused {
-                    s.elapsed += 1
-                    self.session = s
-                    ticks += 1
-                    if ticks % 5 == 0 { self.store.save(s) }
-                }
+                guard !Task.isCancelled, let self, let s = self.session, !s.completed else { return }
+                self.secondPassed()
             }
         }
+    }
+
+    /// One second of play: adds it to the clock (unless paused) and, in multiplayer, plays
+    /// the faint clock tick. Solo play stays silent.
+    func secondPassed() {
+        guard clockRunning, !isPaused, var s = session, !s.completed else { return }
+        s.elapsed += 1
+        session = s
+        secondsSinceSave += 1
+        if secondsSinceSave >= 5 {
+            secondsSinceSave = 0
+            store.save(s)
+        }
+        if clockStart.ticksDuringPlay { haptics.play(.clockTick) }
     }
 
     func suspend() {

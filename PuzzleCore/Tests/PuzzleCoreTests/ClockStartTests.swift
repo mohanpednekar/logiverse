@@ -8,6 +8,8 @@ final class ClockStartTests: XCTestCase {
         XCTAssertEqual(ClockStart.multiplayer, .countdown(seconds: 10))
         XCTAssertEqual(ClockStart.multiplayer.countdownSeconds, 10)
         XCTAssertEqual(ClockStart.countdown(seconds: -3).countdownSeconds, 0)
+        XCTAssertFalse(ClockStart.solo.ticksDuringPlay, "solo play has no clock tick")
+        XCTAssertTrue(ClockStart.multiplayer.ticksDuringPlay)
     }
 
     func testAFreshGameHasNotStartedItsClock() {

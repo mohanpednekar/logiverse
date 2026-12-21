@@ -70,6 +70,8 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     case countdownTick
     /// The countdown finished: the clock runs and the board opens.
     case countdownGo
+    /// One second of a multiplayer round's clock passed. Fainter still than the countdown.
+    case clockTick
 
     public var spec: HapticSpec { HapticSpec.of(self) }
 
@@ -253,6 +255,10 @@ public struct HapticSpec: Hashable, Sendable {
                                          HapticPulse(at: 0.03, intensity: 0.6, sharpness: 0.4, duration: 0.15)],
                                         fallback: .impact(.rigid, intensity: 1)),
                        reducedPattern: .impact(.rigid, intensity: 1), minimumInterval: 1, hold: 0.3)
+        case .clockTick:
+            // Plays under the player's own moves all round long, so it is the faintest event
+            // there is and never shields anything.
+            HapticSpec(tier: .ambient, pattern: .impact(.soft, intensity: 0.2), minimumInterval: 0.5)
         }
     }
 
