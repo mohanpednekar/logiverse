@@ -59,6 +59,12 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     /// The player earns something: stars, coins, a badge, a purchase that went through.
     case reward
 
+    // Move puzzles (added with peg solitaire and sowing)
+    /// A piece moved: a peg jumped and took another, or a pit's seeds were sown.
+    case move
+    /// A move left nothing more to do and the puzzle isn't solved: no jump, or no sowing, left.
+    case stuck
+
     public var spec: HapticSpec { HapticSpec.of(self) }
 
     /// The one event to play when an action produces several, e.g. a placement that also
@@ -216,6 +222,20 @@ public struct HapticSpec: Hashable, Sendable {
                                          HapticPulse(at: 0.1, intensity: 0.8, sharpness: 1)],
                                         fallback: .impact(.light, intensity: 1)),
                        reducedPattern: .impact(.light, intensity: 1), minimumInterval: 0.1, hold: 0.15)
+        case .move:
+            // Lift and land: a firm tap, then a softer one as the piece settles.
+            HapticSpec(tier: .feedback,
+                       pattern: .custom([HapticPulse(at: 0, intensity: 0.7, sharpness: 0.7),
+                                         HapticPulse(at: 0.08, intensity: 0.45, sharpness: 0.3)],
+                                        fallback: .impact(.rigid, intensity: 0.7)),
+                       minimumInterval: 0.08)
+        case .stuck:
+            // Two soft taps falling away: the opposite of a line completing.
+            HapticSpec(tier: .signal,
+                       pattern: .custom([HapticPulse(at: 0, intensity: 0.75, sharpness: 0.35),
+                                         HapticPulse(at: 0.12, intensity: 0.4, sharpness: 0.15)],
+                                        fallback: .impact(.soft, intensity: 0.9)),
+                       minimumInterval: 0.3, hold: 0.2)
         }
     }
 

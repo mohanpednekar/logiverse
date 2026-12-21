@@ -46,6 +46,9 @@ public enum PuzzleGenerator {
         case .latinSquare: return LatinSquare.generate(difficulty: difficulty, seed: seed)
         case .magicSquare: return MagicSquare.generate(difficulty: difficulty, seed: seed)
         case .maze: return Maze.generate(difficulty: difficulty, seed: seed)
+        case .pegSolitaire: return PegSolitaire.generate(difficulty: difficulty, seed: seed)
+        case .shapeFit: return ShapeFit.generate(difficulty: difficulty, seed: seed)
+        case .sowing: return Sowing.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
@@ -85,6 +88,9 @@ public enum PuzzleValidator {
         case .latinSquare: rulesOK = Futoshiki.isValidSolution(n: n, p.solution, inequalities: [])
         case .magicSquare: rulesOK = MagicSquare.isValidSolution(n: n, p.solution)
         case .maze: rulesOK = Maze.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
+        case .pegSolitaire: rulesOK = PegSolitaire.isWellFormed(p)
+        case .shapeFit: rulesOK = ShapeFit.isValidSolution(n: n, p.solution, givens: p.givens)
+        case .sowing: rulesOK = Sowing.isWellFormed(p)
         }
         if !rulesOK { issues.append(.solutionBreaksRules) }
 
@@ -114,6 +120,11 @@ public enum PuzzleValidator {
         case .latinSquare: count = Futoshiki.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, inequalities: [])
         case .magicSquare: count = MagicSquare.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 })
         case .maze: count = Maze.countRoutes(n: n, layout: p.layout ?? [])
+        case .shapeFit: count = ShapeFit.countSolutions(p)
+        // Move-based puzzles have one finish but many ways to reach it. Proving solvable means
+        // finding a way to reach that finish (within the move limit, for sowing).
+        case .pegSolitaire: count = rulesOK && PegSolitaire.solve(p, entries: p.startEntries) != nil ? 1 : 0
+        case .sowing: count = rulesOK && Sowing.isSolvable(p) ? 1 : 0
         }
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
@@ -136,6 +147,9 @@ public enum PuzzleValidator {
                 logicOK = MagicSquare.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
             case .maze:
                 // Filling in dead ends always solves a perfect maze; no guessing is needed.
+                logicOK = true
+            case .pegSolitaire, .shapeFit, .sowing:
+                // Planning puzzles: difficulty comes from board size, pieces and move limits.
                 logicOK = true
             }
             if !logicOK { issues.append(.requiresGuessing) }
@@ -165,6 +179,9 @@ public enum Rules {
         case .latinSquare: Futoshiki.conflicts(n: p.size, entries, inequalities: [])
         case .magicSquare: MagicSquare.conflicts(n: p.size, entries)
         case .maze: Maze.conflicts(n: p.size, entries, layout: p.layout ?? [])
+        case .shapeFit: ShapeFit.conflicts(in: p, entries: entries)
+        // Every move the board accepts is legal, so a move-based position never breaks a rule.
+        case .pegSolitaire, .sowing: []
         }
     }
 
@@ -172,8 +189,11 @@ public enum Rules {
     /// or (magic squares only) the two long diagonals.
     public static func groups(of p: Puzzle) -> [[Int]] {
         let n = p.size
-        // A maze has no lines to complete: only the whole path counts.
-        if p.kind == .maze { return [] }
+        // Mazes, move puzzles and shape fitting have no lines to complete.
+        switch p.kind {
+        case .maze, .pegSolitaire, .shapeFit, .sowing: return []
+        default: break
+        }
         var groups = (0..<n).map { r in (0..<n).map { r * n + $0 } }
         groups += (0..<n).map { c in (0..<n).map { $0 * n + c } }
         if p.kind == .sudoku {
@@ -194,6 +214,8 @@ public enum Rules {
     /// This never compares against the solution, so it reveals nothing that conflict
     /// highlighting doesn't already show.
     public static func completedGroups(in p: Puzzle, entries: [Int?]) -> Set<Int> {
+        // Shape fitting completes pieces rather than lines: index k is piece k + 1.
+        if p.kind == .shapeFit { return ShapeFit.placedPieces(in: p, entries: entries) }
         let all = groups(of: p)
         var done = Set<Int>()
         if p.kind == .nonogram {

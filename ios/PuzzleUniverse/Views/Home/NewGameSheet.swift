@@ -70,6 +70,15 @@ struct NewGameSheet: View {
         case (.maze, .easy): "7×7 · long winding corridors"
         case (.maze, .medium): "10×10 · more forks"
         case (.maze, .hard): "13×13 · dead ends everywhere"
+        case (.pegSolitaire, .easy): "21 holes · 6 jumps to clear"
+        case (.pegSolitaire, .medium): "33-hole English board · 9 jumps"
+        case (.pegSolitaire, .hard): "37-hole French board · 13 jumps"
+        case (.shapeFit, .easy): "5×5 · 4 pieces"
+        case (.shapeFit, .medium): "6×6 · 5 pieces"
+        case (.shapeFit, .hard): "7×7 · 7 pieces, like the tangram"
+        case (.sowing, .easy): "7 pits · 3 more sowings than the fewest"
+        case (.sowing, .medium): "11 pits · 2 more than the fewest"
+        case (.sowing, .hard): "11 pits, more seeds · 1 more than the fewest"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
         }

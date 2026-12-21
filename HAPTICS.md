@@ -19,8 +19,8 @@ Every vibration in Logiverse comes from one small vocabulary of **semantic event
 | Tier | Meaning | Events |
 | --- | --- | --- |
 | ambient | Constant, tiny confirmations of touch | `select`, `mark`, `paint`, `toggle` |
-| feedback | The result of a deliberate action | `place`, `clear`, `undo`, `hint`, `confirm`, `destructive` |
-| signal | Puzzle state the player should notice | `conflict`, `lineComplete`, `checkClean`, `mistakesRemoved`, `reward` |
+| feedback | The result of a deliberate action | `place`, `clear`, `undo`, `hint`, `confirm`, `destructive`, `move` |
+| signal | Puzzle state the player should notice | `conflict`, `lineComplete`, `checkClean`, `mistakesRemoved`, `reward`, `stuck` |
 | celebration | Rare moments worth feeling | `solved`, `streakExtended`, `personalBest`, `unlock` |
 
 A higher tier wins when several fire together and shields lower tiers for its *hold* time.
@@ -29,24 +29,26 @@ A higher tier wins when several fire together and shields lower tiers for its *h
 
 | Event | Tier | Pattern (iOS) | When | Status |
 | --- | --- | --- | --- | --- |
-| `select` | ambient | selection tick | Focus moves to a cell (Sudoku, Futoshiki, Latin and magic squares) | Used: `GameModel.tap` |
+| `select` | ambient | selection tick | Focus moves to a cell (Sudoku, Futoshiki, Latin and magic squares), or a peg is picked up | Used: `GameModel.tap` |
 | `place` | feedback | rigid impact, 0.6 | A value is written into a cell, or a cell is added to a maze path | Used: `GameModel.apply` |
 | `clear` | feedback | soft impact, 0.5 | A value is removed (erase, tap off, cycle to empty, a cell taken off a maze path) | Used: `GameModel.apply` |
 | `mark` | ambient | soft impact, 0.35 | A pencil note toggles, or a nonogram cell is crossed out | Used: `GameModel.enter`, `GameModel.apply` |
 | `paint` | ambient | light impact, 0.4, at most every 30 ms | Each cell of a nonogram or maze drag stroke | Used: `GameModel.paint` |
 | `undo` | feedback | soft impact, 0.6 | A move is taken back | Used: `GameModel.undo` |
-| `hint` | feedback | two soft-to-bright taps (fallback: medium impact) | A hint reveals a cell | Used: `GameModel.hint` |
-| `conflict` | signal | warning notification | The move broke a rule (for a maze: the path now branches) | Used: `GameModel.apply` |
-| `lineComplete` | signal | two rising taps (fallback: medium impact) | A row, column or box (or a magic square's long diagonal) is full and valid; a nonogram line matches its clue. Mazes have no lines, so the solve itself is their only completion | Used: `GameModel.apply` |
-| `checkClean` | signal | success notification | *Check* found no mistakes | Used: `GameModel.clearMistakes` |
-| `mistakesRemoved` | signal | error notification | *Check* removed wrong entries | Used: `GameModel.clearMistakes` |
+| `hint` | feedback | two soft-to-bright taps (fallback: medium impact) | A hint reveals a cell, or makes the next move of a solution (peg solitaire, sowing) | Used: `GameModel.hint` |
+| `conflict` | signal | warning notification | The move broke a rule (a maze path now branches; a shape-fit piece has too many squares or the wrong shape) | Used: `GameModel.apply` |
+| `lineComplete` | signal | two rising taps (fallback: medium impact) | A row, column or box (or a magic square's long diagonal) is full and valid; a nonogram line matches its clue; a shape-fit piece has all its squares placed in its shape. Mazes have no lines, so the solve itself is their only completion | Used: `GameModel.apply` |
+| `checkClean` | signal | success notification | *Check* found no mistakes (move puzzles: the position can still be finished) | Used: `GameModel.clearMistakes` |
+| `mistakesRemoved` | signal | error notification | *Check* removed wrong entries (move puzzles: stepped back to a position that can still be finished) | Used: `GameModel.clearMistakes` |
 | `solved` | celebration | crescendo: three rising taps and a warm swell (Reduce Motion: success) | The puzzle is solved | Used: `GameModel.commit` |
 | `streakExtended` | celebration | crescendo plus a double heartbeat (Reduce Motion: success) | A daily solve grows the streak to 2+ days | Used: `GameModel.commit` |
 | `personalBest` | celebration | crescendo plus two bright sparkles (Reduce Motion: success) | A solve sets a new best time | Used: `GameModel.commit` |
-| `toggle` | ambient | selection tick | Notes, paint mode, pause, turning haptics on | Used: `GameModel`, `SettingsView` |
+| `toggle` | ambient | selection tick | Notes, paint mode, choosing a shape-fit piece, pause, turning haptics on | Used: `GameModel`, `SettingsView` |
 | `confirm` | feedback | medium impact, 0.7 | Opening a puzzle or a pack level; *Next puzzle* or *Next level*. Opening a pack's sheet is navigation and plays nothing; locked levels can't be pressed | Used: `HomeView.open`, `GameView` |
 | `destructive` | feedback | heavy impact, 0.8 | Restart puzzle; reset all progress | Used: `GameModel.restart`, `SettingsView` |
 | `unlock` | celebration | two bright taps and a short swell (Reduce Motion: success) | Something new becomes available or is earned: a planet, a theme, an achievement. Today: solving the last unsolved level of a puzzle pack (it replaces `solved` for that one solve) | Used: `GameModel.commit` |
+| `move` | feedback | firm tap then a softer one, 80 ms apart (fallback: rigid impact) | A peg jumps and takes another, or a pit's seeds are sown | Used: `GameModel.makeMove` |
+| `stuck` | signal | two soft taps falling away (fallback: soft impact) | A jump or sowing leaves no move to make and the puzzle isn't solved. Plays whatever the conflict setting, because the board says so in words too | Used: `GameModel.makeMove` |
 | `reward` | signal | three quick sparkles (fallback and Reduce Motion: light impact) | The player earns something: stars, coins, a badge, a purchase | Reserved |
 
 Exact intensities, timings, repeat limits and holds are in `HapticSpec.of(_:)`.
@@ -93,5 +95,6 @@ The simulator plays no haptics, so after a haptics change, try on an iPhone 8 or
 - Tapping cells, placing digits and toggling notes feel light and distinct from each other.
 - A fast nonogram or maze drag ticks evenly without a continuous buzz.
 - Completing a row, column or box gives a rising double tap; a mistake gives a warning.
+- A peg jump or a sowing feels like a lift and a landing; a move that leaves nothing to do falls away softly.
 - Solving plays the crescendo once, with no stray tap after it. A first clean solve adds the sparkle.
 - With Reduce Motion on, a solve is a single success tap. With *Haptic feedback* off, nothing plays.
