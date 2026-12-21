@@ -32,6 +32,7 @@ extension PuzzleKind {
         case .shapeFit: Color(red: 0.42, green: 0.84, blue: 0.98)
         case .sowing: Color(red: 0.86, green: 0.66, blue: 0.40)
         case .queens: Color(red: 0.92, green: 0.56, blue: 0.98)
+        case .mapColouring: Color(red: 0.40, green: 0.80, blue: 0.62)
         }
     }
 
@@ -48,6 +49,7 @@ extension PuzzleKind {
         case .shapeFit: Color(red: 0.72, green: 0.95, blue: 1.0)
         case .sowing: Color(red: 0.98, green: 0.86, blue: 0.56)
         case .queens: Color(red: 0.98, green: 0.80, blue: 0.40)
+        case .mapColouring: Color(red: 1.0, green: 0.62, blue: 0.48)
         }
     }
 
@@ -64,6 +66,7 @@ extension PuzzleKind {
         case .shapeFit: "puzzlepiece.fill"
         case .sowing: "leaf.fill"
         case .queens: "crown.fill"
+        case .mapColouring: "map.fill"
         }
     }
 
@@ -80,6 +83,7 @@ extension PuzzleKind {
         case .shapeFit: "Seven Board Nebula"
         case .sowing: "The Seed Ring"
         case .queens: "The Queens' Court"
+        case .mapColouring: "The Four Colour Globe"
         }
     }
 }

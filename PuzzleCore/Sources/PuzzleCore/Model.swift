@@ -14,6 +14,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case shapeFit
     case sowing
     case queens
+    case mapColouring
 
     public var id: String { rawValue }
 
@@ -36,6 +37,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .shapeFit: "Shape Fit"
         case .sowing: "Sowing"
         case .queens: "Eight Queens"
+        case .mapColouring: "Map Colouring"
         }
     }
 
@@ -63,6 +65,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .shapeFit: "Fit every piece into the outline. Turn and flip them."
         case .sowing: "Sow seeds around the ring until all of them reach the store."
         case .queens: "Place the queens so that none can take another."
+        case .mapColouring: "Four colours, and no two neighbours alike."
         }
     }
 
@@ -135,6 +138,12 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
                 "No two queens may share a diagonal either, so none can take another.",
                 "Tap a square for a queen, again to cross it out, and once more to clear it. Crosses are only notes.",
             ]
+        case .mapColouring:
+            [
+                "Give every region of the map one of the four colours.",
+                "Regions that share a border must have different colours. Touching only at a corner is fine.",
+                "Choose a colour below, then tap a region to paint it. Tap it again to clear it.",
+            ]
         }
     }
 
@@ -142,7 +151,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     public var usesNumberPad: Bool {
         switch self {
         case .sudoku, .futoshiki, .latinSquare, .magicSquare: true
-        case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens: false
+        case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring: false
         }
     }
 
@@ -196,6 +205,7 @@ public struct Inequality: Codable, Hashable, Sendable {
 /// - shapeFit: the piece number (1, 2, …) covering each cell, 0 outside the outline
 /// - sowing: seeds in each pit; the solution is the finish, every seed in the store
 /// - queens: 1 (queen) or 0 (no queen; a cross in entries); givens are queens only
+/// - mapColouring: the colour 1...4 of the cell's region; givens colour whole regions
 public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     public let kind: PuzzleKind
     public let difficulty: Difficulty
@@ -211,8 +221,8 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     public let rowClues: [[Int]]
     public let columnClues: [[Int]]
     /// Per-cell board data for kinds that need more than clues: a maze's open sides, peg
-    /// solitaire's holes and starting pegs, sowing's starting seeds and move limit (see `Maze`,
-    /// `PegSolitaire` and `Sowing`). Optional so saves from before it existed still load.
+    /// solitaire's holes and starting pegs, sowing's starting seeds and move limit, a map's
+    /// regions (see `Maze`, `PegSolitaire`, `Sowing` and `MapColouring`). Optional so saves from before it existed still load.
     public let layout: [Int]?
 
     public var id: String { "\(kind.rawValue)-\(difficulty.rawValue)-\(seed)" }
@@ -252,6 +262,7 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         case .pegSolitaire: [0, 1]
         case .shapeFit: Array(1...max(1, solution.max() ?? 1))
         case .sowing: []
+        case .mapColouring: Array(1...MapColouring.colours)
         }
     }
 
@@ -272,6 +283,9 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
 
     /// Sowing only: the most sowings allowed.
     public var moveLimit: Int? { MoveRules.moveLimit(of: self) }
+
+    /// Map colouring only: the region number of each cell.
+    public var regions: [Int] { kind == .mapColouring ? layout ?? [] : [] }
 
     /// Magic squares only: the total every row, column and long diagonal must reach.
     public var magicConstant: Int? {

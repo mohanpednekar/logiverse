@@ -249,6 +249,8 @@ struct GameView: View {
             TakuzuBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
         case .queens:
             QueensBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
+        case .mapColouring:
+            MapBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
         case .nonogram:
             NonogramBoard(session: session, conflicts: conflicts, selected: model.selected, hintCells: hinted) { cell, isFirst in
                 model.paint(cell, isFirst: isFirst)
@@ -336,6 +338,11 @@ struct GameView: View {
                     .foregroundStyle(.white.opacity(0.6))
                     .multilineTextAlignment(.center)
                     .padding(.vertical, 12)
+            case .mapColouring:
+                ColourTray(colours: session.puzzle.symbols, selected: model.brush) { model.choosePiece($0) }
+                Text("Choose a colour, then tap a region to paint it.")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.5))
             case .shapeFit:
                 PieceTray(pieces: session.puzzle.shapePieces, selected: model.brush,
                           placed: session.completedGroups) { model.choosePiece($0) }
