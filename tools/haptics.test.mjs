@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const serviceDir = join(root, 'ios', 'PuzzleUniverse', 'Haptics') + sep;
+const watchServiceDir = join(root, 'ios', 'LogiverseWatch', 'Haptics') + sep;
 const vocabularyFile = join(root, 'PuzzleCore', 'Sources', 'PuzzleCore', 'Haptics.swift');
 const doc = readFileSync(join(root, 'HAPTICS.md'), 'utf8');
 
@@ -25,6 +26,7 @@ const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\
 
 // Direct platform haptic APIs. Add new ones here as the platforms grow.
 const forbidden = [
+  /\bWKInterfaceDevice\b/,
   /\bUI(Impact|Selection|Notification)?FeedbackGenerator\b/,
   /\bUICanvasFeedbackGenerator\b/,
   /\bCHHaptic\w*/,
@@ -43,7 +45,7 @@ const appFiles = swiftFiles(join(root, 'ios')).concat(swiftFiles(join(root, 'Puz
 test('only the haptics service calls platform haptic APIs', () => {
   const offenders = [];
   for (const file of appFiles) {
-    if (file.startsWith(serviceDir)) continue;
+    if (file.startsWith(serviceDir) || file.startsWith(watchServiceDir)) continue;
     const src = stripComments(readFileSync(file, 'utf8'));
     for (const pattern of forbidden) {
       if (pattern.test(src)) offenders.push(`${relative(root, file)} uses ${pattern}`);

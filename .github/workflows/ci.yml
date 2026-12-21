@@ -66,6 +66,15 @@ jobs:
           xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
             -destination 'generic/platform=iOS Simulator' -configuration Debug \
             CODE_SIGNING_ALLOWED=NO build | tail -n 60
+      - name: Build and test tiny puzzles on Apple Watch
+        run: |
+          set -o pipefail
+          WATCH_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; watches=[x for k,v in d.items() if "watchOS" in k for x in v if x["isAvailable"] and x["name"].startswith("Apple Watch")]; print(min(watches,key=lambda x: 0 if "40mm" in x["name"] or "40 mm" in x["name"] else 1)["udid"])')
+          xcrun simctl boot "$WATCH_ID" || true
+          xcrun simctl bootstatus "$WATCH_ID" -b
+          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
+            -destination "platform=watchOS Simulator,id=$WATCH_ID" -configuration Debug \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tail -n 100
       - name: Test iOS session persistence and visible gameplay
         run: |
           set -o pipefail
