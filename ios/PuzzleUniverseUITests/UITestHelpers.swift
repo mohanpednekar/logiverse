@@ -68,6 +68,24 @@ extension XCUIApplication {
 
     /// Asserts an element is fully on screen: visible, and not under the tab bar.
     @MainActor
+    /// Scrolls down (never up) until `element` sits fully on screen above the tab bar, then checks it
+    /// as `assertOnScreen` does. Lists that grow with the puzzle types scroll; walk them top to bottom.
+    func assertReachable(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(what) exists", file: file, line: line)
+        let tabBar = tabBars.firstMatch
+        for _ in 0..<8 {
+            let aboveTabs = !tabBar.exists || element.frame.maxY <= tabBar.frame.minY + 1
+            if element.isHittable && aboveTabs { break }
+            swipeUp(velocity: .slow)
+        }
+        assertOnScreen(element, what, file: file, line: line)
+    }
+
+    /// Back to the top of a scrolled tab.
+    func scrollToTop() {
+        for _ in 0..<4 { swipeDown(velocity: .fast) }
+    }
+
     func assertOnScreen(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(what) exists", file: file, line: line)
         XCTAssertTrue(element.isHittable, "\(what) is on screen", file: file, line: line)
