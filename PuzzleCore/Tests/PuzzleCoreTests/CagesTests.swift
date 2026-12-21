@@ -41,9 +41,13 @@ final class JigsawSudokuTests: XCTestCase {
         let p = JigsawSudoku.generate(difficulty: .easy, seed: 1)
         let region = try XCTUnwrap(Regions.groups(p.layout ?? []).first)
         // Two cells of the region that sit in different rows and columns, so only the region rule breaks.
-        let pair = try XCTUnwrap(region.lazy.flatMap { a in region.lazy.map { (a, $0) } }.first { a, b in
-            a != b && a / p.size != b / p.size && a % p.size != b % p.size
-        })
+        var pairs: [(Int, Int)] = []
+        for a in region {
+            for b in region where a != b && a / p.size != b / p.size && a % p.size != b % p.size {
+                pairs.append((a, b))
+            }
+        }
+        let pair = try XCTUnwrap(pairs.first)
         var entries = [Int?](repeating: nil, count: p.cellCount)
         entries[pair.0] = 1
         entries[pair.1] = 1
