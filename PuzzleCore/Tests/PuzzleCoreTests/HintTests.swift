@@ -62,9 +62,11 @@ final class HintTests: XCTestCase {
         let pair = try XCTUnwrap((0..<(n * n)).first { c in
             c % n < n - 1 && p.solution[c] == p.solution[c + 1]
         })
+        var givens: [Int?] = Array(repeating: nil, count: n * n)
+        givens[pair] = p.solution[pair]
+        givens[pair + 1] = p.solution[pair + 1]
         let blank = Puzzle(kind: .takuzu, difficulty: .easy, seed: 0, size: n,
-                           givens: p.solution.indices.map { $0 == pair || $0 == pair + 1 ? p.solution[$0] : nil },
-                           solution: p.solution)
+                           givens: givens, solution: p.solution)
         let s = GameSession(puzzle: blank)
         let hint = try XCTUnwrap(s.nextHint)
         XCTAssertEqual(hint.step, .noThreeInARow)
