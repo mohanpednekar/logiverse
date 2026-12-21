@@ -12,7 +12,7 @@ final class TinyPuzzleUITests: XCTestCase {
         if startNew.waitForExistence(timeout: 2) { startNew.tap() }
         let cells = (0..<9).map { app.buttons["tiny-cell-\($0)"] }
         XCTAssertTrue(cells[0].waitForExistence(timeout: 10))
-        XCTAssertTrue(cells.allSatisfy { $0.exists && $0.frame.intersects(app.frame) })
+        assertBoardDominates(cells, in: app)
         capture(app, named: "02-tiny-latin-square")
         guard let editable = cells.first(where: { $0.isEnabled && $0.isHittable && ($0.value as? String) == "Empty" }) else {
             XCTFail("No visible editable cell"); return
@@ -24,9 +24,26 @@ final class TinyPuzzleUITests: XCTestCase {
         editable.tap()
         app.swipeLeft()
         XCTAssertEqual(editable.value as? String, "Empty", "Swipe left must undo without changing another cell")
+
+        // The selected tile stays in place; rotating the physical Crown changes only that tile.
+        let otherCells = cells.filter { $0.identifier != editable.identifier }
+        let beforeCrown = otherCells.map { ($0.value as? String)?.components(separatedBy: ",").first }
+        for _ in 0..<5 where editable.value as? String == "Empty" {
+            XCUIDevice.shared.rotateDigitalCrown(delta: 0.1)
+        }
+        XCTAssertNotEqual(editable.value as? String, "Empty", "Crown must edit the selected tile")
+        XCTAssertEqual(otherCells.map { ($0.value as? String)?.components(separatedBy: ",").first }, beforeCrown)
+        capture(app, named: "05-watch-crown-selection")
+        for _ in 0..<20 where editable.value as? String != "Empty" {
+            app.buttons["Undo"].tap()
+        }
+        XCTAssertEqual(editable.value as? String, "Empty")
         editable.tap()
         app.swipeRight()
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5), "Swipe right must return to the menu")
+        XCTAssertTrue(app.buttons["Resume"].isHittable)
+        XCTAssertTrue(app.buttons["Latin Square"].isHittable)
+        XCTAssertTrue(app.buttons["Binary Puzzle"].isHittable)
         capture(app, named: "04-watch-resume-menu")
         app.buttons["Resume"].tap()
         XCTAssertTrue((editable.value as? String)?.hasPrefix("1") == true)
@@ -41,8 +58,15 @@ final class TinyPuzzleUITests: XCTestCase {
         if startNew.waitForExistence(timeout: 2) { startNew.tap() }
         let binaryCells = (0..<16).map { app.buttons["tiny-cell-\($0)"] }
         XCTAssertTrue(binaryCells[15].waitForExistence(timeout: 10))
-        XCTAssertTrue(binaryCells.allSatisfy { $0.exists && $0.frame.intersects(app.frame) })
+        assertBoardDominates(binaryCells, in: app)
         capture(app, named: "03-tiny-binary-puzzle")
+    }
+
+    private func assertBoardDominates(_ cells: [XCUIElement], in app: XCUIApplication) {
+        XCTAssertTrue(cells.allSatisfy { $0.exists && app.frame.contains($0.frame) })
+        let board = cells.reduce(CGRect.null) { $0.union($1.frame) }
+        XCTAssertGreaterThanOrEqual(board.width / app.frame.width, 0.75)
+        XCTAssertGreaterThanOrEqual(board.height / app.frame.height, 0.48)
     }
 
     private func capture(_ app: XCUIApplication, named name: String) {
