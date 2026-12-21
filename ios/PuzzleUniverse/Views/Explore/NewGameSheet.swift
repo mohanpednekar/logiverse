@@ -178,7 +178,7 @@ struct NewGameSheet: View {
         case (.maze, .expert): "16×16 · a labyrinth of dead ends"
         case (.pegSolitaire, .expert): "37-hole French board · 16 jumps"
         case (.shapeFit, .expert): "8×8 · 8 pieces"
-        case (.sowing, .expert): "15 pits · 1 more than the fewest"
+        case (.sowing, .expert): "11 pits, the most seeds · no spare sowings"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty >= .hard ? " · fewest clues" : " · solvable by pure logic")
         }
