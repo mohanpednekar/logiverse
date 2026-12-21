@@ -74,7 +74,21 @@ jobs:
           xcrun simctl bootstatus "$WATCH_ID" -b
           xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
             -destination "platform=watchOS Simulator,id=$WATCH_ID" -configuration Debug \
-            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tail -n 100
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/watch-ui.xcresult" test | tail -n 100
+      - name: Export native Watch screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/watch-ui.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/watch-ui.xcresult" --output-path "$RUNNER_TEMP/watch-attachments"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watch-screenshots
+          path: |
+            ${{ runner.temp }}/watch-attachments/*.png
+            ${{ runner.temp }}/watch-attachments/manifest.json
+          if-no-files-found: warn
       - name: Test iOS session persistence and visible gameplay
         run: |
           set -o pipefail
