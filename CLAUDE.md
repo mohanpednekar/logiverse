@@ -14,6 +14,15 @@ Haptics are designed once, in a shared vocabulary, and must keep up as gameplay 
 - **Keep it tested.** Add expected events to `ios/PuzzleUniverseTests/GameHapticsTests.swift`. `tools/haptics.test.mjs` runs in CI and fails on direct API calls or an out-of-date HAPTICS.md.
 - **The Android port maps the same events**, using the table in HAPTICS.md.
 
+### Every puzzle is cleared before it ships
+
+New puzzle types and packs are legal decisions as much as design ones. Read [docs/puzzle-clearance.md](docs/puzzle-clearance.md) first.
+
+- **No new puzzle type or pack merges without a row in `docs/puzzle-clearance.md`**: name status in the main markets (India, US, EU, UK, Japan), mechanics, content origin, sources checked and the decision. Add it in the same PR as the puzzle, next to its haptic decision.
+- **Player-facing names are generic or original.** Never show a registered puzzle brand (for example Takuzu, Binairo, Picross, KenKen, Kakuro) as a puzzle's name. Internal identifiers and save-data raw values can keep older names.
+- **Write everything ourselves.** Rules text, pack histories and art are original; levels are generated from seeds, never copied from books, sites or apps. Histories may name inventors and other puzzle names as facts.
+- **Flag, don't decide, risky household names** (such as Sudoku in Japan): record the risk and options in the doc and leave the call to the owner.
+
 ### Shipping
 
 Merging to `main` ships to internal TestFlight only. Nothing in this repository submits to the App Store; production releases are a manual decision by the owner.
