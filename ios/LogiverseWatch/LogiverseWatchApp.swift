@@ -29,7 +29,7 @@ struct TinyPuzzleView: View {
             if onBoard, let game {
                 GeometryReader { proxy in
                     let n = game.puzzle.size
-                    let side = max(0, min(proxy.size.width - 2, proxy.size.height - 58))
+                    let side = max(0, min(proxy.size.width - 2, proxy.size.height - 47))
                     VStack(spacing: 3) {
                         HStack(spacing: 4) {
                             Button { showRules = true } label: {
@@ -46,34 +46,49 @@ struct TinyPuzzleView: View {
                                 .accessibilityIdentifier("tiny-progress")
                         }
                         TinyBoard(game: game, side: side, tap: tap)
-                        HStack(spacing: 6) {
+                            .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+                                let dx = value.translation.width
+                                let dy = value.translation.height
+                                guard abs(dx) > abs(dy) * 1.5 else { return }
+                                if dx > 20 { onBoard = false }
+                                else if dx < -20, !game.completed { undo() }
+                            })
+                        HStack(spacing: 4) {
                             Button { onBoard = false } label: {
                                 Image(systemName: "chevron.backward")
-                                    .frame(maxWidth: .infinity, minHeight: 34)
+                                    .frame(width: 44, height: 24)
+                                    .contentShape(Rectangle())
                             }
                             .accessibilityLabel("Puzzle menu")
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.plain)
+                            Spacer(minLength: 0)
                             if game.completed {
                                 Button { start(type) } label: {
-                                    Text("Next").frame(maxWidth: .infinity, minHeight: 34)
+                                    Label("Next", systemImage: "chevron.forward")
+                                        .labelStyle(.titleAndIcon)
+                                        .font(.caption2.weight(.semibold))
+                                        .frame(minHeight: 24)
                                 }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(.plain)
                             } else {
                                 Button(action: undo) {
                                     Image(systemName: "arrow.uturn.backward")
-                                        .frame(maxWidth: .infinity, minHeight: 34)
+                                        .frame(width: 44, height: 24)
+                                        .contentShape(Rectangle())
                                 }
                                 .accessibilityLabel("Undo")
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.plain)
                                 .disabled(!game.canUndo)
                             }
                         }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 }
             } else {
                 VStack(spacing: 5) {
-                    Text("Tiny puzzles").font(.headline).foregroundStyle(.tint)
+                    Text("Tiny puzzles").font(.headline).foregroundStyle(.primary)
                     if let game, !game.completed {
                         Button { onBoard = true } label: {
                             Text("Resume").frame(maxWidth: .infinity)
@@ -85,8 +100,11 @@ struct TinyPuzzleView: View {
                             else { start(option) }
                         } label: {
                             HStack(spacing: 5) {
-                                Image(systemName: option == .latin ? "number.square" : "sun.max")
-                                Text(option.title).font(.caption.weight(.semibold)).lineLimit(1)
+                                Text(option.title)
+                                    .font(.caption2.weight(.semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                    .layoutPriority(1)
                                 Spacer(minLength: 0)
                                 Text("\(option.size)×\(option.size)").font(.caption2).foregroundStyle(.secondary)
                             }
@@ -119,7 +137,7 @@ struct TinyPuzzleView: View {
         .alert(type.title, isPresented: $showRules) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(type.instruction)
+            Text(type.instruction + "\n\nSwipe right for menu. Swipe left to undo.")
         }
         .confirmationDialog("Replace unfinished puzzle?", isPresented: Binding(
             get: { pendingType != nil },
