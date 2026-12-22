@@ -345,7 +345,11 @@ final class ProgressStore {
         var solves: [DayKey: DayKey] = [:]
         for day in dailyDays where hasDailyStar(day) {
             let key = day.description
-            solves[day] = data.dailyStarOn?[key] ?? data.dailySolvedOn?[key] ?? day
+            // Before the ladder the first daily solved earned the star, so a tier cleared later
+            // (after the repair window) must not move that day's earning date.
+            solves[day] = day < DailyChallenge.ladderStart
+                ? data.dailySolvedOn?[key] ?? day
+                : data.dailyStarOn?[key] ?? data.dailySolvedOn?[key] ?? day
         }
         let rules = StoreRulesSource.current()
         return Streak.summary(solves: solves, today: today, rules: rules.streak, earliest: rules.launchDay)
