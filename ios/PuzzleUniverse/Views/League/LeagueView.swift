@@ -212,10 +212,10 @@ private struct RoundCard: View {
                 HStack(spacing: 12) {
                     PlanetDot(kind: kind, size: 40)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Today's league puzzle")
+                        Text("Today's league puzzle · \(LeagueRound.difficulty.displayName)")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.6))
-                        Text("\(kind.displayName) · \(LeagueRound.difficulty.displayName)")
+                        Text(kind.displayName)
                             .font(.headline)
                     }
                     Spacer(minLength: 0)
@@ -297,16 +297,18 @@ private struct StandingsCard: View {
     }
 
     var body: some View {
+        let first = state.firstDay(of: week)
         let counted = state.countedDays(today: today)
+        let days = counted - first
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(text: "This week")
-            if counted == 0 {
+            if days <= 0 {
                 note("Standings start once you've played today's puzzle.")
             } else if let field {
-                let standings = rows(field: field, counted: counted)
+                let standings = rows(field: field, first: first, counted: counted)
                 let player = standings.first { $0.isPlayer }
                 if let player {
-                    Text("You're \(ordinal(player.rank)) of \(LeagueRules.groupSize), on \(player.seconds.clockString) over \(counted) \(counted == 1 ? "day" : "days").")
+                    Text("You're \(ordinal(player.rank)) of \(LeagueRules.groupSize), on \(player.seconds.clockString) over \(days) \(days == 1 ? "day" : "days").")
                         .font(.subheadline.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("league-rank")
@@ -332,9 +334,9 @@ private struct StandingsCard: View {
     }
 
     /// Everyone's total over the days that count so far, fastest first; the player wins ties.
-    private func rows(field: [LeagueRival], counted: Int) -> [Row] {
-        let mine = state.weekSeconds(week, throughDay: counted)
-        var entries = field.map { (name: $0.name, seconds: $0.seconds(throughDay: counted), isPlayer: false) }
+    private func rows(field: [LeagueRival], first: Int, counted: Int) -> [Row] {
+        let mine = state.weekSeconds(week, from: first, throughDay: counted)
+        var entries = field.map { (name: $0.name, seconds: $0.seconds(from: first, throughDay: counted), isPlayer: false) }
         entries.append((name: "You", seconds: mine, isPlayer: true))
         entries.sort { $0.seconds == $1.seconds ? $0.isPlayer && !$1.isPlayer : $0.seconds < $1.seconds }
         return entries.enumerated().map { Row(rank: $0.offset + 1, name: $0.element.name, seconds: $0.element.seconds, isPlayer: $0.element.isPlayer) }

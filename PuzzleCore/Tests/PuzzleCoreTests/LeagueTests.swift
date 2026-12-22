@@ -163,13 +163,33 @@ final class LeagueTests: XCTestCase {
     func testStandingsCountTodayOnlyOnceItsDone() {
         let tuesday = day(2026, 12, 22)
         var state = LeagueState()
-        state.join(today: tuesday)
+        state.join(today: tuesday.offset(by: -1))
         XCTAssertEqual(state.countedDays(today: tuesday), 1)
         let attempt = try! XCTUnwrap(state.open(today: tuesday))
         state.recordSolve(attempt, seconds: 120, aided: false, today: tuesday)
         XCTAssertEqual(state.countedDays(today: tuesday), 2)
         let week = LeagueWeek(containing: tuesday)
         XCTAssertEqual(state.weekSeconds(week, throughDay: 2), LeagueRules.dayCapSeconds + 120)
+    }
+
+    func testJoiningMidweekCountsOnlyFromTheJoinDay() {
+        let thursday = day(2026, 12, 24)
+        var state = LeagueState()
+        state.join(today: thursday)
+        let week = LeagueWeek(containing: thursday)
+        XCTAssertEqual(state.firstDay(of: week), 3)
+        XCTAssertEqual(state.firstDay(of: week.next), 0)
+        let attempt = try! XCTUnwrap(state.open(today: thursday))
+        state.recordSolve(attempt, seconds: 100, aided: false, today: thursday)
+        XCTAssertEqual(state.weekSeconds(week, from: 3, throughDay: 4), 100)
+        // Rivals are compared over the same days: Thursday to Sunday, so a fast Thursday and
+        // three missed days lose to rivals who play all four at 300 seconds.
+        let results = state.settle(today: thursday.offset(by: 4), rivals: rivals(at: 300))
+        XCTAssertEqual(results.first?.seconds, 100 + 3 * LeagueRules.dayCapSeconds)
+        XCTAssertEqual(results.first?.rank, LeagueRules.groupSize)
+        let rival = LeagueRival(name: "Test", days: [1, 2, 3, 4, 5, 6, 7])
+        XCTAssertEqual(rival.seconds(from: 3, throughDay: 7), 22)
+        XCTAssertEqual(rival.seconds(throughDay: 2), 3)
     }
 
     private func rivals(at seconds: Double) -> (LeagueWeek, League) -> [LeagueRival] {

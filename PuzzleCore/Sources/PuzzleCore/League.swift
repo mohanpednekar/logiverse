@@ -203,7 +203,12 @@ public struct LeagueRival: Hashable, Sendable {
     /// Each day's counted seconds, Monday first.
     public let days: [Double]
 
-    public func seconds(throughDay count: Int) -> Double { days.prefix(max(0, count)).reduce(0, +) }
+    /// The total over days `from` (0 = Monday) up to, not including, `count`.
+    public func seconds(from first: Int = 0, throughDay count: Int) -> Double {
+        let upper = min(max(0, count), days.count)
+        let lower = min(max(0, first), upper)
+        return days[lower..<upper].reduce(0, +)
+    }
 }
 
 public enum LeagueField {
@@ -292,13 +297,16 @@ public struct LeagueState: Codable, Hashable, Sendable {
     public private(set) var results: [LeagueResult] = []
     /// The newest result the player has acknowledged.
     public private(set) var seenResult: LeagueWeek?
+    /// The day the player joined. In that first week only the days from it on count, for the
+    /// player and the rivals alike, so joining midweek doesn't start with missed days.
+    public private(set) var joinedDay: DayKey?
     /// The latest day the league has seen. Tries and solves on any earlier day are refused, so
     /// setting the date back never reopens a missed day.
     public private(set) var latestDay: DayKey?
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case league, week, days, results, seenResult, latestDay }
+    private enum CodingKeys: String, CodingKey { case league, week, days, results, seenResult, joinedDay, latestDay }
 
     /// Lenient, so a field added later never makes an older save unreadable.
     public init(from decoder: Decoder) throws {
@@ -308,6 +316,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
         days = try c.decodeIfPresent([String: LeagueDay].self, forKey: .days) ?? [:]
         results = try c.decodeIfPresent([LeagueResult].self, forKey: .results) ?? []
         seenResult = try c.decodeIfPresent(LeagueWeek.self, forKey: .seenResult)
+        joinedDay = try c.decodeIfPresent(DayKey.self, forKey: .joinedDay)
         latestDay = try c.decodeIfPresent(DayKey.self, forKey: .latestDay)
     }
 
@@ -328,6 +337,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
     public mutating func join(today: DayKey) {
         guard week == nil else { return }
         week = LeagueWeek(containing: today)
+        joinedDay = today
         see(today)
     }
 
@@ -345,10 +355,11 @@ public struct LeagueState: Codable, Hashable, Sendable {
         var added: [LeagueResult] = []
         while playing < current {
             let played = playing.days.contains { day($0).bestSeconds != nil }
-            let seconds = weekSeconds(playing)
+            let first = firstDay(of: playing)
+            let seconds = weekSeconds(playing, from: first)
             // A week without a solve finishes last, without building the rivals.
             let rank = played
-                ? LeagueField.rank(seconds: seconds, among: rivals(playing, league).map { $0.seconds(throughDay: 7) })
+                ? LeagueField.rank(seconds: seconds, among: rivals(playing, league).map { $0.seconds(from: first, throughDay: 7) })
                 : LeagueRules.groupSize
             let next = LeagueRules.league(after: rank, in: league)
             added.append(LeagueResult(week: playing, league: league, rank: rank, seconds: seconds, next: next))
@@ -430,10 +441,19 @@ public struct LeagueState: Codable, Hashable, Sendable {
         return true
     }
 
-    /// The week's total so far: each day's counted time up to and including `throughDay`
-    /// (1 = Monday ... 7 = Sunday).
-    public func weekSeconds(_ week: LeagueWeek, throughDay count: Int = 7) -> Double {
-        week.days.prefix(max(0, count)).reduce(0) { $0 + LeagueRules.countedSeconds(day($1).bestSeconds) }
+    /// The first day of `week` that counts (0 = Monday): the join day in the week the player
+    /// joined, Monday otherwise.
+    public func firstDay(of week: LeagueWeek) -> Int {
+        guard let joinedDay, week.contains(joinedDay) else { return 0 }
+        return week.monday.days(to: joinedDay)
+    }
+
+    /// The week's total so far: each day's counted time from day `from` (0 = Monday) up to and
+    /// including `throughDay` (1 = Monday ... 7 = Sunday).
+    public func weekSeconds(_ week: LeagueWeek, from first: Int = 0, throughDay count: Int = 7) -> Double {
+        let upper = min(max(0, count), 7)
+        let lower = min(max(0, first), upper)
+        return week.days[lower..<upper].reduce(0) { $0 + LeagueRules.countedSeconds(day($1).bestSeconds) }
     }
 
     /// How many of this week's days count in the standings today: the days before today, plus
