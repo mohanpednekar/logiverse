@@ -190,9 +190,9 @@ final class ProgressStore {
         DailyChallenge.openTiers(on: day) { dailyCompleted(day, tier: $0) }
     }
 
-    /// Daily puzzles of the day's ladder solved so far, across its tiers.
-    func dailySolvedCount(_ day: DayKey) -> Int {
-        DailyChallenge.tiers.reduce(0) { total, tier in
+    /// Daily puzzles of the day's ladder solved so far, across the given tiers (all by default).
+    func dailySolvedCount(_ day: DayKey, tiers: [Difficulty] = DailyChallenge.tiers) -> Int {
+        tiers.reduce(0) { total, tier in
             total + dailyCompleted(day, tier: tier).intersection(DailyChallenge.kinds(on: day, tier: tier)).count
         }
     }

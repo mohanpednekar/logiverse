@@ -14,8 +14,10 @@ struct ArchiveView: View {
         List {
             Section {
                 ForEach(policy.archiveDays(today: today), id: \.self) { day in
-                    let done = store.dailySolvedCount(day)
-                    let total = DailyChallenge.tiers.count * DailyChallenge.setSize
+                    // Tiers in Plus count only for players who can open them.
+                    let tiers = DailyChallenge.tiers.filter { policy.access(to: $0).isPlayable }
+                    let done = store.dailySolvedCount(day, tiers: tiers)
+                    let total = tiers.count * DailyChallenge.setSize
                     if policy.access(toDaily: day, today: today).isPlayable {
                         NavigationLink {
                             ArchiveDayView(day: day, today: today)
