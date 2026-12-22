@@ -11,6 +11,7 @@ enum LoneNumbers {
         case .easy: 5
         case .medium: 6
         case .hard: 8
+        case .expert: 10
         }
     }
 
@@ -174,7 +175,7 @@ enum LoneNumbers {
             // One answer under the full rules, where any legal shading counts; below hard, logic
             // must also find it.
             guard countSolutions(n: n, numbers: numbers) == 1,
-                  difficulty == .hard || solvableByLogic(n: n, numbers: numbers) else { continue }
+                  difficulty >= .hard || solvableByLogic(n: n, numbers: numbers) else { continue }
             return Puzzle(kind: .loneNumbers, difficulty: difficulty, seed: seed, size: n,
                           givens: [Int?](repeating: nil, count: n * n), solution: shade, layout: numbers)
         }
