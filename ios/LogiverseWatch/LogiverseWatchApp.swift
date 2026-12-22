@@ -27,125 +27,20 @@ struct TinyPuzzleView: View {
     @FocusState private var crownFocused: Bool
 
     var body: some View {
-        Group {
-            if showRules {
-                TinyRulesView(type: type) { showRules = false }
-            } else if onBoard, let game {
-                GeometryReader { proxy in
-                    let boardHeight = max(0, proxy.size.height - 28)
-                    let boardWidth = max(0, min(proxy.size.width - 4, boardHeight * 1.35))
-                    VStack(spacing: 3) {
-                        HStack(spacing: 3) {
-                            Button { onBoard = false } label: {
-                                Image(systemName: "chevron.backward")
-                                    .frame(width: 20, height: 24)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Puzzle menu")
-                            Button { showRules = true } label: {
-                                HStack(spacing: 2) {
-                                    Text(type == .latin ? "Latin" : "Binary")
-                                        .font(.caption2.weight(.semibold))
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.8)
-                                    Image(systemName: "info.circle").font(.caption2)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Puzzle rules")
-                            Spacer(minLength: 1)
-                            Text(game.completed ? "Solved!" : "\(filled(game))/\(game.puzzle.cellCount)")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(game.completed ? Color.green : Color.secondary)
-                                .accessibilityIdentifier("tiny-progress")
-                            if game.completed {
-                                Button { start(type) } label: {
-                                    Image(systemName: "chevron.forward")
-                                        .frame(width: 24, height: 24)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Next")
-                            } else {
-                                Button(action: undo) {
-                                    Image(systemName: "arrow.uturn.backward")
-                                        .frame(width: 24, height: 24)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Undo")
-                                .disabled(!game.canUndo)
-                            }
-                        }
-                        .font(.caption2)
-                        TinyBoard(game: game, width: boardWidth, height: boardHeight, selectedCell: selectedCell, tap: tap)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    .contentShape(Rectangle())
-                    .focusable()
-                    .focused($crownFocused)
-                    .digitalCrownRotation(crownValue, from: 0, through: Double(symbols.count - 1),
-                                          by: 1, sensitivity: .medium, isContinuous: true,
-                                          isHapticFeedbackEnabled: hapticsEnabled)
-                    .onAppear { crownFocused = true }
-                    .highPriorityGesture(DragGesture(minimumDistance: 20).onEnded { value in
-                        let dx = value.translation.width
-                        let dy = value.translation.height
-                        guard abs(dx) > abs(dy) * 1.5 else { return }
-                        if dx > 20 { onBoard = false }
-                        else if dx < -20, !game.completed { undo() }
-                    })
-                }
-            } else {
-                VStack(spacing: 4) {
-                    HStack {
-                        Text("Tiny puzzles").font(.caption.weight(.semibold))
-                        Spacer(minLength: 2)
-                        Button { hapticsEnabled.toggle(); if hapticsEnabled { play(.toggle) } } label: {
-                            Image(systemName: hapticsEnabled ? "waveform" : "waveform.slash")
-                                .font(.caption)
-                                .frame(width: 26, height: 24)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(hapticsEnabled ? "Turn haptics off" : "Turn haptics on")
-                    }
-                    if let game, !game.completed {
-                        Button { onBoard = true } label: {
-                            Text("Resume").font(.caption.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: 32)
-                                .background(Color.accentColor.opacity(0.45), in: Capsule())
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    ForEach(TinyPuzzle.allCases) { option in
-                        Button {
-                            if let game, !game.completed { pendingType = option }
-                            else { start(option) }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(option.title)
-                                    .font(.caption2.weight(.semibold))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                                    .layoutPriority(1)
-                                Spacer(minLength: 0)
-                                Text("\(option.size)×\(option.size)").font(.caption2).foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal, 10)
-                            .frame(maxWidth: .infinity, minHeight: 32)
-                            .background(Color.secondary.opacity(0.28), in: Capsule())
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(option.title)
-                    }
+        // The board, rules and menu share one navigation bar, so the buttons sit in the row beside
+        // the clock instead of an extra header line under it.
+        NavigationStack {
+            Group {
+                if showRules {
+                    TinyRulesView(type: type)
+                } else if onBoard, let game {
+                    boardScreen(game)
+                } else {
+                    menuScreen
                 }
             }
+            .toolbar { toolbarItems }
         }
-        .padding(.horizontal, 2)
         .onAppear {
             guard !loaded else { return }
             loaded = true
@@ -167,6 +62,129 @@ struct TinyPuzzleView: View {
             }
             Button("Cancel", role: .cancel) { pendingType = nil }
         }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarItems: some ToolbarContent {
+        if showRules {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { showRules = false } label: { Image(systemName: "xmark") }
+                    .accessibilityLabel("OK")
+            }
+        } else if onBoard, let game {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { onBoard = false } label: { Image(systemName: "chevron.backward") }
+                    .accessibilityLabel("Puzzle menu")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                if game.completed {
+                    Button { start(type) } label: { Image(systemName: "chevron.forward") }
+                        .accessibilityLabel("Next")
+                } else {
+                    Button(action: undo) { Image(systemName: "arrow.uturn.backward") }
+                        .accessibilityLabel("Undo")
+                        .disabled(!game.canUndo)
+                }
+            }
+        }
+    }
+
+    private func boardScreen(_ game: GameSession) -> some View {
+        GeometryReader { proxy in
+            let footer: CGFloat = 20
+            let boardHeight = max(0, proxy.size.height - footer - 2)
+            let boardWidth = max(0, min(proxy.size.width - 4, boardHeight * 1.35))
+            VStack(spacing: 2) {
+                TinyBoard(game: game, width: boardWidth, height: boardHeight, selectedCell: selectedCell, tap: tap)
+                HStack(spacing: 3) {
+                    Button { showRules = true } label: {
+                        HStack(spacing: 2) {
+                            Text(type.title)
+                                .font(.caption2.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                            Image(systemName: "info.circle").font(.caption2)
+                        }
+                        .frame(minHeight: footer)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Puzzle rules")
+                    Spacer(minLength: 1)
+                    Text(game.completed ? "Solved!" : "\(filled(game))/\(game.puzzle.cellCount)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(game.completed ? Color.green : Color.secondary)
+                        .accessibilityIdentifier("tiny-progress")
+                }
+                .frame(width: boardWidth, height: footer)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .contentShape(Rectangle())
+            .focusable()
+            .focused($crownFocused)
+            .digitalCrownRotation(crownValue, from: 0, through: Double(symbols.count - 1),
+                                  by: 1, sensitivity: .medium, isContinuous: true,
+                                  isHapticFeedbackEnabled: hapticsEnabled)
+            .onAppear { crownFocused = true }
+            .highPriorityGesture(DragGesture(minimumDistance: 20).onEnded { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard abs(dx) > abs(dy) * 1.5 else { return }
+                if dx > 20 { onBoard = false }
+                else if dx < -20, !game.completed { undo() }
+            })
+        }
+        .padding(.horizontal, 2)
+    }
+
+    private var menuScreen: some View {
+        ScrollView {
+            VStack(spacing: 4) {
+                if let game, !game.completed {
+                    Button { onBoard = true } label: {
+                        Text("Resume").font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                            .background(Color.accentColor.opacity(0.45), in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                ForEach(TinyPuzzle.allCases) { option in
+                    Button {
+                        if let game, !game.completed { pendingType = option }
+                        else { start(option) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(option.title)
+                                .font(.caption2.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .layoutPriority(1)
+                            Spacer(minLength: 0)
+                            Text("\(option.size)×\(option.size)").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .background(Color.secondary.opacity(0.28), in: Capsule())
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(option.title)
+                }
+                Button { hapticsEnabled.toggle(); if hapticsEnabled { play(.toggle) } } label: {
+                    Label(hapticsEnabled ? "Haptics on" : "Haptics off",
+                          systemImage: hapticsEnabled ? "waveform" : "waveform.slash")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(hapticsEnabled ? "Turn haptics off" : "Turn haptics on")
+            }
+            .padding(.horizontal, 2)
+        }
+        .navigationTitle("Tiny puzzles")
     }
 
     private func filled(_ session: GameSession) -> Int {
@@ -243,25 +261,13 @@ struct TinyPuzzleView: View {
 /// The Watch help is a compact screen, not a scrolling system alert.
 private struct TinyRulesView: View {
     let type: TinyPuzzle
-    let dismiss: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Text(type.title)
-                    .font(.headline)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-                Button(action: dismiss) {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.semibold))
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("OK")
-            }
+            Text(type.title)
+                .font(.headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             if type == .latin {
                 HStack(spacing: 6) {
                     ForEach(1...3, id: \.self) { value in
@@ -304,7 +310,8 @@ private struct TinyRulesView: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("tiny-rules-swipe")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.horizontal, 2)
     }
 }
 
