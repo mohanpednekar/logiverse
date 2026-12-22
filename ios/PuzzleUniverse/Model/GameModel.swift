@@ -66,6 +66,11 @@ final class GameModel {
     var hintCanOpenFurther: Bool { shownHint?.depth == .look }
     /// Competitive rounds have no hints.
     var hintsAllowed: Bool { clockStart.allowsHints }
+    /// Whether a hint can be shown right now (so a free player never sits through an ad for nothing).
+    var hintAvailable: Bool {
+        guard hintsAllowed, let s = session, !s.completed, !isLocked else { return false }
+        return s.nextHint != nil
+    }
 
     @ObservationIgnored private let haptics: Haptics
     @ObservationIgnored private var timerTask: Task<Void, Never>?
@@ -489,10 +494,12 @@ final class GameModel {
         startClockOnFirstMove(s)
         if s.completed && !showCompletion {
             timerTask?.cancel()
-            let streakBefore = s.dailyDay.map { store.dailyStreak(today: $0) } ?? 0
+            // Archive dailies can extend today's streak too (a repair), so measure it as of today.
+            let today = DayKey(date: store.now())
+            let streakBefore = s.dailyDay != nil ? store.dailyStreak(today: today) : 0
             let packWasComplete = pack.map { store.isComplete($0) } ?? true
             isNewBest = store.recordSolve(s)
-            let streakAfter = s.dailyDay.map { store.dailyStreak(today: $0) } ?? 0
+            let streakAfter = s.dailyDay != nil ? store.dailyStreak(today: today) : 0
             finishedPack = !packWasComplete && pack.map { store.isComplete($0) } == true
             store.flush()
             // Finishing a whole pack is the rarest moment, so it leads.

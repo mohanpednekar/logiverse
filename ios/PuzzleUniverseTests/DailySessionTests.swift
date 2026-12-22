@@ -17,6 +17,7 @@ final class DailySessionTests: XCTestCase {
         first.stop()
 
         let secondStore = ProgressStore(defaults: defaults)
+        secondStore.now = { day.date() }
         let saved = try XCTUnwrap(secondStore.lastSession)
         let continued = GameModel(route: .resume(saved.puzzle.id), store: secondStore)
         await continued.load()
