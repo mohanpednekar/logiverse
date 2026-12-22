@@ -95,7 +95,7 @@ struct AchievementsView: View {
                 }
             }
             Section {
-                Text("Every achievement can be earned for free. Plus-only levels don't count toward any of them.")
+                Text("Every achievement can be earned for free. Levels that need Infinity don't count toward any of them.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

@@ -19,7 +19,7 @@ struct ProfileView: View {
             TabHeader(title: "Profile", subtitle: subtitle) {
                 // Opening the Plus page is navigation: no haptic.
                 Button { showPlus = true } label: {
-                    Label(purchases.hasPlus ? "Plus" : "Get Plus", systemImage: "sparkles")
+                    Label(purchases.hasPlus ? "Infinity" : "Get Infinity", systemImage: "sparkles")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(plusGold)
                         .padding(.horizontal, 12)
@@ -28,7 +28,7 @@ struct ProfileView: View {
                         .overlay(Capsule().strokeBorder(plusGold.opacity(0.4)))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(purchases.hasPlus ? "Logiverse Plus, active" : "Get Logiverse Plus")
+                .accessibilityLabel(purchases.hasPlus ? "Logiverse Infinity, active" : "Get Logiverse Infinity")
                 .accessibilityIdentifier("profile-plus")
                 NavigationLink {
                     SettingsView()
@@ -216,7 +216,7 @@ struct KindStatsView: View {
                 } else {
                     // Opening the Plus page is navigation: no haptic.
                     Button { showPlus = true } label: {
-                        Label("Solves, average times and hint-free solves for each difficulty are in Plus.",
+                        Label("Solves, average times and hint-free solves for each difficulty come with Infinity.",
                               systemImage: "chart.bar.xaxis")
                             .font(.footnote)
                     }
@@ -229,7 +229,7 @@ struct KindStatsView: View {
             }
         }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Plus adds deeper stats for every planet. Your records and best times stay free.")
+            PlusView(reason: "Logiverse Infinity adds deeper stats for every planet. Your records and best times stay free.")
                 .presentationBackground(.ultraThinMaterial)
         }
         .scrollContentBackground(.hidden)
@@ -266,7 +266,7 @@ struct SettingsView: View {
             } header: {
                 Text("Sky")
             } footer: {
-                Text("Skies are looks only. Four are earned with streaks and three come with Plus.")
+                Text("Skies are looks only. Four are earned with streaks and three come with Infinity.")
             }
             Section {
                 Button("Restore purchases") {
@@ -412,7 +412,7 @@ private struct StreakDetailView: View {
                 }
                 .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("streak-sky")
-                Text("Clearing five dailies keeps the day. Missed one? Clear five of that day's dailies within a week to mend it, or a freeze covers it for you. Freezes, keys and badges are earned by playing and are the same with or without Plus.")
+                Text("Clearing five dailies keeps the day. Missed one? Clear five of that day's dailies within a week to mend it, or a freeze covers it for you. Freezes, keys and badges are earned by playing and are the same with or without Infinity.")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)

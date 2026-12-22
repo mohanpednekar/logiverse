@@ -24,7 +24,7 @@ struct PackUnlockPanel: View {
             Label("\(locked.count) more level\(locked.count == 1 ? "" : "s") to unlock", systemImage: "lock.open.fill")
                 .font(.headline)
                 .foregroundStyle(kind.color)
-            Text("You've had the first \(purchases.rules.freeLevelsPerPack) for free. Keep going with the whole pack, or with Plus for every pack.")
+            Text("You've had the first \(purchases.rules.freeLevelsPerPack) for free. Keep going with the whole pack, or get every pack with Logiverse Infinity.")
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.7))
                 .fixedSize(horizontal: false, vertical: true)
@@ -47,7 +47,7 @@ struct PackUnlockPanel: View {
             }
 
             Button { showPlus = true } label: {
-                Label("Every pack with Plus", systemImage: "sparkles")
+                Label("Every pack with Logiverse Infinity", systemImage: "sparkles")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 11)
@@ -88,7 +88,7 @@ struct PackUnlockPanel: View {
         .cosmicCard(kind.color, radius: 16)
         .accessibilityIdentifier("pack-unlock")
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Plus opens every pack, including new ones.")
+            PlusView(reason: "Logiverse Infinity opens every pack, including new ones.")
                 .presentationBackground(.ultraThinMaterial)
         }
     }
@@ -139,15 +139,15 @@ struct UnlockSheet: View {
                 .overlay(alignment: .topTrailing) { SheetCloseButton() }
             }
         case .archive:
-            PlusView(reason: "Dailies older than a week are in Plus. The last 7 days are free.")
+            PlusView(reason: "Dailies older than a week come with Logiverse Infinity. The last 7 days are free.")
         case .difficulty:
             if let adUnlock {
                 AdUnlockView(difficulty: attemptDifficulty, onUnlock: adUnlock)
             } else {
-                PlusView(reason: "Galactic and Cosmic puzzles are in Plus. Lunar, Solar and Stellar are free.")
+                PlusView(reason: "Galactic and Cosmic puzzles come with Logiverse Infinity. Lunar, Solar and Stellar are free.")
             }
         case .feature:
-            PlusView(reason: "Plus adds skies, deeper stats and extra daily puzzles for fun. Nothing in it changes how puzzles play.")
+            PlusView(reason: "Logiverse Infinity adds skies, deeper stats and extra daily puzzles for fun. Nothing in it changes how puzzles play.")
         case .unavailable:
             Text("There's no puzzle for that day.")
                 .padding(40)
@@ -179,7 +179,7 @@ struct AdUnlockView: View {
             let today = DayKey(date: store.now())
             let free = store.freeAttemptsLeft(today: today)
             VStack(alignment: .leading, spacing: 16) {
-                Text("Galactic and Cosmic are in Plus")
+                Text("Galactic and Cosmic come with Logiverse Infinity")
                     .font(.title2.bold())
                     .padding(.trailing, 36)
                 Text("You can still play this one. Scores, times and streaks work the same either way.")
@@ -222,7 +222,7 @@ struct AdUnlockView: View {
                     .accessibilityIdentifier("ad-unlock-watch")
                 }
                 Button { showPlus = true } label: {
-                    Label("Every level, no ads, with Plus", systemImage: "sparkles")
+                    Label("Every level, no ads, with Logiverse Infinity", systemImage: "sparkles")
                         .font(.footnote.weight(.semibold))
                 }
                 .accessibilityIdentifier("ad-unlock-plus")
@@ -233,8 +233,8 @@ struct AdUnlockView: View {
         .fullScreenCover(isPresented: $showAd) {
             HintAdView(message: "\(TokenBank.perAd) tokens are on their way, and this attempt uses \(TokenBank.cost(for: difficulty) ?? 2).",
                        waiting: "Play in", reward: "Play now",
-                       plusPitch: "Every level, no ads, with Plus",
-                       plusReason: "Galactic and Cosmic are in Plus, with no tokens needed. You can also use tokens for one attempt.") { earned in
+                       plusPitch: "Every level, no ads, with Logiverse Infinity",
+                       plusReason: "Galactic and Cosmic come with Logiverse Infinity, with no tokens needed. You can also use tokens for one attempt.") { earned in
                 showAd = false
                 if earned {
                     store.earnAdTokens()
@@ -243,7 +243,7 @@ struct AdUnlockView: View {
             }
         }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Galactic and Cosmic are in Plus, with no tokens needed. You can also use tokens for one attempt.")
+            PlusView(reason: "Galactic and Cosmic come with Logiverse Infinity, with no tokens needed. You can also use tokens for one attempt.")
                 .presentationBackground(.ultraThinMaterial)
         }
     }

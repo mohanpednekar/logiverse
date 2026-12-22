@@ -30,7 +30,8 @@ New puzzle types and packs are legal decisions as much as design ones. Read [doc
 
 The free and paid split lives in `PuzzleCore/Sources/PuzzleCore/Resources/store.json` (`StoreRules`, `AccessPolicy` in `Monetisation.swift`); read it before adding anything players can buy or unlock.
 
-- **Paid means more puzzles, looks and stats, never an advantage.** Hints, timers, scores, streaks and anything competitive work the same with or without Plus. Hints are unlimited for everyone; free players see an ad first.
+- **Paid means more puzzles, looks and stats, never an advantage.** Hints, timers, scores, streaks and anything competitive work the same with or without Logiverse Infinity (the subscription). Hints are unlimited for everyone; free players see an ad first.
+- **The subscription is *Logiverse Infinity*** (it was Logiverse Plus). Purchase and store text always shows the full name; short in-game labels can say *Infinity*. Never use *Infinity* alone as a title or in an ad (see docs/puzzle-clearance.md). Code (`hasPlus`, `PlusView`), `store.json` keys, accessibility identifiers and the `…plus.monthly` and `…plus.yearly` product ids keep the older name: players never see them, and test purchases are saved by product id.
 - **Gate through `AccessPolicy`, not ad hoc checks**, so the split stays in one file that can change without a release.
 - **Streak rewards are earned, never sold** (freezes, keys, milestones: see `Streak.swift`).
 - **Leagues stay level:** league puzzles (`LeagueRound` in `League.swift`) are free for everyone and have no Hint and no Check (enforced in `GameSession`) and no restart (`GameModel`). A try's time is the longer of the real time since its board first showed and the time played (`LeagueState.recordSolve`), so pausing or leaving never shortens it. Scores are on-device, so a device-clock change combined with leaving the game can't be fully stopped without a server. Change league balance only through `LeagueRules`.
@@ -39,7 +40,7 @@ The free and paid split lives in `PuzzleCore/Sources/PuzzleCore/Resources/store.
 
 Achievements live in `PuzzleCore/Sources/PuzzleCore/Achievements.swift` (`AchievementProgress`), and every mode reports to them through one seam, `ProgressStore.recordAchievement(_:)`.
 
-- **Every achievement can be earned for free.** Plus-only play (the top daily levels, Expert quick play) never counts toward one; the rules skip those levels in the engine, not in the UI.
+- **Every achievement can be earned for free.** Infinity-only play (the top daily levels, Expert quick play) never counts toward one; the rules skip those levels in the engine, not in the UI.
 - **New modes report their moments.** A new mode, reward or ladder sends the matching `AchievementEvent` (the open hooks are listed on `recordAchievement`). Solves are reported for you by `recordSolve`.
 - **Skill stays meaningful.** Skill achievements skip the easiest level, and timed ones compare against `Achievements.typicalSeconds(for:)` for the puzzle's type and size, never a flat number. Revisit the weights there when a new puzzle type lands.
 - **Ids never change.** They are in save data and mirror Game Center (`AchievementGameCenter`). Add new achievements at the end, with a test in `AchievementTests`.

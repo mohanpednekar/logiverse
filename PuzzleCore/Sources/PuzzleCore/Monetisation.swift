@@ -98,6 +98,8 @@ public struct StoreRules: Codable, Hashable, Sendable {
 
 /// What a player owns, as the purchase layer reports it.
 public struct Entitlements: Hashable, Sendable {
+    /// Has Logiverse Infinity, the subscription. Code, `store.json` keys and product ids keep its
+    /// older name, Plus; players never see that name.
     public var hasPlus: Bool
     public var ownedPacks: Set<String>
     /// Single pack levels opened with streak keys.
