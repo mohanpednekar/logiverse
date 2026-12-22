@@ -69,6 +69,14 @@ struct NewGameSheet: View {
                     Text("How to play").font(.subheadline.weight(.semibold))
                 }
                 .tint(kind.color)
+
+                if let credit = kind.credit {
+                    Text(credit)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.55))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("credit-\(kind.rawValue)")
+                }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
@@ -115,6 +123,27 @@ struct NewGameSheet: View {
         case (.waterJugs, .easy): "3 jugs · 2 spare pours"
         case (.waterJugs, .medium): "3 bigger jugs · 1 spare pour"
         case (.waterJugs, .hard): "3 jugs, deep targets · no spare pours"
+        case (.skyscrapers, .easy): "4×4 · pure logic"
+        case (.skyscrapers, .medium): "5×5 · pure logic"
+        case (.skyscrapers, .hard): "6×6 · fewest clues"
+        case (.kropki, .easy): "4×4 · pure logic"
+        case (.kropki, .medium): "5×5 · pure logic"
+        case (.kropki, .hard): "6×6 · fewest numbers given"
+        case (.jigsawSudoku, .easy): "6×6 · pure logic"
+        case (.jigsawSudoku, .medium): "7×7 · pure logic"
+        case (.jigsawSudoku, .hard): "8×8 · fewest numbers given"
+        case (.sumCages, .easy): "6×6 · small cages"
+        case (.sumCages, .medium): "6×6 · bigger cages"
+        case (.sumCages, .hard): "9×9 · bigger cages"
+        case (.cageMath, .easy): "4×4 · + and − only"
+        case (.cageMath, .medium): "5×5 · all four signs"
+        case (.cageMath, .hard): "6×6 · all four signs, deeper logic"
+        case (.lightUp, .easy): "7×7 · pure logic"
+        case (.lightUp, .medium): "8×8 · fewer numbers"
+        case (.lightUp, .hard): "10×10 · fewest numbers"
+        case (.loneNumbers, .easy): "5×5 · pure logic"
+        case (.loneNumbers, .medium): "6×6 · pure logic"
+        case (.loneNumbers, .hard): "8×8 · deeper logic"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
         }

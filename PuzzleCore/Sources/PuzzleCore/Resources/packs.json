@@ -182,6 +182,106 @@
       "blurb": "The tangram, called qiqiaoban or \"seven boards of skill\" in Chinese, became a craze in China around 1800 and soon spread to Europe and America. Its seven pieces can make thousands of silhouettes. These puzzles keep its spirit on a grid: fit every piece into the outline, turning and flipping them as you like, using each one once. The hardest have seven pieces, and every outline takes its pieces in only one way."
     },
     {
+      "id": "cages-and-jigsaws",
+      "name": "Cages and Jigsaws",
+      "region": "east-asia",
+      "origin": "Japan, then puzzle pages worldwide",
+      "curve": [
+        {
+          "kind": "sumCages",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "jigsawSudoku",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "sumCages",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "jigsawSudoku",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "sumCages",
+          "difficulty": "hard",
+          "count": 2
+        },
+        {
+          "kind": "jigsawSudoku",
+          "difficulty": "hard",
+          "count": 2
+        }
+      ],
+      "blurb": "Two twists on the number grid. Sum Cages began in Japanese puzzle books as a sum version of number place, then became a favourite of British newspapers from 2005: dashed cages give totals, and some grids start with no numbers at all. Jigsaw Sudoku keeps the rows and columns but trades the square boxes for regions of any shape, so each grid draws its own map."
+    },
+    {
+      "id": "arithmetic-cages",
+      "name": "Arithmetic Cages",
+      "region": "east-asia",
+      "origin": "Japan, 2004",
+      "kind": "cageMath",
+      "curve": [
+        {
+          "difficulty": "easy",
+          "count": 4
+        },
+        {
+          "difficulty": "medium",
+          "count": 5
+        },
+        {
+          "difficulty": "hard",
+          "count": 3
+        }
+      ],
+      "blurb": "In 2004 Tetsuya Miyamoto, a maths teacher in Yokohama, drew cages on a Latin square to help his pupils practise arithmetic and patience. He wanted them to learn by working things out, not by being told. The puzzle spread from his classroom to newspapers around the world. Here the cages are almost always the only clues you get."
+    },
+    {
+      "id": "lanterns-and-lone-numbers",
+      "name": "Lanterns and Lone Numbers",
+      "region": "east-asia",
+      "origin": "Japan, Nikoli puzzle magazine",
+      "curve": [
+        {
+          "kind": "lightUp",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "loneNumbers",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "lightUp",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "loneNumbers",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "lightUp",
+          "difficulty": "hard",
+          "count": 2
+        },
+        {
+          "kind": "loneNumbers",
+          "difficulty": "hard",
+          "count": 2
+        }
+      ],
+      "blurb": "Two puzzles from the Japanese magazine Nikoli, whose readers have sent in new puzzle types since 1980. In Light Up you hang lanterns in a dark building until every room is lit, but no lantern may shine on another. In Lone Numbers you shade away repeated numbers, the way a gardener thins seedlings, while keeping the rest of the grid in one piece."
+    },
+    {
       "id": "khajuraho",
       "name": "Temple Numbers of Khajuraho",
       "region": "south-asia",
@@ -478,6 +578,45 @@
         }
       ],
       "blurb": "Two French puzzles about counting moves. In 1612 Claude-Gaspard Bachet asked how to share eight pints of wine equally using only jugs that hold eight, five and three. In 1883 Édouard Lucas sold a toy of eight discs on three pegs, with a legend he made up himself: temple priests moving 64 golden discs, and the world ending when they finish. Every level here has a move limit and a way to meet it."
+    },
+    {
+      "id": "towers-and-dots",
+      "name": "Towers and Dots",
+      "region": "europe",
+      "origin": "European puzzle magazines; Poland",
+      "curve": [
+        {
+          "kind": "skyscrapers",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "kropki",
+          "difficulty": "easy",
+          "count": 2
+        },
+        {
+          "kind": "skyscrapers",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "kropki",
+          "difficulty": "medium",
+          "count": 2
+        },
+        {
+          "kind": "skyscrapers",
+          "difficulty": "hard",
+          "count": 2
+        },
+        {
+          "kind": "kropki",
+          "difficulty": "hard",
+          "count": 2
+        }
+      ],
+      "blurb": "Two modern grids from European puzzle pages, both built on the Latin square. In Skyscrapers each number is a tower, and the clues around the edge count the towers you would see looking down a street. Dots comes from Poland, where kropki means dots: white ones join neighbours one apart, black ones a number and its double."
     },
     {
       "id": "indiana-to-tokyo",

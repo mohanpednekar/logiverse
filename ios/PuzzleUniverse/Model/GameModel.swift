@@ -66,6 +66,11 @@ final class GameModel {
     var hintCanOpenFurther: Bool { shownHint?.depth == .look }
     /// Competitive rounds have no hints.
     var hintsAllowed: Bool { clockStart.allowsHints }
+    /// Whether a hint can be shown right now (so a free player never sits through an ad for nothing).
+    var hintAvailable: Bool {
+        guard hintsAllowed, let s = session, !s.completed, !isLocked else { return false }
+        return s.nextHint != nil
+    }
 
     @ObservationIgnored private let haptics: Haptics
     @ObservationIgnored private var timerTask: Task<Void, Never>?
@@ -242,7 +247,7 @@ final class GameModel {
     func tap(_ cell: Int) {
         guard var s = session, !s.completed, !isLocked else { return }
         switch s.puzzle.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour:
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
             selected = cell
             haptics.play(.select)
         case .takuzu:
@@ -266,9 +271,9 @@ final class GameModel {
             selected = cell
             let value: Int? = s.entries[cell] == brush ? nil : brush
             apply(&s, cell: cell) { $0.setRegion(of: cell, to: value) }
-        case .queens:
+        case .queens, .lightUp, .loneNumbers:
             selected = cell
-            // Empty → queen → cross → empty.
+            // Empty → queen, bulb or shade → cross or circle → empty.
             apply(&s, cell: cell) { $0.cycle(cell, order: [nil, 1, 0]) }
         case .pegSolitaire:
             tapPeg(cell, in: &s)
@@ -462,8 +467,8 @@ final class GameModel {
             events = [touch]
         } else if value == nil {
             events = [.clear]
-        } else if [.nonogram, .queens].contains(after.puzzle.kind) && value == 0 {
-            events = [.mark] // A cross is an annotation, not a fill.
+        } else if [.nonogram, .queens, .lightUp, .loneNumbers].contains(after.puzzle.kind) && value == 0 {
+            events = [.mark] // A cross or a circle is an annotation, not a fill.
         } else {
             events = [.place]
         }
@@ -489,10 +494,12 @@ final class GameModel {
         startClockOnFirstMove(s)
         if s.completed && !showCompletion {
             timerTask?.cancel()
-            let streakBefore = s.dailyDay.map { store.dailyStreak(today: $0) } ?? 0
+            // Archive dailies can extend today's streak too (a repair), so measure it as of today.
+            let today = DayKey(date: store.now())
+            let streakBefore = s.dailyDay != nil ? store.dailyStreak(today: today) : 0
             let packWasComplete = pack.map { store.isComplete($0) } ?? true
             isNewBest = store.recordSolve(s)
-            let streakAfter = s.dailyDay.map { store.dailyStreak(today: $0) } ?? 0
+            let streakAfter = s.dailyDay != nil ? store.dailyStreak(today: today) : 0
             finishedPack = !packWasComplete && pack.map { store.isComplete($0) } == true
             store.flush()
             // Finishing a whole pack is the rarest moment, so it leads.

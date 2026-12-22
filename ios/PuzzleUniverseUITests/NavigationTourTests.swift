@@ -1,7 +1,9 @@
 import XCTest
 
-/// Walks every tab and its main pages, checking each fits the screen without scrolling at
-/// the default text size, and attaches a screenshot of each. CI's iOS app build runs it on
+/// Walks every tab and its main pages and attaches a screenshot of each. Games and sheets must
+/// fit the screen without scrolling at the default text size. The puzzle lists on Today, Explore
+/// and Profile grow with every new type, so they scroll: each tile must be reachable and clear of
+/// the tab bar. CI's iOS app build runs it on
 /// one iPhone; the Screenshots workflow (on request) runs it on the smallest and largest.
 final class NavigationTourTests: XCTestCase {
     @MainActor
@@ -10,9 +12,10 @@ final class NavigationTourTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        // Today: all ten daily puzzles are visible at once.
+        // Today: every daily puzzle can be reached.
         XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 10))
-        for kind in allKinds { app.assertOnScreen(app.buttons["daily-\(kind)"], "daily \(kind)") }
+        for kind in allKinds { app.assertReachable(app.buttons["daily-\(kind)"], "daily \(kind)") }
+        app.scrollToTop()
 
         // A game takes the whole screen: no tab bar, board and number pad both visible.
         app.buttons["daily-sudoku"].tap()
@@ -28,7 +31,7 @@ final class NavigationTourTests: XCTestCase {
 
         // Back on Today, now with a Continue card, everything still fits.
         app.assertOnScreen(app.buttons["today-continue"], "continue card")
-        app.assertOnScreen(app.buttons["daily-sowing"], "last daily tile with a continue card")
+        app.assertReachable(app.buttons["daily-sowing"], "a later daily tile with a continue card")
         attachScreenshot(app, "01-today")
 
         // Worlds: the region with the most packs shows all of them at once.
@@ -43,10 +46,11 @@ final class NavigationTourTests: XCTestCase {
         }
         attachScreenshot(app, "03-worlds")
 
-        // Explore: every planet at once, and the difficulty sheet fits its first size.
+        // Explore: every planet can be reached, and the difficulty sheet fits its first size.
         app.openTab("Explore")
-        for kind in allKinds { app.assertOnScreen(app.buttons["explore-\(kind)"], "explore \(kind)") }
         attachScreenshot(app, "05-explore")
+        for kind in allKinds { app.assertReachable(app.buttons["explore-\(kind)"], "explore \(kind)") }
+        app.scrollToTop()
         app.buttons["explore-futoshiki"].tap()
         let hard = app.buttons["new-game-hard"]
         XCTAssertTrue(hard.waitForExistence(timeout: 5) && hard.isHittable, "all three difficulties fit")
@@ -55,8 +59,9 @@ final class NavigationTourTests: XCTestCase {
 
         // Profile: totals and every planet tile; records and settings open on their own pages.
         app.openTab("Profile")
-        for kind in allKinds { app.assertOnScreen(app.buttons["profile-kind-\(kind)"], "profile \(kind)") }
         attachScreenshot(app, "07-profile")
+        for kind in allKinds { app.assertReachable(app.buttons["profile-kind-\(kind)"], "profile \(kind)") }
+        app.scrollToTop()
         app.buttons["profile-kind-sudoku"].tap()
         XCTAssertTrue(app.staticTexts["Planet Nine"].waitForExistence(timeout: 5))
         attachScreenshot(app, "08-planet-records")

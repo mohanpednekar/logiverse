@@ -156,12 +156,15 @@ struct PackSheet: View {
     let pack: PuzzlePack
     let start: (PackLevel) -> Void
     @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
     @State private var showWholeStory = false
 
     private var kind: PuzzleKind { pack.kinds.first ?? .sudoku }
 
     var body: some View {
         let solved = store.solvedLevels(in: pack.id)
+        let policy = purchases.policy(for: store)
+        let isOpen = { (level: PackLevel) in policy.access(to: level.ref).isPlayable }
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
@@ -191,7 +194,9 @@ struct PackSheet: View {
                     .accessibilityIdentifier("pack-story-toggle")
                 }
 
-                if let next = store.nextLevel(in: pack) {
+                if let next = store.nextLevel(in: pack), !isOpen(next) {
+                    PackUnlockPanel(pack: pack, today: DayKey(date: store.now())) { level in start(level) }
+                } else if let next = store.nextLevel(in: pack) {
                     Button { start(next) } label: {
                         Label(solved.isEmpty ? "Start level 1" : "Play level \(next.number)", systemImage: "play.fill")
                             .font(.headline)
@@ -210,8 +215,14 @@ struct PackSheet: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
                     ForEach(pack.levels) { level in
                         LevelTile(level: level, solved: solved.contains(level.ref.index),
-                                  unlocked: store.isUnlocked(level.ref)) { start(level) }
+                                  unlocked: store.isUnlocked(level.ref), forSale: !isOpen(level)) { start(level) }
                     }
+                }
+
+                // Players who own the pack never see the panel; others see it once they reach
+                // the paid levels, after the free opening.
+                if let next = store.nextLevel(in: pack), isOpen(next), pack.levels.contains(where: { !isOpen($0) }) {
+                    PackUnlockPanel(pack: pack, today: DayKey(date: store.now())) { level in start(level) }
                 }
             }
             .padding(.horizontal, 24)
@@ -225,13 +236,28 @@ struct PackSheet: View {
 private struct LevelTile: View {
     let level: PackLevel
     let solved: Bool
-    let unlocked: Bool
+    /// Reached in order: the first level, solved ones and the one after each solved one.
+    let progressUnlocked: Bool
+    /// Past the free opening and not yet bought.
+    let forSale: Bool
     let action: () -> Void
+
+    init(level: PackLevel, solved: Bool, unlocked: Bool, forSale: Bool, action: @escaping () -> Void) {
+        self.level = level
+        self.solved = solved
+        self.progressUnlocked = unlocked
+        self.forSale = forSale
+        self.action = action
+    }
+
+    private var unlocked: Bool { progressUnlocked && !forSale }
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                if unlocked {
+                if forSale && progressUnlocked {
+                    Image(systemName: "lock.open.fill").font(.title3).foregroundStyle(.orange)
+                } else if unlocked {
                     Text("\(level.number)")
                         .font(.title3.bold().monospacedDigit())
                 } else {
@@ -252,7 +278,7 @@ private struct LevelTile: View {
         .buttonStyle(PressableStyle())
         // Locked levels can't be pressed, so they deliberately make no haptic.
         .disabled(!unlocked)
-        .accessibilityLabel("Level \(level.number), \(level.kind.displayName), \(level.difficulty.displayName)\(solved ? ", solved" : unlocked ? "" : ", locked")")
+        .accessibilityLabel("Level \(level.number), \(level.kind.displayName), \(level.difficulty.displayName)\(solved ? ", solved" : forSale ? ", unlock to play" : unlocked ? "" : ", locked")")
         .accessibilityIdentifier("pack-level-\(level.number)")
     }
 }

@@ -55,7 +55,10 @@ extension EnvironmentValues {
 /// board has the whole screen.
 struct GameStack<Content: View>: View {
     @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
     @State private var path: [GameRoute] = []
+    /// A route the player can't open yet, and what would open it.
+    @State private var locked: LockedRoute?
     private let content: Content
 
     init(@ViewBuilder content: () -> Content) {
@@ -69,21 +72,52 @@ struct GameStack<Content: View>: View {
                     GameView(route: route, store: store) { next in
                         // "Next puzzle" from the completion screen replaces the current game.
                         if !path.isEmpty { path.removeLast() }
-                        if let next { path.append(next) }
+                        if let next { open(next) }
                     }
                     .toolbar(.hidden, for: .tabBar)
                 }
         }
         .environment(\.playGame, PlayGameAction { route in
-            // Every way into a puzzle feels the same.
-            Haptics.shared.play(.confirm)
-            path.append(route)
+            // Every way into a puzzle feels the same; a locked one opens what unlocks it instead.
+            if open(route) { Haptics.shared.play(.confirm) }
         })
+        .sheet(item: $locked) { item in
+            UnlockSheet(lock: item.lock)
+                .presentationDragIndicator(.visible)
+                .presentationBackground(.ultraThinMaterial)
+        }
+    }
+
+    /// Every way into a game passes through here, so every lock is enforced in one place.
+    @discardableResult
+    private func open(_ route: GameRoute) -> Bool {
+        if case .locked(let lock) = access(route) {
+            locked = LockedRoute(lock: lock)
+            return false
+        }
+        path.append(route)
+        return true
+    }
+
+    private func access(_ route: GameRoute) -> Access {
+        let policy = purchases.policy(for: store)
+        switch route {
+        case .new(_, let difficulty, _): return policy.access(to: difficulty)
+        case .daily(_, let day): return policy.access(toDaily: day, today: DayKey(date: store.now()))
+        case .pack(let level): return policy.access(to: level)
+        // A saved game was open when it started.
+        case .resume: return .free
+        }
     }
 }
 
-/// A tab's root screen: a compact header and content laid out to fit one screen. It still
-/// scrolls when it has to (large Dynamic Type, landscape), but doesn't bounce when it fits.
+private struct LockedRoute: Identifiable {
+    let lock: Lock
+    let id = UUID()
+}
+
+/// A tab's root screen: a compact header and its content. It scrolls when the content is longer
+/// than the screen (the puzzle lists grow with every type), and doesn't bounce when it fits.
 struct TabScreen<Content: View>: View {
     private let content: Content
 

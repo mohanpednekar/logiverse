@@ -19,6 +19,13 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case storehouseSowing
     case towerOfHanoi
     case waterJugs
+    case skyscrapers
+    case kropki
+    case jigsawSudoku
+    case sumCages
+    case cageMath
+    case lightUp
+    case loneNumbers
 
     public var id: String { rawValue }
 
@@ -46,6 +53,13 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .storehouseSowing: "Storehouse Sowing"
         case .towerOfHanoi: "Tower of Hanoi"
         case .waterJugs: "Water Jugs"
+        case .skyscrapers: "Skyscrapers"
+        case .kropki: "Dots"
+        case .jigsawSudoku: regionCode?.uppercased() == "JP" ? "Jigsaw Number Place" : "Jigsaw Sudoku"
+        case .sumCages: "Sum Cages"
+        case .cageMath: "Cage Math"
+        case .lightUp: "Light Up"
+        case .loneNumbers: "Lone Numbers"
         }
     }
 
@@ -78,6 +92,13 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .storehouseSowing: "Sow along two rows and capture across into the storehouse."
         case .towerOfHanoi: "Stack every disc on the ringed peg, never a big one on a small one."
         case .waterJugs: "Pour between three jugs until each holds the amount shown."
+        case .skyscrapers: "Build a city of towers that matches the view from every side."
+        case .kropki: "A Latin square where dots tell neighbours apart."
+        case .jigsawSudoku: "Sudoku with wandering regions instead of boxes."
+        case .sumCages: "Sudoku drawn in cages, each with a total to make."
+        case .cageMath: "A Latin square of cages, each with a sum to work out."
+        case .lightUp: "Light every cell with bulbs that never shine on each other."
+        case .loneNumbers: "Shade the repeats until every number stands alone."
         }
     }
 
@@ -181,20 +202,91 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
                 "The jugs have no markings, and no water is added or spilled.",
                 "Make each jug hold the amount shown under it, within the number of pours shown.",
             ]
+        case .skyscrapers:
+            [
+                "Each cell holds a tower from 1 to N storeys high (N is the grid size). Every row and column has one tower of each height.",
+                "A number outside the grid says how many towers you can see looking along that row or column from there.",
+                "Taller towers hide the shorter ones behind them.",
+            ]
+        case .kropki:
+            [
+                "Place a number from 1 to N in every cell (N is the grid size). Each row and column contains every number once.",
+                "A white dot joins two consecutive numbers, such as 4 and 5. A black dot joins a number and its double, such as 3 and 6.",
+                "Every dot is shown, so neighbours with no dot between them are neither. 1 and 2 always get a white dot.",
+            ]
+        case .jigsawSudoku:
+            [
+                "Place a number from 1 to N in every cell (N is the grid size).",
+                "Each row, each column and each region inside the bold lines contains every number once.",
+                "The regions have uneven shapes, but each one has exactly N cells.",
+            ]
+        case .sumCages:
+            [
+                "Place a number from 1 to N in every cell (N is the grid size). Each row, column and box contains every number once.",
+                "The numbers in each dashed cage add up to the total in its corner, and never repeat inside the cage.",
+                "Some grids give you no numbers at all: the cage totals are enough to work everything out.",
+            ]
+        case .cageMath:
+            [
+                "Place a number from 1 to N in every cell (N is the grid size). Each row and column contains every number once.",
+                "Each bold cage shows a target and a sign. Its numbers must make the target with that sign: added (+), multiplied (×), or for two cells, the bigger minus the smaller (−) or the bigger divided by the smaller (÷).",
+                "A number may repeat inside a cage, as long as it isn't in the same row or column. A cage with no sign is just that number.",
+            ]
+        case .lightUp:
+            [
+                "Tap a white cell for a bulb, again for a cross, again to clear it.",
+                "A bulb lights its whole row and column until a wall stops the light. Every white cell must be lit, and no bulb may shine on another.",
+                "A number on a wall says how many bulbs sit right beside it, above, below, left and right.",
+            ]
+        case .loneNumbers:
+            [
+                "Tap a cell to shade it, again to circle it as kept, again to clear it.",
+                "Shade cells until no number appears twice in any row or column among the cells left.",
+                "Shaded cells never touch side by side, and the cells left must stay joined in one piece.",
+            ]
         }
     }
 
     /// Kinds played by selecting a cell and entering a number from a pad.
     public var usesNumberPad: Bool {
         switch self {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour: true
-        case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring, .storehouseSowing, .towerOfHanoi, .waterJugs: false
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath: true
+        case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring, .storehouseSowing, .towerOfHanoi, .waterJugs, .lightUp, .loneNumbers: false
         }
     }
 
     /// Kinds played by making moves (jumps, sowings) from a starting position rather than by
     /// filling in cells. Their hints point at the next move of a solution without making it, and
     /// *Check* steps back to the last position that can still be finished.
+    /// The name this type is sold under as a brand, if it has one. Branded types keep a generic
+    /// name in the game, sit in their own group, and carry a credit line. See
+    /// docs/puzzle-clearance.md.
+    public var brand: String? {
+        switch self {
+        case .cageMath: "KenKen"
+        default: nil
+        }
+    }
+
+    public var isBranded: Bool { brand != nil }
+
+    /// Who created the type (and, for a branded type, who owns the brand), in plain text.
+    /// Only types with a known creator have one.
+    public var credit: String? {
+        switch self {
+        case .sudoku: "Created by Howard Garns and first printed in the United States in 1979."
+        case .nonogram: "Created independently by Non Ishida and Tetsuya Nishio in Japan in 1987."
+        case .futoshiki: "Created by Tamaki Seto in Japan in 2001."
+        case .lightUp: "First published by the Japanese puzzle publisher Nikoli."
+        case .loneNumbers: "First published by the Japanese puzzle publisher Nikoli."
+        case .takuzu: "Created by Peter De Schepper and Frank Coussement in Belgium, and separately by Adolfo Zanellati."
+        case .cageMath:
+            "Based on the puzzle known as KenKen, created by Tetsuya Miyamoto. KenKen is a trademark of KenKen Puzzle LLC. "
+                + "Logiverse is not affiliated with or endorsed by KenKen Puzzle LLC."
+        default: nil
+        }
+    }
+
     public var isMoveBased: Bool {
         [.pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs].contains(self)
     }
@@ -230,6 +322,23 @@ public struct Inequality: Codable, Hashable, Sendable {
     }
 }
 
+/// Cells that must reach a target together: a sum cage or a cage-math cage.
+public struct Cage: Codable, Hashable, Sendable {
+    public enum Operation: String, Codable, Hashable, Sendable {
+        case add, subtract, multiply, divide
+    }
+
+    public let cells: [Int]
+    public let target: Int
+    public let operation: Operation
+
+    public init(cells: [Int], target: Int, operation: Operation) {
+        self.cells = cells
+        self.target = target
+        self.operation = operation
+    }
+}
+
 /// A fully specified, validated puzzle. Cells are stored row-major.
 ///
 /// Value conventions per kind:
@@ -247,6 +356,7 @@ public struct Inequality: Codable, Hashable, Sendable {
 /// - storehouseSowing: seeds in each pit and the storehouse; the solution has every seed stored
 /// - towerOfHanoi: the peg (0…2) of each disc, smallest first; the solution has all on the target
 /// - waterJugs: the water in each of three jugs; the solution is the target amounts
+/// - skyscrapers, kropki, jigsawSudoku, sumCages, cageMath: 1...size (a Latin square)
 public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     public let kind: PuzzleKind
     public let difficulty: Difficulty
@@ -265,6 +375,8 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
     /// solitaire's holes and starting pegs, sowing's starting seeds and move limit, a map's
     /// regions (see `Maze`, `PegSolitaire`, `Sowing` and `MapColouring`). Optional so saves from before it existed still load.
     public let layout: [Int]?
+    /// Sum cages and cage math only. Optional so saves from before it existed still load.
+    public let cages: [Cage]?
 
     public var id: String { "\(kind.rawValue)-\(difficulty.rawValue)-\(seed)" }
     public var cellCount: Int { size * size }
@@ -279,7 +391,8 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         inequalities: [Inequality] = [],
         rowClues: [[Int]] = [],
         columnClues: [[Int]] = [],
-        layout: [Int]? = nil
+        layout: [Int]? = nil,
+        cages: [Cage]? = nil
     ) {
         self.kind = kind
         self.difficulty = difficulty
@@ -291,14 +404,15 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         self.rowClues = rowClues
         self.columnClues = columnClues
         self.layout = layout
+        self.cages = cages
     }
 
     /// The values a player can enter into a cell.
     public var symbols: [Int] {
         switch kind {
-        case .sudoku, .futoshiki, .latinSquare: Array(1...size)
+        case .sudoku, .futoshiki, .latinSquare, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath: Array(1...size)
         case .magicSquare, .knightsTour: Array(1...(size * size))
-        case .takuzu, .nonogram, .queens: [0, 1]
+        case .takuzu, .nonogram, .queens, .lightUp, .loneNumbers: [0, 1]
         case .maze: [1]
         case .pegSolitaire: [0, 1]
         case .shapeFit: Array(1...max(1, solution.max() ?? 1))
