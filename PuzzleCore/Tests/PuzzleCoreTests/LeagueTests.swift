@@ -27,7 +27,7 @@ final class LeagueTests: XCTestCase {
         XCTAssertEqual(LeagueRules.league(after: 1, in: .asteroid), .comet)
         XCTAssertEqual(LeagueRules.league(after: 87, in: .asteroid), .comet)
         XCTAssertEqual(LeagueRules.league(after: 100, in: .asteroid), .asteroid)
-        XCTAssertEqual(LeagueRules.league(after: 50, in: .planet), .nova)
+        XCTAssertEqual(LeagueRules.league(after: 50, in: .planet), .magnetar)
         XCTAssertEqual(LeagueRules.league(after: 63, in: .planet), .planet)
         XCTAssertEqual(LeagueRules.league(after: 64, in: .planet), .moon)
         XCTAssertEqual(LeagueRules.league(after: 1, in: .singularity), .singularity)
@@ -37,7 +37,7 @@ final class LeagueTests: XCTestCase {
     func testTriesShrinkAsYouClimb() {
         XCTAssertEqual(League.allCases.map(\.triesPerDay), [8, 7, 6, 5, 4, 3, 2, 1])
         XCTAssertEqual(League.allCases.map(\.displayName),
-                       ["Asteroid", "Comet", "Moon", "Planet", "Nova", "Pulsar", "Quasar", "Singularity"])
+                       ["Asteroid", "Comet", "Moon", "Planet", "Magnetar", "Pulsar", "Quasar", "Singularity"])
     }
 
     func testSingularityIsTheTopOneIn128() {

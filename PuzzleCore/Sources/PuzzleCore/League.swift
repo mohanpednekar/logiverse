@@ -17,7 +17,7 @@ public enum League: Int, Codable, CaseIterable, Comparable, Identifiable, Sendab
     case comet
     case moon
     case planet
-    case nova
+    case magnetar
     case pulsar
     case quasar
     case singularity
@@ -30,7 +30,7 @@ public enum League: Int, Codable, CaseIterable, Comparable, Identifiable, Sendab
         case .comet: "Comet"
         case .moon: "Moon"
         case .planet: "Planet"
-        case .nova: "Nova"
+        case .magnetar: "Magnetar"
         case .pulsar: "Pulsar"
         case .quasar: "Quasar"
         case .singularity: "Singularity"

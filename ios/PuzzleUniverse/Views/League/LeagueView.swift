@@ -8,7 +8,7 @@ extension League {
         case .comet: "sparkle"
         case .moon: "moon.fill"
         case .planet: "globe.europe.africa.fill"
-        case .nova: "sun.max.fill"
+        case .magnetar: "bolt.fill"
         case .pulsar: "dot.radiowaves.left.and.right"
         case .quasar: "rays"
         case .singularity: "smallcircle.filled.circle.fill"
@@ -21,7 +21,7 @@ extension League {
         case .comet: Color(red: 0.45, green: 0.80, blue: 1.0)
         case .moon: Color(red: 0.82, green: 0.84, blue: 0.95)
         case .planet: Color(red: 0.40, green: 0.85, blue: 0.62)
-        case .nova: Color(red: 1.0, green: 0.78, blue: 0.35)
+        case .magnetar: Color(red: 1.0, green: 0.78, blue: 0.35)
         case .pulsar: Color(red: 1.0, green: 0.50, blue: 0.70)
         case .quasar: Color(red: 0.70, green: 0.55, blue: 1.0)
         case .singularity: Color(red: 0.95, green: 0.95, blue: 1.0)
