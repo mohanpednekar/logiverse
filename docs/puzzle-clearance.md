@@ -65,4 +65,4 @@ Last reviewed: 2026-12-21. Markets considered: India, United States, European Un
 
 ## Tiny puzzles on Apple Watch
 
-The 3×3 Latin Square and 4×4 Binary Puzzle are size variants of the existing cleared generic mechanics above, not new puzzle types or packs. All boards are newly generated on device from seeds using the existing engine and validated using the same independent rules and uniqueness checks. No licensed puzzles, puzzle brand names or third-party art are added.
+The 3×3 Latin Square, 4×4 Binary Puzzle, 3×3 Magic Square and 5×5 Five Queens are size variants of the existing cleared generic mechanics above, not new puzzle types or packs. *Five Queens* is the n-queens problem on five squares, named the same way as *Eight Queens*: it always carries the number, never the bare word "Queens" (see the Eight Queens row). All boards are newly generated on device from seeds using the existing engine and validated using the same independent rules and uniqueness checks. No licensed puzzles, puzzle brand names or third-party art are added.

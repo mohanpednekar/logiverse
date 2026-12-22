@@ -105,4 +105,4 @@ The simulator plays no haptics, so after a haptics change, try on an iPhone 8 or
 
 ## Apple Watch
 
-Tiny Latin Square and Binary Puzzle use the shared events for tap/clear, undo, visible conflict or line completion, start/replace and solved. The watchOS adapter in `ios/LogiverseWatch/Haptics/` maps them to wrist-native system feedback through `HapticGate`; its on-watch toggle silences feedback. Menu navigation, saving and resuming do not vibrate. The Watch boards keep their own local save and highlight rule conflicts visually; no phone achievements are awarded.
+Tiny Latin Square, Binary Puzzle, Magic Square and Five Queens use the shared events for tap/clear, undo, visible conflict or line completion, start/replace and solved. A cross on the Five Queens board plays `mark`, as on the phone. The watchOS adapter in `ios/LogiverseWatch/Haptics/` maps them to wrist-native system feedback through `HapticGate`; its on-watch toggle silences feedback. Menu navigation, saving and resuming do not vibrate. The Watch boards keep their own local save and highlight rule conflicts visually; no phone achievements are awarded.
