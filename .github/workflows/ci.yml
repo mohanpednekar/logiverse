@@ -166,7 +166,7 @@ jobs:
   ios-build:
     name: iOS app build
     needs: [changes, ios-simulator, watch-simulator]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Require both native suites
