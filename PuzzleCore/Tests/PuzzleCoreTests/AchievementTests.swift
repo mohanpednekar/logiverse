@@ -53,8 +53,8 @@ final class AchievementTests: XCTestCase {
         XCTAssertTrue(progress.record(solve(hour: 15, minute: 14), at: date, context: context).contains(.piInTheSky))
         // Habit achievements count Easy too.
         var easy = AchievementProgress()
-        XCTAssertTrue(easy.record(solve(.sudoku, .easy, hour: 3, minute: 14), at: date, context: context)
-            .isSuperset(of: [.nightOwl, .piInTheSky]))
+        let earned = Set(easy.record(solve(.sudoku, .easy, hour: 3, minute: 14), at: date, context: context))
+        XCTAssertTrue(earned.isSuperset(of: [AchievementID.nightOwl, .piInTheSky]))
     }
 
     func testGravityAssistNeedsExactlyOneHint() {
