@@ -80,6 +80,29 @@ final class DailyPinTests: XCTestCase {
         "pack four-colours 1": 18100784235918962097,
         "pack towers-and-jugs 1": 16606225683173172182,
         "pack towers-and-dots 1": 482241177348336676,
+        "expedition sudoku 1": 12088976921519789968,
+        "expedition latinSquare 1": 1387277578485000893,
+        "expedition futoshiki 1": 11549538546631114235,
+        "expedition magicSquare 1": 15702067710509255815,
+        "expedition kropki 1": 9505453032982901617,
+        "expedition takuzu 1": 8332961516438255792,
+        "expedition nonogram 1": 9423358696399495678,
+        "expedition lightUp 1": 267198093299797816,
+        "expedition loneNumbers 1": 16098234951936468429,
+        "expedition queens 1": 2378246541904756269,
+        "expedition jigsawSudoku 1": 16233009381761975034,
+        "expedition sumCages 1": 8701901938313993983,
+        "expedition cageMath 1": 17821262484559717389,
+        "expedition skyscrapers 1": 5802773341357632347,
+        "expedition mapColouring 1": 16857706314831963592,
+        "expedition maze 1": 4050513399755327412,
+        "expedition knightsTour 1": 10428662046720073461,
+        "expedition shapeFit 1": 12933603787659586103,
+        "expedition pegSolitaire 1": 12052138587676698429,
+        "expedition sowing 1": 18007516065524489751,
+        "expedition storehouseSowing 1": 8417680502482683871,
+        "expedition towerOfHanoi 1": 12266610890662089201,
+        "expedition waterJugs 1": 3993194324873104420,
     ]
 
     static func cases() -> [(String, Puzzle)] {
@@ -94,6 +117,10 @@ final class DailyPinTests: XCTestCase {
         }
         for pack in PackCatalog.bundled.packs {
             if let level = pack.level(0) { result.append(("pack \(pack.id) 1", level.puzzle())) }
+        }
+        // Expedition sites are rebuilt from seeds like pack levels: pin each planet's first site.
+        for kind in Expedition.kinds {
+            if let level = Expedition.pack(for: kind)?.level(0) { result.append(("expedition \(kind.rawValue) 1", level.puzzle())) }
         }
         return result
     }

@@ -40,6 +40,7 @@ struct GameView: View {
                                pack: model.pack, finishedPack: model.finishedPack, openedTier: model.openedTier,
                                earnedStar: model.earnedStar, earnedTierReward: model.earnedTierReward,
                                earnedFullClear: model.earnedFullClear, earnedMeteorShower: model.earnedMeteorShower,
+                               chartedSystem: model.chartedSystem,
                                hasNext: model.nextRoute != nil) {
                     Haptics.shared.play(.confirm)
                     let next = model.nextRoute

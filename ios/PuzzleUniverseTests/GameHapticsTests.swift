@@ -161,6 +161,43 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertNil(model.nextRoute, "the last level has nowhere to go next")
     }
 
+    @MainActor
+    func testChartingAnExpeditionSystemIsAnUnlockOnce() async throws {
+        let sudoku = Expedition.packID(for: .sudoku), latin = Expedition.packID(for: .latinSquare)
+        let third = PackLevelRef(packID: latin, index: 0)
+
+        // Two sites landed on in Lumen; the third charts the route to Vesper and unlocks.
+        let (model, store, haptics) = try await makeGame(.expedition(third), suite: "GameHaptics-expedition") { store in
+            store.markPackLevelSolved(PackLevelRef(packID: sudoku, index: 0))
+            store.markPackLevelSolved(PackLevelRef(packID: sudoku, index: 1))
+        }
+        defer { model.stop() }
+        XCTAssertEqual(model.puzzle?.kind, .latinSquare)
+        XCTAssertEqual(model.session?.packLevel, third)
+        XCTAssertEqual(store.expeditionOpenSystems, 1)
+        XCTAssertFalse(store.isExpeditionOpen(.takuzu))
+        try solve(model)
+        XCTAssertEqual(store.expeditionOpenSystems, 2)
+        XCTAssertTrue(store.isExpeditionOpen(.takuzu))
+        XCTAssertEqual(model.chartedSystem?.id, "vesper")
+        XCTAssertEqual(haptics.events.last, .unlock)
+        XCTAssertEqual(haptics.events.filter { $0.spec.tier == .celebration }.count, 1, "\(haptics.events)")
+        XCTAssertEqual(model.nextRoute, .expedition(PackLevelRef(packID: latin, index: 1)))
+        XCTAssertNil(PackCatalog.bundled.pack(id: latin), "an expedition planet is not a pack")
+
+        // The next site is an ordinary solve: no new system, no unlock.
+        let (next, _, nextHaptics) = try await makeGame(.expedition(PackLevelRef(packID: latin, index: 1)),
+                                                        suite: "GameHaptics-expedition-next") { store in
+            store.markPackLevelSolved(PackLevelRef(packID: sudoku, index: 0))
+            store.markPackLevelSolved(PackLevelRef(packID: sudoku, index: 1))
+            store.markPackLevelSolved(third)
+        }
+        defer { next.stop() }
+        try solve(next)
+        XCTAssertNil(next.chartedSystem)
+        XCTAssertTrue([HapticEvent.solved, .personalBest].contains(nextHaptics.events.last), "\(nextHaptics.events)")
+    }
+
     /// Clears the first tier of each day, on that day, so the streak counts them.
     @MainActor
     private func solveDailies(_ store: ProgressStore, from start: DayKey, count: Int) {
