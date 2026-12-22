@@ -77,5 +77,27 @@ final class NavigationTourTests: XCTestCase {
         app.buttons["profile-settings"].tap()
         XCTAssertTrue(app.switches["Haptic feedback"].waitForExistence(timeout: 5))
         attachScreenshot(app, "09-settings")
+
+        // Archive: by date opens a day's dailies; by puzzle lists every day of one type.
+        app.openTab("Archive")
+        // The chosen view is remembered between launches, so pick By date rather than assume it.
+        let byDate = app.segmentedControls["archive-browse"].buttons["By date"]
+        XCTAssertTrue(byDate.waitForExistence(timeout: 5))
+        byDate.tap()
+        // The app runs on the test day, so that is the newest day in the archive.
+        let todayKey = testDay
+        let todayRow = app.buttons["archive-\(todayKey)"]
+        XCTAssertTrue(todayRow.waitForExistence(timeout: 5), "today is the newest day in the archive")
+        attachScreenshot(app, "10-archive-by-date")
+        todayRow.tap()
+        XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 5), "a day lists its ladder")
+        app.goBack()
+        app.segmentedControls["archive-browse"].buttons["By puzzle"].tap()
+        for kind in allKinds { app.assertReachable(app.buttons["archive-kind-\(kind)"], "archive \(kind)") }
+        app.scrollToTop()
+        app.buttons["archive-kind-futoshiki"].tap()
+        XCTAssertTrue(app.buttons["archive-futoshiki-\(todayKey)"].waitForExistence(timeout: 5),
+                      "a puzzle lists every archive day")
+        attachScreenshot(app, "11-archive-by-puzzle")
     }
 }

@@ -127,6 +127,12 @@ public enum DailyChallenge {
         return pool(on: day).filter { !mine.contains($0) }
     }
 
+    /// The lowest tier of a day's ladder whose set for this player holds `kind`, where the
+    /// archive's by-puzzle view plays it. Nil when none of the player's sets that day has it.
+    public static func archiveTier(of kind: PuzzleKind, on day: DayKey, player: UInt64) -> Difficulty? {
+        tiers.first { kinds(on: day, tier: $0, player: player).contains(kind) }
+    }
+
     /// Clearing a level's set on this many days in a row lets a player start at the next level
     /// on any later day, without clearing the one below first.
     public static let masteryRun = 3

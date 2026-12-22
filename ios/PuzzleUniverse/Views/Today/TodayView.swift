@@ -9,6 +9,9 @@ struct TodayView: View {
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
+    @Environment(\.selectTab) private var selectTab
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let summary = store.streak(today: today)
@@ -55,10 +58,8 @@ struct TodayView: View {
                 DailyLadder(day: today)
             }
 
-            // Opening the archive is navigation: no haptic.
-            NavigationLink {
-                ArchiveView(today: today)
-            } label: {
+            // Opening the Archive tab is navigation: no haptic.
+            Button { selectTab(.archive) } label: {
                 HStack {
                     Label("Past dailies", systemImage: "calendar")
                         .font(.subheadline.weight(.semibold))
