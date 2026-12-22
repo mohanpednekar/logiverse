@@ -478,6 +478,27 @@ public struct LeagueState: Codable, Hashable, Sendable {
     }
 }
 
+// MARK: Dev mode
+
+extension LeagueState {
+    /// Dev mode only: moves straight to another league, settling nothing.
+    public mutating func devSetLeague(_ league: League) {
+        self.league = league
+    }
+
+    /// Dev mode only: sets a day's best time (nil clears it), as if it had been solved.
+    public mutating func devSetBest(_ seconds: Double?, on day: DayKey) {
+        var record = self.day(day)
+        record.bestSeconds = seconds
+        days[day.description] = record
+    }
+
+    /// Dev mode only: shows the newest settled week's result again.
+    public mutating func devShowLastResult() {
+        seenResult = nil
+    }
+}
+
 extension DayKey {
     /// Reads `description`'s `yyyy-mm-dd`.
     init?(leagueKey text: String) {

@@ -1,0 +1,240 @@
+import PuzzleCore
+import SwiftUI
+
+// Dev mode's screens (see `DevMode`). Plain system controls, no theming: this is a test bench.
+// Dev controls play no haptic of their own; Solve plays the real completion haptics because it
+// goes through the real game (see HAPTICS.md).
+
+/// The 🧪 Dev button, floating above the tabs. It reads DEV SAVE while the dev save is in use.
+struct DevButton: View {
+    @Environment(DevModeController.self) private var dev
+    @State private var showPanel = false
+
+    var body: some View {
+        Button { showPanel = true } label: {
+            Text(dev.isActive ? "🧪 DEV SAVE" : "🧪 Dev")
+                .font(.caption.weight(.bold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(dev.isActive ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+                .foregroundStyle(.white)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Dev mode")
+        .accessibilityIdentifier("dev-mode-button")
+        .sheet(isPresented: $showPanel) {
+            DevPanelView()
+                .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+struct DevPanelView: View {
+    @Environment(DevModeController.self) private var dev
+    @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+    @Environment(\.dismiss) private var dismiss
+    @State private var rawSave = ""
+    @State private var showRaw = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                saveSection
+                if dev.isActive {
+                    if dev.canSolveOpenPuzzle {
+                        Section("Open puzzle") {
+                            Button("Solve it") {
+                                if dev.solveOpenPuzzle() { dismiss() }
+                            }
+                        }
+                    }
+                    timeSection
+                    dailySection
+                    streakSection
+                    plusSection
+                    packSection
+                    leagueSection
+                    rawSection
+                }
+                if !dev.status.isEmpty {
+                    Section { Text(dev.status).font(.footnote).foregroundStyle(.secondary) }
+                }
+            }
+            .navigationTitle("🧪 Dev mode")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+    }
+
+    private var saveSection: some View {
+        Section {
+            Toggle("Use the dev save", isOn: Binding(get: { dev.isActive }, set: { dev.setActive($0) }))
+                .accessibilityIdentifier("dev-save-toggle")
+            if dev.isActive {
+                Button("Start from a copy of my progress") { dev.copyPlayerSave() }
+                Button("Empty the dev save", role: .destructive) { dev.resetDevSave() }
+            }
+        } footer: {
+            Text(dev.isActive
+                 ? "Everything here changes the dev save only. Turn it off to go back to your own progress, date and purchases."
+                 : "Turn this on to test on a separate save. Your own progress stays as it is. Only internal TestFlight builds have dev mode.")
+        }
+    }
+
+    private var timeSection: some View {
+        Section {
+            LabeledContent("Game date", value: dev.today.date().formatted(date: .abbreviated, time: .omitted))
+            if dev.dayOffset != 0 { LabeledContent("Ahead of real date", value: "\(dev.dayOffset) days") }
+            HStack {
+                Button("+1 day") { dev.skip(days: 1) }
+                Spacer()
+                Button("+1 week") { dev.skip(days: 7) }
+                Spacer()
+                Button("Real date") { dev.backToRealDate() }.disabled(dev.dayOffset == 0)
+            }
+            .buttonStyle(.bordered)
+        } header: { Text("Time") } footer: {
+            Text("Skipping ahead starts a new daily day: streaks, freezes, repairs and the archive all follow.")
+        }
+    }
+
+    private var dailySection: some View {
+        let done = store.dailyCompleted(dev.today).count
+        return Section("Today's dailies (\(done)/\(dev.dailyKinds.count) solved)") {
+            Button("Solve the next one") { dev.solveNextDaily() }
+            Button("Solve them all") { dev.solveAllDailies() }
+            Button("Unsolve today") { dev.clearToday() }
+        }
+    }
+
+    private var streakSection: some View {
+        let streak = store.streak(today: dev.today)
+        return Section {
+            LabeledContent("Streak", value: "\(streak.current) (best \(streak.best))")
+            LabeledContent("Freezes", value: "\(streak.freezes) of \(streak.freezeSlots)")
+            LabeledContent("Keys", value: "\(store.keysAvailable(today: dev.today)) to use")
+            ForEach(purchases.rules.streak.milestones, id: \.self) { length in
+                Button("One day short of \(length)") { dev.streakOneShort(of: length) }
+            }
+            Button("Miss yesterday") { dev.missYesterday() }
+            Button("Clear the streak", role: .destructive) { dev.clearStreak() }
+        } header: { Text("Streak") } footer: {
+            Text("Then solve a daily to cross the milestone for real.")
+        }
+    }
+
+    private var plusSection: some View {
+        Section {
+            Picker("Plus", selection: Binding(get: { dev.plus }, set: { dev.setPlus($0) })) {
+                Text("As bought").tag(Bool?.none)
+                Text("On").tag(Bool?.some(true))
+                Text("Off").tag(Bool?.some(false))
+            }
+            .pickerStyle(.segmented)
+            LabeledContent("Plus right now", value: purchases.hasPlus ? "On" : "Off")
+        } header: { Text("Logiverse Plus") } footer: {
+            Text("Pretend only, on this device; nothing is bought.")
+        }
+    }
+
+    private var packSection: some View {
+        Section("Packs") {
+            Toggle("Own every pack (pretend)", isOn: Binding(get: { dev.allPacks }, set: { dev.setAllPacks($0) }))
+            Button("Solve every pack level") { dev.completeAllPacks() }
+            Button("Unsolve every pack level", role: .destructive) { dev.clearPacks() }
+        }
+    }
+
+    private var leagueSection: some View {
+        let state = dev.league
+        let best = state.day(dev.today).bestSeconds
+        return Section {
+            LabeledContent("League", value: state.hasJoined ? state.league.displayName : "Not joined yet")
+            LabeledContent("Today's best", value: best?.clockString ?? "None")
+            HStack {
+                Button("Down a league") { dev.moveLeague(by: -1) }.disabled(state.league == .asteroid)
+                Spacer()
+                Button("Up a league") { dev.moveLeague(by: 1) }.disabled(state.league == .singularity)
+            }
+            .buttonStyle(.bordered)
+            HStack {
+                Button("Best 2:00") { dev.setLeagueBest(seconds: 120) }
+                Spacer()
+                Button("Best 10:00") { dev.setLeagueBest(seconds: 600) }
+                Spacer()
+                Button("Clear") { dev.setLeagueBest(seconds: nil) }.disabled(best == nil)
+            }
+            .buttonStyle(.bordered)
+            Button("Skip to next Monday (ends the week)") { dev.skipToNextLeagueWeek() }
+            Button("Show last week's result again") { dev.showLastLeagueResult() }
+            Button("Leave the league", role: .destructive) { dev.leaveLeague() }
+        } header: { Text("League") } footer: {
+            Text("A league try plays for real: open one from the League tab and use Solve it. Its time is the real time since the board opened.")
+        }
+    }
+
+    private var rawSection: some View {
+        Section {
+            DisclosureGroup("Raw save (last resort)", isExpanded: $showRaw) {
+                TextEditor(text: $rawSave)
+                    .font(.caption.monospaced())
+                    .frame(minHeight: 220)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                HStack {
+                    Button("Reload") { rawSave = dev.saveJSON }
+                    Spacer()
+                    Button("Apply") { dev.applySaveJSON(rawSave) }
+                }
+                .buttonStyle(.bordered)
+            }
+            .onChange(of: showRaw) { _, open in if open { rawSave = dev.saveJSON } }
+        } footer: {
+            Text("Edit the dev save's JSON only when no control above does what you need.")
+        }
+    }
+}
+
+extension View {
+    /// Lets dev mode's Solve reach this game while it's on screen. Does nothing outside dev mode.
+    func devTracksGame(_ model: GameModel) -> some View {
+        modifier(DevTracksGame(model: model))
+    }
+
+    /// The floating 🧪 Dev button, in builds that have dev mode.
+    @ViewBuilder
+    func devModeButton() -> some View {
+        if DevMode.isAvailable {
+            overlay(alignment: .bottomLeading) { DevButtonPlacement() }
+        } else {
+            self
+        }
+    }
+}
+
+/// Above the tab bar on the tabs; in a game, down in the home indicator's strip, clear of the
+/// board and the number pad.
+private struct DevButtonPlacement: View {
+    @Environment(DevModeController.self) private var dev
+
+    var body: some View {
+        DevButton()
+            .padding(.leading, 12)
+            .padding(.bottom, dev.gameOnScreen ? 2 : 58)
+            .ignoresSafeArea(.container, edges: dev.gameOnScreen ? Edge.Set.bottom : Edge.Set())
+    }
+}
+
+private struct DevTracksGame: ViewModifier {
+    let model: GameModel
+    @Environment(DevModeController.self) private var dev: DevModeController?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { if DevMode.isAvailable { dev?.activeGame = model } }
+            .onDisappear { if let dev, dev.activeGame === model { dev.activeGame = nil } }
+    }
+}

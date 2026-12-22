@@ -39,6 +39,24 @@ The free and paid split lives in `PuzzleCore/Sources/PuzzleCore/Resources/store.
 
 Dailies and pack levels are rebuilt from their seeds on every device, so players can come back to them. `DailyPinTests` pins their fingerprints. If a generator change breaks a pin, don't edit the pin: keep the old path under its generator version (`DailyChallenge.generatorHistory`, `PuzzleGenerator.currentVersion`) and start the new one on a day nobody has played yet. New packs only ever add pins.
 
+### Game controls: fair play at the bottom, help at the top
+
+The owner's rule: "anything that is allowed in competition should be at the bottom and penalising actions go at the top".
+
+- **Bottom bar (`GameView.controls`):** plain play tools that every mode allows, competitive ones included, such as Undo, Erase, Notes and paint or mode toggles. They cost nothing.
+- **Top bar (`GameView.toolbarContent`):** anything that helps, costs a token or an ad, or is barred in competitive rounds or leagues, such as Hint and Check (and Reveal, if it is ever added). Gate them the way Hint is gated, so they disappear where they aren't allowed.
+- **How to play is a top-bar button**, one tap away on every puzzle, and opens by itself the first time a player meets a puzzle type (`ProgressStore.isFirstMeeting`). Restart stays in the ⋯ menu.
+- **Every new control picks its side by this rule** in the same PR that adds it. Keep tool identifiers (`game-tool-…`) stable when a control moves, so UI tests and VoiceOver still find it.
+
+### Dev mode keeps up with the game
+
+Internal TestFlight builds have a dev mode (`ios/PuzzleUniverse/DevMode/`), compiled in only when the TestFlight workflow passes `LOGIVERSE_DEV_MODE=YES` to an internal-only archive. It plays on its own save (`ProgressStore.devSaveKey`) and clock.
+
+- **New progression features add their dev controls in the same PR**: daily ladder tiers, leagues, rewards (stars, Nebula, Supernova, meteor showers), expedition, anything a tester would otherwise wait days for. Add a section to `DevPanelView` with methods on `DevModeController`.
+- **Press the real game where it has a control.** Solve goes through `GameModel.solveForDev()`, so completion, streaks, rewards and haptics run for real. Only shortcuts the game has no button for (time skips, streak presets, pretend purchases) write the save directly, through `ProgressStore.editSave`. Raw JSON editing is the last resort.
+- **Read today's date from `store.now()`, never `Date()`/`.now`**, so dev mode's time skips reach it. Screens that hold a `today` refresh on `store.clockRevision`.
+- **Never gate player-facing behaviour on dev mode**, and never compile it into a build that can reach external testers or the App Store. Dev controls play no haptic of their own.
+
 ### Shipping
 
 Merging to `main` ships to internal TestFlight only. Nothing in this repository submits to the App Store; production releases are a manual decision by the owner.

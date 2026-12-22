@@ -117,6 +117,7 @@ struct PackUnlockPanel: View {
 /// What a locked game route needs, shown instead of the game.
 struct UnlockSheet: View {
     let lock: Lock
+    @Environment(ProgressStore.self) private var store
 
     var body: some View {
         switch lock {
@@ -125,7 +126,7 @@ struct UnlockSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(pack.name).font(.title2.bold()).padding(.top, 24).padding(.trailing, 36)
-                        PackUnlockPanel(pack: pack, today: DayKey(date: .now))
+                        PackUnlockPanel(pack: pack, today: DayKey(date: store.now()))
                     }
                     .padding(.horizontal, 24)
                     .padding(.bottom, 24)

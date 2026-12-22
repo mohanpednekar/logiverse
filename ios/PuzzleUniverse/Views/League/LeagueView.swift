@@ -51,6 +51,7 @@ struct LeagueView: View {
     var body: some View {
         let state = store.league
         let _ = midnightTick
+        let _ = store.clockRevision // dev mode's time skips move the day
         let today = day
         let week = state.week ?? LeagueWeek(containing: today)
         TabScreen {

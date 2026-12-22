@@ -21,6 +21,7 @@ final class NavigationTourTests: XCTestCase {
         app.buttons["daily-sudoku"].tap()
         let lastCell = app.descendants(matching: .any)["number-grid-cell-80"]
         XCTAssertTrue(lastCell.waitForExistence(timeout: 30))
+        app.dismissFirstRules()
         let worldsTab = app.tabButton("Worlds")
         XCTAssertFalse(worldsTab.exists && worldsTab.isHittable, "the tabs hide during a game")
         let pad = app.buttons["number-pad-9"], undo = app.buttons["game-tool-undo"]
