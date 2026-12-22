@@ -147,9 +147,11 @@ enum Queens {
 
     // MARK: Generation
 
-    static func generate(difficulty: Difficulty, seed: UInt64) -> Puzzle {
+    /// `size` overrides the difficulty's board size (the Watch uses 5×5); leaving it out keeps
+    /// every existing seed's board exactly as it was.
+    static func generate(difficulty: Difficulty, seed: UInt64, size: Int? = nil) -> Puzzle {
         var rng = SeededRandom(seed: seed)
-        let n = size(for: difficulty)
+        let n = size ?? self.size(for: difficulty)
         let all = solutions(n: n, grid: [Int](repeating: 0, count: n * n))
         let cols = all[rng.int(below: all.count)]
         var solution = [Int](repeating: 0, count: n * n)

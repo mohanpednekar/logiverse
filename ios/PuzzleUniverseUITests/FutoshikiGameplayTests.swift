@@ -17,6 +17,7 @@ final class FutoshikiGameplayTests: XCTestCase {
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "number-grid-cell-"))
         let first = cellQuery.firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 20))
+        app.dismissFirstRules()
         let cells = cellQuery.allElementsBoundByIndex
         let labels = cells.map(\.label)
         // Both endpoints of the actual generated clues must be reachable in the

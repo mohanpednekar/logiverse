@@ -63,6 +63,17 @@ extension XCUIApplication {
         pack.tap()
     }
 
+    /// Closes How to play if it opened by itself, as it does the first time a player meets a
+    /// puzzle type. Call it once the board has loaded.
+    @MainActor
+    func dismissFirstRules(file: StaticString = #filePath, line: UInt = #line) {
+        let gotIt = buttons["rules-got-it"]
+        guard gotIt.waitForExistence(timeout: 3) else { return }
+        gotIt.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: gotIt)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "rules closed", file: file, line: line)
+    }
+
     /// Closes the open sheet with its close button and waits for it to go.
     @MainActor
     func closeSheet(file: StaticString = #filePath, line: UInt = #line) {
