@@ -72,12 +72,12 @@ struct ArchiveView: View {
     }
 
     private func byDate(_ months: [ArchiveMonth], policy: AccessPolicy) -> some View {
-        let total = PuzzleKind.allCases.count
-        return ForEach(months) { month in
+        ForEach(months) { month in
             VStack(alignment: .leading, spacing: 8) {
                 SectionTitle(text: monthName(month))
                 ForEach(month.days, id: \.self) { day in
                     let done = store.dailyCompleted(day).count
+                    let total = DailyChallenge.kinds(on: day).count
                     // Opening a day is navigation; the haptic comes when a game starts.
                     if policy.access(toDaily: day, today: today).isPlayable {
                         NavigationLink {
@@ -219,7 +219,7 @@ struct ArchiveKindView: View {
                     Spacer(minLength: 0)
                 }
                 .accessibilityElement(children: .combine)
-                ForEach(policy.archiveMonths(today: today)) { month in
+                ForEach(policy.archiveMonths(of: kind, today: today)) { month in
                     SectionTitle(text: monthName(month)).padding(.top, 8)
                     ForEach(month.days, id: \.self) { day in
                         let solved = store.dailyCompleted(day).contains(kind)
@@ -289,17 +289,18 @@ struct ArchiveDayView: View {
 
     var body: some View {
         let done = store.dailyCompleted(day)
+        let kinds = DailyChallenge.kinds(on: day)
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     DifficultyStars(difficulty: DailyChallenge.difficulty(for: day))
                     Spacer()
-                    Text("\(done.count)/\(PuzzleKind.allCases.count)")
+                    Text("\(done.count)/\(kinds.count)")
                         .font(.subheadline.monospacedDigit().weight(.semibold))
                         .foregroundStyle(.white.opacity(0.7))
                 }
                 LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
-                    ForEach(PuzzleKind.allCases) { kind in
+                    ForEach(kinds) { kind in
                         DailyTile(kind: kind, done: done.contains(kind)) { play(.daily(kind, day)) }
                     }
                 }

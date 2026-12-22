@@ -48,15 +48,29 @@ extension AccessPolicy {
         return months
     }
 
-    /// Progress on one puzzle type across every archive day. `solved` says which types were
-    /// solved on a day (the player's saved dailies).
+    /// Progress on one puzzle type across the archive days whose daily set includes it.
+    /// `solved` says which types were solved on a day (the player's saved dailies).
     public func archiveProgress(of kind: PuzzleKind, today: DayKey,
                                 solved: (DayKey) -> Set<PuzzleKind>) -> ArchiveKindProgress {
-        let days = archiveDays(today: today)
+        let days = archiveDays(of: kind, today: today)
         return ArchiveKindProgress(
             solved: days.filter { solved($0).contains(kind) }.count,
             playable: days.filter { access(toDaily: $0, today: today).isPlayable }.count,
             total: days.count
         )
+    }
+
+    /// Archive days, newest first, whose daily set includes `kind`.
+    public func archiveDays(of kind: PuzzleKind, today: DayKey) -> [DayKey] {
+        archiveDays(today: today).filter { DailyChallenge.kinds(on: $0).contains(kind) }
+    }
+
+    /// `archiveMonths`, keeping only days whose daily set includes `kind` (and months that
+    /// still have a day).
+    public func archiveMonths(of kind: PuzzleKind, today: DayKey) -> [ArchiveMonth] {
+        archiveMonths(today: today).compactMap { month in
+            let days = month.days.filter { DailyChallenge.kinds(on: $0).contains(kind) }
+            return days.isEmpty ? nil : ArchiveMonth(year: month.year, month: month.month, days: days)
+        }
     }
 }

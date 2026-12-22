@@ -41,6 +41,16 @@ final class ArchiveTests: XCTestCase {
         XCTAssertEqual(plusFutoshiki, ArchiveKindProgress(solved: 1, playable: 11, total: 11))
     }
 
+    func testPerTypeDaysFollowEachDaysSet() {
+        let policy = AccessPolicy(rules: rules, entitlements: .none)
+        let today = day(1, 2, 2027)
+        let all = policy.archiveDays(today: today)
+        let expected = all.filter { DailyChallenge.kinds(on: $0).contains(.sudoku) }
+        XCTAssertEqual(policy.archiveDays(of: .sudoku, today: today), expected)
+        XCTAssertEqual(policy.archiveMonths(of: .sudoku, today: today).flatMap(\.days), expected)
+        XCTAssertFalse(DailyChallenge.kinds(on: today).isEmpty)
+    }
+
     func testBrowseModesRoundTripByName() {
         XCTAssertEqual(ArchiveBrowse.allCases, [.byDate, .byPuzzle])
         XCTAssertEqual(ArchiveBrowse(rawValue: "byPuzzle"), .byPuzzle)
