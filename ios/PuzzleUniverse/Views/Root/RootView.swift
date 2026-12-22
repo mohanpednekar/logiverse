@@ -1,10 +1,10 @@
 import PuzzleCore
 import SwiftUI
 
-/// The four places in Logiverse. Each tab is short enough to take in at a glance on any
+/// The five places in Logiverse. Each tab is short enough to take in at a glance on any
 /// iPhone; deeper content (a pack's levels, a planet's records, settings) opens on demand.
 enum AppTab: Hashable {
-    case today, worlds, explore, profile
+    case today, archive, worlds, explore, profile
 }
 
 struct RootView: View {
@@ -27,6 +27,9 @@ struct RootView: View {
             GameStack { TodayView(today: today) }
                 .tabItem { Label("Today", systemImage: "sun.horizon.fill") }
                 .tag(AppTab.today)
+            GameStack { ArchiveView(today: today) }
+                .tabItem { Label("Archive", systemImage: "calendar") }
+                .tag(AppTab.archive)
             GameStack { WorldsView() }
                 .tabItem { Label("Worlds", systemImage: "globe.asia.australia.fill") }
                 .tag(AppTab.worlds)
@@ -38,9 +41,27 @@ struct RootView: View {
                 .tag(AppTab.profile)
         }
         .environment(\.sky, currentSky)
+        .environment(\.selectTab, SelectTabAction { tab = $0 })
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { today = DayKey(date: .now) }
         }
+    }
+}
+
+/// Switches tabs from inside one: `@Environment(\.selectTab) var selectTab; selectTab(.archive)`.
+struct SelectTabAction {
+    let run: (AppTab) -> Void
+    func callAsFunction(_ tab: AppTab) { run(tab) }
+}
+
+private struct SelectTabKey: EnvironmentKey {
+    static let defaultValue = SelectTabAction { _ in }
+}
+
+extension EnvironmentValues {
+    var selectTab: SelectTabAction {
+        get { self[SelectTabKey.self] }
+        set { self[SelectTabKey.self] = newValue }
     }
 }
 

@@ -69,5 +69,32 @@ final class NavigationTourTests: XCTestCase {
         app.buttons["profile-settings"].tap()
         XCTAssertTrue(app.switches["Haptic feedback"].waitForExistence(timeout: 5))
         attachScreenshot(app, "09-settings")
+
+        // Archive: by date opens a day's dailies; by puzzle lists every day of one type.
+        app.openTab("Archive")
+        let todayKey = Self.dayKey(.now)
+        let todayRow = app.buttons["archive-\(todayKey)"]
+        XCTAssertTrue(todayRow.waitForExistence(timeout: 5), "today is the newest day in the archive")
+        attachScreenshot(app, "10-archive-by-date")
+        todayRow.tap()
+        XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 5), "a day lists its dailies")
+        app.goBack()
+        app.segmentedControls["archive-browse"].buttons["By puzzle"].tap()
+        for kind in allKinds { app.assertReachable(app.buttons["archive-kind-\(kind)"], "archive \(kind)") }
+        app.scrollToTop()
+        app.buttons["archive-kind-futoshiki"].tap()
+        XCTAssertTrue(app.buttons["archive-futoshiki-\(todayKey)"].waitForExistence(timeout: 5),
+                      "a puzzle lists every archive day")
+        attachScreenshot(app, "11-archive-by-puzzle")
+    }
+
+    /// The day as the app keys it: the device's calendar day, written yyyy-MM-dd.
+    private static func dayKey(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
     }
 }
