@@ -285,6 +285,14 @@ final class ProgressStore {
         dailyDays.filter { dailyTiersCleared($0) == DailyChallenge.tiers.count }
     }
 
+    /// The player's sky: every streak star, Nebula and Supernova they have earned.
+    func publicSky(today: DayKey) -> PublicSky {
+        let days = dailyDays
+        return PublicSky(stars: streak(today: today).stars,
+                         nebulae: days.filter { dailyTiersCleared($0) >= Self.tierRewardTiers }.sorted(),
+                         supernovae: fullClearDays.sorted())
+    }
+
     /// Constellations: every `DailyRewards.starsPerConstellation` streak stars in a row join
     /// into one.
     func constellations(today: DayKey) -> Int {

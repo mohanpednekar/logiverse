@@ -32,16 +32,50 @@ public enum DailyRewards {
 
     /// Constellations in a list of streak days: each run of consecutive days makes one for every
     /// `starsPerConstellation` days in it.
-    public static func constellations(stars: [DayKey]) -> Int {
+    public static func constellations(stars: [DayKey]) -> Int { constellationGroups(stars: stars).count }
+
+    /// The stars of each constellation, oldest first: every full block of
+    /// `starsPerConstellation` consecutive days within a run.
+    public static func constellationGroups(stars: [DayKey]) -> [[DayKey]] {
         let days = Set(stars.map(\.dayNumber)).sorted()
-        var total = 0
-        var run = 0
+        var groups: [[DayKey]] = []
+        var current: [DayKey] = []
         var previous: Int?
         for day in days {
-            run = previous.map { day == $0 + 1 } == true ? run + 1 : 1
-            if run % starsPerConstellation == 0 { total += 1 }
+            if previous.map({ day != $0 + 1 }) ?? false { current = [] }
+            current.append(DayKey(dayNumber: day))
+            if current.count == starsPerConstellation {
+                groups.append(current)
+                current = []
+            }
             previous = day
         }
-        return total
+        return groups
+    }
+}
+
+/// What a player's sky shows: everything the daily ladder earned them. It is all looks, the
+/// same with or without Plus, and the shape that gets published for other players to see.
+public struct PublicSky: Codable, Hashable, Sendable {
+    /// Days with a streak star, oldest first.
+    public var stars: [DayKey]
+    /// Days that earned a Nebula (three tiers cleared).
+    public var nebulae: [DayKey]
+    /// Days that earned a Supernova (every tier cleared).
+    public var supernovae: [DayKey]
+
+    public init(stars: [DayKey], nebulae: [DayKey], supernovae: [DayKey]) {
+        self.stars = stars.sorted()
+        self.nebulae = nebulae.sorted()
+        self.supernovae = supernovae.sorted()
+    }
+
+    public var constellations: [[DayKey]] { DailyRewards.constellationGroups(stars: stars) }
+
+    /// Where a day's star sits in the sky, in 0..<1 on each axis. The same day always lands in
+    /// the same place, on every device, so a sky looks the same to everyone who views it.
+    public static func position(of day: DayKey) -> (x: Double, y: Double) {
+        var rng = SeededRandom(seed: Seeds.combine(Seeds.code(for: "sky"), UInt64(bitPattern: Int64(day.dayNumber))))
+        return (0.06 + rng.unit() * 0.88, 0.06 + rng.unit() * 0.88)
     }
 }

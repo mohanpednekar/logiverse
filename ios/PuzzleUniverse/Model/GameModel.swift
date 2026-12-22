@@ -57,6 +57,10 @@ final class GameModel {
     private(set) var earnedTierReward = false
     /// Whether this solve cleared the day's last tier: all 25 puzzles.
     private(set) var earnedFullClear = false
+    /// Whether this solve joined a week of streak stars into a constellation: a meteor shower.
+    private(set) var earnedMeteorShower = false
+    /// Where the player's sky goes when it gains something (on this device only, for now).
+    @ObservationIgnored var skyPublisher: SkyPublishing = LocalOnlySkyPublisher()
 
     /// A hint on show: what it points at, how far it's been opened, and the board it was for.
     struct ShownHint: Equatable {
@@ -520,18 +524,24 @@ final class GameModel {
             earnedFullClear = clearedBefore < DailyChallenge.tiers.count && clearedAfter == DailyChallenge.tiers.count
             let after = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let streakBefore = before.current, streakAfter = after.current
+            earnedMeteorShower = DailyRewards.constellations(stars: after.stars) > DailyRewards.constellations(stars: before.stars)
             // A streak milestone earns a badge, a freeze slot and a sky.
             let reachedMilestone = after.milestonesReached.count > before.milestonesReached.count
             finishedPack = !packWasComplete && pack.map { store.isComplete($0) } == true
             store.flush()
             // Finishing a whole pack is the rarest moment, so it leads.
             let celebrations: [HapticEvent?] = [
-                finishedPack || reachedMilestone || openedTier != nil || earnedTierReward || earnedFullClear ? .unlock : nil,
+                finishedPack || reachedMilestone || openedTier != nil || earnedTierReward || earnedFullClear || earnedMeteorShower ? .unlock : nil,
                 isNewBest ? .personalBest : nil,
                 streakAfter > streakBefore && streakAfter >= 2 ? .streakExtended : nil,
                 .solved,
             ]
             haptics.play(strongestOf: celebrations.compactMap { $0 })
+            if earnedStar || earnedTierReward || earnedFullClear || earnedMeteorShower {
+                let sky = store.publicSky(today: today)
+                let publisher = skyPublisher
+                Task { await publisher.publish(sky) }
+            }
             showCompletion = true
         }
     }

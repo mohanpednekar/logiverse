@@ -52,7 +52,8 @@ struct ProfileView: View {
                     StreakDetailView(streak: streak, keys: store.keysAvailable(today: today),
                                      milestones: purchases.rules.streak.milestones, tierRewards: store.tierRewards,
                                      fullClears: store.fullClearDays.count,
-                                     fullClearRun: DailyRewards.currentRun(of: store.fullClearDays, through: today))
+                                     fullClearRun: DailyRewards.currentRun(of: store.fullClearDays, through: today),
+                                     sky: store.publicSky(today: today), today: today)
                 } label: {
                     SummaryTile(title: "Day streak", value: "\(streak.current)", symbol: "flame.fill", tint: .orange)
                 }
@@ -362,13 +363,34 @@ private struct StreakDetailView: View {
     let tierRewards: Int
     let fullClears: Int
     let fullClearRun: Int
+    let sky: PublicSky
+    let today: DayKey
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 StreakCard(streak: streak, keys: keys, milestones: milestones, tierRewards: tierRewards,
                            fullClears: fullClears, fullClearRun: fullClearRun)
-                Text("Solving any one daily keeps the day. Missed one? Solve that day's daily within a week to mend it, or a freeze covers it for you. Freezes, keys and badges are earned by playing and are the same with or without Plus.")
+                // The sky opens on its own page: navigation, no haptic.
+                NavigationLink {
+                    SkyView(sky: sky, today: today)
+                } label: {
+                    HStack {
+                        Label("Your sky", systemImage: "sparkles")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("\(sky.stars.count) stars")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.6))
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.5))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("streak-sky")
+                Text("Clearing five dailies keeps the day. Missed one? Clear five of that day's dailies within a week to mend it, or a freeze covers it for you. Freezes, keys and badges are earned by playing and are the same with or without Plus.")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)

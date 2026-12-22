@@ -12,6 +12,7 @@ struct CompletionView: View {
     var earnedStar = false
     var earnedTierReward = false
     var earnedFullClear = false
+    var earnedMeteorShower = false
     var hasNext = true
     let onNext: () -> Void
     let onHome: () -> Void
@@ -22,6 +23,7 @@ struct CompletionView: View {
             ConfettiView(colors: [session.puzzle.kind.color, session.puzzle.kind.secondaryColor, .white, .yellow])
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
+            if earnedMeteorShower { MeteorShowerView().ignoresSafeArea() }
             VStack(spacing: 18) {
                 PlanetBadge(kind: session.puzzle.kind, size: 72)
                     .padding(.top, 8)
@@ -32,6 +34,13 @@ struct CompletionView: View {
                         .font(.headline)
                         .foregroundStyle(session.puzzle.kind.color)
                         .multilineTextAlignment(.center)
+                }
+                if earnedMeteorShower {
+                    Label("Meteor shower: a week of stars makes a constellation", systemImage: "sparkles")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("completion-meteor-shower")
                 }
                 if earnedFullClear {
                     Label("\(DailyRewards.fullClearReward): all \(DailyChallenge.tiers.count * DailyChallenge.setSize) today", systemImage: "circle.circle.fill")
