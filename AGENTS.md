@@ -7,6 +7,9 @@ them automatically, so the ones that matter most for you are repeated below.
 
 ## Adversarial review on every PR
 
+This section is for PRs you write. When you are the reviewer inside the `cross-review` workflow, follow that
+workflow's brief (adversarial or normal) instead.
+
 - Open every PR as a draft.
 - After the final commit (nothing further planned, tests green), review that head commit adversarially before
   marking the PR ready. Presume the diff holds at least one defect and look for it. Check the PR's claims
@@ -16,10 +19,11 @@ them automatically, so the ones that matter most for you are repeated below.
   `<!-- adversarial-review sha=<full-head-oid> verdict=APPROVE|NEEDS_CHANGES|BLOCK -->`
 - `APPROVE`: mark the PR ready. `NEEDS_CHANGES` or `BLOCK`: fix what you confirmed, then review the new head
   again. A new commit needs a new review, so the marker always matches the current head.
-- This is on top of the `cross-review` check, where Claude reviews Codex's PRs and Codex reviews Claude's. The
-  marker is a record, not a GitHub approval.
+- This is on top of any automated review CI runs, such as the `cross-review` check where Claude reviews Codex's
+  PRs and Codex reviews Claude's. The marker is a record, not a GitHub approval.
 
 ## Shipping
 
+Merge once every required check passes and the current head has an `APPROVE` marker; a draft is never merged.
 Merging to `main` ships to internal TestFlight only. Releasing to the App Store or any public channel always
 needs the owner's explicit word.
