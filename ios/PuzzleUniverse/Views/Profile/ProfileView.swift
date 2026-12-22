@@ -180,7 +180,7 @@ struct KindStatsView: View {
                 }
             }
             Section {
-                if purchases.hasPlus {
+                if purchases.policy(for: store).access(to: .deepStats).isPlayable {
                     ForEach(Difficulty.allCases) { d in
                         let level = s.byDifficulty?[d] ?? DifficultyStats()
                         LabeledContent(d.displayName) {

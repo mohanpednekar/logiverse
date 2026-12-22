@@ -2,13 +2,14 @@ import PuzzleCore
 import SwiftUI
 
 /// The sky behind every screen. A cosmetic only: it changes nothing about play.
-/// The default is free; four are earned by streak milestones (never sold); three come with Plus.
+/// Four are earned by streak milestones and never sold. The store rules say which of the
+/// others are in Plus (three at launch), so `AccessPolicy` decides, not this file.
 struct Sky: Identifiable, Hashable {
     enum Source: Hashable {
-        case free
+        /// Free unless the store rules put it in Plus.
+        case standard
         /// Earned for good by reaching this many days in a row.
         case milestone(Int)
-        case plus
     }
 
     let id: String
@@ -21,7 +22,7 @@ struct Sky: Identifiable, Hashable {
     let source: Source
 
     static let cosmos = Sky(id: "cosmos", name: "Cosmos", top: Theme.spaceTop, bottom: Theme.space,
-                            glow: .clear, star: .white, source: .free)
+                            glow: .clear, star: .white, source: .standard)
 
     static let all: [Sky] = [
         cosmos,
@@ -34,30 +35,39 @@ struct Sky: Identifiable, Hashable {
         Sky(id: "supernova", name: "Supernova", top: Color(red: 0.40, green: 0.26, blue: 0.05), bottom: Color(red: 0.08, green: 0.04, blue: 0.02),
             glow: Color(red: 1.0, green: 0.85, blue: 0.35), star: Color(red: 1.0, green: 0.95, blue: 0.75), source: .milestone(365)),
         Sky(id: "deep-ocean", name: "Deep Ocean", top: Color(red: 0.03, green: 0.12, blue: 0.32), bottom: Color(red: 0.01, green: 0.03, blue: 0.09),
-            glow: Color(red: 0.30, green: 0.65, blue: 1.0), star: Color(red: 0.80, green: 0.90, blue: 1.0), source: .plus),
+            glow: Color(red: 0.30, green: 0.65, blue: 1.0), star: Color(red: 0.80, green: 0.90, blue: 1.0), source: .standard),
         Sky(id: "ember", name: "Ember", top: Color(red: 0.30, green: 0.06, blue: 0.04), bottom: Color(red: 0.07, green: 0.02, blue: 0.02),
-            glow: Color(red: 1.0, green: 0.35, blue: 0.20), star: Color(red: 1.0, green: 0.85, blue: 0.75), source: .plus),
+            glow: Color(red: 1.0, green: 0.35, blue: 0.20), star: Color(red: 1.0, green: 0.85, blue: 0.75), source: .standard),
         Sky(id: "eclipse", name: "Eclipse", top: Color(red: 0.08, green: 0.08, blue: 0.10), bottom: .black,
-            glow: Color(red: 0.85, green: 0.85, blue: 1.0), star: Color(red: 0.90, green: 0.90, blue: 1.0), source: .plus),
+            glow: Color(red: 0.85, green: 0.85, blue: 1.0), star: Color(red: 0.90, green: 0.90, blue: 1.0), source: .standard),
     ]
 
     static func named(_ id: String?) -> Sky { all.first { $0.id == id } ?? cosmos }
 
-    func isAvailable(milestonesReached: [Int], hasPlus: Bool) -> Bool {
+    func isAvailable(milestonesReached: [Int], policy: AccessPolicy) -> Bool {
         switch source {
-        case .free: true
         case .milestone(let days): milestonesReached.contains(days)
-        case .plus: hasPlus
+        case .standard: policy.access(to: .sky(id)).isPlayable
         }
+    }
+
+    func isInPlus(_ policy: AccessPolicy) -> Bool {
+        source == .standard && policy.rules.needsPlus(.sky(id))
     }
 
     /// How to get this sky, for a locked one.
     var howToGet: String {
         switch source {
-        case .free: ""
+        case .standard: "With Plus"
         case .milestone(let days): "Reach a \(days)-day streak"
-        case .plus: "With Plus"
         }
+    }
+
+    /// The chosen sky while the player still has it, otherwise Cosmos: a Plus sky ends with
+    /// Plus; a streak sky, once earned, stays.
+    static func shown(_ id: String?, milestonesReached: [Int], policy: AccessPolicy) -> Sky {
+        let sky = named(id)
+        return sky.isAvailable(milestonesReached: milestonesReached, policy: policy) ? sky : cosmos
     }
 }
 
@@ -82,17 +92,17 @@ struct SkyPicker: View {
 
     var body: some View {
         let reached = store.streak(today: today).milestonesReached
+        let policy = purchases.policy(for: store)
         // A chosen Plus sky falls back to Cosmos once Plus ends, so tick the sky actually shown.
-        let picked = Sky.named(store.settings.sky)
-        let shown = picked.isAvailable(milestonesReached: reached, hasPlus: purchases.hasPlus) ? picked : .cosmos
+        let shown = Sky.shown(store.settings.sky, milestonesReached: reached, policy: policy)
         ForEach(Sky.all) { sky in
-            let available = sky.isAvailable(milestonesReached: reached, hasPlus: purchases.hasPlus)
+            let available = sky.isAvailable(milestonesReached: reached, policy: policy)
             let chosen = shown.id == sky.id
             Button {
                 if available {
                     store.settings.sky = sky.id
                     Haptics.shared.play(.toggle)
-                } else if sky.source == .plus {
+                } else if sky.isInPlus(policy) {
                     showPlus = true
                 }
             } label: {

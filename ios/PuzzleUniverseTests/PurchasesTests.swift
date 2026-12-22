@@ -89,14 +89,29 @@ final class PurchasesTests: XCTestCase {
 @MainActor
 final class LooksAndStatsTests: XCTestCase {
     func testSkiesFollowMilestonesAndPlus() {
+        let free = AccessPolicy(rules: .standard, entitlements: .init())
+        let plus = AccessPolicy(rules: .standard, entitlements: .init(hasPlus: true))
         XCTAssertEqual(Sky.named(nil), .cosmos)
         XCTAssertEqual(Sky.named("no-such-sky"), .cosmos)
         let dawn = Sky.named("dawn"), ember = Sky.named("ember")
-        XCTAssertFalse(dawn.isAvailable(milestonesReached: [], hasPlus: true), "streak skies are earned, never bought")
-        XCTAssertTrue(dawn.isAvailable(milestonesReached: [7], hasPlus: false))
-        XCTAssertFalse(ember.isAvailable(milestonesReached: [7, 30, 100, 365], hasPlus: false))
-        XCTAssertTrue(ember.isAvailable(milestonesReached: [], hasPlus: true))
+        XCTAssertFalse(dawn.isAvailable(milestonesReached: [], policy: plus), "streak skies are earned, never bought")
+        XCTAssertTrue(dawn.isAvailable(milestonesReached: [7], policy: free))
+        XCTAssertFalse(ember.isAvailable(milestonesReached: [7, 30, 100, 365], policy: free))
+        XCTAssertTrue(ember.isAvailable(milestonesReached: [], policy: plus))
+        XCTAssertTrue(Sky.cosmos.isAvailable(milestonesReached: [], policy: free))
         XCTAssertEqual(Set(Sky.all.map(\.id)).count, Sky.all.count)
+        // Every sky the rules sell exists, and none of them is a streak sky.
+        for id in StoreRules.standardPlusSkies {
+            XCTAssertEqual(Sky.named(id).id, id)
+            XCTAssertTrue(Sky.named(id).isInPlus(free))
+        }
+        // A lapsed Plus sky shows Cosmos; an earned sky stays after the streak breaks.
+        XCTAssertEqual(Sky.shown("ember", milestonesReached: [], policy: free), .cosmos)
+        XCTAssertEqual(Sky.shown("dawn", milestonesReached: [7], policy: free).id, "dawn")
+        // The rules can move a sky out of Plus without an app release.
+        var rules = StoreRules.standard
+        rules.plusSkies = []
+        XCTAssertTrue(ember.isAvailable(milestonesReached: [], policy: AccessPolicy(rules: rules, entitlements: .init())))
     }
 
     func testSolvesAreCountedByDifficulty() throws {

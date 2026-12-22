@@ -17,9 +17,8 @@ struct RootView: View {
     /// The chosen sky while the player still has it: a Plus sky ends with Plus; a streak sky,
     /// once earned, stays.
     private var currentSky: Sky {
-        let sky = Sky.named(store.settings.sky)
-        let reached = store.streak(today: today).milestonesReached
-        return sky.isAvailable(milestonesReached: reached, hasPlus: purchases.hasPlus) ? sky : .cosmos
+        Sky.shown(store.settings.sky, milestonesReached: store.streak(today: today).milestonesReached,
+                  policy: purchases.policy(for: store))
     }
 
     var body: some View {
