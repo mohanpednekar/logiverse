@@ -35,7 +35,7 @@ struct RootView: View {
             GameStack { WorldsView() }
                 .tabItem { Label("Worlds", systemImage: "globe.asia.australia.fill") }
                 .tag(AppTab.worlds)
-            GameStack { ExploreView() }
+            GameStack { ExploreView(today: today) }
                 .tabItem { Label("Explore", systemImage: "sparkles") }
                 .tag(AppTab.explore)
             GameStack { ProfileView(today: today) }
@@ -183,6 +183,8 @@ struct GameStack<Content: View>: View {
             return policy.access(to: site.difficulty)
         // A saved game was open when it started.
         case .resume: return .free
+        // League puzzles are free for everyone, so paying never helps a rank.
+        case .league: return .free
         }
     }
 }

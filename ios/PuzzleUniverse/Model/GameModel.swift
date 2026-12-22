@@ -8,6 +8,8 @@ enum GameRoute: Hashable {
     case daily(PuzzleKind, DayKey)
     case resume(String)
     case pack(PackLevelRef)
+    /// A try at a day's league puzzle: no hints, no Check, the time is the score.
+    case league(LeagueAttempt)
     /// A landing site on an Expedition planet (see `Expedition` in PuzzleCore).
     case expedition(PackLevelRef)
 
@@ -15,6 +17,7 @@ enum GameRoute: Hashable {
         switch self {
         case .new(let k, _, _), .daily(let k, _): k
         case .pack(let ref): PackCatalog.bundled.level(ref)?.kind
+        case .league(let attempt): LeagueRound.kind(on: attempt.day)
         case .expedition(let ref): Expedition.level(ref)?.kind
         case .resume: nil
         }
@@ -57,6 +60,18 @@ final class GameModel: SaveWriter {
     private(set) var finishedPack = false
     /// Achievements this solve earned, shown on the completion screen.
     private(set) var newAchievements: [AchievementID] = []
+    /// For a league try: whether its solve counted toward the week (it must finish on its day).
+    private(set) var leagueSolveCounted = false
+    /// For a league try: the real time since its board showed, which keeps running while paused.
+    private(set) var leagueWallSeconds: TimeInterval = 0
+
+    /// The time the clock shows. A league try shows the longer of the real time since its board
+    /// showed and the time played, the same time that will count.
+    var shownElapsed: TimeInterval {
+        let played = session?.elapsed ?? 0
+        return league != nil ? max(played, leagueWallSeconds) : played
+    }
+
     /// Expedition: the star system this solve charted the jump to, if it opened one.
     private(set) var chartedSystem: Expedition.StarSystem?
 
@@ -75,8 +90,10 @@ final class GameModel: SaveWriter {
     var hintText: String? { shownHint.map { $0.hint.text(at: $0.depth) } }
     /// Whether tapping Hint again would open the hint further (from where to look to the rule).
     var hintCanOpenFurther: Bool { shownHint?.depth == .look }
-    /// Competitive rounds have no hints.
-    var hintsAllowed: Bool { clockStart.allowsHints }
+    /// Competitive rounds and league games have no hints.
+    var hintsAllowed: Bool { clockStart.allowsHints && league == nil }
+    /// League games have no Check: the time is the score, and nobody gets help the others don't.
+    var checkAllowed: Bool { league == nil }
     /// Whether a hint can be shown right now (so a free player never sits through an ad for nothing).
     var hintAvailable: Bool {
         guard hintsAllowed, let s = session, !s.completed, !isLocked else { return false }
@@ -123,6 +140,13 @@ final class GameModel: SaveWriter {
         return nil
     }
 
+    /// The league try this game is, if any.
+    var league: LeagueAttempt? {
+        if let attempt = session?.leagueAttempt { return attempt }
+        if case .league(let attempt) = route { return attempt }
+        return nil
+    }
+
     /// The pack (or Expedition planet) this level belongs to.
     var pack: PuzzlePack? {
         packLevel.flatMap { PackCatalog.bundled.pack(id: $0.packID) ?? Expedition.pack(id: $0.packID) }
@@ -135,7 +159,7 @@ final class GameModel: SaveWriter {
     /// Where "Next" goes from the completion screen: the next level of a pack, another
     /// puzzle of the same kind, or nowhere for a daily (there is only one per day).
     var nextRoute: GameRoute? {
-        guard let s = session, daily == nil else { return nil }
+        guard let s = session, daily == nil, league == nil else { return nil }
         if let level = packLevel {
             guard let next = pack?.level(level.index + 1) else { return nil }
             return isExpedition ? .expedition(next.ref) : .pack(next.ref)
@@ -165,6 +189,15 @@ final class GameModel: SaveWriter {
             } else {
                 begin(GameSession(puzzle: puzzle, dailyDay: day), isNew: true)
             }
+        case .league(let attempt):
+            let puzzle = await Task.detached(priority: .userInitiated) {
+                LeagueRound.puzzle(for: attempt)
+            }.value
+            if let saved = store.savedSession(id: puzzle.id), saved.leagueAttempt == attempt {
+                begin(saved, isNew: false)
+            } else {
+                begin(GameSession(puzzle: puzzle, leagueAttempt: attempt), isNew: true)
+            }
         case .pack(let ref), .expedition(let ref):
             guard let level = PackCatalog.bundled.level(ref) ?? Expedition.level(ref) else { return }
             let puzzle = await Task.detached(priority: .userInitiated) { level.puzzle() }.value
@@ -185,6 +218,10 @@ final class GameModel: SaveWriter {
             store.markRulesSeen(s.puzzle.kind)
             rulesDue = true
         }
+        // A league try's real-time clock starts the first time its board shows, never again. When
+        // How to play opens by itself first, it starts once that closes (`rulesClosed`), so
+        // meeting a new puzzle type in the league costs no time.
+        if !rulesDue { startLeagueClock() }
         if isNew, ownsSave, s.dailyDay.map({ !store.dailyCompleted($0).contains(s.puzzle.kind) }) ?? true {
             store.recordStart(s.puzzle.kind)
         }
@@ -192,8 +229,9 @@ final class GameModel: SaveWriter {
         countdownTask?.cancel()
         countdown = nil
         clockRunning = false
-        if ClockStart.isRunning(s) {
-            // A game already under way (resumed) carries on at once.
+        if ClockStart.isRunning(s) || s.leagueAttempt != nil {
+            // A game already under way (resumed) carries on at once. A league try's clock runs
+            // from the moment its board shows, since the time is the score.
             startClock()
         } else if clockStart.countdownSeconds > 0 {
             startCountdown(clockStart.countdownSeconds)
@@ -248,6 +286,8 @@ final class GameModel: SaveWriter {
     /// One second of play: adds it to the clock (unless paused) and, in multiplayer, plays
     /// the faint clock tick. Solo play stays silent.
     func secondPassed() {
+        // A league try's real-time clock keeps running while paused.
+        if let attempt = league, clockRunning { leagueWallSeconds = store.leagueElapsed(attempt) ?? leagueWallSeconds }
         guard clockRunning, !isPaused, var s = session, !s.completed else { return }
         s.elapsed += 1
         session = s
@@ -450,7 +490,7 @@ final class GameModel: SaveWriter {
 
     @discardableResult
     func clearMistakes() -> Int {
-        guard var s = session, countdown == nil else { return 0 }
+        guard checkAllowed, var s = session, countdown == nil else { return 0 }
         let removed = s.clearMistakes()
         commit(s)
         haptics.play(removed > 0 ? .mistakesRemoved : .checkClean)
@@ -473,8 +513,11 @@ final class GameModel: SaveWriter {
         haptics.play(.toggle)
     }
 
+    /// League tries can't restart: a fresh clock on a board already seen would be a free retry.
+    var canRestart: Bool { league == nil }
+
     func restart() {
-        guard let p = session?.puzzle else { return }
+        guard canRestart, let p = session?.puzzle else { return }
         haptics.play(.destructive)
         if ownsSave { store.clearSession(id: p.id) }
         selected = nil
@@ -522,6 +565,11 @@ final class GameModel: SaveWriter {
     }
 
     private func commit(_ s: GameSession) {
+        var s = s
+        if s.completed, let attempt = s.leagueAttempt {
+            // A league solve counts the longer of the real time and the time played.
+            s.elapsed = max(s.elapsed, (store.leagueElapsed(attempt) ?? 0).rounded(.down))
+        }
         session = s
         conflicts = s.conflicts
         if let shown = shownHint, shown.entries != s.entries { shownHint = nil }
@@ -534,6 +582,7 @@ final class GameModel: SaveWriter {
             let packWasComplete = pack.map { store.isComplete($0) } ?? true
             let systemsBefore = store.expeditionOpenSystems
             isNewBest = store.recordSolve(s)
+            if s.leagueAttempt != nil { leagueSolveCounted = store.recordLeagueSolve(s) }
             // Landing on enough sites in a system charts the jump to the next one.
             let systemsAfter = store.expeditionOpenSystems
             chartedSystem = isExpedition && systemsAfter > systemsBefore ? Expedition.systems[systemsAfter - 1] : nil
@@ -558,13 +607,25 @@ final class GameModel: SaveWriter {
 
     func dismissCompletion() { showCompletion = false }
 
+    /// How to play closed. Starts a league try's clock if it waited for the rules.
+    func rulesClosed() { startLeagueClock() }
+
+    private func startLeagueClock() {
+        guard let attempt = session?.leagueAttempt else { return }
+        if ownsSave { store.markLeagueBoardOpened(attempt) }
+        leagueWallSeconds = store.leagueElapsed(attempt) ?? 0
+    }
+
     /// Dev mode only: finishes the puzzle as if the player had, so completion, streaks, rewards
-    /// and their haptics all run for real. It counts as hinted, so it never sets a best time.
+    /// and their haptics all run for real. It counts as hinted, so it never sets a best time,
+    /// except in a league try, which has no hints to mark: there a dev solve counts as a real
+    /// time on the dev save.
     /// Returns false when the puzzle couldn't be finished.
     @discardableResult
     func solveForDev() -> Bool {
         guard var s = session, !s.completed, countdown == nil else { return false }
         isPaused = false
+        startLeagueClock()
         guard s.solveForDev() else { return false }
         commit(s)
         return true

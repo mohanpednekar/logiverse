@@ -39,10 +39,10 @@ final class HapticVocabularyTests: XCTestCase {
         for e in [HapticEvent.place, .clear, .undo, .hint, .confirm, .destructive, .move] {
             XCTAssertEqual(e.spec.tier, .feedback, "\(e)")
         }
-        for e in [HapticEvent.conflict, .lineComplete, .checkClean, .mistakesRemoved, .reward, .stuck, .countdownGo] {
+        for e in [HapticEvent.conflict, .lineComplete, .checkClean, .mistakesRemoved, .reward, .stuck, .countdownGo, .relegated] {
             XCTAssertEqual(e.spec.tier, .signal, "\(e)")
         }
-        for e in [HapticEvent.solved, .streakExtended, .personalBest, .unlock] {
+        for e in [HapticEvent.solved, .streakExtended, .personalBest, .unlock, .promoted] {
             XCTAssertEqual(e.spec.tier, .celebration, "\(e)")
             // Reduce Motion gets a single, short confirmation instead of the long pattern.
             XCTAssertEqual(e.spec.reducedPattern.duration, 0, "\(e)")
@@ -59,6 +59,7 @@ final class HapticVocabularyTests: XCTestCase {
             "unlock", "reward",
             "move", "stuck",
             "countdownTick", "countdownGo", "clockTick",
+            "promoted", "relegated",
         ])
     }
 

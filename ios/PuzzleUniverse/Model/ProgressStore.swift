@@ -47,6 +47,8 @@ struct SaveData: Codable {
     var keyedLevels: Set<PackLevelRef>?
     /// Achievements earned and what their rules remember. Optional so older saves still decode.
     var achievements: AchievementProgress?
+    /// The weekly league. Optional so older saves still decode; nil until the player joins.
+    var league: LeagueState?
     /// The Expedition planet the ship is at. Optional so older saves still decode.
     var expeditionLocation: PuzzleKind?
     /// Puzzle types whose rules opened by themselves the first time the player met them.
@@ -360,12 +362,12 @@ final class ProgressStore {
     /// The one seam every mode reports through: solves (from `recordSolve`), daily levels,
     /// Expedition, leagues and app opens. Returns what the event just earned.
     ///
-    /// Expedition landings and charted systems are reported from `recordSolve`.
+    /// Expedition landings and charted systems are reported from `recordSolve`, settled league
+    /// weeks from `settleLeague`.
     ///
-    /// Hooks still to wire as those features land on main:
-    /// - Daily ladder: `.dailyLevelCleared(level:assisted:)` when a whole level is cleared
-    ///   (0 = Lunar), with `assisted` true if any of its puzzles used a hint or a check.
-    /// - Leagues: `.leagueWeekSettled` for each settled week, with the move and the new tier.
+    /// Hook still to wire when the daily ladder lands on main: `.dailyLevelCleared(level:assisted:)`
+    /// when a whole level is cleared (0 = Lunar), with `assisted` true if any of its puzzles used
+    /// a hint or a check.
     @discardableResult
     func recordAchievement(_ event: AchievementEvent) -> [AchievementID] {
         var progress = achievements
@@ -420,6 +422,98 @@ final class ProgressStore {
         return levels.contains { Achievements.counts($0.key) && $0.value.solved > 0 }
     }
 
+    // MARK: League
+
+    var league: LeagueState { data.league ?? LeagueState() }
+
+    /// Joins the league the first time and settles every finished week. Settling a week with
+    /// solves builds its rivals (seven boards), so it runs off the main thread. Returns false when
+    /// the save changed meanwhile (dev mode turned on or off): `today` belonged to the old save's
+    /// clock, so nothing is written and the caller stops.
+    @discardableResult
+    func settleLeague(today: DayKey) async -> Bool {
+        let generation = saveGeneration
+        // Anything that changes meanwhile (a try started, a solve, another settle) wins, and the
+        // settle runs again on top of it.
+        for _ in 0..<3 {
+            guard saveGeneration == generation else { return false }
+            let before = league
+            let after = await Task.detached(priority: .userInitiated) { () -> LeagueState in
+                var state = before
+                state.join(today: today)
+                state.settle(today: today)
+                return state
+            }.value
+            guard saveGeneration == generation else { return false }
+            guard league == before else { continue }
+            if after != data.league { data.league = after }
+            reportLeagueResults(after.results.filter { !before.results.contains($0) })
+            return true
+        }
+        return saveGeneration == generation
+    }
+
+    /// Settled weeks count toward Promoted, Event Horizon and Retrograde.
+    private func reportLeagueResults(_ results: [LeagueResult]) {
+        let top = League.allCases.count - 1
+        for result in results {
+            let move: LeagueMove = switch result.outcome {
+            case .up: .promoted
+            case .stay: .stayed
+            case .down: .demoted
+            }
+            let tier = League.allCases.firstIndex(of: result.next) ?? 0
+            recordAchievement(.leagueWeekSettled(week: result.week.monday, move: move, tier: tier, topTier: top))
+        }
+    }
+
+    /// Spends a try on today's league puzzle. A try under way is abandoned and its board dropped.
+    func startLeagueAttempt(today: DayKey) -> LeagueAttempt? {
+        var state = league
+        state.join(today: today)
+        if let open = state.openAttempt(today: today) {
+            clearSession(id: LeagueRound.puzzleID(for: open))
+        }
+        guard let attempt = state.startAttempt(today: today) else { return nil }
+        data.league = state
+        return attempt
+    }
+
+    /// Starts a league try's clock the first time its board shows.
+    func markLeagueBoardOpened(_ attempt: LeagueAttempt) {
+        var state = league
+        state.markOpened(attempt, at: now().timeIntervalSince1970)
+        if state != data.league { data.league = state }
+    }
+
+    /// Seconds a league try has run, on the real clock: pausing or leaving the game never stops it.
+    func leagueElapsed(_ attempt: LeagueAttempt) -> TimeInterval? {
+        league.elapsed(attempt, at: now().timeIntervalSince1970)
+    }
+
+    /// Records a league solve. Returns true when it counted toward the week (an unaided solve of
+    /// the try under way, on its own day).
+    @discardableResult
+    func recordLeagueSolve(_ session: GameSession) -> Bool {
+        guard session.completed, let attempt = session.leagueAttempt else { return false }
+        var state = league
+        let counted = state.recordSolve(attempt, at: now().timeIntervalSince1970, played: session.elapsed,
+                                        aided: session.hintsUsed > 0, today: DayKey(date: now()))
+        guard counted else { return false }
+        data.league = state
+        // The dev save never reaches the real leaderboard.
+        if saveKey != Self.devSaveKey, let week = state.week {
+            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week))
+        }
+        return true
+    }
+
+    func acknowledgeLeagueResult() {
+        var state = league
+        state.markResultSeen()
+        data.league = state
+    }
+
     // MARK: In-progress games
 
     func savedSession(id: String) -> GameSession? { data.inProgress[id] }
@@ -432,7 +526,8 @@ final class ProgressStore {
     func save(_ session: GameSession) {
         guard !session.completed else { return }
         data.inProgress[session.puzzle.id] = session
-        data.lastSessionID = session.puzzle.id
+        // A league try is picked up from League in Explore, never from Continue.
+        if session.leagueAttempt == nil { data.lastSessionID = session.puzzle.id }
         data.recentIDs.removeAll { $0 == session.puzzle.id }
         data.recentIDs.append(session.puzzle.id)
         // Keep the save small: drop stale games beyond the most recent dozen.
