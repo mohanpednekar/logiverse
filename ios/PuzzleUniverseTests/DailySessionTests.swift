@@ -9,7 +9,8 @@ final class DailySessionTests: XCTestCase {
         let suite = "DailySessionTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let day = DayKey(year: 2026, month: 12, day: 21)
+        // A day under the ladder rules, where one puzzle isn't a streak day.
+        let day = DayKey(year: 2027, month: 1, day: 4)
         let firstStore = ProgressStore(defaults: defaults)
         let first = GameModel(route: .daily(.sudoku, day), store: firstStore)
         await first.load()
@@ -32,8 +33,83 @@ final class DailySessionTests: XCTestCase {
             continued.enter(puzzle.solution[i])
         }
         XCTAssertEqual(secondStore.dailyCompleted(day), [.sudoku])
-        XCTAssertEqual(secondStore.dailyStreak(today: day), 1)
         XCTAssertEqual(secondStore.stats(for: .sudoku).solved, 1)
+        // One puzzle isn't the day's star: clearing a whole set of five is.
+        XCTAssertEqual(secondStore.dailyStreak(today: day), 0)
+        secondStore.clearDailySet(day)
+        XCTAssertEqual(secondStore.dailyStreak(today: day), 1)
+    }
+
+    /// Days before the ladder keep the old rule, so a streak earned then isn't taken back.
+    @MainActor
+    func testDaysBeforeTheLadderKeepTheOneDailyRule() throws {
+        let suite = "DailySessionTests-legacy-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        let day = DailyChallenge.ladderStart.offset(by: -1)
+        store.now = { day.date() }
+        store.recordSolve(.finished(DailyChallenge.puzzle(for: .sudoku, day: day, tier: .easy), dailyDay: day))
+        XCTAssertEqual(store.dailyStreak(today: day), 1)
+    }
+
+    @MainActor
+    func testAStartedDailyIsFoundForResuming() throws {
+        let suite = "DailySessionTests-saved-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        XCTAssertFalse(store.hasSavedDaily(.sudoku, day: day, tier: .hard))
+        store.save(GameSession(puzzle: DailyChallenge.puzzle(for: .sudoku, day: day, tier: .hard), dailyDay: day))
+        XCTAssertTrue(store.hasSavedDaily(.sudoku, day: day, tier: .hard))
+        XCTAssertFalse(store.hasSavedDaily(.sudoku, day: day, tier: .expert))
+        XCTAssertFalse(store.hasSavedDaily(.sudoku, day: day.offset(by: 1), tier: .hard))
+    }
+
+    @MainActor
+    func testClearingDailyLevelsEarnsLiftoffAndOnlyAnUnaidedSolarEarnsUnaided() throws {
+        let suite = "DailySessionTests-levels-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        store.playerSeed = 1
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        store.now = { day.date() }
+        store.clearDailySet(day)
+        XCTAssertTrue(store.achievements.isEarned(.liftoff))
+
+        // Solar with a check on one puzzle: cleared, but not unaided.
+        let solar = store.dailyKinds(day, tier: .easy)
+        for (i, kind) in solar.enumerated() {
+            var session = GameSession.finished(DailyChallenge.puzzle(for: kind, day: day, tier: .easy), dailyDay: day)
+            if i == 0 { _ = session.clearMistakes() }
+            store.recordSolve(session)
+        }
+        XCTAssertTrue(store.dailyCleared(day, tier: .easy))
+        XCTAssertFalse(store.achievements.isEarned(.unaided))
+
+        // The next day's Solar, clean: unaided.
+        let next = day.offset(by: 1)
+        store.now = { next.date() }
+        store.clearDailySet(next)
+        store.clearDailySet(next, tier: .easy)
+        XCTAssertTrue(store.achievements.isEarned(.unaided))
+    }
+
+    @MainActor
+    func testClearingAPreLadderTierLaterKeepsTheOriginalStar() throws {
+        let suite = "DailySessionTests-legacy-late-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        let day = DailyChallenge.ladderStart.offset(by: -1)
+        store.now = { day.date() }
+        store.recordSolve(.finished(DailyChallenge.puzzle(for: .sudoku, day: day, tier: .easy), dailyDay: day))
+        let later = day.offset(by: 8)
+        store.now = { later.date() }
+        store.clearDailySet(day)
+        XCTAssertEqual(store.streak(today: later).best, 1)
     }
 
     @MainActor

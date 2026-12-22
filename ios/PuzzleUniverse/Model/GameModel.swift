@@ -5,7 +5,8 @@ import PuzzleCore
 enum GameRoute: Hashable {
     /// The nonce makes every "new puzzle" route distinct, so "Next puzzle" always pushes a fresh game.
     case new(PuzzleKind, Difficulty, nonce: UUID = UUID())
-    case daily(PuzzleKind, DayKey)
+    /// One puzzle of a day's daily ladder, in the tier it belongs to.
+    case daily(PuzzleKind, DayKey, tier: Difficulty = DailyChallenge.tiers[0])
     case resume(String)
     case pack(PackLevelRef)
     /// A try at a day's league puzzle: no hints, no Check, the time is the score.
@@ -15,7 +16,7 @@ enum GameRoute: Hashable {
 
     var kind: PuzzleKind? {
         switch self {
-        case .new(let k, _, _), .daily(let k, _): k
+        case .new(let k, _, _), .daily(let k, _, _): k
         case .pack(let ref): PackCatalog.bundled.level(ref)?.kind
         case .league(let attempt): LeagueRound.kind(on: attempt.day)
         case .expedition(let ref): Expedition.level(ref)?.kind
@@ -58,6 +59,18 @@ final class GameModel: SaveWriter {
     /// True when this solve finished the last unsolved level of a pack (or every site of an
     /// Expedition planet).
     private(set) var finishedPack = false
+    /// The daily tier this solve opened, by finishing every puzzle of the tier before it.
+    private(set) var openedTier: Difficulty?
+    /// Whether this solve earned the day's streak star (the first whole tier cleared that day).
+    private(set) var earnedStar = false
+    /// Whether this solve earned the day's tier reward (its third tier cleared, 15 puzzles).
+    private(set) var earnedTierReward = false
+    /// Whether this solve cleared the day's last tier: all 25 puzzles.
+    private(set) var earnedFullClear = false
+    /// Whether this solve joined a week of streak stars into a constellation: a meteor shower.
+    private(set) var earnedMeteorShower = false
+    /// Where the player's sky goes when it gains something (on this device only, for now).
+    @ObservationIgnored var skyPublisher: SkyPublishing = LocalOnlySkyPublisher()
     /// Achievements this solve earned, shown on the completion screen.
     private(set) var newAchievements: [AchievementID] = []
     /// For a league try: whether its solve counted toward the week (it must finish on its day).
@@ -129,7 +142,7 @@ final class GameModel: SaveWriter {
 
     var daily: DayKey? {
         if let day = session?.dailyDay { return day }
-        if case .daily(_, let day) = route { return day }
+        if case .daily(_, let day, _) = route { return day }
         return nil
     }
 
@@ -179,9 +192,9 @@ final class GameModel: SaveWriter {
                 PuzzleGenerator.random(kind: kind, difficulty: difficulty)
             }.value
             begin(GameSession(puzzle: puzzle), isNew: true)
-        case .daily(let kind, let day):
+        case .daily(let kind, let day, let tier):
             let puzzle = await Task.detached(priority: .userInitiated) {
-                DailyChallenge.puzzle(for: kind, day: day)
+                DailyChallenge.puzzle(for: kind, day: day, tier: tier)
             }.value
             if var saved = store.savedSession(id: puzzle.id) {
                 saved.identifyDaily(day)
@@ -222,7 +235,7 @@ final class GameModel: SaveWriter {
         // How to play opens by itself first, it starts once that closes (`rulesClosed`), so
         // meeting a new puzzle type in the league costs no time.
         if !rulesDue { startLeagueClock() }
-        if isNew, ownsSave, s.dailyDay.map({ !store.dailyCompleted($0).contains(s.puzzle.kind) }) ?? true {
+        if isNew, ownsSave, s.dailyDay.map({ !store.dailyCompleted($0, tier: s.puzzle.difficulty).contains(s.puzzle.kind) }) ?? true {
             store.recordStart(s.puzzle.kind)
         }
         timerTask?.cancel()
@@ -581,13 +594,24 @@ final class GameModel: SaveWriter {
             let before = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let packWasComplete = pack.map { store.isComplete($0) } ?? true
             let systemsBefore = store.expeditionOpenSystems
+            let tiersBefore = s.dailyDay.map { store.openDailyTiers($0) } ?? []
+            let clearedBefore = s.dailyDay.map { store.dailyTiersCleared($0) } ?? 0
             isNewBest = store.recordSolve(s)
             if s.leagueAttempt != nil { leagueSolveCounted = store.recordLeagueSolve(s) }
             // Landing on enough sites in a system charts the jump to the next one.
             let systemsAfter = store.expeditionOpenSystems
             chartedSystem = isExpedition && systemsAfter > systemsBefore ? Expedition.systems[systemsAfter - 1] : nil
+            let tiersAfter = s.dailyDay.map { store.openDailyTiers($0) } ?? []
+            openedTier = tiersAfter.count > tiersBefore.count ? tiersAfter.last : nil
+            let clearedAfter = s.dailyDay.map { store.dailyTiersCleared($0) } ?? 0
+            earnedTierReward = clearedBefore < ProgressStore.tierRewardTiers
+                && clearedAfter >= ProgressStore.tierRewardTiers
+            earnedFullClear = clearedBefore < DailyChallenge.tiers.count && clearedAfter == DailyChallenge.tiers.count
             let after = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
+            // Only a star the streak accepts counts: a tier cleared after the repair window earns none.
+            earnedStar = s.dailyDay.map { !before.stars.contains($0) && after.stars.contains($0) } ?? false
             let streakBefore = before.current, streakAfter = after.current
+            earnedMeteorShower = DailyRewards.constellations(stars: after.stars) > DailyRewards.constellations(stars: before.stars)
             // A streak milestone earns a badge, a freeze slot and a sky.
             let reachedMilestone = after.milestonesReached.count > before.milestonesReached.count
             finishedPack = !packWasComplete && pack.map { store.isComplete($0) } == true
@@ -595,12 +619,17 @@ final class GameModel: SaveWriter {
             store.flush()
             // Finishing a whole pack, a milestone or an achievement is the rarest moment, so it leads.
             let celebrations: [HapticEvent?] = [
-                finishedPack || reachedMilestone || chartedSystem != nil || !newAchievements.isEmpty ? .unlock : nil,
+                finishedPack || reachedMilestone || openedTier != nil || earnedTierReward || earnedFullClear || earnedMeteorShower || chartedSystem != nil || !newAchievements.isEmpty ? .unlock : nil,
                 isNewBest ? .personalBest : nil,
                 streakAfter > streakBefore && streakAfter >= 2 ? .streakExtended : nil,
                 .solved,
             ]
             haptics.play(strongestOf: celebrations.compactMap { $0 })
+            if earnedStar || earnedTierReward || earnedFullClear || earnedMeteorShower {
+                let sky = store.publicSky(today: today)
+                let publisher = skyPublisher
+                Task { await publisher.publish(sky) }
+            }
             showCompletion = true
         }
     }

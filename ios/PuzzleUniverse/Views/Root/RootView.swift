@@ -46,6 +46,7 @@ struct RootView: View {
         // stays open.
         .id(store.saveGeneration)
         .environment(\.sky, currentSky)
+        .onAppear { today = DayKey(date: store.now()) }
         .environment(\.selectTab, SelectTabAction { tab = $0 })
         .devModeButton()
         .overlay(alignment: .top) {
@@ -109,6 +110,8 @@ extension EnvironmentValues {
 /// Starts a game from anywhere inside a tab: `@Environment(\.playGame) var play; play(route)`.
 struct PlayGameAction {
     let run: (GameRoute) -> Void
+    /// Opens a Galactic or Cosmic game that an ad has just unlocked, past the Plus lock.
+    var adUnlocked: (GameRoute) -> Void = { _ in }
     func callAsFunction(_ route: GameRoute) { run(route) }
 }
 
@@ -149,12 +152,20 @@ struct GameStack<Content: View>: View {
                     .toolbar(.hidden, for: .tabBar)
                 }
         }
-        .environment(\.playGame, PlayGameAction { route in
+        .environment(\.playGame, PlayGameAction(run: { route in
             // Every way into a puzzle feels the same; a locked one opens what unlocks it instead.
             if open(route) { Haptics.shared.play(.confirm) }
-        })
+        }, adUnlocked: { route in
+            path.append(route)
+            Haptics.shared.play(.confirm)
+        }))
         .sheet(item: $locked) { item in
-            UnlockSheet(lock: item.lock)
+            UnlockSheet(lock: item.lock, adUnlock: item.lock == .difficulty ? {
+                // An ad paid for this one attempt: open it past the lock.
+                locked = nil
+                path.append(item.route)
+                Haptics.shared.play(.confirm)
+            } : nil)
                 .presentationDragIndicator(.visible)
                 .presentationBackground(.ultraThinMaterial)
         }
@@ -164,7 +175,7 @@ struct GameStack<Content: View>: View {
     @discardableResult
     private func open(_ route: GameRoute) -> Bool {
         if case .locked(let lock) = access(route) {
-            locked = LockedRoute(lock: lock)
+            locked = LockedRoute(lock: lock, route: route)
             return false
         }
         path.append(route)
@@ -175,7 +186,22 @@ struct GameStack<Content: View>: View {
         let policy = purchases.policy(for: store)
         switch route {
         case .new(_, let difficulty, _): return policy.access(to: difficulty)
-        case .daily(_, let day): return policy.access(toDaily: day, today: DayKey(date: store.now()))
+        case .daily(let kind, let day, let tier):
+            let dayAccess = policy.access(toDaily: day, today: DayKey(date: store.now()))
+            guard dayAccess.isPlayable else { return dayAccess }
+            let saved = store.hasSavedDaily(kind, day: day, tier: tier)
+            // The ladder: a level opens once the one below is cleared that day, or mastered.
+            // Every way in (Today, a past day, the archive by puzzle) goes through here.
+            if !saved, !store.openDailyTiers(day).contains(tier),
+               let index = DailyChallenge.tiers.firstIndex(of: tier), index > 0 {
+                return .locked(.ladder(DailyChallenge.tiers[index - 1]))
+            }
+            let tierAccess = policy.access(to: tier)
+            // An attempt already paid for (ad, tokens or a streak attempt) carries on for free.
+            if !tierAccess.isPlayable, saved { return .free }
+            guard tierAccess.isPlayable else { return tierAccess }
+            // Types beyond the player's five are Plus extras.
+            return store.dailyKinds(day, tier: tier).contains(kind) ? tierAccess : policy.access(to: .dailyExtras)
         case .pack(let level): return policy.access(to: level)
         // Expedition isn't sold: a site that's on the route is gated only by its difficulty.
         case .expedition(let ref):
@@ -191,6 +217,7 @@ struct GameStack<Content: View>: View {
 
 private struct LockedRoute: Identifiable {
     let lock: Lock
+    let route: GameRoute
     let id = UUID()
 }
 

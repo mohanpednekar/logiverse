@@ -154,61 +154,120 @@ final class DevModeController {
 
     // MARK: Dailies and streaks
 
-    /// Today's daily puzzles. The daily ladder replaces this list when it lands.
-    var dailyKinds: [PuzzleKind] { PuzzleKind.allCases }
-
-    /// Marks today's next unsolved daily as solved on time, as if the player had played it.
-    func solveNextDaily() {
-        guard isActive, let store else { return }
+    /// Today's daily ladder for this save's player: each level's five, Lunar first.
+    var dailyLadder: [(tier: Difficulty, kinds: [PuzzleKind])] {
+        guard let store else { return [] }
         let day = today
-        guard let kind = dailyKinds.first(where: { !store.dailyCompleted(day).contains($0) }) else {
-            status = "Today's dailies are all solved."
-            return
-        }
-        store.editSave { Self.markSolved(kind, day: day, in: &$0) }
-        status = "Solved today's \(kind.displayName)."
+        return DailyChallenge.tiers.map { ($0, store.dailyKinds(day, tier: $0)) }
     }
 
-    func solveAllDailies() {
-        guard isActive, let store else { return }
-        let day = today, kinds = dailyKinds
-        store.editSave { save in
-            for kind in kinds { Self.markSolved(kind, day: day, in: &save) }
+    /// Puzzles solved across today's ladder, and how many it holds.
+    var dailyProgress: (solved: Int, total: Int) {
+        guard let store else { return (0, 0) }
+        let ladder = dailyLadder
+        return (store.dailySolvedCount(today, tiers: ladder.map(\.tier)), ladder.reduce(0) { $0 + $1.kinds.count })
+    }
+
+    /// Plays one daily through the real game, off screen, so completion, streak stars,
+    /// rewards, the sky and stats all run as they would for a player. Returns false, playing
+    /// nothing, once dev mode is off or the save has changed since `generation`, so a batch never
+    /// carries on into the player's own save.
+    private func play(_ kind: PuzzleKind, tier: Difficulty, day: DayKey, in store: ProgressStore,
+                      generation: Int) async -> Bool {
+        guard isActive, store.saveGeneration == generation else { return false }
+        let game = GameModel(route: .daily(kind, day, tier: tier), store: store)
+        await game.load()
+        guard isActive, store.saveGeneration == generation else {
+            game.stop()
+            return false
         }
-        status = "Solved all of today's dailies."
+        game.solveForDev()
+        game.stop()
+        return true
+    }
+
+    private static let stopped = "Stopped: the save changed."
+
+    /// Solves the next unsolved puzzle on today's ladder through the real game.
+    func solveNextDaily() async {
+        guard isActive, let store else { return }
+        let day = today, generation = store.saveGeneration
+        for level in dailyLadder {
+            if let kind = level.kinds.first(where: { !store.dailyCompleted(day, tier: level.tier).contains($0) }) {
+                guard await play(kind, tier: level.tier, day: day, in: store, generation: generation) else {
+                    status = Self.stopped
+                    return
+                }
+                status = "Solved today's \(level.tier.displayName) \(kind.displayName)."
+                return
+            }
+        }
+        status = "Today's ladder is all solved."
+    }
+
+    /// Solves the rest of the lowest level on today's ladder that isn't cleared, through the real
+    /// game, which earns the day's star the first time.
+    func clearNextLevel() async {
+        guard isActive, let store else { return }
+        let day = today, generation = store.saveGeneration
+        guard let level = dailyLadder.first(where: { !store.dailyCleared(day, tier: $0.tier) }) else {
+            status = "Today's ladder is all solved."
+            return
+        }
+        for kind in level.kinds where !store.dailyCompleted(day, tier: level.tier).contains(kind) {
+            guard await play(kind, tier: level.tier, day: day, in: store, generation: generation) else {
+                status = Self.stopped
+                return
+            }
+        }
+        status = "Cleared today's \(level.tier.displayName)."
+    }
+
+    func solveAllDailies() async {
+        guard isActive, let store else { return }
+        let day = today, generation = store.saveGeneration
+        for level in dailyLadder {
+            for kind in level.kinds where !store.dailyCompleted(day, tier: level.tier).contains(kind) {
+                guard await play(kind, tier: level.tier, day: day, in: store, generation: generation) else {
+                    status = Self.stopped
+                    return
+                }
+            }
+        }
+        status = "Solved all of today's ladder."
     }
 
     func clearToday() {
         guard isActive, let store else { return }
-        let day = today.description
-        store.editSave {
-            $0.dailyCompleted[day] = nil
-            $0.dailySolvedOn?[day] = nil
-        }
+        let day = today
+        store.editSave { Self.unsolve(day, in: &$0) }
         status = "Today's dailies are unsolved."
     }
 
-    /// A streak one day short of `length`, ending yesterday, so solving one daily today reaches
-    /// it (milestones, freezes and keys fire on the real solve).
+    /// A streak one day short of `length`, ending yesterday, so clearing today's first level
+    /// reaches it (milestones, freezes and keys fire on the real clear).
     func streakOneShort(of length: Int) {
         guard isActive, let store, length > 1 else { return }
-        let today = today, kind = dailyKinds.first ?? .sudoku
+        let today = today, seed = store.playerSeed, tier = DailyChallenge.tiers[0]
         store.editSave { save in
             save.dailyCompleted = [:]
             save.dailySolvedOn = [:]
-            for back in 1..<length { Self.markSolved(kind, day: today.offset(by: -back), in: &save) }
+            save.dailyStarOn = [:]
+            for back in 1..<length {
+                let day = today.offset(by: -back)
+                for kind in DailyChallenge.kinds(on: day, tier: tier, player: seed) {
+                    Self.markSolved(kind, tier: tier, day: day, in: &save)
+                }
+            }
         }
-        status = "Streak set to \(length - 1). Solve a daily today to reach \(length)."
+        status = "Streak set to \(length - 1). Clear today's first level to reach \(length)."
     }
 
     /// Unsolves yesterday, to try freezes and repairs.
     func missYesterday() {
         guard isActive, let store else { return }
-        let day = today.offset(by: -1).description
-        store.editSave {
-            $0.dailyCompleted[day] = nil
-            $0.dailySolvedOn?[day] = nil
-        }
+        let day = today.offset(by: -1)
+        store.editSave { Self.unsolve(day, in: &$0) }
         status = "Yesterday is now missed."
     }
 
@@ -217,16 +276,32 @@ final class DevModeController {
         store.editSave {
             $0.dailyCompleted = [:]
             $0.dailySolvedOn = [:]
+            $0.dailyStarOn = [:]
             $0.keyedLevels = []
         }
         status = "No dailies solved, no streak."
     }
 
-    private static func markSolved(_ kind: PuzzleKind, day: DayKey, in save: inout SaveData) {
-        save.dailyCompleted[day.description, default: []].insert(kind)
+    /// Records a daily solved on its own day, and the day's star once a whole level is cleared.
+    /// Only the streak presets use this: the game has no button for days already gone.
+    private static func markSolved(_ kind: PuzzleKind, tier: Difficulty, day: DayKey, in save: inout SaveData) {
+        let key = ProgressStore.dailyKey(day, tier: tier)
+        save.dailyCompleted[key, default: []].insert(kind)
         var solvedOn = save.dailySolvedOn ?? [:]
         if solvedOn[day.description] == nil { solvedOn[day.description] = day }
         save.dailySolvedOn = solvedOn
+        let set = DailyChallenge.kinds(on: day, tier: tier, player: save.playerSeed ?? 0)
+        if Set(set).isSubset(of: save.dailyCompleted[key] ?? []), save.dailyStarOn?[day.description] == nil {
+            var starOn = save.dailyStarOn ?? [:]
+            starOn[day.description] = day
+            save.dailyStarOn = starOn
+        }
+    }
+
+    private static func unsolve(_ day: DayKey, in save: inout SaveData) {
+        for tier in DailyChallenge.tiers { save.dailyCompleted[ProgressStore.dailyKey(day, tier: tier)] = nil }
+        save.dailySolvedOn?[day.description] = nil
+        save.dailyStarOn?[day.description] = nil
     }
 
     // MARK: Puzzles

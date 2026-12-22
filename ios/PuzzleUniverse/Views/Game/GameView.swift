@@ -37,7 +37,10 @@ struct GameView: View {
             }
             if model.showCompletion, let session = model.session {
                 CompletionView(session: session, isNewBest: model.isNewBest, isDaily: model.daily != nil,
-                               pack: model.pack, finishedPack: model.finishedPack, chartedSystem: model.chartedSystem,
+                               pack: model.pack, finishedPack: model.finishedPack, openedTier: model.openedTier,
+                               earnedStar: model.earnedStar, earnedTierReward: model.earnedTierReward,
+                               earnedFullClear: model.earnedFullClear, earnedMeteorShower: model.earnedMeteorShower,
+                               chartedSystem: model.chartedSystem,
                                achievements: model.newAchievements,
                                hasNext: model.nextRoute != nil,
                                league: model.league, leagueCounted: model.leagueSolveCounted) {
@@ -211,7 +214,7 @@ struct GameView: View {
                     .font(.headline)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                DifficultyStars(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color)
+                DifficultyBadge(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color)
                 if let attempt = model.league {
                     // Said on the board itself, so nobody wonders where Hint and Check went.
                     Label("League try \(attempt.number) · no Hint or Check", systemImage: "flag.checkered")

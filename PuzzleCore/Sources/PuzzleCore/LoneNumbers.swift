@@ -8,7 +8,7 @@ import Foundation
 enum LoneNumbers {
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
-        case .easy: 5
+        case .beginner, .easy: 5
         case .medium: 6
         case .hard: 8
         case .expert: 10

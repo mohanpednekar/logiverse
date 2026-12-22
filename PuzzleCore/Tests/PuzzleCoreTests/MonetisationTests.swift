@@ -101,11 +101,15 @@ final class MonetisationTests: XCTestCase {
         XCTAssertEqual(free.access(toDaily: day(12, 1), today: day(12, 1)), .free)
     }
 
-    func testHardStaysFreeAndPlusSkipsHintAds() {
+    func testTopTwoLevelsNeedPlusAndPlusSkipsHintAds() {
         let free = AccessPolicy(rules: rules, entitlements: .none)
-        for difficulty in Difficulty.allCases where difficulty <= .hard { XCTAssertEqual(free.access(to: difficulty), .free) }
-        XCTAssertEqual(free.access(to: .expert), .locked(.difficulty))
-        XCTAssertEqual(AccessPolicy(rules: rules, entitlements: .init(hasPlus: true)).access(to: .expert), .unlocked)
+        let plus = AccessPolicy(rules: rules, entitlements: .init(hasPlus: true))
+        // Lunar, Solar and Stellar are free; Galactic and Cosmic are in Plus.
+        for difficulty in Difficulty.allCases where difficulty <= .medium { XCTAssertEqual(free.access(to: difficulty), .free) }
+        for difficulty in [Difficulty.hard, .expert] {
+            XCTAssertEqual(free.access(to: difficulty), .locked(.difficulty))
+            XCTAssertEqual(plus.access(to: difficulty), .unlocked)
+        }
         XCTAssertTrue(free.hintNeedsAd)
         XCTAssertFalse(AccessPolicy(rules: rules, entitlements: .init(hasPlus: true)).hintNeedsAd)
     }
@@ -216,5 +220,32 @@ final class StreakTests: XCTestCase {
         XCTAssertEqual(s.freezeSlots, 2)
         // A freeze held day 7, day 8 broke the run.
         XCTAssertEqual(s.best, 7)
+    }
+}
+
+final class AdChargesTests: XCTestCase {
+    func testTenChargesRefillOneAnHour() throws {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        var bank = AdCharges(since: t0)
+        XCTAssertEqual(bank.available(at: t0), 10)
+        XCTAssertNil(bank.nextRefill(at: t0))
+        for i in 0..<10 { bank = try XCTUnwrap(bank.spending(at: t0.addingTimeInterval(Double(i)))) }
+        XCTAssertEqual(bank.available(at: t0.addingTimeInterval(60)), 0)
+        XCTAssertNil(bank.spending(at: t0.addingTimeInterval(60)), "an empty bank can't pay for an ad unlock")
+        // The refill clock started with the first charge used, at t0.
+        XCTAssertEqual(bank.nextRefill(at: t0.addingTimeInterval(60)), t0.addingTimeInterval(3600))
+        XCTAssertEqual(bank.available(at: t0.addingTimeInterval(3600)), 1)
+        XCTAssertEqual(bank.available(at: t0.addingTimeInterval(3 * 3600 + 5)), 3)
+        XCTAssertEqual(bank.nextRefill(at: t0.addingTimeInterval(3 * 3600 + 5)), t0.addingTimeInterval(4 * 3600))
+        // It never holds more than ten.
+        XCTAssertEqual(bank.available(at: t0.addingTimeInterval(100 * 3600)), 10)
+        XCTAssertNil(bank.nextRefill(at: t0.addingTimeInterval(100 * 3600)))
+    }
+
+    func testUsingOneMidRefillKeepsTheClock() throws {
+        let t0 = Date(timeIntervalSince1970: 2_000_000)
+        let half = try XCTUnwrap(AdCharges(stored: 5, since: t0).spending(at: t0.addingTimeInterval(1800)))
+        XCTAssertEqual(half.available(at: t0.addingTimeInterval(1800)), 4)
+        XCTAssertEqual(half.nextRefill(at: t0.addingTimeInterval(1800)), t0.addingTimeInterval(3600))
     }
 }

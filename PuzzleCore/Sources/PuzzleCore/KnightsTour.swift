@@ -11,7 +11,7 @@ import Foundation
 /// Values are 1…n²; `0` marks an empty square in solver grids.
 enum KnightsTour {
     static func size(for difficulty: Difficulty) -> Int {
-        difficulty == .easy ? 5 : 6
+        difficulty <= .easy ? 5 : 6
     }
 
     /// Hard boards stop taking numbers away at this many, so proving them unique stays quick.

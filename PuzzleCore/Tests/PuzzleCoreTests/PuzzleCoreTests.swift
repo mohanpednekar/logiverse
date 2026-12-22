@@ -219,12 +219,10 @@ final class SessionTests: XCTestCase {
 }
 
 final class DailyTests: XCTestCase {
-    func testWeekdayAndDifficultyRamp() {
+    func testWeekdays() {
         XCTAssertEqual(DayKey(year: 2026, month: 12, day: 21).isoWeekday, 1)  // Monday
         XCTAssertEqual(DayKey(year: 2026, month: 12, day: 20).isoWeekday, 7)  // Sunday
         XCTAssertEqual(DayKey(year: 2000, month: 2, day: 29).isoWeekday, 2)   // Tuesday
-        XCTAssertEqual(DailyChallenge.difficulty(for: DayKey(year: 2026, month: 12, day: 21)), .easy)
-        XCTAssertEqual(DailyChallenge.difficulty(for: DayKey(year: 2026, month: 12, day: 26)), .hard)
     }
 
     func testDailyPuzzleIsStableAndDistinctPerDay() {

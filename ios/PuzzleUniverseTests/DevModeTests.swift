@@ -31,12 +31,12 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
-    func testDevSaveLeavesThePlayersProgressAlone() {
+    func testDevSaveLeavesThePlayersProgressAlone() async {
         let (dev, store, _) = makeDev()
         XCTAssertEqual(store.saveKey, ProgressStore.playerSaveKey)
         dev.setActive(true)
         XCTAssertEqual(store.saveKey, ProgressStore.devSaveKey)
-        dev.solveAllDailies()
+        await dev.solveAllDailies()
         XCTAssertFalse(store.dailyCompleted(realToday).isEmpty)
         dev.setActive(false)
         XCTAssertEqual(store.saveKey, ProgressStore.playerSaveKey)
@@ -44,9 +44,22 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
-    func testControlsDoNothingWithoutTheDevSave() {
+    func testLeavingDevModeMidBatchStopsItBeforeThePlayersSave() async {
         let (dev, store, _) = makeDev()
-        dev.solveAllDailies()
+        dev.setActive(true)
+        let batch = Task { await dev.solveAllDailies() }
+        // Leave as soon as the batch has started its first puzzle.
+        await Task.yield()
+        dev.setActive(false)
+        await batch.value
+        XCTAssertEqual(store.saveKey, ProgressStore.playerSaveKey)
+        XCTAssertEqual(store.dailySolvedCount(realToday), 0, "nothing reaches the player's save")
+    }
+
+    @MainActor
+    func testControlsDoNothingWithoutTheDevSave() async {
+        let (dev, store, _) = makeDev()
+        await dev.solveAllDailies()
         dev.skip(days: 3)
         XCTAssertTrue(store.dailyCompleted(realToday).isEmpty)
         XCTAssertEqual(dev.dayOffset, 0)
@@ -87,13 +100,13 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
-    func testStreakOneShortReachesTheMilestoneWithTodaysSolve() {
+    func testStreakOneShortReachesTheMilestoneWithTodaysSolve() async {
         let (dev, store, _) = makeDev()
         dev.setActive(true)
         dev.streakOneShort(of: 7)
         XCTAssertEqual(store.streak(today: realToday).current, 6)
         XCTAssertTrue(store.streak(today: realToday).milestonesReached.isEmpty)
-        dev.solveNextDaily()
+        await dev.clearNextLevel()
         let streak = store.streak(today: realToday)
         XCTAssertEqual(streak.current, 7)
         XCTAssertEqual(streak.milestonesReached, [7])

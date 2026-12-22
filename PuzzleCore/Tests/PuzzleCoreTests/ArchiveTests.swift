@@ -27,28 +27,41 @@ final class ArchiveTests: XCTestCase {
 
     func testProgressCountsSolvedAndPlayableDaysForOneType() {
         let today = day(12, 31)
-        let solved: [DayKey: Set<PuzzleKind>] = [
-            today: [.sudoku],
-            day(12, 30): [.sudoku, .futoshiki],
-            day(12, 22): [.sudoku], // outside the free window, solved while it was free
-        ]
+        let player: UInt64 = 1
         let free = AccessPolicy(rules: rules, entitlements: .none)
         let plus = AccessPolicy(rules: rules, entitlements: .init(hasPlus: true))
-
-        let freeSudoku = free.archiveProgress(of: .sudoku, today: today) { solved[$0] ?? [] }
-        XCTAssertEqual(freeSudoku, ArchiveKindProgress(solved: 3, playable: rules.freeArchiveDays, total: 11))
-        let plusFutoshiki = plus.archiveProgress(of: .futoshiki, today: today) { solved[$0] ?? [] }
-        XCTAssertEqual(plusFutoshiki, ArchiveKindProgress(solved: 1, playable: 11, total: 11))
+        let sudokuDays = free.archiveDays(of: .sudoku, today: today, player: player)
+        XCTAssertFalse(sudokuDays.isEmpty)
+        // Solved at the tier the archive plays it: the newest two, and one outside the free window.
+        let solvedDays = Set(sudokuDays.prefix(2) + sudokuDays.suffix(1))
+        let solved: (DayKey, Difficulty) -> Set<PuzzleKind> = { day, tier in
+            solvedDays.contains(day) && tier == DailyChallenge.archiveTier(of: .sudoku, on: day, player: player) ? [.sudoku] : []
+        }
+        let freeSudoku = free.archiveProgress(of: .sudoku, today: today, player: player, solved: solved)
+        XCTAssertEqual(freeSudoku.solved, solvedDays.count)
+        XCTAssertEqual(freeSudoku.total, sudokuDays.count)
+        XCTAssertEqual(freeSudoku.playable, sudokuDays.filter { free.access(toDaily: $0, today: today).isPlayable }.count)
+        let plusSudoku = plus.archiveProgress(of: .sudoku, today: today, player: player, solved: solved)
+        XCTAssertEqual(plusSudoku.playable, sudokuDays.count)
+        // A solve at another tier doesn't count for the archive's tier.
+        let elsewhere = free.archiveProgress(of: .sudoku, today: today, player: player) { _, _ in [] }
+        XCTAssertEqual(elsewhere.solved, 0)
     }
 
-    func testPerTypeDaysFollowEachDaysSet() {
+    func testPerTypeDaysFollowThePlayersSets() {
         let policy = AccessPolicy(rules: rules, entitlements: .none)
         let today = day(1, 2, 2027)
+        let player: UInt64 = 1
         let all = policy.archiveDays(today: today)
-        let expected = all.filter { DailyChallenge.kinds(on: $0).contains(.sudoku) }
-        XCTAssertEqual(policy.archiveDays(of: .sudoku, today: today), expected)
-        XCTAssertEqual(policy.archiveMonths(of: .sudoku, today: today).flatMap(\.days), expected)
-        XCTAssertFalse(DailyChallenge.kinds(on: today).isEmpty)
+        let expected = all.filter { day in
+            DailyChallenge.tiers.contains { DailyChallenge.kinds(on: day, tier: $0, player: player).contains(.sudoku) }
+        }
+        XCTAssertEqual(policy.archiveDays(of: .sudoku, today: today, player: player), expected)
+        XCTAssertEqual(policy.archiveMonths(of: .sudoku, today: today, player: player).flatMap(\.days), expected)
+        for day in expected {
+            let tier = try? XCTUnwrap(DailyChallenge.archiveTier(of: .sudoku, on: day, player: player))
+            XCTAssertTrue(DailyChallenge.kinds(on: day, tier: tier ?? .expert, player: player).contains(.sudoku))
+        }
     }
 
     func testBrowseModesRoundTripByName() {

@@ -348,8 +348,8 @@ private struct LevelTile: View {
                     if showsKind {
                         Image(systemName: level.kind.symbol).font(.caption2)
                     }
-                    DifficultyStars(difficulty: level.difficulty, color: solved ? .white : colour)
-                        .scaleEffect(0.7)
+                    DifficultyBadge(difficulty: level.difficulty, color: solved ? .white : colour, showsLabel: false)
+                        .scaleEffect(0.8)
                 }
                 .frame(height: 12)
                 .foregroundStyle(.white.opacity(0.6))

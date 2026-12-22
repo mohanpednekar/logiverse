@@ -45,6 +45,19 @@ struct SaveData: Codable {
     var dailySolvedOn: [String: DayKey]?
     /// Pack levels opened with streak keys.
     var keyedLevels: Set<PackLevelRef>?
+    /// The day each daily day first had a whole tier cleared (its streak star), by day.
+    /// Optional so older saves still decode.
+    var dailyStarOn: [String: DayKey]?
+    /// Ad unlocks left for Galactic and Cosmic attempts. Optional: nil means a full bank.
+    var adCharges: AdCharges?
+    /// Streak-perk attempts used, by day (only today's matters).
+    var freeAttemptsUsed: [String: Int]?
+    /// Daily levels (by `dailyKey`) where a solve used a hint or a check, for achievements that
+    /// ask for a level cleared unaided. Optional so older saves still decode.
+    var dailyAssisted: Set<String>?
+    /// This player's own seed for picking their daily sets (see `DailyChallenge.kinds`).
+    /// Optional so older saves still decode; one is made on first launch.
+    var playerSeed: UInt64?
     /// Achievements earned and what their rules remember. Optional so older saves still decode.
     var achievements: AchievementProgress?
     /// The weekly league. Optional so older saves still decode; nil until the player joins.
@@ -79,7 +92,7 @@ final class ProgressStore {
     /// The save in use: the player's, or dev mode's.
     private(set) var saveKey: String
     /// The clock, replaceable in tests. Set it with `setClock` where the screens should follow.
-    @ObservationIgnored var now: () -> Date = Date.init
+    @ObservationIgnored var now: () -> Date = ProgressStore.launchClock()
     /// Changes whenever `setClock` moves the clock, so screens can refresh their idea of today.
     private(set) var clockRevision = 0
     /// Changes whenever the save is switched or replaced wholesale (dev mode). Open games from
@@ -96,11 +109,15 @@ final class ProgressStore {
         catchUpAchievements()
     }
 
+    /// Every save gets a player seed for its daily picks (see `DailyChallenge.kinds`), made on
+    /// first load and kept from then on.
     private static func load(_ key: String, from defaults: UserDefaults) -> SaveData {
-        guard let blob = defaults.data(forKey: key), let decoded = try? JSONDecoder().decode(SaveData.self, from: blob) else {
-            return SaveData()
+        var save = SaveData()
+        if let blob = defaults.data(forKey: key), let decoded = try? JSONDecoder().decode(SaveData.self, from: blob) {
+            save = decoded
         }
-        return decoded
+        save.playerSeed = launchPlayerSeed() ?? save.playerSeed ?? UInt64.random(in: 1...UInt64.max)
+        return save
     }
 
     /// Lets `writer` save its work before the save is switched or replaced.
@@ -141,8 +158,10 @@ final class ProgressStore {
     func replaceSave(with save: SaveData) {
         willChangeSave()
         let settings = data.settings
+        let seed = data.playerSeed
         data = save
         data.settings = settings
+        data.playerSeed = save.playerSeed ?? seed
         saveChanged()
         saveGeneration += 1
     }
@@ -166,6 +185,31 @@ final class ProgressStore {
     /// by playing.
     func editSave(_ edit: (inout SaveData) -> Void) {
         edit(&data)
+    }
+
+    /// The real clock, except in debug builds launched with `-today YYYY-MM-DD` (UI tests),
+    /// which stay on noon of that day so its daily set is known.
+    nonisolated static func launchClock(arguments: [String] = ProcessInfo.processInfo.arguments) -> () -> Date {
+        #if DEBUG
+        if let i = arguments.firstIndex(of: "-today"), i + 1 < arguments.count {
+            let parts = arguments[i + 1].split(separator: "-").compactMap { Int($0) }
+            if parts.count == 3 {
+                let day = DayKey(year: parts[0], month: parts[1], day: parts[2])
+                let noon = day.date().addingTimeInterval(12 * 3600)
+                return { noon }
+            }
+        }
+        #endif
+        return Date.init
+    }
+
+    /// A fixed player seed in debug builds launched with `-player-seed N` (UI tests), so the
+    /// daily sets are known.
+    nonisolated static func launchPlayerSeed(arguments: [String] = ProcessInfo.processInfo.arguments) -> UInt64? {
+        #if DEBUG
+        if let i = arguments.firstIndex(of: "-player-seed"), i + 1 < arguments.count { return UInt64(arguments[i + 1]) }
+        #endif
+        return nil
     }
 
     // MARK: Settings
@@ -204,7 +248,7 @@ final class ProgressStore {
         let daily = session.dailyDay
         // A daily replay is allowed for practice, but it cannot inflate the stats or
         // best time, even if the app was relaunched or the date has rolled over.
-        if let daily, dailyCompleted(daily).contains(kind) {
+        if let daily, dailyCompleted(daily, tier: session.puzzle.difficulty).contains(kind) {
             clearSession(id: session.puzzle.id)
             return false
         }
@@ -225,8 +269,24 @@ final class ProgressStore {
             isBest = true
         }
         data.stats[kind] = s
+        var clearedLevel: (index: Int, assisted: Bool)?
         if let daily {
-            data.dailyCompleted[daily.description, default: []].insert(kind)
+            let tier = session.puzzle.difficulty
+            let levelKey = Self.dailyKey(daily, tier: tier)
+            let wasCleared = dailyCleared(daily, tier: tier)
+            if session.hintsUsed > 0 || session.checksUsed > 0 {
+                data.dailyAssisted = (data.dailyAssisted ?? []).union([levelKey])
+            }
+            data.dailyCompleted[levelKey, default: []].insert(kind)
+            if !wasCleared, dailyCleared(daily, tier: tier), let index = DailyChallenge.tiers.firstIndex(of: tier) {
+                clearedLevel = (index, data.dailyAssisted?.contains(levelKey) ?? false)
+            }
+            // Clearing a whole tier earns the day's streak star, dated by when it happened.
+            if dailyCleared(daily, tier: session.puzzle.difficulty), data.dailyStarOn?[daily.description] == nil {
+                var starOn = data.dailyStarOn ?? [:]
+                starOn[daily.description] = DayKey(date: now())
+                data.dailyStarOn = starOn
+            }
             if data.dailySolvedOn?[daily.description] == nil {
                 var solvedOn = data.dailySolvedOn ?? [:]
                 solvedOn[daily.description] = DayKey(date: now())
@@ -239,6 +299,9 @@ final class ProgressStore {
         clearSession(id: session.puzzle.id)
         let solvedAt = now()
         recordAchievement(.solved(AchievementSolve(session: session, at: solvedAt)))
+        if let clearedLevel {
+            recordAchievement(.dailyLevelCleared(level: clearedLevel.index, assisted: clearedLevel.assisted))
+        }
         if daily != nil {
             recordAchievement(.streak(streak(today: DayKey(date: solvedAt))))
         }
@@ -317,15 +380,156 @@ final class ProgressStore {
 
     // MARK: Daily
 
-    func dailyCompleted(_ day: DayKey) -> Set<PuzzleKind> { data.dailyCompleted[day.description] ?? [] }
+    /// Saved under the day for Solar (`easy`, the level of every daily before the ladder) and
+    /// under the day and tier for the rest, such as "2026-12-23 medium".
+    static func dailyKey(_ day: DayKey, tier: Difficulty) -> String {
+        tier == .easy ? day.description : "\(day) \(tier.rawValue)"
+    }
 
-    /// The streak as of `today`: any one daily keeps a day, late solves inside the repair window
-    /// count, and earned freezes cover missed days (see `Streak` in PuzzleCore).
+    /// The types solved in one tier of a day's ladder.
+    func dailyCompleted(_ day: DayKey, tier: Difficulty = DailyChallenge.tiers[0]) -> Set<PuzzleKind> {
+        data.dailyCompleted[Self.dailyKey(day, tier: tier)] ?? []
+    }
+
+    /// The ad-unlock bank as of now: up to ten charges, one back each hour.
+    var adChargesNow: AdCharges {
+        (data.adCharges ?? AdCharges(since: now())).settled(at: now())
+    }
+
+    /// Uses one ad-unlock charge. Returns false if the bank is empty.
+    @discardableResult
+    func spendAdCharge() -> Bool {
+        guard let after = (data.adCharges ?? AdCharges(since: now())).spending(at: now()) else { return false }
+        data.adCharges = after
+        return true
+    }
+
+    /// Days in a row, through today or yesterday, that earned a Nebula.
+    func nebulaStreak(today: DayKey) -> Int {
+        DailyRewards.currentRun(of: Set(dailyDays.filter { dailyTiersCleared($0) >= Self.tierRewardTiers }), through: today)
+    }
+
+    /// Ad-free Galactic or Cosmic attempts left today from the streak perk.
+    func freeAttemptsLeft(today: DayKey) -> Int {
+        let perk = DailyRewards.freeAttempts(starStreak: streak(today: today).current, nebulaStreak: nebulaStreak(today: today))
+        return max(0, perk - (data.freeAttemptsUsed?[today.description] ?? 0))
+    }
+
+    /// Uses one of today's streak-perk attempts. Returns false if none is left.
+    @discardableResult
+    func spendFreeAttempt(today: DayKey) -> Bool {
+        guard freeAttemptsLeft(today: today) > 0 else { return false }
+        // Only today's count matters, so older days are dropped.
+        data.freeAttemptsUsed = [today.description: (data.freeAttemptsUsed?[today.description] ?? 0) + 1]
+        return true
+    }
+
+    /// This player's seed for their daily picks. Settable for tests.
+    var playerSeed: UInt64 {
+        get { data.playerSeed ?? 0 }
+        set { data.playerSeed = newValue }
+    }
+
+    /// The player's own five types in a tier of a day's ladder.
+    func dailyKinds(_ day: DayKey, tier: Difficulty) -> [PuzzleKind] {
+        DailyChallenge.kinds(on: day, tier: tier, player: playerSeed)
+    }
+
+    /// The rest of a tier's types: extras for Plus once the tier is cleared, with no reward.
+    func dailyExtras(_ day: DayKey, tier: Difficulty) -> [PuzzleKind] {
+        DailyChallenge.extras(on: day, tier: tier, player: playerSeed)
+    }
+
+    /// Whether the player solved all of their five in a tier that day.
+    func dailyCleared(_ day: DayKey, tier: Difficulty) -> Bool {
+        Set(dailyKinds(day, tier: tier)).isSubset(of: dailyCompleted(day, tier: tier))
+    }
+
+    /// Levels the player has cleared on `DailyChallenge.masteryRun` days in a row, so they may
+    /// start the ladder one level higher.
+    var masteredDailyTiers: Set<Difficulty> {
+        var cleared: [Difficulty: Set<DayKey>] = [:]
+        for (key, kinds) in data.dailyCompleted where !kinds.isEmpty {
+            let parts = key.split(separator: " ")
+            guard let day = DayKey(String(parts[0])) else { continue }
+            let tier = parts.count > 1 ? Difficulty(rawValue: String(parts[1])) : .easy
+            if let tier, dailyCleared(day, tier: tier) { cleared[tier, default: []].insert(day) }
+        }
+        return DailyChallenge.masteredTiers { cleared[$0] ?? [] }
+    }
+
+    /// The day's tiers the player can play: the first, then each one after a tier cleared that
+    /// day or mastered.
+    func openDailyTiers(_ day: DayKey) -> [Difficulty] {
+        DailyChallenge.openTiers(mastered: masteredDailyTiers) { dailyCleared(day, tier: $0) }
+    }
+
+    /// The player's own daily puzzles solved so far, across the given tiers (all by default).
+    /// Extras don't count.
+    func dailySolvedCount(_ day: DayKey, tiers: [Difficulty] = DailyChallenge.tiers) -> Int {
+        tiers.reduce(0) { total, tier in
+            total + dailyCompleted(day, tier: tier).intersection(dailyKinds(day, tier: tier)).count
+        }
+    }
+
+    /// Days with any daily solved. Keys are the day, or the day and a tier ("2026-12-23 medium").
+    private var dailyDays: Set<DayKey> {
+        Set(data.dailyCompleted.compactMap { entry -> DayKey? in
+            entry.value.isEmpty ? nil : DayKey(String(entry.key.prefix { $0 != " " }))
+        })
+    }
+
+    /// Whether a day has its streak star: a whole tier of the player's own set cleared. Days
+    /// before the ladder (`DailyChallenge.ladderStart`) keep the old rule: any daily solved.
+    func hasDailyStar(_ day: DayKey) -> Bool {
+        if day < DailyChallenge.ladderStart { return dailyDays.contains(day) }
+        return DailyChallenge.tiers.contains { dailyCleared(day, tier: $0) }
+    }
+
+    /// How many tiers the player cleared on a day.
+    func dailyTiersCleared(_ day: DayKey) -> Int {
+        DailyChallenge.tiers.filter { dailyCleared(day, tier: $0) }.count
+    }
+
+    /// Clearing this many tiers in a day (15 puzzles) earns the day's `DailyRewards.tierReward`.
+    static let tierRewardTiers = 3
+
+    /// Days the player cleared `tierRewardTiers` tiers: one tier reward each.
+    var tierRewards: Int {
+        dailyDays.filter { dailyTiersCleared($0) >= Self.tierRewardTiers }.count
+    }
+
+    /// Days the player cleared every tier (all 25 puzzles).
+    var fullClearDays: Set<DayKey> {
+        dailyDays.filter { dailyTiersCleared($0) == DailyChallenge.tiers.count }
+    }
+
+    /// The player's sky: every streak star, Nebula and Supernova they have earned.
+    func publicSky(today: DayKey) -> PublicSky {
+        let days = dailyDays
+        return PublicSky(stars: streak(today: today).stars,
+                         nebulae: days.filter { dailyTiersCleared($0) >= Self.tierRewardTiers }.sorted(),
+                         supernovae: fullClearDays.sorted())
+    }
+
+    /// Constellations: every `DailyRewards.starsPerConstellation` streak stars in a row join
+    /// into one.
+    func constellations(today: DayKey) -> Int {
+        DailyRewards.constellations(stars: streak(today: today).stars)
+    }
+
+    /// The streak as of `today`. A day counts once the player clears a whole tier of their
+    /// daily set (usually the first five, Lunar): that earns the day's star. Clears inside the
+    /// repair window count late, and earned freezes cover missed days (see `Streak`).
     func streak(today: DayKey) -> StreakSummary {
         var solves: [DayKey: DayKey] = [:]
-        for (key, kinds) in data.dailyCompleted where !kinds.isEmpty {
-            guard let day = DayKey(key) else { continue }
-            solves[day] = data.dailySolvedOn?[key] ?? day
+        for day in dailyDays where hasDailyStar(day) {
+            let key = day.description
+            // Before the ladder the first daily solved earned the star, so a tier cleared later
+            // (after the repair window) must not move that day's earning date.
+            solves[day] = day < DailyChallenge.ladderStart
+                ? data.dailySolvedOn?[key] ?? day
+                : data.dailyStarOn?[key] ?? data.dailySolvedOn?[key] ?? day
         }
         let rules = StoreRulesSource.current()
         return Streak.summary(solves: solves, today: today, rules: rules.streak, earliest: rules.launchDay)
@@ -365,9 +569,9 @@ final class ProgressStore {
     /// Expedition landings and charted systems are reported from `recordSolve`, settled league
     /// weeks from `settleLeague`.
     ///
-    /// Hook still to wire when the daily ladder lands on main: `.dailyLevelCleared(level:assisted:)`
-    /// when a whole level is cleared (0 = Lunar), with `assisted` true if any of its puzzles used
-    /// a hint or a check.
+    /// Daily levels report `.dailyLevelCleared(level:assisted:)` from `recordSolve` when a whole
+    /// level is first cleared (0 = Lunar), with `assisted` true if any of its puzzles used a hint
+    /// or a check.
     @discardableResult
     func recordAchievement(_ event: AchievementEvent) -> [AchievementID] {
         var progress = achievements
@@ -518,6 +722,11 @@ final class ProgressStore {
 
     func savedSession(id: String) -> GameSession? { data.inProgress[id] }
 
+    /// Whether a daily of this type and tier was started on `day` and is waiting to be finished.
+    func hasSavedDaily(_ kind: PuzzleKind, day: DayKey, tier: Difficulty) -> Bool {
+        data.inProgress.values.contains { $0.dailyDay == day && $0.puzzle.kind == kind && $0.puzzle.difficulty == tier }
+    }
+
     var lastSession: GameSession? {
         guard let id = data.lastSessionID else { return nil }
         return data.inProgress[id]
@@ -544,8 +753,11 @@ final class ProgressStore {
 
     func resetAll() {
         let settings = data.settings
+        let seed = data.playerSeed
         data = SaveData()
         data.settings = settings
+        // The player keeps their daily picks, so a day's sets don't reshuffle.
+        data.playerSeed = seed
     }
 
     // MARK: Persistence

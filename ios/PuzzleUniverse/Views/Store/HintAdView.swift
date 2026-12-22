@@ -8,7 +8,14 @@ import SwiftUI
 /// same flow (wait, then reward). A network's rewarded ad replaces `AdSlot` and calls `finish`
 /// when the player has earned the reward.
 struct HintAdView: View {
-    /// Called with true when the player sat through the ad and earned the hint.
+    /// What the ad pays for, in the words on screen. Hints by default; an ad-unlocked Galactic or
+    /// Cosmic attempt uses the same flow.
+    var message = "Your hint is on its way. The clock is paused."
+    var waiting = "Hint in"
+    var reward = "See your hint"
+    var plusPitch = "Hints without ads with Plus"
+    var plusReason = "With Plus, hints come straight away with no ad. They're unlimited either way."
+    /// Called with true when the player sat through the ad and earned the reward.
     let finish: (Bool) -> Void
     @State private var secondsLeft = 5
     @State private var showPlus = false
@@ -31,14 +38,14 @@ struct HintAdView: View {
 
                 Spacer()
                 AdSlot()
-                Text("Your hint is on its way. The clock is paused.")
+                Text(message)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.75))
                     .multilineTextAlignment(.center)
                 Spacer()
 
                 Button { finish(true) } label: {
-                    Text(secondsLeft > 0 ? "Hint in \(secondsLeft)…" : "See your hint")
+                    Text(secondsLeft > 0 ? "\(waiting) \(secondsLeft)…" : reward)
                         .font(.headline.monospacedDigit())
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
@@ -51,7 +58,7 @@ struct HintAdView: View {
                 .accessibilityIdentifier("hint-ad-done")
 
                 Button { showPlus = true } label: {
-                    Label("Hints without ads with Plus", systemImage: "sparkles")
+                    Label(plusPitch, systemImage: "sparkles")
                         .font(.footnote.weight(.semibold))
                 }
                 .accessibilityIdentifier("hint-ad-plus")
@@ -66,7 +73,7 @@ struct HintAdView: View {
             }
         }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "With Plus, hints come straight away with no ad. They're unlimited either way.")
+            PlusView(reason: plusReason)
                 .presentationBackground(.ultraThinMaterial)
         }
     }

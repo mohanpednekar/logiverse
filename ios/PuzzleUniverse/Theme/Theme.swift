@@ -6,6 +6,8 @@ enum Theme {
     static let spaceTop = Color(red: 0.11, green: 0.07, blue: 0.27)
     static let panel = Color.white.opacity(0.07)
     static let panelStroke = Color.white.opacity(0.12)
+    /// Filled bars of a `DifficultyBadge` where no puzzle colour applies.
+    static let difficultyTint = Color(red: 0.69, green: 0.58, blue: 1.0)
     static let boardBackground = Color(red: 0.09, green: 0.08, blue: 0.18)
     static let gridLine = Color.white.opacity(0.16)
     static let gridLineBold = Color.white.opacity(0.55)
@@ -133,12 +135,14 @@ extension PuzzleKind {
 }
 
 extension Difficulty {
-    var stars: Int {
+    /// 1 to 5, easiest first: how many bars `DifficultyBadge` fills.
+    var level: Int {
         switch self {
-        case .easy: 1
-        case .medium: 2
-        case .hard: 3
-        case .expert: 4
+        case .beginner: 1
+        case .easy: 2
+        case .medium: 3
+        case .hard: 4
+        case .expert: 5
         }
     }
 }
@@ -233,18 +237,33 @@ struct Panel<Content: View>: View {
     }
 }
 
-struct DifficultyStars: View {
+/// A puzzle's difficulty as a word beside a small rising meter (filled bars out of five).
+/// Shape and word both carry the tier, so it reads without colour, and it never uses stars:
+/// stars belong to the streak, not to ratings.
+struct DifficultyBadge: View {
     let difficulty: Difficulty
-    var color: Color = .yellow
+    var color: Color = Theme.difficultyTint
+    /// Leave the word out where a row already names the tier.
+    var showsLabel = true
+    @ScaledMetric(relativeTo: .caption2) private var barHeight: CGFloat = 10
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(0..<max(3, difficulty.stars), id: \.self) { i in
-                Image(systemName: i < difficulty.stars ? "star.fill" : "star")
-                    .font(.caption2)
-                    .foregroundStyle(i < difficulty.stars ? color : .white.opacity(0.3))
+        HStack(spacing: 5) {
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(1...Difficulty.allCases.count, id: \.self) { bar in
+                    RoundedRectangle(cornerRadius: 1, style: .continuous)
+                        .fill(bar <= difficulty.level ? color : .white.opacity(0.22))
+                        .frame(width: barHeight * 0.3, height: barHeight * (0.2 + 0.2 * CGFloat(bar)))
+                }
+            }
+            if showsLabel {
+                Text(difficulty.displayName)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
             }
         }
-        .accessibilityLabel(difficulty.displayName)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(difficulty.displayName) difficulty")
     }
 }

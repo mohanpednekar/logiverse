@@ -7,6 +7,12 @@ struct CompletionView: View {
     let isDaily: Bool
     var pack: PuzzlePack? = nil
     var finishedPack = false
+    /// The daily tier this solve opened, if it finished the tier before.
+    var openedTier: Difficulty? = nil
+    var earnedStar = false
+    var earnedTierReward = false
+    var earnedFullClear = false
+    var earnedMeteorShower = false
     /// Expedition: the star system this solve opened the route to.
     var chartedSystem: Expedition.StarSystem? = nil
     /// Achievements this solve earned.
@@ -31,6 +37,7 @@ struct CompletionView: View {
             ConfettiView(colors: [session.puzzle.kind.color, session.puzzle.kind.secondaryColor, .white, .yellow])
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
+            if earnedMeteorShower { MeteorShowerView().ignoresSafeArea() }
             VStack(spacing: 18) {
                 PlanetBadge(kind: session.puzzle.kind, size: 72)
                     .padding(.top, 8)
@@ -57,6 +64,35 @@ struct CompletionView: View {
                         .foregroundStyle(Theme.hint)
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("charted-system")
+                }
+                if earnedMeteorShower {
+                    Label("Meteor shower: a week of stars makes a constellation", systemImage: "sparkles")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("completion-meteor-shower")
+                }
+                if earnedFullClear {
+                    Label("\(DailyRewards.fullClearReward): all \(DailyChallenge.tiers.count * DailyChallenge.setSize) today", systemImage: "circle.circle.fill")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                        .accessibilityIdentifier("completion-full-clear")
+                } else if earnedTierReward {
+                    Label("\(DailyRewards.tierReward) earned", systemImage: "sparkles")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                        .accessibilityIdentifier("completion-tier-reward")
+                } else if earnedStar {
+                    Label("A star for your streak", systemImage: "star.fill")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                        .accessibilityIdentifier("completion-star")
+                }
+                if let openedTier {
+                    Label("\(openedTier.displayName) dailies unlocked", systemImage: "lock.open.fill")
+                        .font(.headline)
+                        .foregroundStyle(Theme.difficultyTint)
+                        .accessibilityIdentifier("completion-opened-tier")
                 }
                 if isNewBest {
                     Label("New best time", systemImage: "trophy.fill")

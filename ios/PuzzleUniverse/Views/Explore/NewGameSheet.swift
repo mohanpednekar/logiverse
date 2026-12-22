@@ -4,10 +4,13 @@ import SwiftUI
 struct NewGameSheet: View {
     let kind: PuzzleKind
     let start: (Difficulty) -> Void
+    /// Starts a Galactic or Cosmic game that an ad has just unlocked.
+    var startAdUnlocked: (Difficulty) -> Void = { _ in }
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @State private var showRules = false
     @State private var showPlus = false
+    @State private var adFor: Difficulty?
 
     var body: some View {
         ScrollView {
@@ -30,9 +33,9 @@ struct NewGameSheet: View {
                 VStack(spacing: 10) {
                     ForEach(Difficulty.allCases) { difficulty in
                         let locked = !purchases.policy(for: store).access(to: difficulty).isPlayable
-                        // A tier in Plus opens the Plus page here rather than closing the sheet.
+                        // A level in Plus offers Plus or an ad here rather than closing the sheet.
                         Button {
-                            if locked { showPlus = true } else { start(difficulty) }
+                            if locked { adFor = difficulty } else { start(difficulty) }
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -48,11 +51,11 @@ struct NewGameSheet: View {
                                         .foregroundStyle(.yellow)
                                 }
                                 if locked {
-                                    Label("Plus", systemImage: "lock.fill")
+                                    Label("Plus or ad", systemImage: "lock.fill")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
                                 }
-                                DifficultyStars(difficulty: difficulty, color: kind.color)
+                                DifficultyBadge(difficulty: difficulty, color: kind.color, showsLabel: false)
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
@@ -96,7 +99,12 @@ struct NewGameSheet: View {
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topTrailing) { SheetCloseButton() }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Expert puzzles are in Plus. Easy to Hard are free, and always will be.")
+            PlusView(reason: "Galactic and Cosmic puzzles are in Plus. Lunar, Solar and Stellar are free, and always will be.")
+                .presentationBackground(.ultraThinMaterial)
+        }
+        .sheet(item: $adFor) { difficulty in
+            AdUnlockView { adFor = nil; startAdUnlocked(difficulty) }
+                .presentationDetents([.medium, .large])
                 .presentationBackground(.ultraThinMaterial)
         }
     }
@@ -105,12 +113,13 @@ struct NewGameSheet: View {
     private func rowLabel(_ difficulty: Difficulty, locked: Bool) -> String {
         var parts = [difficulty.displayName, detail(for: difficulty)]
         if let best = store.stats(for: kind).bestTimes[difficulty] { parts.append("best time \(best.clockString)") }
-        if locked { parts.append("in Plus") }
+        if locked { parts.append("in Plus, or watch an ad to play") }
         return parts.joined(separator: ", ")
     }
 
     private func detail(for difficulty: Difficulty) -> String {
         switch (kind, difficulty) {
+        case (_, .beginner): beginnerDetail
         case (.sudoku, .easy): "9×9 · lots of clues, no guessing"
         case (.sudoku, .medium): "9×9 · fewer clues, still no guessing"
         case (.sudoku, .hard): "9×9 · minimal clues, deep deductions"
@@ -189,6 +198,32 @@ struct NewGameSheet: View {
         case (.sowing, .expert): "11 pits, the most seeds · no spare sowings"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty >= .hard ? " · fewest clues" : " · solvable by pure logic")
+        }
+    }
+
+    /// Beginner: number grids are Easy with a third of the gaps filled in; the rest get a
+    /// smaller board or more spare moves (see `PuzzleGenerator.beginner(from:)`).
+    private var beginnerDetail: String {
+        switch kind {
+        case .sudoku: "9×9 · Solar with extra numbers filled in"
+        case .futoshiki, .skyscrapers, .kropki, .cageMath: "4×4 · extra numbers filled in"
+        case .takuzu: "6×6 · extra suns and moons filled in"
+        case .latinSquare: "5×5 · extra numbers filled in"
+        case .magicSquare: "3×3 · extra numbers filled in"
+        case .knightsTour: "5×5 · extra steps filled in"
+        case .jigsawSudoku, .sumCages: "6×6 · extra numbers filled in"
+        case .nonogram: "5×5 · a small picture, pure logic"
+        case .maze: "5×5 · short, open corridors"
+        case .pegSolitaire: "21 holes · 4 jumps to clear"
+        case .shapeFit: "5×5 · 4 pieces"
+        case .sowing: "7 pits · 4 more sowings than the fewest"
+        case .queens: "5×5 · 5 queens, pure logic"
+        case .mapColouring: "5×5 · 7 regions, pure logic"
+        case .storehouseSowing: "2 rows of 3 pits · 4 more sowings than the fewest"
+        case .towerOfHanoi: "3 discs · 3 spare moves"
+        case .waterJugs: "3 jugs · 3 spare pours"
+        case .lightUp: "6×6 · pure logic"
+        case .loneNumbers: "5×5 · pure logic"
         }
     }
 

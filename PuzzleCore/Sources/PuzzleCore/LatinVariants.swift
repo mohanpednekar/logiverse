@@ -135,7 +135,7 @@ enum LatinCSP {
 enum Skyscrapers {
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
-        case .easy: 4
+        case .beginner, .easy: 4
         case .medium: 5
         case .hard: 6
         case .expert: 7
@@ -296,7 +296,7 @@ enum Skyscrapers {
 enum Kropki {
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
-        case .easy: 4
+        case .beginner, .easy: 4
         case .medium: 5
         case .hard: 6
         case .expert: 7

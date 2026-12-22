@@ -9,12 +9,16 @@ final class NavigationTourTests: XCTestCase {
     @MainActor
     func testEveryTabFitsOneScreen() throws {
         continueAfterFailure = true
-        let app = XCUIApplication()
+        let app = XCUIApplication.onTestDay()
         app.launch()
 
-        // Today: every daily puzzle can be reached.
+        // Today: the day's five Lunar dailies, and only those, can be reached; Solar waits.
         XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 10))
-        for kind in allKinds { app.assertReachable(app.buttons["daily-\(kind)"], "daily \(kind)") }
+        for kind in testDayKinds { app.assertReachable(app.buttons["daily-\(kind)"], "daily \(kind)") }
+        for kind in allKinds where !testDayKinds.contains(kind) {
+            XCTAssertFalse(app.buttons["daily-\(kind)"].exists, "daily \(kind) is not in the day's set")
+        }
+        app.assertReachable(app.descendants(matching: .any)["daily-locked-easy"], "locked Solar tier")
         app.scrollToTop()
 
         // A game takes the whole screen: no tab bar, board and number pad both visible.
@@ -32,7 +36,7 @@ final class NavigationTourTests: XCTestCase {
 
         // Back on Today, now with a Continue card, everything still fits.
         app.assertOnScreen(app.buttons["today-continue"], "continue card")
-        app.assertReachable(app.buttons["daily-sowing"], "a later daily tile with a continue card")
+        app.assertReachable(app.buttons["daily-loneNumbers"], "the last daily tile with a continue card")
         attachScreenshot(app, "01-today")
 
         // Worlds: one list of every pack, grouped by region. The first region's packs open the
@@ -57,7 +61,8 @@ final class NavigationTourTests: XCTestCase {
         app.scrollToTop()
         app.buttons["explore-futoshiki"].tap()
         let hard = app.buttons["new-game-hard"]
-        XCTAssertTrue(hard.waitForExistence(timeout: 5) && hard.isHittable, "all three difficulties fit")
+        XCTAssertTrue(hard.waitForExistence(timeout: 5) && hard.isHittable, "the free tiers, Beginner to Hard, fit")
+        XCTAssertTrue(app.buttons["new-game-beginner"].isHittable, "Beginner tops the list")
         attachScreenshot(app, "06-new-game")
         app.closeSheet()
 
@@ -101,12 +106,13 @@ final class NavigationTourTests: XCTestCase {
         let byDate = app.segmentedControls["archive-browse"].buttons["By date"]
         XCTAssertTrue(byDate.waitForExistence(timeout: 5))
         byDate.tap()
-        let todayKey = Self.dayKey(.now)
+        // The app runs on the test day, so that is the newest day in the archive.
+        let todayKey = testDay
         let todayRow = app.buttons["archive-\(todayKey)"]
         XCTAssertTrue(todayRow.waitForExistence(timeout: 5), "today is the newest day in the archive")
         attachScreenshot(app, "10-archive-by-date")
         todayRow.tap()
-        XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 5), "a day lists its dailies")
+        XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 5), "a day lists its ladder")
         app.goBack()
         app.segmentedControls["archive-browse"].buttons["By puzzle"].tap()
         for kind in allKinds { app.assertReachable(app.buttons["archive-kind-\(kind)"], "archive \(kind)") }
@@ -115,15 +121,5 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(app.buttons["archive-futoshiki-\(todayKey)"].waitForExistence(timeout: 5),
                       "a puzzle lists every archive day")
         attachScreenshot(app, "11-archive-by-puzzle")
-    }
-
-    /// The day as the app keys it: the device's calendar day, written yyyy-MM-dd.
-    private static func dayKey(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
     }
 }

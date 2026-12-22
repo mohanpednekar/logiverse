@@ -12,6 +12,7 @@ enum MapColouring {
 
     static func shape(for difficulty: Difficulty) -> (n: Int, regions: Int) {
         switch difficulty {
+        case .beginner: (5, 7)
         case .easy: (6, 10)
         case .medium: (7, 14)
         case .hard: (9, 22)

@@ -55,10 +55,7 @@ final class PurchasesTests: XCTestCase {
         for offset in 0..<7 {
             let day = start.offset(by: offset)
             store.now = { day.date() }
-            let puzzle = DailyChallenge.puzzle(for: .latinSquare, day: day)
-            var session = GameSession(puzzle: puzzle, dailyDay: day)
-            for i in 0..<puzzle.cellCount where puzzle.givens[i] == nil { session.set(i, to: puzzle.solution[i]) }
-            store.recordSolve(session)
+            store.clearDailySet(day)
         }
         let today = start.offset(by: 6)
         let streak = store.streak(today: today)
@@ -77,11 +74,8 @@ final class PurchasesTests: XCTestCase {
         let store = ProgressStore(defaults: defaults)
         let day = DayKey(year: 2027, month: 2, day: 1)
         store.now = { day.offset(by: 7).date() }
-        let puzzle = DailyChallenge.puzzle(for: .latinSquare, day: day)
-        var session = GameSession(puzzle: puzzle, dailyDay: day)
-        for i in 0..<puzzle.cellCount where puzzle.givens[i] == nil { session.set(i, to: puzzle.solution[i]) }
-        store.recordSolve(session)
-        XCTAssertEqual(store.dailyCompleted(day), [.latinSquare])
+        store.clearDailySet(day)
+        XCTAssertTrue(store.dailyCleared(day, tier: DailyChallenge.tiers[0]))
         XCTAssertEqual(store.streak(today: day.offset(by: 7)).stars, [])
     }
 }

@@ -76,20 +76,23 @@ struct ArchiveView: View {
             VStack(alignment: .leading, spacing: 8) {
                 SectionTitle(text: monthName(month))
                 ForEach(month.days, id: \.self) { day in
-                    let done = store.dailyCompleted(day).count
-                    let total = DailyChallenge.kinds(on: day).count
+                    let cleared = store.dailyTiersCleared(day)
+                    // Tiers in Plus count only for players who can open them.
+                    let tiers = DailyChallenge.tiers.filter { policy.access(to: $0).isPlayable }
+                    let done = store.dailySolvedCount(day, tiers: tiers)
+                    let total = tiers.count * DailyChallenge.setSize
                     // Opening a day is navigation; the haptic comes when a game starts.
                     if policy.access(toDaily: day, today: today).isPlayable {
                         NavigationLink {
                             ArchiveDayView(day: day, today: today)
                         } label: {
-                            ArchiveRow(day: day, today: today, done: done, total: total, locked: false)
+                            ArchiveRow(day: day, today: today, done: done, total: total, cleared: cleared, locked: false)
                         }
                         .buttonStyle(PressableStyle())
                         .accessibilityIdentifier("archive-\(day)")
                     } else {
                         Button { showPlus = true } label: {
-                            ArchiveRow(day: day, today: today, done: done, total: total, locked: true)
+                            ArchiveRow(day: day, today: today, done: done, total: total, cleared: cleared, locked: true)
                         }
                         .buttonStyle(PressableStyle())
                         .accessibilityIdentifier("archive-\(day)")
@@ -104,7 +107,7 @@ struct ArchiveView: View {
     private func byPuzzle(policy: AccessPolicy) -> some View {
         LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
             ForEach(PuzzleKind.allCases) { kind in
-                let progress = policy.archiveProgress(of: kind, today: today) { store.dailyCompleted($0) }
+                let progress = policy.archiveProgress(of: kind, today: today, player: store.playerSeed) { store.dailyCompleted($0, tier: $1) }
                 // Opening a puzzle's days is navigation; the haptic comes when a game starts.
                 NavigationLink {
                     ArchiveKindView(kind: kind, today: today)
@@ -137,6 +140,8 @@ private struct ArchiveRow: View {
     let today: DayKey
     let done: Int
     let total: Int
+    /// Ladder levels cleared that day.
+    let cleared: Int
     let locked: Bool
 
     var body: some View {
@@ -144,7 +149,11 @@ private struct ArchiveRow: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline.weight(.semibold))
-                DifficultyStars(difficulty: DailyChallenge.difficulty(for: day))
+                if cleared > 0 {
+                    Text("\(cleared) \(cleared == 1 ? "level" : "levels") cleared")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
+                }
             }
             Spacer()
             if locked {
@@ -205,7 +214,7 @@ struct ArchiveKindView: View {
 
     var body: some View {
         let policy = purchases.policy(for: store)
-        let progress = policy.archiveProgress(of: kind, today: today) { store.dailyCompleted($0) }
+        let progress = policy.archiveProgress(of: kind, today: today, player: store.playerSeed) { store.dailyCompleted($0, tier: $1) }
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
@@ -219,15 +228,19 @@ struct ArchiveKindView: View {
                     Spacer(minLength: 0)
                 }
                 .accessibilityElement(children: .combine)
-                ForEach(policy.archiveMonths(of: kind, today: today)) { month in
+                ForEach(policy.archiveMonths(of: kind, today: today, player: store.playerSeed)) { month in
                     SectionTitle(text: monthName(month)).padding(.top, 8)
                     ForEach(month.days, id: \.self) { day in
-                        let solved = store.dailyCompleted(day).contains(kind)
+                        // The lowest level of the player's ladder that day that has this type.
+                        let tier = DailyChallenge.archiveTier(of: kind, on: day, player: store.playerSeed) ?? DailyChallenge.tiers[0]
+                        let solved = store.dailyCompleted(day, tier: tier).contains(kind)
                         let locked = !policy.access(toDaily: day, today: today).isPlayable
+                            || !policy.access(to: tier).isPlayable
+                            || !store.openDailyTiers(day).contains(tier)
                         // Starting a game plays the usual confirm haptic (in GameStack); a locked
-                        // day opens Plus there instead, with no haptic.
-                        Button { play(.daily(kind, day)) } label: {
-                            ArchiveKindDayRow(kind: kind, day: day, today: today, solved: solved, locked: locked)
+                        // day or level opens what unlocks it there instead, with no haptic.
+                        Button { play(.daily(kind, day, tier: tier)) } label: {
+                            ArchiveKindDayRow(kind: kind, day: day, today: today, tier: tier, solved: solved, locked: locked)
                         }
                         .buttonStyle(PressableStyle())
                         .accessibilityIdentifier("archive-\(kind.rawValue)-\(day)")
@@ -248,6 +261,7 @@ private struct ArchiveKindDayRow: View {
     let kind: PuzzleKind
     let day: DayKey
     let today: DayKey
+    let tier: Difficulty
     let solved: Bool
     let locked: Bool
 
@@ -256,7 +270,7 @@ private struct ArchiveKindDayRow: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline.weight(.semibold))
-                DifficultyStars(difficulty: DailyChallenge.difficulty(for: day))
+                DifficultyBadge(difficulty: tier, color: kind.color)
             }
             Spacer()
             if locked {
@@ -273,39 +287,20 @@ private struct ArchiveKindDayRow: View {
         .padding(.vertical, 10)
         .cosmicCard(kind.color, radius: 14, emphasis: solved ? 0.55 : 1)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), \(locked ? "in Plus" : solved ? "solved" : "not solved yet")")
+        .accessibilityLabel("\(title), \(tier.displayName), \(locked ? "locked" : solved ? "solved" : "not solved yet")")
     }
 }
 
-/// One past day's dailies, played and scored like the day itself. Solving one inside the
+/// One past day's daily ladder, played and scored like the day itself. Solving one inside the
 /// repair window mends a missed day in the streak.
 struct ArchiveDayView: View {
     let day: DayKey
     let today: DayKey
-    @Environment(ProgressStore.self) private var store
-    @Environment(\.playGame) private var play
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let done = store.dailyCompleted(day)
-        let kinds = DailyChallenge.kinds(on: day)
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    DifficultyStars(difficulty: DailyChallenge.difficulty(for: day))
-                    Spacer()
-                    Text("\(done.count)/\(kinds.count)")
-                        .font(.subheadline.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
-                    ForEach(kinds) { kind in
-                        DailyTile(kind: kind, done: done.contains(kind)) { play(.daily(kind, day)) }
-                    }
-                }
-            }
-            .padding(20)
+            DailyLadder(day: day)
+                .padding(20)
         }
         .background { StarfieldBackground() }
         .navigationTitle(day.date().formatted(date: .abbreviated, time: .omitted))

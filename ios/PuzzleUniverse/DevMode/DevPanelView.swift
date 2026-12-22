@@ -104,10 +104,11 @@ struct DevPanelView: View {
     }
 
     private var dailySection: some View {
-        let done = store.dailyCompleted(dev.today).count
-        return Section("Today's dailies (\(done)/\(dev.dailyKinds.count) solved)") {
-            Button("Solve the next one") { dev.solveNextDaily() }
-            Button("Solve them all") { dev.solveAllDailies() }
+        let progress = dev.dailyProgress
+        return Section("Today's ladder (\(progress.solved)/\(progress.total) solved)") {
+            Button("Solve the next one") { Task { await dev.solveNextDaily() } }
+            Button("Clear the next level") { Task { await dev.clearNextLevel() } }
+            Button("Solve them all") { Task { await dev.solveAllDailies() } }
             Button("Unsolve today") { dev.clearToday() }
         }
     }
@@ -124,7 +125,7 @@ struct DevPanelView: View {
             Button("Miss yesterday") { dev.missYesterday() }
             Button("Clear the streak", role: .destructive) { dev.clearStreak() }
         } header: { Text("Streak") } footer: {
-            Text("Then solve a daily to cross the milestone for real.")
+            Text("Then clear today's first level to cross the milestone for real.")
         }
     }
 

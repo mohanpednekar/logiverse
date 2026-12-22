@@ -18,6 +18,7 @@ import Foundation
 enum Sowing {
     static func shape(for difficulty: Difficulty) -> (n: Int, seeds: Int, slack: Int) {
         switch difficulty {
+        case .beginner: (3, 5, 4)
         case .easy: (3, 5, 3)
         case .medium: (4, 7, 2)
         case .hard: (4, 9, 1)

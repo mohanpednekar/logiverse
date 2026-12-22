@@ -51,9 +51,9 @@ final class AchievementTests: XCTestCase {
         XCTAssertTrue(progress.record(solve(hour: 5), at: date, context: context).contains(.earlyBird))
         XCTAssertFalse(progress.record(solve(hour: 3, minute: 15), at: date, context: context).contains(.piInTheSky))
         XCTAssertTrue(progress.record(solve(hour: 15, minute: 14), at: date, context: context).contains(.piInTheSky))
-        // Habit achievements count Easy too.
+        // Habit achievements count Lunar too.
         var easy = AchievementProgress()
-        let earned = Set(easy.record(solve(.sudoku, .easy, hour: 3, minute: 14), at: date, context: context))
+        let earned = Set(easy.record(solve(.sudoku, .beginner, hour: 3, minute: 14), at: date, context: context))
         XCTAssertTrue(earned.isSuperset(of: [AchievementID.nightOwl, .piInTheSky]))
     }
 
@@ -67,15 +67,15 @@ final class AchievementTests: XCTestCase {
     func testGravityAssistNeedsExactlyOneHint() {
         var progress = AchievementProgress()
         XCTAssertFalse(progress.record(solve(hints: 2), at: date, context: context).contains(.gravityAssist))
-        XCTAssertTrue(progress.record(solve(.sudoku, .easy, hints: 1), at: date, context: context).contains(.gravityAssist))
+        XCTAssertTrue(progress.record(solve(.sudoku, .beginner, hints: 1), at: date, context: context).contains(.gravityAssist))
     }
 
     func testSpeedIsMeasuredAgainstThePuzzleNotAFlatNumber() {
         var progress = AchievementProgress()
         // Under a minute on a puzzle that usually takes 90 seconds: too small to count.
         XCTAssertFalse(progress.record(solve(seconds: 40, typical: 90), at: date, context: context).contains(.clockwork))
-        // Easy never counts for Clockwork, however big.
-        XCTAssertFalse(progress.record(solve(.sudoku, .easy, seconds: 40, typical: 300), at: date, context: context)
+        // Lunar never counts for Clockwork, however big.
+        XCTAssertFalse(progress.record(solve(.sudoku, .beginner, seconds: 40, typical: 300), at: date, context: context)
             .contains(.clockwork))
         // Plus-only Expert never counts.
         XCTAssertFalse(progress.record(solve(.sudoku, .expert, seconds: 40, typical: 300), at: date, context: context)
@@ -85,19 +85,19 @@ final class AchievementTests: XCTestCase {
 
     func testNotRocketScienceIsEasyOnlyAndNotTrivial() {
         var progress = AchievementProgress()
-        XCTAssertFalse(progress.record(solve(.sudoku, .easy, seconds: 10, typical: 45), at: date, context: context)
+        XCTAssertFalse(progress.record(solve(.sudoku, .beginner, seconds: 10, typical: 45), at: date, context: context)
             .contains(.notRocketScience))
         XCTAssertFalse(progress.record(solve(.sudoku, .medium, seconds: 10, typical: 200), at: date, context: context)
             .contains(.notRocketScience))
-        XCTAssertTrue(progress.record(solve(.sudoku, .easy, seconds: 29, typical: 60), at: date, context: context)
+        XCTAssertTrue(progress.record(solve(.sudoku, .beginner, seconds: 29, typical: 60), at: date, context: context)
             .contains(.notRocketScience))
     }
 
     func testHoustonSkipsEasyAndNeedsNoMistakesOrChecks() {
         var progress = AchievementProgress()
-        XCTAssertFalse(progress.record(solve(.sudoku, .easy, mistakes: 0), at: date, context: context).contains(.houstonNoProblem))
+        XCTAssertFalse(progress.record(solve(.sudoku, .beginner, mistakes: 0), at: date, context: context).contains(.houstonNoProblem))
         XCTAssertFalse(progress.record(solve(checks: 1, mistakes: 0), at: date, context: context).contains(.houstonNoProblem))
-        XCTAssertTrue(progress.record(solve(.sudoku, .hard, mistakes: 0), at: date, context: context).contains(.houstonNoProblem))
+        XCTAssertTrue(progress.record(solve(.sudoku, .medium, mistakes: 0), at: date, context: context).contains(.houstonNoProblem))
     }
 
     func testEscapeVelocityNeedsThreeSkillSolvesInARow() {
@@ -105,8 +105,8 @@ final class AchievementTests: XCTestCase {
         let quick = solve(seconds: 90, typical: 250)
         progress.record(quick, at: date, context: context)
         progress.record(quick, at: date, context: context)
-        // An Easy solve in between breaks the run.
-        progress.record(solve(.sudoku, .easy, seconds: 20), at: date, context: context)
+        // A Lunar solve in between breaks the run.
+        progress.record(solve(.sudoku, .beginner, seconds: 20), at: date, context: context)
         XCTAssertFalse(progress.record(quick, at: date, context: context).contains(.escapeVelocity))
         progress.record(quick, at: date, context: context)
         XCTAssertTrue(progress.record(quick, at: date, context: context).contains(.escapeVelocity))

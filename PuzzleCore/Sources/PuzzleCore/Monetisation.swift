@@ -58,6 +58,7 @@ public struct StoreRules: Codable, Hashable, Sendable {
         switch feature {
         case .sky(let id): (plusSkies ?? Self.standardPlusSkies).contains(id)
         case .deepStats: plusStats ?? true
+        case .dailyExtras: true
         }
     }
 
@@ -85,7 +86,7 @@ public struct StoreRules: Codable, Hashable, Sendable {
         freeArchiveDays: 7,
         freeLevelsPerPack: 3,
         freePacks: [],
-        plusDifficulties: ["expert"],
+        plusDifficulties: ["hard", "expert"],
         plusSkies: standardPlusSkies,
         plusStats: true,
         streak: .standard,
@@ -134,6 +135,9 @@ public enum Lock: Hashable, Sendable {
     case difficulty
     /// A day before launch or after today: there is nothing to play.
     case unavailable
+    /// A daily ladder level that isn't open yet that day: clear the level named here first (or
+    /// master it on three days in a row).
+    case ladder(Difficulty)
     /// A look or an extra in Plus.
     case feature(PlusFeature)
 }
@@ -144,6 +148,8 @@ public enum PlusFeature: Hashable, Sendable {
     case sky(String)
     /// Solves, average time and hint-free share by difficulty.
     case deepStats
+    /// The rest of a cleared daily tier's puzzle types, played for fun with no reward.
+    case dailyExtras
 }
 
 public struct AccessPolicy: Sendable {
@@ -182,7 +188,7 @@ public struct AccessPolicy: Sendable {
         return entitlements.hasPlus ? .unlocked : .locked(.archive)
     }
 
-    /// Quick play. Easy to Hard are free; tiers above Hard are in Plus.
+    /// Quick play and daily ladder tiers. Lunar to Stellar are free; Galactic and Cosmic are in Plus.
     public func access(to difficulty: Difficulty) -> Access {
         guard rules.needsPlus(difficulty) else { return .free }
         return entitlements.hasPlus ? .unlocked : .locked(.difficulty)
@@ -195,5 +201,48 @@ public struct AccessPolicy: Sendable {
     public func archiveDays(today: DayKey) -> [DayKey] {
         guard today >= rules.launchDay else { return [] }
         return (0...rules.launchDay.days(to: today)).map { today.offset(by: -$0) }
+    }
+}
+
+/// Ad unlocks for the Plus levels (Galactic and Cosmic): a free player holds up to `capacity`
+/// charges, and one comes back every `refill` until the bank is full again. Each charge lets
+/// them watch an ad to play one Galactic or Cosmic attempt. Plus players never need one.
+public struct AdCharges: Codable, Hashable, Sendable {
+    public static let capacity = 10
+    public static let refill: TimeInterval = 3600
+
+    /// Charges held when last settled.
+    public var stored: Int
+    /// When the refill under way started (ignored while the bank is full).
+    public var since: Date
+
+    /// A full bank.
+    public init(stored: Int = capacity, since: Date) {
+        self.stored = min(max(stored, 0), Self.capacity)
+        self.since = since
+    }
+
+    /// The bank at `now`, with every refill earned since added.
+    public func settled(at now: Date) -> AdCharges {
+        guard stored < Self.capacity else { return AdCharges(stored: Self.capacity, since: now) }
+        let gained = Int(max(0, now.timeIntervalSince(since)) / Self.refill)
+        let total = min(Self.capacity, stored + gained)
+        return AdCharges(stored: total, since: total == Self.capacity ? now : since.addingTimeInterval(Double(gained) * Self.refill))
+    }
+
+    public func available(at now: Date) -> Int { settled(at: now).stored }
+
+    /// When the next charge comes back, or nil while the bank is full.
+    public func nextRefill(at now: Date) -> Date? {
+        let bank = settled(at: now)
+        return bank.stored >= Self.capacity ? nil : bank.since.addingTimeInterval(Self.refill)
+    }
+
+    /// The bank after using one charge at `now`, or nil if none is left. Using one from a full
+    /// bank starts the refill clock.
+    public func spending(at now: Date) -> AdCharges? {
+        let bank = settled(at: now)
+        guard bank.stored > 0 else { return nil }
+        return AdCharges(stored: bank.stored - 1, since: bank.stored == Self.capacity ? now : bank.since)
     }
 }
