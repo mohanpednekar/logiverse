@@ -216,12 +216,13 @@ struct GameStack<Content: View>: View {
 }
 
 private extension GameRoute {
-    /// The level a locked route would be played at; packs never lock by level.
+    /// The level a locked route would be played at; packs and leagues never lock by level.
     var attemptDifficulty: Difficulty {
         switch self {
         case .new(_, let difficulty, _): difficulty
         case .daily(_, _, let tier): tier
-        case .resume, .pack: .hard
+        case .expedition(let ref): Expedition.level(ref)?.difficulty ?? .hard
+        case .resume, .pack, .league: .hard
         }
     }
 }
