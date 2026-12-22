@@ -200,3 +200,46 @@ public struct AccessPolicy: Sendable {
         return (0...rules.launchDay.days(to: today)).map { today.offset(by: -$0) }
     }
 }
+
+/// Ad unlocks for the Plus levels (Galactic and Cosmic): a free player holds up to `capacity`
+/// charges, and one comes back every `refill` until the bank is full again. Each charge lets
+/// them watch an ad to play one Galactic or Cosmic attempt. Plus players never need one.
+public struct AdCharges: Codable, Hashable, Sendable {
+    public static let capacity = 10
+    public static let refill: TimeInterval = 3600
+
+    /// Charges held when last settled.
+    public var stored: Int
+    /// When the refill under way started (ignored while the bank is full).
+    public var since: Date
+
+    /// A full bank.
+    public init(stored: Int = capacity, since: Date) {
+        self.stored = min(max(stored, 0), Self.capacity)
+        self.since = since
+    }
+
+    /// The bank at `now`, with every refill earned since added.
+    public func settled(at now: Date) -> AdCharges {
+        guard stored < Self.capacity else { return AdCharges(stored: Self.capacity, since: now) }
+        let gained = Int(max(0, now.timeIntervalSince(since)) / Self.refill)
+        let total = min(Self.capacity, stored + gained)
+        return AdCharges(stored: total, since: total == Self.capacity ? now : since.addingTimeInterval(Double(gained) * Self.refill))
+    }
+
+    public func available(at now: Date) -> Int { settled(at: now).stored }
+
+    /// When the next charge comes back, or nil while the bank is full.
+    public func nextRefill(at now: Date) -> Date? {
+        let bank = settled(at: now)
+        return bank.stored >= Self.capacity ? nil : bank.since.addingTimeInterval(Self.refill)
+    }
+
+    /// The bank after using one charge at `now`, or nil if none is left. Using one from a full
+    /// bank starts the refill clock.
+    public func spending(at now: Date) -> AdCharges? {
+        let bank = settled(at: now)
+        guard bank.stored > 0 else { return nil }
+        return AdCharges(stored: bank.stored - 1, since: bank.stored == Self.capacity ? now : bank.since)
+    }
+}

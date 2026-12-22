@@ -48,6 +48,8 @@ struct RootView: View {
 /// Starts a game from anywhere inside a tab: `@Environment(\.playGame) var play; play(route)`.
 struct PlayGameAction {
     let run: (GameRoute) -> Void
+    /// Opens a Galactic or Cosmic game that an ad has just unlocked, past the Plus lock.
+    var adUnlocked: (GameRoute) -> Void = { _ in }
     func callAsFunction(_ route: GameRoute) { run(route) }
 }
 
@@ -88,12 +90,20 @@ struct GameStack<Content: View>: View {
                     .toolbar(.hidden, for: .tabBar)
                 }
         }
-        .environment(\.playGame, PlayGameAction { route in
+        .environment(\.playGame, PlayGameAction(run: { route in
             // Every way into a puzzle feels the same; a locked one opens what unlocks it instead.
             if open(route) { Haptics.shared.play(.confirm) }
-        })
+        }, adUnlocked: { route in
+            path.append(route)
+            Haptics.shared.play(.confirm)
+        }))
         .sheet(item: $locked) { item in
-            UnlockSheet(lock: item.lock)
+            UnlockSheet(lock: item.lock, adUnlock: item.lock == .difficulty ? {
+                // An ad paid for this one attempt: open it past the lock.
+                locked = nil
+                path.append(item.route)
+                Haptics.shared.play(.confirm)
+            } : nil)
                 .presentationDragIndicator(.visible)
                 .presentationBackground(.ultraThinMaterial)
         }
@@ -103,7 +113,7 @@ struct GameStack<Content: View>: View {
     @discardableResult
     private func open(_ route: GameRoute) -> Bool {
         if case .locked(let lock) = access(route) {
-            locked = LockedRoute(lock: lock)
+            locked = LockedRoute(lock: lock, route: route)
             return false
         }
         path.append(route)
@@ -130,6 +140,7 @@ struct GameStack<Content: View>: View {
 
 private struct LockedRoute: Identifiable {
     let lock: Lock
+    let route: GameRoute
     let id = UUID()
 }
 

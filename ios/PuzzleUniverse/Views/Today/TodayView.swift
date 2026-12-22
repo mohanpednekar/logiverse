@@ -116,8 +116,8 @@ private struct RepairCard: View {
 /// A day's daily ladder: one row of the player's own five puzzles per tier, gentlest first.
 /// The first tier is open; each later one opens once the tier before it is cleared that day, or
 /// right away once the player has mastered the tier before (cleared it three days in a row).
-/// Only the next closed tier is shown. Tiers in Plus (Galactic, Cosmic) show what they are and open the Plus
-/// page instead.
+/// Only the next closed tier is shown. Puzzles in the Plus tiers (Galactic, Cosmic) open with
+/// Plus, or one at a time with an ad (`AdUnlockView`).
 struct DailyLadder: View {
     let day: DayKey
     @Environment(ProgressStore.self) private var store
@@ -135,22 +135,24 @@ struct DailyLadder: View {
                 let kinds = store.dailyKinds(day, tier: tier)
                 let solved = store.dailyCompleted(day, tier: tier)
                 let done = solved.intersection(kinds)
-                if open.contains(tier) && !policy.access(to: tier).isPlayable {
-                    // Opening the Plus page is navigation: no haptic.
-                    Button { showPlus = true } label: { PlusTierRow(tier: tier) }
-                        .buttonStyle(PressableStyle())
-                        .accessibilityIdentifier("daily-plus-\(tier.rawValue)")
-                } else if open.contains(tier) {
+                if open.contains(tier) {
+                    let inPlus = !policy.access(to: tier).isPlayable
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
                             DifficultyBadge(difficulty: tier)
+                            if inPlus {
+                                // Each puzzle opens with Plus, or one at a time with an ad.
+                                Label("Plus or ad", systemImage: "lock.fill")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
+                            }
                             Spacer(minLength: 0)
                             Text("\(done.count)/\(kinds.count)")
                                 .font(.subheadline.monospacedDigit().weight(.semibold))
                                 .foregroundStyle(done.count == kinds.count ? .green : .white.opacity(0.7))
                         }
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(tier.displayName): \(done.count) of \(kinds.count) solved")
+                        .accessibilityLabel("\(tier.displayName)\(inPlus ? ", in Plus or with an ad" : ""): \(done.count) of \(kinds.count) solved")
                         .accessibilityAddTraits(.isHeader)
                         ProgressView(value: Double(done.count), total: Double(kinds.count))
                             .tint(Theme.difficultyTint)
@@ -171,7 +173,7 @@ struct DailyLadder: View {
             }
         }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Galactic and Cosmic dailies are in Plus. Lunar, Solar and Stellar are free every day.")
+            PlusView(reason: "With Plus, play every daily type once you clear your five, just for fun, and Galactic and Cosmic with no ads.")
                 .presentationBackground(.ultraThinMaterial)
         }
     }
@@ -224,31 +226,6 @@ private struct DailyExtras: View {
             .buttonStyle(PressableStyle())
             .accessibilityIdentifier("daily-extras-plus-\(tier.rawValue)")
         }
-    }
-}
-
-/// A tier the player has reached but that needs Plus.
-private struct PlusTierRow: View {
-    let tier: Difficulty
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles")
-                .foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
-            DifficultyBadge(difficulty: tier)
-            Text("\(DailyChallenge.setSize) \(tier.displayName) puzzles with Plus")
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.75))
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.5))
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.panelStroke))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(tier.displayName) dailies, in Plus")
-        .accessibilityAddTraits(.isButton)
     }
 }
 

@@ -65,7 +65,7 @@ The split lives in `PuzzleCore/Sources/PuzzleCore/Resources/store.json` and can 
 
 - **Free for everyone:** today's dailies and the last 7 days of the archive, the first 3 levels of every pack, Lunar, Solar and Stellar quick play and daily tiers, and unlimited hints (each new one after a short ad).
 - **Packs:** sold one by one (non-consumable, product id `com.mohanpednekar.logiverse.pack.<pack_id>`).
-- **Logiverse Plus:** monthly or yearly subscription (`…plus.monthly`, `…plus.yearly`): every pack including new ones, the whole archive since launch, no ads before hints, Galactic and Cosmic puzzles (quick play and the top two daily tiers), deeper stats and cosmetics.
+- **Logiverse Plus:** monthly or yearly subscription (`…plus.monthly`, `…plus.yearly`): every pack including new ones, the whole archive since launch, no ads before hints, Galactic and Cosmic puzzles with no ads (quick play and the top two daily tiers), deeper stats and cosmetics. Free players can open one Galactic or Cosmic attempt per ad from a bank of 10 ad unlocks that refills one an hour (`AdCharges`).
 - **Streaks:** any daily keeps the day; missed days can be mended within 7 days; freezes and level keys are earned every 7 days, never sold.
 
 No products exist in App Store Connect yet. Running from Xcode uses `ios/Logiverse.storekit`; TestFlight builds use an in-app test store (free, on the device only, resettable in Settings); `-test-store` forces it in UI tests. The ad before a hint is a placeholder until an ad network is chosen.

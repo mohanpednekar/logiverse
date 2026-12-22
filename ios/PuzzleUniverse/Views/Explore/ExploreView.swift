@@ -34,6 +34,9 @@ struct ExploreView: View {
             NewGameSheet(kind: kind) { difficulty in
                 choosing = nil
                 play(.new(kind, difficulty))
+            } startAdUnlocked: { difficulty in
+                choosing = nil
+                play.adUnlocked(.new(kind, difficulty))
             }
             .presentationDetents([.fraction(0.72), .large])
             .presentationDragIndicator(.visible)

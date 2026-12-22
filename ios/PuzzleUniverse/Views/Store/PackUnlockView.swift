@@ -117,6 +117,9 @@ struct PackUnlockPanel: View {
 /// What a locked game route needs, shown instead of the game.
 struct UnlockSheet: View {
     let lock: Lock
+    /// Plays the locked Galactic or Cosmic attempt once an ad has unlocked it. Nil where an ad
+    /// can't unlock the route.
+    var adUnlock: (() -> Void)? = nil
 
     var body: some View {
         switch lock {
@@ -135,13 +138,83 @@ struct UnlockSheet: View {
         case .archive:
             PlusView(reason: "Dailies older than a week are in Plus. The last 7 days are free.")
         case .difficulty:
-            PlusView(reason: "Galactic and Cosmic puzzles are in Plus. Lunar, Solar and Stellar are free.")
+            if let adUnlock {
+                AdUnlockView(onUnlock: adUnlock)
+            } else {
+                PlusView(reason: "Galactic and Cosmic puzzles are in Plus. Lunar, Solar and Stellar are free.")
+            }
         case .feature:
             PlusView(reason: "Plus adds skies, deeper stats and extra daily puzzles for fun. Nothing in it changes how puzzles play.")
         case .unavailable:
             Text("There's no puzzle for that day.")
                 .padding(40)
                 .overlay(alignment: .topTrailing) { SheetCloseButton() }
+        }
+    }
+}
+
+/// A Galactic or Cosmic attempt for a free player: get Plus, or watch an ad that uses one of
+/// up to ten ad unlocks (one comes back each hour). Plus players never see this.
+struct AdUnlockView: View {
+    let onUnlock: () -> Void
+    @Environment(ProgressStore.self) private var store
+    @State private var showAd = false
+    @State private var showPlus = false
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { _ in
+            let bank = store.adChargesNow
+            let left = bank.stored
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Galactic and Cosmic are in Plus")
+                    .font(.title2.bold())
+                    .padding(.trailing, 36)
+                Text("You can also watch a short ad to play this one. Scores, times and streaks work the same either way.")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .fixedSize(horizontal: false, vertical: true)
+                Label("\(left) of \(AdCharges.capacity) ad unlocks left", systemImage: "play.rectangle.fill")
+                    .font(.headline.monospacedDigit())
+                    .accessibilityIdentifier("ad-unlock-charges")
+                if let next = bank.nextRefill(at: store.now()) {
+                    Text("One more comes back \(next.formatted(.relative(presentation: .named))).")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
+                        .accessibilityIdentifier("ad-unlock-next")
+                }
+                // Starting the ad is navigation; the game's own `confirm` plays when it opens.
+                Button { showAd = true } label: {
+                    Text(left > 0 ? "Watch an ad to play" : "No ad unlocks left")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Theme.difficultyTint.opacity(left > 0 ? 0.9 : 0.25),
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .foregroundStyle(left > 0 ? .black : .white)
+                }
+                .buttonStyle(.plain)
+                .disabled(left == 0)
+                .accessibilityIdentifier("ad-unlock-watch")
+                Button { showPlus = true } label: {
+                    Label("Every level, no ads, with Plus", systemImage: "sparkles")
+                        .font(.footnote.weight(.semibold))
+                }
+                .accessibilityIdentifier("ad-unlock-plus")
+            }
+            .padding(24)
+        }
+        .overlay(alignment: .topTrailing) { SheetCloseButton() }
+        .fullScreenCover(isPresented: $showAd) {
+            HintAdView(message: "Your puzzle is on its way.", waiting: "Play in", reward: "Play now",
+                       plusPitch: "Every level, no ads, with Plus",
+                       plusReason: "Galactic and Cosmic are in Plus, with no ads. You can also watch an ad for one attempt.") { earned in
+                showAd = false
+                if earned, store.spendAdCharge() { onUnlock() }
+            }
+        }
+        .sheet(isPresented: $showPlus) {
+            PlusView(reason: "Galactic and Cosmic are in Plus, with no ads. You can also watch an ad for one attempt.")
+                .presentationBackground(.ultraThinMaterial)
         }
     }
 }

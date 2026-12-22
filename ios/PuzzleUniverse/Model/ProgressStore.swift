@@ -48,6 +48,8 @@ private struct SaveData: Codable {
     /// The day each daily day first had a whole tier cleared (its streak star), by day.
     /// Optional so older saves still decode.
     var dailyStarOn: [String: DayKey]?
+    /// Ad unlocks left for Galactic and Cosmic attempts. Optional: nil means a full bank.
+    var adCharges: AdCharges?
     /// This player's own seed for picking their daily sets (see `DailyChallenge.kinds`).
     /// Optional so older saves still decode; one is made on first launch.
     var playerSeed: UInt64?
@@ -205,6 +207,19 @@ final class ProgressStore {
     /// The types solved in one tier of a day's ladder.
     func dailyCompleted(_ day: DayKey, tier: Difficulty = DailyChallenge.tiers[0]) -> Set<PuzzleKind> {
         data.dailyCompleted[Self.dailyKey(day, tier: tier)] ?? []
+    }
+
+    /// The ad-unlock bank as of now: up to ten charges, one back each hour.
+    var adChargesNow: AdCharges {
+        (data.adCharges ?? AdCharges(since: now())).settled(at: now())
+    }
+
+    /// Uses one ad-unlock charge. Returns false if the bank is empty.
+    @discardableResult
+    func spendAdCharge() -> Bool {
+        guard let after = (data.adCharges ?? AdCharges(since: now())).spending(at: now()) else { return false }
+        data.adCharges = after
+        return true
     }
 
     /// This player's seed for their daily picks. Settable for tests.

@@ -4,10 +4,13 @@ import SwiftUI
 struct NewGameSheet: View {
     let kind: PuzzleKind
     let start: (Difficulty) -> Void
+    /// Starts a Galactic or Cosmic game that an ad has just unlocked.
+    var startAdUnlocked: (Difficulty) -> Void = { _ in }
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @State private var showRules = false
     @State private var showPlus = false
+    @State private var adFor: Difficulty?
 
     var body: some View {
         ScrollView {
@@ -30,9 +33,9 @@ struct NewGameSheet: View {
                 VStack(spacing: 10) {
                     ForEach(Difficulty.allCases) { difficulty in
                         let locked = !purchases.policy(for: store).access(to: difficulty).isPlayable
-                        // A tier in Plus opens the Plus page here rather than closing the sheet.
+                        // A level in Plus offers Plus or an ad here rather than closing the sheet.
                         Button {
-                            if locked { showPlus = true } else { start(difficulty) }
+                            if locked { adFor = difficulty } else { start(difficulty) }
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -48,7 +51,7 @@ struct NewGameSheet: View {
                                         .foregroundStyle(.yellow)
                                 }
                                 if locked {
-                                    Label("Plus", systemImage: "lock.fill")
+                                    Label("Plus or ad", systemImage: "lock.fill")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
                                 }
@@ -99,13 +102,18 @@ struct NewGameSheet: View {
             PlusView(reason: "Galactic and Cosmic puzzles are in Plus. Lunar, Solar and Stellar are free, and always will be.")
                 .presentationBackground(.ultraThinMaterial)
         }
+        .sheet(item: $adFor) { difficulty in
+            AdUnlockView { adFor = nil; startAdUnlocked(difficulty) }
+                .presentationDetents([.medium, .large])
+                .presentationBackground(.ultraThinMaterial)
+        }
     }
 
     /// What VoiceOver reads for a difficulty row: name, board details, best time and Plus status.
     private func rowLabel(_ difficulty: Difficulty, locked: Bool) -> String {
         var parts = [difficulty.displayName, detail(for: difficulty)]
         if let best = store.stats(for: kind).bestTimes[difficulty] { parts.append("best time \(best.clockString)") }
-        if locked { parts.append("in Plus") }
+        if locked { parts.append("in Plus, or watch an ad to play") }
         return parts.joined(separator: ", ")
     }
 
