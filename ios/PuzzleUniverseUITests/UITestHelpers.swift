@@ -3,7 +3,7 @@ import XCTest
 /// Every puzzle type, in the app's order, by the raw values used in accessibility identifiers.
 let allKinds = ["sudoku", "futoshiki", "takuzu", "nonogram", "latinSquare",
                 "magicSquare", "maze", "pegSolitaire", "shapeFit", "sowing", "queens", "mapColouring", "knightsTour", "storehouseSowing",
-                "towerOfHanoi", "waterJugs"]
+                "towerOfHanoi", "waterJugs", "skyscrapers", "kropki", "jigsawSudoku", "sumCages", "cageMath", "lightUp", "loneNumbers"]
 
 extension XCUIApplication {
     /// A tab's button. Phones show a bottom tab bar; wide layouts (iPad, large or folding
@@ -68,6 +68,23 @@ extension XCUIApplication {
 
     /// Asserts an element is fully on screen: visible, and not under the tab bar.
     @MainActor
+    /// Scrolls down (never up) until `element` sits fully on screen above the tab bar, then checks it
+    /// as `assertOnScreen` does. Lists that grow with the puzzle types scroll; walk them top to bottom.
+    func assertReachable(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        // Lazy grids only create a tile once it scrolls near the screen, so scroll before waiting.
+        let tabBar = tabBars.firstMatch
+        for _ in 0..<12 {
+            if element.exists && element.isHittable && (!tabBar.exists || element.frame.maxY <= tabBar.frame.minY + 1) { break }
+            swipeUp(velocity: .slow)
+        }
+        assertOnScreen(element, what, file: file, line: line)
+    }
+
+    /// Back to the top of a scrolled tab.
+    func scrollToTop() {
+        for _ in 0..<4 { swipeDown(velocity: .fast) }
+    }
+
     func assertOnScreen(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(what) exists", file: file, line: line)
         XCTAssertTrue(element.isHittable, "\(what) is on screen", file: file, line: line)

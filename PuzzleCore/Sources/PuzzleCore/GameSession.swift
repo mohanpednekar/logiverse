@@ -72,8 +72,8 @@ public struct GameSession: Codable, Hashable, Sendable {
     }
 
     func cellIsCorrect(_ cell: Int) -> Bool {
-        if puzzle.kind == .nonogram || puzzle.kind == .maze || puzzle.kind == .queens {
-            // Crossed (nonogram, queens), blank and off-path all mean "empty".
+        if [.nonogram, .maze, .queens, .lightUp, .loneNumbers].contains(puzzle.kind) {
+            // Crossed (nonogram, queens, light up), kept (lone numbers), blank and off-path all mean "empty".
             return (entries[cell] == 1) == (puzzle.solution[cell] == 1)
         }
         return entries[cell] == puzzle.solution[cell]
@@ -246,6 +246,16 @@ public struct GameSession: Codable, Hashable, Sendable {
         if puzzle.kind == .sudoku {
             let r0 = (r / 3) * 3, c0 = (c / 3) * 3
             for dr in 0..<3 { for dc in 0..<3 { clearPeerNote(value, at: (r0 + dr) * n + c0 + dc) } }
+        }
+        // Jigsaw regions, sum-cage boxes and sum cages also hold each number once.
+        var groups: [[Int]] = []
+        switch puzzle.kind {
+        case .jigsawSudoku: groups = Regions.groups(puzzle.layout ?? [])
+        case .sumCages: groups = SumCages.boxes(n) + (puzzle.cages ?? []).map(\.cells)
+        default: break
+        }
+        for group in groups where group.contains(cell) {
+            for other in group { clearPeerNote(value, at: other) }
         }
     }
 

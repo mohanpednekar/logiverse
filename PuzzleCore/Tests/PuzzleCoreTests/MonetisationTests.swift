@@ -129,6 +129,12 @@ final class StreakTests: XCTestCase {
         XCTAssertEqual(summary(solves([0]), today: 1).current, 1)
     }
 
+    func testNothingBeforeLaunchIsRepairable() {
+        let launch = StoreRules.standard.launchDay
+        let s = Streak.summary(solves: [:], today: launch.offset(by: 2), earliest: launch)
+        XCTAssertEqual(s.repairable, [launch.offset(by: 1), launch])
+    }
+
     func testMissedDayWithoutFreezeBreaks() {
         let s = summary(solves([0, 1, 3]), today: 3)
         XCTAssertEqual(s.current, 1)

@@ -37,6 +37,13 @@ extension PuzzleKind {
         case .storehouseSowing: Color(red: 0.62, green: 0.82, blue: 0.40)
         case .towerOfHanoi: Color(red: 1.0, green: 0.58, blue: 0.30)
         case .waterJugs: Color(red: 0.30, green: 0.76, blue: 1.0)
+        case .skyscrapers: Color(red: 0.56, green: 0.64, blue: 0.98)
+        case .kropki: Color(red: 0.92, green: 0.92, blue: 0.96)
+        case .jigsawSudoku: Color(red: 0.98, green: 0.52, blue: 0.62)
+        case .sumCages: Color(red: 0.98, green: 0.84, blue: 0.36)
+        case .cageMath: Color(red: 0.46, green: 0.90, blue: 0.56)
+        case .lightUp: Color(red: 1.0, green: 0.86, blue: 0.36)
+        case .loneNumbers: Color(red: 0.50, green: 0.80, blue: 0.98)
         }
     }
 
@@ -58,6 +65,13 @@ extension PuzzleKind {
         case .storehouseSowing: Color(red: 0.95, green: 0.92, blue: 0.62)
         case .towerOfHanoi: Color(red: 1.0, green: 0.86, blue: 0.50)
         case .waterJugs: Color(red: 0.70, green: 0.92, blue: 1.0)
+        case .skyscrapers: Color(red: 1.0, green: 0.74, blue: 0.50)
+        case .kropki: Color(red: 0.60, green: 0.60, blue: 0.70)
+        case .jigsawSudoku: Color(red: 0.52, green: 0.86, blue: 0.80)
+        case .sumCages: Color(red: 0.86, green: 0.48, blue: 0.94)
+        case .cageMath: Color(red: 0.98, green: 0.62, blue: 0.36)
+        case .lightUp: Color(red: 0.40, green: 0.40, blue: 0.62)
+        case .loneNumbers: Color(red: 0.94, green: 0.56, blue: 0.70)
         }
     }
 
@@ -79,6 +93,13 @@ extension PuzzleKind {
         case .storehouseSowing: "tray.2.fill"
         case .towerOfHanoi: "square.stack.3d.up.fill"
         case .waterJugs: "drop.fill"
+        case .skyscrapers: "building.2.fill"
+        case .kropki: "circle.circle.fill"
+        case .jigsawSudoku: "puzzlepiece.fill"
+        case .sumCages: "plus.square.dashed"
+        case .cageMath: "plusminus.circle.fill"
+        case .lightUp: "lightbulb.fill"
+        case .loneNumbers: "circle.grid.3x3.fill"
         }
     }
 
@@ -100,6 +121,13 @@ extension PuzzleKind {
         case .storehouseSowing: "The Storehouse Isles"
         case .towerOfHanoi: "The Brahma Towers"
         case .waterJugs: "The Water Moons"
+        case .skyscrapers: "Skyline Station"
+        case .kropki: "The Dotted Rings"
+        case .jigsawSudoku: "The Jigsaw Nebula"
+        case .sumCages: "The Cage Cluster"
+        case .cageMath: "The Arithmetic Moons"
+        case .lightUp: "The Lantern Belt"
+        case .loneNumbers: "The Lone Stars"
         }
     }
 }
