@@ -79,16 +79,16 @@ final class WorldPacksGameplayTests: XCTestCase {
         assertBoardFits(app, cells: 25)
     }
 
-    /// Every cell sits within the width of the bottom tools, Undo and Erase (which span the
+    /// Every cell sits within the width of the bottom tools, Undo to Notes (which span the
     /// screen less its margins), above them, and centred on them.
     @MainActor
     private func assertBoardFits(_ app: XCUIApplication, cells count: Int,
                                  file: StaticString = #filePath, line: UInt = #line) {
-        let undo = app.buttons["game-tool-undo"], erase = app.buttons["game-tool-erase"]
+        let undo = app.buttons["game-tool-undo"], notes = app.buttons["game-tool-notes"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5), file: file, line: line)
         // The simulator's window frame can be larger than the app's content, so measure
         // against the tool bar, which lays out with the board.
-        let tools = undo.frame.union(erase.frame)
+        let tools = undo.frame.union(notes.frame)
         let frames = (0..<count).map { app.descendants(matching: .any)["number-grid-cell-\($0)"].frame }
         let grid = frames.dropFirst().reduce(frames[0]) { $0.union($1) }
         let margin: CGFloat = 13
