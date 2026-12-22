@@ -17,6 +17,7 @@ enum TowerOfHanoi {
         case .easy: (4, 2)
         case .medium: (5, 1)
         case .hard: (6, 0)
+        case .expert: (7, 0)
         }
     }
 

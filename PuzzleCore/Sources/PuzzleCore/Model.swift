@@ -296,6 +296,8 @@ public enum Difficulty: String, Codable, CaseIterable, Sendable, Identifiable, C
     case easy
     case medium
     case hard
+    /// A tier above Hard, in Logiverse Plus for quick play. Dailies and packs never use it.
+    case expert
 
     public var id: String { rawValue }
     public var displayName: String { rawValue.capitalized }
@@ -305,6 +307,7 @@ public enum Difficulty: String, Codable, CaseIterable, Sendable, Identifiable, C
         case .easy: 0
         case .medium: 1
         case .hard: 2
+        case .expert: 3
         }
     }
 

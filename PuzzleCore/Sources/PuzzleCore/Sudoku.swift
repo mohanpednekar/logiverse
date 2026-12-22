@@ -136,7 +136,19 @@ enum Sudoku {
     // MARK: Generation
 
     static func generate(difficulty: Difficulty, seed: UInt64) -> Puzzle {
-        var rng = SeededRandom(seed: seed)
+        guard difficulty == .expert else { return generate(difficulty: difficulty, seed: seed, attempt: seed) }
+        // Expert: as few clues as uniqueness allows, and never solvable by singles alone.
+        var attempt = seed
+        for _ in 0..<8 {
+            let p = generate(difficulty: .expert, seed: seed, attempt: attempt)
+            if !solvableWithSingles(p.givens.map { $0 ?? 0 }) { return p }
+            attempt = Seeds.combine(attempt, 0xE4)
+        }
+        return generate(difficulty: .expert, seed: seed, attempt: attempt)
+    }
+
+    private static func generate(difficulty: Difficulty, seed: UInt64, attempt: UInt64) -> Puzzle {
+        var rng = SeededRandom(seed: attempt)
         let solution = randomSolution(rng: &rng)
         let target: Int
         let needsSingles: Bool
@@ -144,6 +156,7 @@ enum Sudoku {
         case .easy: target = 40; needsSingles = true
         case .medium: target = 31; needsSingles = true
         case .hard: target = 24; needsSingles = false
+        case .expert: target = 0; needsSingles = false
         }
 
         var grid = solution

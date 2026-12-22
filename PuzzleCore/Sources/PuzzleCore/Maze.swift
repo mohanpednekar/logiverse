@@ -18,6 +18,7 @@ enum Maze {
         case .easy: 7
         case .medium: 10
         case .hard: 13
+        case .expert: 16
         }
     }
 
@@ -28,6 +29,7 @@ enum Maze {
         case .easy: 0.85
         case .medium: 0.6
         case .hard: 0.35
+        case .expert: 0.2
         }
     }
 

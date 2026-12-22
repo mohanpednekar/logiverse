@@ -138,6 +138,7 @@ extension Difficulty {
         case .easy: 1
         case .medium: 2
         case .hard: 3
+        case .expert: 4
         }
     }
 }
@@ -236,7 +237,7 @@ struct DifficultyStars: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(0..<3, id: \.self) { i in
+            ForEach(0..<max(3, difficulty.stars), id: \.self) { i in
                 Image(systemName: i < difficulty.stars ? "star.fill" : "star")
                     .font(.caption2)
                     .foregroundStyle(i < difficulty.stars ? color : .white.opacity(0.3))

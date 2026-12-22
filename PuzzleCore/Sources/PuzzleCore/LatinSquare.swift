@@ -9,6 +9,7 @@ enum LatinSquare {
         case .easy: 5
         case .medium: 6
         case .hard: 7
+        case .expert: 8
         }
     }
 
@@ -24,7 +25,7 @@ enum LatinSquare {
         switch difficulty {
         case .easy: keepFraction = 0.5
         case .medium: keepFraction = 0.36
-        case .hard: keepFraction = 0
+        case .hard, .expert: keepFraction = 0
         }
         let target = Int(Double(n * n) * keepFraction)
 

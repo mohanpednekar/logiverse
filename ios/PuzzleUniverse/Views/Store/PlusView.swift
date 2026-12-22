@@ -47,7 +47,7 @@ struct PlusView: View {
                     Benefit(symbol: "square.stack.3d.up.fill", title: "Every pack", detail: "Every pack today and every new one we add.")
                     Benefit(symbol: "calendar", title: "The whole daily archive", detail: "Every daily since launch. The last 7 days stay free for everyone.")
                     Benefit(symbol: "lightbulb.fill", title: "Hints without ads", detail: "Hints are unlimited for everyone; with Plus there's no ad first.")
-                    Benefit(symbol: "flame.fill", title: "Expert puzzles", detail: "A tier above Hard for quick play.", soon: true)
+                    Benefit(symbol: "flame.fill", title: "Expert puzzles", detail: "A tier above Hard for quick play, in every puzzle type.")
                     Benefit(symbol: "chart.bar.xaxis", title: "Deeper stats", detail: "Trends, solve times and streak history.", soon: true)
                     Benefit(symbol: "paintpalette.fill", title: "Board themes and skies", detail: "Looks for your boards and your starfield.", soon: true)
                 }

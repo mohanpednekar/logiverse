@@ -8,6 +8,7 @@ enum Takuzu {
         case .easy: 6
         case .medium: 8
         case .hard: 10
+        case .expert: 12
         }
     }
 
@@ -118,7 +119,7 @@ enum Takuzu {
         switch difficulty {
         case .easy: keepFraction = 0.45; needsLogic = true
         case .medium: keepFraction = 0.32; needsLogic = true
-        case .hard: keepFraction = 0.0; needsLogic = false
+        case .hard, .expert: keepFraction = 0.0; needsLogic = false
         }
         let target = Int(Double(n * n) * keepFraction)
 

@@ -101,7 +101,7 @@ final class SumCagesTests: XCTestCase {
 
     func testGeneratedLevelsAreValidAndSolvedByLogic() {
         for difficulty in Difficulty.allCases {
-            for seed in UInt64(0)...(difficulty == .hard ? 2 : 5) {
+            for seed in UInt64(0)...(difficulty >= .hard ? 2 : 5) {
                 let p = SumCages.generate(difficulty: difficulty, seed: seed)
                 XCTAssertEqual(p.size, SumCages.size(for: difficulty))
                 XCTAssertTrue(PuzzleValidator.validate(p).isValid, "\(difficulty) \(seed): \(PuzzleValidator.validate(p).issues)")

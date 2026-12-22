@@ -15,6 +15,7 @@ enum LightUp {
         case .easy: 7
         case .medium: 8
         case .hard: 10
+        case .expert: 12
         }
     }
 
@@ -177,7 +178,7 @@ enum LightUp {
             }
             func ok(_ l: [Int]) -> Bool {
                 let board = Board(n: n, layout: l)
-                return difficulty == .hard ? countSolutions(board) == 1 : solvableByLogic(board)
+                return difficulty >= .hard ? countSolutions(board) == 1 : solvableByLogic(board)
             }
             guard ok(layout) else { continue }
             // Take away wall numbers while the grid still has its one answer (by logic below hard).
