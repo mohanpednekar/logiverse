@@ -92,10 +92,36 @@ jobs:
           node-version: 22
       - run: node --test 'tools/*.test.mjs'
 
+  # Pull requests that touch the app only compile it, as Tens does: both apps and their test
+  # targets build on one Mac in a few minutes. The simulator suites below run after merge, on
+  # main, before TestFlight uploads the build.
+  app-build:
+    name: App build (iPhone and Apple Watch)
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.app == 'true'
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Build iPhone app and its tests
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
+            -destination 'generic/platform=iOS Simulator' -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build-for-testing | tail -n 60
+      - name: Build Apple Watch app and its tests
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
+            -destination 'generic/platform=watchOS Simulator' -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build-for-testing | tail -n 60
+
   ios-simulator:
     name: iPhone simulator tests
-    needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: github.event_name != 'pull_request'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
@@ -128,8 +154,7 @@ jobs:
 
   watch-simulator:
     name: Apple Watch simulator tests
-    needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: github.event_name != 'pull_request'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
@@ -161,21 +186,27 @@ jobs:
             ${{ runner.temp }}/watch-attachments/manifest.json
           if-no-files-found: warn
 
-  # Preserve the existing check name and require both native suites to succeed.
-  # Separate runners prevent simultaneous simulator memory contention.
+  # Keeps the "iOS app build" check name: on a pull request it needs the app build (or nothing,
+  # when only engine files changed); on main it needs both simulator suites.
   ios-build:
     name: iOS app build
-    needs: [changes, ios-simulator, watch-simulator]
+    needs: [changes, app-build, ios-simulator, watch-simulator]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require both native suites
+      - name: Require the Mac jobs for this event
         env:
+          EVENT: ${{ github.event_name }}
           APP_CHANGED: ${{ needs.changes.outputs.app }}
+          BUILD_RESULT: ${{ needs.app-build.result }}
           IOS_RESULT: ${{ needs.ios-simulator.result }}
           WATCH_RESULT: ${{ needs.watch-simulator.result }}
         run: |
-          echo "App files changed: $APP_CHANGED; iPhone: $IOS_RESULT; Apple Watch: $WATCH_RESULT"
-          # Engine-only pull requests skip both Mac suites; nothing to require then.
-          if [ "$APP_CHANGED" = false ]; then exit 0; fi
-          test "$IOS_RESULT" = success && test "$WATCH_RESULT" = success
+          echo "Event: $EVENT; app files changed: $APP_CHANGED; build: $BUILD_RESULT; iPhone: $IOS_RESULT; Apple Watch: $WATCH_RESULT"
+          if [ "$EVENT" = pull_request ]; then
+            # Engine-only pull requests skip the Mac entirely.
+            if [ "$APP_CHANGED" = false ]; then exit 0; fi
+            test "$BUILD_RESULT" = success
+          else
+            test "$IOS_RESULT" = success && test "$WATCH_RESULT" = success
+          fi
