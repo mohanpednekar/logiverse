@@ -44,6 +44,19 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
+    func testLeavingDevModeMidBatchStopsItBeforeThePlayersSave() async {
+        let (dev, store, _) = makeDev()
+        dev.setActive(true)
+        let batch = Task { await dev.solveAllDailies() }
+        // Leave as soon as the batch has started its first puzzle.
+        await Task.yield()
+        dev.setActive(false)
+        await batch.value
+        XCTAssertEqual(store.saveKey, ProgressStore.playerSaveKey)
+        XCTAssertEqual(store.dailySolvedCount(realToday), 0, "nothing reaches the player's save")
+    }
+
+    @MainActor
     func testControlsDoNothingWithoutTheDevSave() async {
         let (dev, store, _) = makeDev()
         await dev.solveAllDailies()
