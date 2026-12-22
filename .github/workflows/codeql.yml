@@ -52,15 +52,14 @@ jobs:
           brew install xcodegen
           cd ios && xcodegen generate
 
-      # Under CodeQL's tracer, Xcode starts the Swift package manifest's sandbox as an Intel process,
-      # and this Apple silicon runner has no Rosetta ("Bad CPU type in executable (86)"). Installing
-      # Rosetta lets that one step run; everything else still builds for arm64.
-      - name: Install Rosetta for the traced build
+      # Under CodeQL's tracer, Xcode can't start /usr/bin/sandbox-exec, which it wraps around the
+      # Swift package manifest ("Bad CPU type in executable (86)"). This throwaway runner loads the
+      # repository's own PuzzleCore manifest without that sandbox instead.
+      - name: Load Swift package manifests without the sandbox
         if: matrix.language == 'swift'
         run: |
-          if ! /usr/bin/pgrep -q oahd; then
-            sudo softwareupdate --install-rosetta --agree-to-license
-          fi
+          defaults write com.apple.dt.Xcode IDEPackageSupportDisableManifestSandbox -bool YES
+          defaults write com.apple.dt.Xcode IDEPackageSupportDisablePluginExecutionSandbox -bool YES
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
