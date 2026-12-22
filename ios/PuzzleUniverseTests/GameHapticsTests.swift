@@ -507,6 +507,13 @@ final class GameHapticsTests: XCTestCase {
         defer { model.stop() }
 
         XCTAssertEqual(model.league, attempt)
+        // Meeting this puzzle type for the first time opens How to play, which costs no league time:
+        // the clock starts once the rules close.
+        XCTAssertTrue(model.rulesDue)
+        clock.now += 60
+        model.secondPassed()
+        XCTAssertEqual(model.shownElapsed, 0, "reading the first-meeting rules costs no league time")
+        model.rulesClosed()
         XCTAssertTrue(model.clockRunning, "a league try's clock runs from the moment the board shows")
         XCTAssertFalse(model.hintsAllowed)
         XCTAssertFalse(model.checkAllowed)

@@ -602,6 +602,7 @@ final class GameModel: SaveWriter {
     func solveForDev() -> Bool {
         guard var s = session, !s.completed, countdown == nil else { return false }
         isPaused = false
+        startLeagueClock()
         guard s.solveForDev() else { return false }
         commit(s)
         return true
