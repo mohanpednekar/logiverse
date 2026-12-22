@@ -1,10 +1,10 @@
 name: CodeQL
 
 # Code scanning, set up the way Tens does it. Actions, JavaScript and Python are scanned on every
-# pull request (they run on Linux in a minute or two). Swift needs a Mac and a full app build, so
-# it is scanned only after merges to main and once a week, never on pull requests: Mac machines
-# are scarce on the free plan, and pull requests already run the engine tests and, when app files
-# change, the iOS build and UI tests. Swift findings are fixed in follow-up pull requests.
+# pull request (they run on Linux in a minute or two). Swift (the PuzzleCore engine, see its build
+# step) needs a Mac, so it is scanned only after merges to main, once a week and by hand, never on
+# pull requests: Mac machines are scarce on the free plan. Swift findings are fixed in follow-up
+# pull requests.
 #
 # This replaces GitHub's default CodeQL setup, which has to be turned off in the repository's
 # code security settings: GitHub refuses results from this workflow while default setup is on.
@@ -16,6 +16,7 @@ on:
     branches: [main]
   schedule:
     - cron: '41 21 * * 0' # Mondays 03:11 IST
+  workflow_dispatch: # run every scan, Swift included, on any branch by hand
 
 permissions:
   contents: read
@@ -43,35 +44,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Swift only: generate the Xcode project before CodeQL starts tracing, so only the build
-      # below is traced.
-      - name: Generate Xcode project
-        if: matrix.language == 'swift'
-        run: |
-          brew install xcodegen
-          cd ios && xcodegen generate
-
-      # Resolve the Swift packages before CodeQL starts tracing. Under the tracer, SwiftPM built the
-      # PuzzleCore manifest for Intel and the arm64 runner couldn't run it ("Bad CPU type in executable").
-      - name: Resolve Swift packages
-        if: matrix.language == 'swift'
-        run: |
-          xcodebuild -resolvePackageDependencies -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse
-
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
-      - name: Build the app (engine included) for CodeQL
+      # Swift: the PuzzleCore engine is scanned, built with SwiftPM. The iPhone and Watch apps can't be
+      # built under CodeQL's tracer with this Xcode: it can't start Xcode's own swift-plugin-server, and
+      # SwiftUI's @State and Observation's @Observable are macros that need it. --disable-sandbox
+      # avoids /usr/bin/sandbox-exec, which the tracer can't start either.
+      - name: Build the puzzle engine for CodeQL
         if: matrix.build-mode == 'manual'
-        run: |
-          set -o pipefail
-          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
-            -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 40
+        run: swift build --package-path PuzzleCore --disable-sandbox -c debug
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v4
