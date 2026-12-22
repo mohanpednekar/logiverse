@@ -13,11 +13,21 @@ struct ExploreView: View {
     var body: some View {
         TabScreen {
             TabHeader(title: "Explore", subtitle: "Start a fresh puzzle on any planet. Every one is provably solvable.")
-            LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
-                ForEach(PuzzleKind.allCases) { kind in
-                    // Opening the difficulty sheet is navigation; the haptic comes when a game starts.
-                    KindCard(kind: kind, solved: store.stats(for: kind).solved) { choosing = kind }
+            grid(PuzzleKind.allCases.filter { !$0.isBranded })
+            // Types sold under a brand name sit apart, each with a credit to its creator and brand.
+            let branded = PuzzleKind.allCases.filter(\.isBranded)
+            if !branded.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Named puzzles").font(.headline)
+                    Text("Puzzles best known by a brand name. Each one credits its creator and brand.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 12)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                grid(branded)
             }
         }
         .sheet(item: $choosing) { kind in
@@ -28,6 +38,17 @@ struct ExploreView: View {
             .presentationDetents([.fraction(0.62), .large])
             .presentationDragIndicator(.visible)
             .presentationBackground(.ultraThinMaterial)
+        }
+    }
+}
+
+extension ExploreView {
+    private func grid(_ kinds: [PuzzleKind]) -> some View {
+        LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
+            ForEach(kinds) { kind in
+                // Opening the difficulty sheet is navigation; the haptic comes when a game starts.
+                KindCard(kind: kind, solved: store.stats(for: kind).solved) { choosing = kind }
+            }
         }
     }
 }

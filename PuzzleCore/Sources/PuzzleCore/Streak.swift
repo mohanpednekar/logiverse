@@ -52,9 +52,13 @@ public struct StreakSummary: Hashable, Sendable {
 }
 
 public enum Streak {
-    /// - Parameter solves: each daily day that has been solved, mapped to the day it was first
-    ///   solved (pass the day itself when that's unknown, as for older saves).
-    public static func summary(solves: [DayKey: DayKey], today: DayKey, rules: StreakRules = .standard) -> StreakSummary {
+    /// - Parameters:
+    ///   - solves: each daily day that has been solved, mapped to the day it was first solved
+    ///     (pass the day itself when that's unknown, as for older saves).
+    ///   - earliest: the first day that has dailies (launch day). Earlier days are never offered
+    ///     for repair, since there is nothing to solve.
+    public static func summary(solves: [DayKey: DayKey], today: DayKey, rules: StreakRules = .standard,
+                               earliest: DayKey? = nil) -> StreakSummary {
         var summary = StreakSummary()
         summary.freezeSlots = rules.baseFreezeSlots
         let counted = Set(solves.compactMap { day, solvedOn -> Int? in
@@ -65,7 +69,7 @@ public enum Streak {
         summary.todayDone = counted.contains(todayNumber)
         // Days in the window that were missed and could still be solved in time.
         summary.repairable = (1..<max(1, rules.repairWindowDays)).map { today.offset(by: -$0) }
-            .filter { !counted.contains($0.dayNumber) }
+            .filter { day in !counted.contains(day.dayNumber) && day >= (earliest ?? day) }
         guard let first = counted.min() else { return summary }
 
         var reached = Set<Int>()

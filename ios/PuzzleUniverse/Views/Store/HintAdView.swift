@@ -1,0 +1,90 @@
+import PuzzleCore
+import SwiftUI
+
+/// The short ad a free player sees before a new hint. Hints stay unlimited: the ad is the only
+/// difference, and the game clock is paused while it shows, so it never costs time.
+///
+/// This is a stand-in until an ad network is chosen: it shows where the ad goes and runs the
+/// same flow (wait, then reward). A network's rewarded ad replaces `AdSlot` and calls `finish`
+/// when the player has earned the reward.
+struct HintAdView: View {
+    /// Called with true when the player sat through the ad and earned the hint.
+    let finish: (Bool) -> Void
+    @State private var secondsLeft = 5
+    @State private var showPlus = false
+
+    var body: some View {
+        ZStack {
+            StarfieldBackground(accent: Theme.hint)
+            VStack(spacing: 20) {
+                HStack {
+                    Text("Ad")
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.white.opacity(0.15), in: Capsule())
+                    Spacer()
+                    Button("Not now") { finish(false) }
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityIdentifier("hint-ad-cancel")
+                }
+
+                Spacer()
+                AdSlot()
+                Text("Your hint is on its way. The clock is paused.")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .multilineTextAlignment(.center)
+                Spacer()
+
+                Button { finish(true) } label: {
+                    Text(secondsLeft > 0 ? "Hint in \(secondsLeft)…" : "See your hint")
+                        .font(.headline.monospacedDigit())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Theme.hint.opacity(secondsLeft > 0 ? 0.25 : 0.9),
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .foregroundStyle(secondsLeft > 0 ? .white : .black)
+                }
+                .buttonStyle(.plain)
+                .disabled(secondsLeft > 0)
+                .accessibilityIdentifier("hint-ad-done")
+
+                Button { showPlus = true } label: {
+                    Label("Hints without ads with Plus", systemImage: "sparkles")
+                        .font(.footnote.weight(.semibold))
+                }
+                .accessibilityIdentifier("hint-ad-plus")
+            }
+            .padding(24)
+        }
+        .task {
+            while secondsLeft > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                secondsLeft -= 1
+            }
+        }
+        .sheet(isPresented: $showPlus) {
+            PlusView(reason: "With Plus, hints come straight away with no ad. They're unlimited either way.")
+                .presentationBackground(.ultraThinMaterial)
+        }
+    }
+}
+
+/// Where the ad network's view goes.
+private struct AdSlot: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(Theme.panel)
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.panelStroke))
+            .overlay {
+                VStack(spacing: 8) {
+                    Image(systemName: "play.rectangle.fill").font(.largeTitle).foregroundStyle(.white.opacity(0.5))
+                    Text("Ad placeholder").font(.footnote).foregroundStyle(.white.opacity(0.5))
+                }
+            }
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .accessibilityLabel("Advertisement")
+    }
+}

@@ -6,7 +6,9 @@ struct GameView: View {
     @State private var showRules = false
     @State private var toast: String?
     @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showHintAd = false
     private let onFinish: (GameRoute?) -> Void
 
     /// `clockStart` is `.solo` for every mode today; multiplayer modes pass `.multiplayer`.
@@ -55,6 +57,14 @@ struct GameView: View {
             if phase != .active {
                 model.isPaused = true
                 model.suspend()
+            }
+        }
+        .fullScreenCover(isPresented: $showHintAd) {
+            HintAdView { earned in
+                showHintAd = false
+                // The clock waited while the ad showed, so an ad never costs time.
+                model.isPaused = false
+                if earned { model.hint() }
             }
         }
         .sheet(isPresented: $showRules) {
@@ -125,6 +135,20 @@ struct GameView: View {
         .onChange(of: model.hintText) { _, text in
             if let text { AccessibilityNotification.Announcement(text).post() }
         }
+    }
+
+    private var hintNeedsAd: Bool { purchases.policy(for: store).hintNeedsAd }
+
+    /// Hints are unlimited for everyone. A free player's new hint follows a short ad; opening
+    /// the same hint further (from where to look to the rule) needs no second ad.
+    private func requestHint() {
+        guard hintNeedsAd, !model.hintCanOpenFurther else {
+            model.hint()
+            return
+        }
+        guard model.hintAvailable else { return }
+        model.isPaused = true
+        showHintAd = true
     }
 
     /// What the hint on show says. It points the way and never gives the answer.
@@ -241,7 +265,7 @@ struct GameView: View {
         let conflicts = store.settings.highlightConflicts ? model.conflicts : []
         let hinted = model.hintCells
         switch session.puzzle.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour:
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
             NumberGridBoard(session: session, selected: model.selected, conflicts: conflicts,
                             highlightPeers: store.settings.highlightPeers,
                             showRuleColors: store.settings.highlightConflicts, hintCells: hinted) { model.tap($0) }
@@ -249,6 +273,10 @@ struct GameView: View {
             TakuzuBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
         case .queens:
             QueensBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
+        case .lightUp:
+            LightUpBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
+        case .loneNumbers:
+            LoneNumbersBoard(session: session, conflicts: conflicts, hintCells: hinted, tint: session.puzzle.kind.color) { model.tap($0) }
         case .mapColouring:
             MapBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
         case .nonogram:
@@ -298,11 +326,23 @@ struct GameView: View {
                 }
                 if model.hintsAllowed {
                     ToolButton(title: "Hint", symbol: model.shownHint == nil ? "lightbulb" : "lightbulb.fill",
-                               tint: kind.color, isOn: model.shownHint != nil) { model.hint() }
+                               tint: kind.color, isOn: model.shownHint != nil) { requestHint() }
+                        .overlay(alignment: .topTrailing) {
+                            if hintNeedsAd && !model.hintCanOpenFurther {
+                                Text("Ad")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                                    .background(Theme.hint.opacity(0.85), in: Capsule())
+                                    .foregroundStyle(.black)
+                                    .padding(4)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                 }
             }
             switch kind {
-            case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour:
+            case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
                 NumberPad(session: session, tint: kind.color, noteMode: model.noteMode) { model.enter($0) }
             case .takuzu:
                 HStack(spacing: 18) {
@@ -328,6 +368,30 @@ struct GameView: View {
                 .padding(.vertical, 12)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Tap a square to cycle between queen, cross and empty")
+            case .lightUp:
+                HStack(spacing: 18) {
+                    Label("Bulb", systemImage: "lightbulb.fill").foregroundStyle(LightUpBoard.bulbColor)
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Label("Cross", systemImage: "xmark").foregroundStyle(.white.opacity(0.6))
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Text("Empty").foregroundStyle(.white.opacity(0.6))
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Tap a white cell to cycle between bulb, cross and empty")
+            case .loneNumbers:
+                HStack(spacing: 18) {
+                    Label("Shade", systemImage: "square.fill").foregroundStyle(.white.opacity(0.8))
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Label("Keep", systemImage: "circle").foregroundStyle(kind.color)
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Text("Empty").foregroundStyle(.white.opacity(0.6))
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Tap a cell to cycle between shaded, kept and open")
             case .nonogram:
                 Picker("Paint mode", selection: Binding(get: { model.paintMode }, set: { model.setPaintMode($0) })) {
                     Label("Fill", systemImage: "square.fill").tag(PaintMode.fill)
@@ -477,6 +541,12 @@ struct RulesSheet: View {
                         .background(kind.color.opacity(0.4), in: Circle())
                     Text(rule)
                 }
+            }
+            if let credit = kind.credit {
+                Text(credit)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
         }
