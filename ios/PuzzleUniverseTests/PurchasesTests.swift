@@ -122,7 +122,7 @@ final class LooksAndStatsTests: XCTestCase {
         for (seed, hinted) in [(UInt64(1), false), (2, true)] {
             let puzzle = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .medium, seed: seed)
             var session = GameSession(puzzle: puzzle)
-            // A hint only counts while the puzzle is unsolved, so open it before the last entry.
+            // A hint only counts while the puzzle is unsolved.
             if hinted { session.recordHint() }
             for i in 0..<puzzle.cellCount where puzzle.givens[i] == nil { session.set(i, to: puzzle.solution[i]) }
             session.elapsed = 60
