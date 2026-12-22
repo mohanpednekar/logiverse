@@ -16,6 +16,7 @@ enum MagicSquare {
         switch difficulty {
         case .easy: 3
         case .medium, .hard: 4
+        case .expert: 5
         }
     }
 
@@ -219,10 +220,10 @@ enum MagicSquare {
         switch (difficulty, n > largestSearchedSize) {
         case (.easy, false): minGivens = 2; needsLogic = true
         case (.medium, false): minGivens = 6; needsLogic = true
-        case (.hard, false): minGivens = 0; needsLogic = false
+        case (.hard, false), (.expert, false): minGivens = 0; needsLogic = false
         case (.easy, true): minGivens = 18; needsLogic = true
         case (.medium, true): minGivens = 15; needsLogic = true
-        case (.hard, true): minGivens = 0; needsLogic = true
+        case (.hard, true), (.expert, true): minGivens = 0; needsLogic = true
         }
 
         var grid = solution

@@ -7,12 +7,27 @@ struct KindStats: Codable, Hashable {
     var solved = 0
     var bestTimes: [Difficulty: TimeInterval] = [:]
     var totalTime: TimeInterval = 0
+    /// Solves by difficulty, for the deeper stats in Plus. Optional so older saves still
+    /// decode; it counts from the first solve after it was added.
+    var byDifficulty: [Difficulty: DifficultyStats]?
+}
+
+struct DifficultyStats: Codable, Hashable {
+    var solved = 0
+    var totalTime: TimeInterval = 0
+    /// Solves without a hint.
+    var unaided = 0
+
+    var averageTime: TimeInterval? { solved > 0 ? totalTime / Double(solved) : nil }
+    var unaidedShare: Double? { solved > 0 ? Double(unaided) / Double(solved) : nil }
 }
 
 struct Settings: Codable, Hashable {
     var haptics = true
     var highlightConflicts = true
     var highlightPeers = true
+    /// The chosen sky's id (see `Sky`). Optional so older saves still decode.
+    var sky: String?
 }
 
 /// Everything the player has done, persisted as one small JSON blob.
@@ -86,6 +101,13 @@ final class ProgressStore {
         var s = data.stats[kind] ?? KindStats()
         s.solved += 1
         s.totalTime += session.elapsed
+        var byDifficulty = s.byDifficulty ?? [:]
+        var level = byDifficulty[session.puzzle.difficulty] ?? DifficultyStats()
+        level.solved += 1
+        level.totalTime += session.elapsed
+        if session.hintsUsed == 0 { level.unaided += 1 }
+        byDifficulty[session.puzzle.difficulty] = level
+        s.byDifficulty = byDifficulty
         var isBest = false
         // Hinted solves still count, but don't set records.
         if session.hintsUsed == 0, s.bestTimes[session.puzzle.difficulty].map({ session.elapsed < $0 }) ?? true {

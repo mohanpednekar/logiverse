@@ -138,6 +138,7 @@ extension Difficulty {
         case .easy: 1
         case .medium: 2
         case .hard: 3
+        case .expert: 4
         }
     }
 }
@@ -166,10 +167,12 @@ struct StarfieldBackground: View {
     }()
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sky) private var sky
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Theme.spaceTop, Theme.space], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [sky.top, sky.bottom], startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [sky.glow.opacity(0.22), .clear], center: .topLeading, startRadius: 10, endRadius: 600)
             RadialGradient(colors: [accent.opacity(0.28), .clear], center: .topTrailing, startRadius: 10, endRadius: 520)
             TimelineView(.animation(minimumInterval: 1 / 15, paused: reduceMotion)) { context in
                 let t = context.date.timeIntervalSinceReferenceDate
@@ -177,7 +180,7 @@ struct StarfieldBackground: View {
                     for star in Self.stars {
                         let twinkle = reduceMotion ? 0.8 : 0.55 + 0.45 * sin(t * star.speed + star.phase)
                         let rect = CGRect(x: star.x * size.width, y: star.y * size.height, width: star.r * 2, height: star.r * 2)
-                        ctx.fill(Path(ellipseIn: rect), with: .color(.white.opacity(twinkle)))
+                        ctx.fill(Path(ellipseIn: rect), with: .color(sky.star.opacity(twinkle)))
                     }
                 }
             }
@@ -236,7 +239,7 @@ struct DifficultyStars: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(0..<3, id: \.self) { i in
+            ForEach(0..<max(3, difficulty.stars), id: \.self) { i in
                 Image(systemName: i < difficulty.stars ? "star.fill" : "star")
                     .font(.caption2)
                     .foregroundStyle(i < difficulty.stars ? color : .white.opacity(0.3))

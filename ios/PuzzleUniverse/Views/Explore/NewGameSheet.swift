@@ -5,7 +5,9 @@ struct NewGameSheet: View {
     let kind: PuzzleKind
     let start: (Difficulty) -> Void
     @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
     @State private var showRules = false
+    @State private var showPlus = false
 
     var body: some View {
         ScrollView {
@@ -27,7 +29,11 @@ struct NewGameSheet: View {
 
                 VStack(spacing: 10) {
                     ForEach(Difficulty.allCases) { difficulty in
-                        Button { start(difficulty) } label: {
+                        let locked = !purchases.policy(for: store).access(to: difficulty).isPlayable
+                        // A tier in Plus opens the Plus page here rather than closing the sheet.
+                        Button {
+                            if locked { showPlus = true } else { start(difficulty) }
+                        } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(difficulty.displayName).font(.headline)
@@ -41,6 +47,11 @@ struct NewGameSheet: View {
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(.yellow)
                                 }
+                                if locked {
+                                    Label("Plus", systemImage: "lock.fill")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
+                                }
                                 DifficultyStars(difficulty: difficulty, color: kind.color)
                             }
                             .padding(.horizontal, 16)
@@ -49,6 +60,7 @@ struct NewGameSheet: View {
                             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(kind.color.opacity(0.3)))
                         }
                         .buttonStyle(PressableStyle())
+                        .accessibilityLabel(rowLabel(difficulty, locked: locked))
                         .accessibilityIdentifier("new-game-\(difficulty.rawValue)")
                     }
                 }
@@ -83,6 +95,18 @@ struct NewGameSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topTrailing) { SheetCloseButton() }
+        .sheet(isPresented: $showPlus) {
+            PlusView(reason: "Expert puzzles are in Plus. Easy to Hard are free, and always will be.")
+                .presentationBackground(.ultraThinMaterial)
+        }
+    }
+
+    /// What VoiceOver reads for a difficulty row: name, board details, best time and Plus status.
+    private func rowLabel(_ difficulty: Difficulty, locked: Bool) -> String {
+        var parts = [difficulty.displayName, detail(for: difficulty)]
+        if let best = store.stats(for: kind).bestTimes[difficulty] { parts.append("best time \(best.clockString)") }
+        if locked { parts.append("in Plus") }
+        return parts.joined(separator: ", ")
     }
 
     private func detail(for difficulty: Difficulty) -> String {
@@ -144,8 +168,27 @@ struct NewGameSheet: View {
         case (.loneNumbers, .easy): "5×5 · pure logic"
         case (.loneNumbers, .medium): "6×6 · pure logic"
         case (.loneNumbers, .hard): "8×8 · deeper logic"
+        case (.skyscrapers, .expert): "7×7 · fewest clues"
+        case (.kropki, .expert): "7×7 · fewest numbers given"
+        case (.jigsawSudoku, .expert): "9×9 · fewest numbers given"
+        case (.sumCages, .expert): "9×9 · the biggest cages"
+        case (.cageMath, .expert): "7×7 · all four signs, deepest logic"
+        case (.lightUp, .expert): "12×12 · fewest numbers"
+        case (.loneNumbers, .expert): "10×10 · deeper logic"
+        case (.mapColouring, .expert): "10×10 · 26 regions, fewest colours given"
+        case (.knightsTour, .expert): "6×6 · only 6 numbers given"
+        case (.storehouseSowing, .expert): "2 rows of 5, more seeds · no spare sowings"
+        case (.towerOfHanoi, .expert): "7 discs · not a move to spare"
+        case (.waterJugs, .expert): "3 big jugs, deep targets · no spare pours"
+        case (.queens, .expert): "10×10 · 10 queens, fewest given"
+        case (.sudoku, .expert): "9×9 · as few clues as possible, beyond simple singles"
+        case (.magicSquare, .expert): "5×5 · fewest clues, line totals only"
+        case (.maze, .expert): "16×16 · a labyrinth of dead ends"
+        case (.pegSolitaire, .expert): "37-hole French board · 16 jumps"
+        case (.shapeFit, .expert): "8×8 · 8 pieces"
+        case (.sowing, .expert): "11 pits, the most seeds · no spare sowings"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
-            sizeLabel(difficulty) + (difficulty == .hard ? " · fewest clues" : " · solvable by pure logic")
+            sizeLabel(difficulty) + (difficulty >= .hard ? " · fewest clues" : " · solvable by pure logic")
         }
     }
 
@@ -155,6 +198,10 @@ struct NewGameSheet: View {
         case (.futoshiki, .easy): n = 4
         case (.futoshiki, .medium): n = 5
         case (.futoshiki, .hard): n = 6
+        case (.futoshiki, .expert): n = 7
+        case (.takuzu, .expert): n = 12
+        case (.nonogram, .expert): n = 12
+        case (.latinSquare, .expert): n = 8
         case (.takuzu, .easy): n = 6
         case (.takuzu, .medium): n = 8
         case (.takuzu, .hard): n = 10

@@ -51,6 +51,13 @@ jobs:
           brew install xcodegen
           cd ios && xcodegen generate
 
+      # Resolve the Swift packages before CodeQL starts tracing. Under the tracer, SwiftPM built the
+      # PuzzleCore manifest for Intel and the arm64 runner couldn't run it ("Bad CPU type in executable").
+      - name: Resolve Swift packages
+        if: matrix.language == 'swift'
+        run: |
+          xcodebuild -resolvePackageDependencies -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:

@@ -178,6 +178,7 @@ enum CageMath {
         case .easy: 4
         case .medium: 5
         case .hard: 6
+        case .expert: 7
         }
     }
 
@@ -228,7 +229,7 @@ enum CageMath {
         let n = size(for: difficulty)
         let noRule: LatinCSP.Rule = { _ in true }
         func ok(_ g: [Int], _ cages: [Cage]) -> Bool {
-            difficulty == .hard ? countSolutions(n: n, grid: g, cages: cages) == 1 : solvableByLogic(n: n, grid: g, cages: cages)
+            difficulty >= .hard ? countSolutions(n: n, grid: g, cages: cages) == 1 : solvableByLogic(n: n, grid: g, cages: cages)
         }
         var attempt = 0
         while true {
@@ -266,6 +267,7 @@ enum JigsawSudoku {
         case .easy: 6
         case .medium: 7
         case .hard: 8
+        case .expert: 9
         }
     }
 
@@ -301,7 +303,7 @@ enum JigsawSudoku {
                                                          units: units(n: n, layout: layout), rule: noRule,
                                                          check: check(n: n, layout: layout), rng: &rng) else { continue }
             let grid = LatinCSP.thin(solution, rng: &rng) { g in
-                difficulty == .hard ? countSolutions(n: n, grid: g, layout: layout) == 1
+                difficulty >= .hard ? countSolutions(n: n, grid: g, layout: layout) == 1
                     : solvableByLogic(n: n, grid: g, layout: layout)
             }
             return Puzzle(kind: .jigsawSudoku, difficulty: difficulty, seed: seed, size: n,
@@ -325,7 +327,7 @@ enum JigsawSudoku {
 /// numbers add up to the total in its corner and never repeat within it. 6×6 grids use 2×3
 /// boxes, 9×9 grids 3×3 boxes. There may be no given numbers at all.
 enum SumCages {
-    static func size(for difficulty: Difficulty) -> Int { difficulty == .hard ? 9 : 6 }
+    static func size(for difficulty: Difficulty) -> Int { difficulty >= .hard ? 9 : 6 }
 
     /// Box height and width for an n×n grid.
     static func box(_ n: Int) -> (rows: Int, columns: Int) { n == 9 ? (3, 3) : (2, 3) }
@@ -387,7 +389,7 @@ enum SumCages {
         while true {
             guard let solution = LatinCSP.randomSolution(n: n, grid: [Int](repeating: 0, count: n * n), units: units(n),
                                                          rule: noRule, check: latin, rng: &rng) else { continue }
-            let groups = Regions.cages(n: n, solution: solution, sizes: 2...(difficulty == .easy ? 3 : 4), distinct: true, rng: &rng)
+            let groups = Regions.cages(n: n, solution: solution, sizes: 2...(difficulty == .easy ? 3 : difficulty == .expert ? 5 : 4), distinct: true, rng: &rng)
             let cages = groups.map { Cage(cells: $0, target: $0.map { solution[$0] }.reduce(0, +), operation: .add) }
             // Logic alone always decides the grid, so every level has one answer. Add numbers only
             // where the cages alone don't, then take away any that turn out not to be needed.

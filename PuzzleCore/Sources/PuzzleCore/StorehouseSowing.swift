@@ -27,6 +27,7 @@ enum StorehouseSowing {
         case .easy: (3, 6, 3)
         case .medium: (4, 8, 2)
         case .hard: (5, 11, 1)
+        case .expert: (5, 12, 0)
         }
     }
 

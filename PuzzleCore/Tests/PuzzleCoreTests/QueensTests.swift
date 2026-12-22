@@ -50,7 +50,7 @@ final class QueensTests: XCTestCase {
                 XCTAssertTrue(PuzzleValidator.validate(p).isValid, "\(difficulty) \(seed)")
                 XCTAssertEqual(Queens.countSolutions(n: p.size, grid: p.givens.map { $0 ?? 0 }), 1)
                 XCTAssertTrue(p.givens.allSatisfy { $0 == nil || $0 == 1 })
-                if difficulty != .hard {
+                if difficulty < .hard {
                     XCTAssertTrue(Queens.solvableByLogic(n: p.size, grid: p.givens.map { $0 ?? 0 }), "\(difficulty) \(seed)")
                 }
             }

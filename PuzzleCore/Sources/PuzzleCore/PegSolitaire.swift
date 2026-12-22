@@ -26,6 +26,8 @@ enum PegSolitaire {
             return (7, crossBoard(french: false), 9)
         case .hard:
             return (7, crossBoard(french: true), 13)
+        case .expert:
+            return (7, crossBoard(french: true), 16)
         }
     }
 

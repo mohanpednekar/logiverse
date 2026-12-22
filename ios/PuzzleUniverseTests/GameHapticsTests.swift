@@ -161,6 +161,49 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertNil(model.nextRoute, "the last level has nowhere to go next")
     }
 
+    /// Solves the Latin square daily for each day, on that day, so the streak counts them.
+    @MainActor
+    private func solveDailies(_ store: ProgressStore, from start: DayKey, count: Int) {
+        for offset in 0..<count {
+            let day = start.offset(by: offset)
+            store.now = { day.date() }
+            let puzzle = DailyChallenge.puzzle(for: .latinSquare, day: day)
+            var session = GameSession(puzzle: puzzle, dailyDay: day)
+            for i in 0..<puzzle.cellCount where puzzle.givens[i] == nil { session.set(i, to: puzzle.solution[i]) }
+            store.recordSolve(session)
+        }
+    }
+
+    @MainActor
+    func testReachingAStreakMilestoneIsAnUnlockOnce() async throws {
+        let start = DayKey(year: 2027, month: 1, day: 1)
+        let seventh = start.offset(by: 6)
+        // Six days in a row, then the seventh daily reaches the 7-day milestone: it unlocks, and
+        // that one celebration leads any personal best or streak extension.
+        let (model, store, haptics) = try await makeGame(.daily(.latinSquare, seventh), suite: "GameHaptics-milestone") { store in
+            self.solveDailies(store, from: start, count: 6)
+            store.now = { seventh.date() }
+        }
+        defer { model.stop() }
+        XCTAssertEqual(store.streak(today: seventh).milestonesReached, [])
+        try solve(model)
+        XCTAssertEqual(store.streak(today: seventh).milestonesReached, [7])
+        XCTAssertEqual(haptics.events.last, .unlock)
+        XCTAssertEqual(haptics.events.filter { $0.spec.tier == .celebration }.count, 1, "\(haptics.events)")
+
+        // The next day extends the streak but the milestone is already earned: no unlock.
+        let eighth = start.offset(by: 7)
+        store.now = { eighth.date() }
+        let (next, _, nextHaptics) = try await makeGame(.daily(.latinSquare, eighth), suite: "GameHaptics-milestone-next") { fresh in
+            self.solveDailies(fresh, from: start, count: 7)
+            fresh.now = { eighth.date() }
+        }
+        defer { next.stop() }
+        try solve(next)
+        XCTAssertFalse(nextHaptics.events.contains(.unlock), "\(nextHaptics.events)")
+        XCTAssertTrue([HapticEvent.streakExtended, .personalBest].contains(nextHaptics.events.last), "\(nextHaptics.events)")
+    }
+
     @MainActor
     func testMagicSquareLinesIncludeDiagonals() async throws {
         let (model, _, haptics) = try await makeGame(.new(.magicSquare, .hard), suite: "GameHaptics-magic")

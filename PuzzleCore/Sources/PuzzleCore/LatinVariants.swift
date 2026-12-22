@@ -138,6 +138,7 @@ enum Skyscrapers {
         case .easy: 4
         case .medium: 5
         case .hard: 6
+        case .expert: 7
         }
     }
 
@@ -237,7 +238,7 @@ enum Skyscrapers {
         let solution = Futoshiki.randomLatinSquare(n: n, rng: &rng)
         var (rows, cols) = clues(n: n, solution: solution)
         func ok(_ grid: [Int], _ rows: [[Int]], _ cols: [[Int]]) -> Bool {
-            difficulty == .hard
+            difficulty >= .hard
                 ? countSolutions(n: n, grid: grid, rows: rows, cols: cols) == 1
                 : solvableByLogic(n: n, grid: grid, rows: rows, cols: cols)
         }
@@ -298,6 +299,7 @@ enum Kropki {
         case .easy: 4
         case .medium: 5
         case .hard: 6
+        case .expert: 7
         }
     }
 
@@ -371,7 +373,7 @@ enum Kropki {
         let solution = Futoshiki.randomLatinSquare(n: n, rng: &rng)
         let dots = layout(n: n, solution: solution)
         func ok(_ grid: [Int]) -> Bool {
-            difficulty == .hard
+            difficulty >= .hard
                 ? countSolutions(n: n, grid: grid, layout: dots) == 1
                 : solvableByLogic(n: n, grid: grid, layout: dots)
         }

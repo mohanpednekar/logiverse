@@ -17,6 +17,7 @@ enum WaterJugs {
         case .easy: (6...8, 3, 2)
         case .medium: (8...11, 5, 1)
         case .hard: (10...14, 7, 0)
+        case .expert: (12...16, 7, 0)
         }
     }
 

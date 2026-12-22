@@ -22,6 +22,31 @@ final class MonetisationTests: XCTestCase {
         XCTAssertThrowsError(try StoreRules.decode(json { $0["freeArchiveDays"] = 0 }))
     }
 
+    func testSkiesAndStatsFollowTheRules() throws {
+        let free = AccessPolicy(rules: rules, entitlements: .init())
+        let plus = AccessPolicy(rules: rules, entitlements: .init(hasPlus: true))
+        XCTAssertEqual(free.access(to: .sky("ember")), .locked(.feature(.sky("ember"))))
+        XCTAssertEqual(plus.access(to: .sky("ember")), .unlocked)
+        XCTAssertEqual(free.access(to: .sky("cosmos")), .free)
+        XCTAssertEqual(free.access(to: .deepStats), .locked(.feature(.deepStats)))
+        XCTAssertEqual(plus.access(to: .deepStats), .unlocked)
+
+        // The rules file can move them without an app release, and an older file without the
+        // keys keeps the standard split.
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(rules)) as? [String: Any])
+        object["plusSkies"] = ["eclipse"]
+        object["plusStats"] = false
+        let moved = try StoreRules.decode(JSONSerialization.data(withJSONObject: object))
+        XCTAssertFalse(moved.needsPlus(.sky("ember")))
+        XCTAssertTrue(moved.needsPlus(.sky("eclipse")))
+        XCTAssertFalse(moved.needsPlus(.deepStats))
+        object.removeValue(forKey: "plusSkies")
+        object.removeValue(forKey: "plusStats")
+        let older = try StoreRules.decode(JSONSerialization.data(withJSONObject: object))
+        XCTAssertTrue(older.needsPlus(.sky("ember")))
+        XCTAssertTrue(older.needsPlus(.deepStats))
+    }
+
     func testEveryPackHasAValidRoundTrippingProductID() {
         let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._")
         for pack in PackCatalog.bundled.packs {
@@ -78,7 +103,9 @@ final class MonetisationTests: XCTestCase {
 
     func testHardStaysFreeAndPlusSkipsHintAds() {
         let free = AccessPolicy(rules: rules, entitlements: .none)
-        for difficulty in Difficulty.allCases { XCTAssertEqual(free.access(to: difficulty), .free) }
+        for difficulty in Difficulty.allCases where difficulty <= .hard { XCTAssertEqual(free.access(to: difficulty), .free) }
+        XCTAssertEqual(free.access(to: .expert), .locked(.difficulty))
+        XCTAssertEqual(AccessPolicy(rules: rules, entitlements: .init(hasPlus: true)).access(to: .expert), .unlocked)
         XCTAssertTrue(free.hintNeedsAd)
         XCTAssertFalse(AccessPolicy(rules: rules, entitlements: .init(hasPlus: true)).hintNeedsAd)
     }

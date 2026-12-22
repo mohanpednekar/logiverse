@@ -20,6 +20,11 @@ public struct StoreRules: Codable, Hashable, Sendable {
     /// Quick-play difficulties that need Plus, by raw value. Unknown names are ignored, so a
     /// newer file still loads in an older app.
     public var plusDifficulties: [String]
+    /// Skies in Plus, by id. Missing means the standard three. Streak skies are earned and
+    /// can't be put in Plus.
+    public var plusSkies: [String]?
+    /// Whether the by-difficulty stats are in Plus. Missing means yes.
+    public var plusStats: Bool?
     public var streak: StreakRules
     public var products: ProductIDs
 
@@ -47,6 +52,15 @@ public struct StoreRules: Codable, Hashable, Sendable {
 
     public func needsPlus(_ difficulty: Difficulty) -> Bool { plusDifficulties.contains(difficulty.rawValue) }
 
+    public static let standardPlusSkies = ["deep-ocean", "ember", "eclipse"]
+
+    public func needsPlus(_ feature: PlusFeature) -> Bool {
+        switch feature {
+        case .sky(let id): (plusSkies ?? Self.standardPlusSkies).contains(id)
+        case .deepStats: plusStats ?? true
+        }
+    }
+
     /// The bundled rules. Never fails at runtime: `MonetisationTests` checks the shipped file,
     /// and a broken file falls back to `standard`.
     public static let bundled: StoreRules = {
@@ -72,6 +86,8 @@ public struct StoreRules: Codable, Hashable, Sendable {
         freeLevelsPerPack: 3,
         freePacks: [],
         plusDifficulties: ["expert"],
+        plusSkies: standardPlusSkies,
+        plusStats: true,
         streak: .standard,
         products: ProductIDs(plusMonthly: "com.mohanpednekar.logiverse.plus.monthly",
                              plusYearly: "com.mohanpednekar.logiverse.plus.yearly",
@@ -118,6 +134,16 @@ public enum Lock: Hashable, Sendable {
     case difficulty
     /// A day before launch or after today: there is nothing to play.
     case unavailable
+    /// A look or an extra in Plus.
+    case feature(PlusFeature)
+}
+
+/// Looks and extras that the store rules can put in Plus. None of them changes play.
+public enum PlusFeature: Hashable, Sendable {
+    /// A sky behind every screen, by id.
+    case sky(String)
+    /// Solves, average time and hint-free share by difficulty.
+    case deepStats
 }
 
 public struct AccessPolicy: Sendable {
@@ -139,6 +165,11 @@ public struct AccessPolicy: Sendable {
     /// Whether the whole pack is open to this player.
     public func ownsAll(of pack: PuzzlePack) -> Bool {
         pack.levels.allSatisfy { access(to: $0.ref).isPlayable }
+    }
+
+    public func access(to feature: PlusFeature) -> Access {
+        guard rules.needsPlus(feature) else { return .free }
+        return entitlements.hasPlus ? .unlocked : .locked(.feature(feature))
     }
 
     /// Dailies: today and the rest of the free window are free; older days back to launch
