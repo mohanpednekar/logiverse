@@ -1,0 +1,72 @@
+name: CodeQL
+
+# Code scanning, set up the way Tens does it. Actions, JavaScript and Python are scanned on every
+# pull request (they run on Linux in a minute or two). Swift needs a Mac and a full app build, so
+# it is scanned only after merges to main and once a week, never on pull requests: Mac machines
+# are scarce on the free plan, and pull requests already run the engine tests and, when app files
+# change, the iOS build and UI tests. Swift findings are fixed in follow-up pull requests.
+#
+# This replaces GitHub's default CodeQL setup, which has to be turned off in the repository's
+# code security settings: GitHub refuses results from this workflow while default setup is on.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '41 21 * * 0' # Mondays 03:11 IST
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.language == 'swift' && 'xcode-27' || 'ubuntu-latest' }}
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # `matrix` can't be used in a job-level `if`, so the Swift leg is left out of the matrix
+        # itself on pull requests.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"}]' || '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"},{"language":"swift","build-mode":"manual"}]') }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Swift only: generate the Xcode project before CodeQL starts tracing, so only the build
+      # below is traced.
+      - name: Generate Xcode project
+        if: matrix.language == 'swift'
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Build the app (engine included) for CodeQL
+        if: matrix.build-mode == 'manual'
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 40
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
