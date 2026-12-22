@@ -76,7 +76,40 @@ public struct DayKey: Codable, Hashable, Comparable, Sendable, CustomStringConve
 }
 
 public enum DailyChallenge {
-    /// Difficulty ramps through the week: easy early, hard at the weekend.
+    /// How many puzzles a day's daily set holds.
+    public static let setSize = 10
+
+    /// The pools that daily sets are drawn from, by the first day each applied, oldest first.
+    /// A pool is a frozen list, not `PuzzleKind.allCases`, so adding a puzzle type never
+    /// reshuffles a day anyone may have played: give the new type a new entry starting on a
+    /// day nobody has played yet. `DailySetTests` pins past sets and checks the newest pool.
+    public static let poolHistory: [(from: DayKey, pool: [PuzzleKind])] = [
+        (DayKey(year: 2026, month: 1, day: 1), [
+            .sudoku, .futoshiki, .takuzu, .nonogram, .latinSquare, .magicSquare, .maze,
+            .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring, .knightsTour,
+            .storehouseSowing, .towerOfHanoi, .waterJugs, .skyscrapers, .kropki, .jigsawSudoku,
+            .sumCages, .cageMath, .lightUp, .loneNumbers,
+        ]),
+    ]
+
+    /// The pool a day's set is drawn from.
+    public static func pool(on day: DayKey) -> [PuzzleKind] {
+        (poolHistory.last { $0.from <= day } ?? poolHistory[0]).pool
+    }
+
+    /// The puzzle types in a day's daily set: `setSize` types picked at random from the day's
+    /// pool, the same for everyone on that date, listed in pool order.
+    public static func kinds(on day: DayKey) -> [PuzzleKind] {
+        let pool = pool(on: day)
+        guard pool.count > setSize else { return pool }
+        var rng = SeededRandom(seed: Seeds.combine(Seeds.code(for: "daily-set"),
+                                                   UInt64(day.year), UInt64(day.month), UInt64(day.day)))
+        let picked = Set(rng.shuffled(pool).prefix(setSize))
+        return pool.filter(picked.contains)
+    }
+
+    /// Difficulty ramps through the week: easy early, hard at the weekend. Every puzzle in a
+    /// day's set shares it.
     public static func difficulty(for day: DayKey) -> Difficulty {
         switch day.isoWeekday {
         case 1, 2: .easy

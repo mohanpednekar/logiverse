@@ -52,7 +52,7 @@ struct NewGameSheet: View {
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
                                 }
-                                DifficultyStars(difficulty: difficulty, color: kind.color)
+                                DifficultyBadge(difficulty: difficulty, color: kind.color, showsLabel: false)
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)

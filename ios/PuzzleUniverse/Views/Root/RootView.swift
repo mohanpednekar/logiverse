@@ -38,8 +38,9 @@ struct RootView: View {
                 .tag(AppTab.profile)
         }
         .environment(\.sky, currentSky)
+        .onAppear { today = DayKey(date: store.now()) }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { today = DayKey(date: .now) }
+            if phase == .active { today = DayKey(date: store.now()) }
         }
     }
 }

@@ -311,7 +311,8 @@ private struct StreakCard: View {
             HStack(spacing: 8) {
                 ForEach(milestones, id: \.self) { days in
                     let reached = streak.milestonesReached.contains(days)
-                    Label("\(days)", systemImage: reached ? "star.circle.fill" : "star.circle")
+                    // Badges, not a rating: a row of stars would read as one.
+                    Label("\(days)", systemImage: "rosette")
                         .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(reached ? .yellow : .white.opacity(0.4))
                         .padding(.horizontal, 8)

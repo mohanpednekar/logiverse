@@ -36,7 +36,7 @@ The free and paid split lives in `PuzzleCore/Sources/PuzzleCore/Resources/store.
 
 ### Old puzzles never change
 
-Dailies and pack levels are rebuilt from their seeds on every device, so players can come back to them. `DailyPinTests` pins their fingerprints. If a generator change breaks a pin, don't edit the pin: keep the old path under its generator version (`DailyChallenge.generatorHistory`, `PuzzleGenerator.currentVersion`) and start the new one on a day nobody has played yet. New packs only ever add pins.
+Dailies and pack levels are rebuilt from their seeds on every device, so players can come back to them. `DailyPinTests` pins their fingerprints. If a generator change breaks a pin, don't edit the pin: keep the old path under its generator version (`DailyChallenge.generatorHistory`, `PuzzleGenerator.currentVersion`) and start the new one on a day nobody has played yet. New packs only ever add pins. A day's daily set (ten types drawn by `DailyChallenge.kinds(on:)`) is pinned too, by `DailySetTests`: a new puzzle type joins the dailies through a new `DailyChallenge.poolHistory` entry that starts on an unplayed day, never by editing the current pool.
 
 ### Shipping
 

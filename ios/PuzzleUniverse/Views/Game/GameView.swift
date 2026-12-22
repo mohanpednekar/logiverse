@@ -194,7 +194,7 @@ struct GameView: View {
                     .font(.headline)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                DifficultyStars(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color)
+                DifficultyBadge(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color)
             }
             Spacer()
             if session.hintsUsed > 0 {

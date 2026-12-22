@@ -57,8 +57,24 @@ final class ProgressStore {
     private let defaults: UserDefaults
     private let key = "puzzle-universe.save.v1"
     /// The clock, replaceable in tests.
-    @ObservationIgnored var now: () -> Date = Date.init
+    @ObservationIgnored var now: () -> Date = ProgressStore.launchClock()
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+
+    /// The real clock, except in debug builds launched with `-today YYYY-MM-DD` (UI tests),
+    /// which stay on noon of that day so its daily set is known.
+    nonisolated static func launchClock(arguments: [String] = ProcessInfo.processInfo.arguments) -> () -> Date {
+        #if DEBUG
+        if let i = arguments.firstIndex(of: "-today"), i + 1 < arguments.count {
+            let parts = arguments[i + 1].split(separator: "-").compactMap { Int($0) }
+            if parts.count == 3 {
+                let day = DayKey(year: parts[0], month: parts[1], day: parts[2])
+                let noon = day.date().addingTimeInterval(12 * 3600)
+                return { noon }
+            }
+        }
+        #endif
+        return Date.init
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults

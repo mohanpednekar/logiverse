@@ -5,7 +5,21 @@ let allKinds = ["sudoku", "futoshiki", "takuzu", "nonogram", "latinSquare",
                 "magicSquare", "maze", "pegSolitaire", "shapeFit", "sowing", "queens", "mapColouring", "knightsTour", "storehouseSowing",
                 "towerOfHanoi", "waterJugs", "skyscrapers", "kropki", "jigsawSudoku", "sumCages", "cageMath", "lightUp", "loneNumbers"]
 
+/// The day UI tests run on (`-today`), so the daily set is known, and its ten puzzle types in
+/// the app's order. `DailySetTests` pins the same set in the engine.
+let testDay = "2026-12-22"
+let testDayKinds = ["sudoku", "futoshiki", "nonogram", "sowing", "waterJugs", "skyscrapers",
+                    "jigsawSudoku", "sumCages", "lightUp", "loneNumbers"]
+
 extension XCUIApplication {
+    /// The app on `testDay`, so the Today tab's daily set is the same on every run.
+    @MainActor
+    static func onTestDay() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-today", testDay]
+        return app
+    }
+
     /// A tab's button. Phones show a bottom tab bar; wide layouts (iPad, large or folding
     /// phones on newer iOS) show the tabs elsewhere, so match the button by its label.
     func tabButton(_ name: String) -> XCUIElement {

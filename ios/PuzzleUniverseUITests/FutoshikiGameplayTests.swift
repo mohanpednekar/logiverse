@@ -3,7 +3,8 @@ import XCTest
 final class FutoshikiGameplayTests: XCTestCase {
     @MainActor
     func testDailyFutoshikiExposesInequalitiesAndSupportsNotesUndo() throws {
-        let app = XCUIApplication()
+        // On the test day, whose daily set includes Futoshiki.
+        let app = XCUIApplication.onTestDay()
         app.launch()
 
         // Navigate exactly as a player does; no save injection or hidden controls.

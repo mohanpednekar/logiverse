@@ -9,12 +9,15 @@ final class NavigationTourTests: XCTestCase {
     @MainActor
     func testEveryTabFitsOneScreen() throws {
         continueAfterFailure = true
-        let app = XCUIApplication()
+        let app = XCUIApplication.onTestDay()
         app.launch()
 
-        // Today: every daily puzzle can be reached.
+        // Today: the day's ten daily puzzles, and only those, can be reached.
         XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 10))
-        for kind in allKinds { app.assertReachable(app.buttons["daily-\(kind)"], "daily \(kind)") }
+        for kind in testDayKinds { app.assertReachable(app.buttons["daily-\(kind)"], "daily \(kind)") }
+        for kind in allKinds where !testDayKinds.contains(kind) {
+            XCTAssertFalse(app.buttons["daily-\(kind)"].exists, "daily \(kind) is not in the day's set")
+        }
         app.scrollToTop()
 
         // A game takes the whole screen: no tab bar, board and number pad both visible.

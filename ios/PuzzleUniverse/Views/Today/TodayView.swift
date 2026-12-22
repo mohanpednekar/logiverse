@@ -1,7 +1,8 @@
 import PuzzleCore
 import SwiftUI
 
-/// Today: pick up where you left off, and today's daily puzzles in one compact grid.
+/// Today: pick up where you left off, and today's daily set (10 puzzle types picked at random
+/// for the date, the same for everyone) in one compact grid.
 struct TodayView: View {
     let today: DayKey
     @Environment(ProgressStore.self) private var store
@@ -11,10 +12,11 @@ struct TodayView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let done = store.dailyCompleted(today)
+        let kinds = DailyChallenge.kinds(on: today)
+        let done = store.dailyCompleted(today).intersection(kinds)
         let summary = store.streak(today: today)
         let streak = summary.current
-        let total = PuzzleKind.allCases.count
+        let total = kinds.count
         TabScreen {
             TabHeader(title: "Logiverse", subtitle: today.date().formatted(date: .complete, time: .omitted)) {
                 if streak > 0 {
@@ -55,7 +57,7 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     SectionTitle(text: "Daily Challenge")
-                    DifficultyStars(difficulty: DailyChallenge.difficulty(for: today))
+                    DifficultyBadge(difficulty: DailyChallenge.difficulty(for: today))
                     Spacer(minLength: 0)
                     Text("\(done.count)/\(total)")
                         .font(.subheadline.monospacedDigit().weight(.semibold))
@@ -66,7 +68,7 @@ struct TodayView: View {
                     .tint(Color(red: 0.69, green: 0.58, blue: 1.0))
                     .accessibilityHidden(true)
                 LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
-                    ForEach(PuzzleKind.allCases) { kind in
+                    ForEach(kinds) { kind in
                         DailyTile(kind: kind, done: done.contains(kind)) { play(.daily(kind, today)) }
                     }
                 }

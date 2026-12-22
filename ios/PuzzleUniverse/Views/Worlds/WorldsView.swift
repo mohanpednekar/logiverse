@@ -263,8 +263,7 @@ private struct LevelTile: View {
                 } else {
                     Image(systemName: "lock.fill").font(.title3)
                 }
-                DifficultyStars(difficulty: level.difficulty, color: level.kind.color)
-                    .scaleEffect(0.8)
+                DifficultyBadge(difficulty: level.difficulty, color: level.kind.color, showsLabel: false)
                 Image(systemName: solved ? "checkmark.seal.fill" : level.kind.symbol)
                     .font(.caption)
                     .foregroundStyle(solved ? .green : .white.opacity(0.5))
