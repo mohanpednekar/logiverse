@@ -73,6 +73,12 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     /// One second of a multiplayer round's clock passed. Fainter still than the countdown.
     case clockTick
 
+    // Weekly leagues
+    /// A settled week moved the player up a league (played when they acknowledge the result).
+    case promoted
+    /// A settled week dropped the player a league (played when they acknowledge the result).
+    case relegated
+
     public var spec: HapticSpec { HapticSpec.of(self) }
 
     /// The one event to play when an action produces several, e.g. a placement that also
@@ -259,6 +265,24 @@ public struct HapticSpec: Hashable, Sendable {
             // Plays under the player's own moves all round long, so it is the faintest event
             // there is and never shields anything.
             HapticSpec(tier: .ambient, pattern: .impact(.soft, intensity: 0.2), minimumInterval: 0.5)
+        case .promoted:
+            // A climb: four taps rising in strength and brightness, then a warm swell. Once a
+            // week at most, so it may be the fullest pattern there is.
+            HapticSpec(tier: .celebration,
+                       pattern: .custom([HapticPulse(at: 0, intensity: 0.4, sharpness: 0.3),
+                                         HapticPulse(at: 0.08, intensity: 0.55, sharpness: 0.5),
+                                         HapticPulse(at: 0.16, intensity: 0.75, sharpness: 0.7),
+                                         HapticPulse(at: 0.24, intensity: 1, sharpness: 0.95),
+                                         HapticPulse(at: 0.34, intensity: 0.6, sharpness: 0.2, duration: 0.3)],
+                                        fallback: .notification(.success)),
+                       reducedPattern: .notification(.success), minimumInterval: 1, hold: 1)
+        case .relegated:
+            // A drop: two soft taps sinking away, gentler than a warning. It's news, not a mistake.
+            HapticSpec(tier: .signal,
+                       pattern: .custom([HapticPulse(at: 0, intensity: 0.6, sharpness: 0.3),
+                                         HapticPulse(at: 0.16, intensity: 0.35, sharpness: 0.1, duration: 0.15)],
+                                        fallback: .impact(.soft, intensity: 0.8)),
+                       minimumInterval: 1, hold: 0.3)
         }
     }
 

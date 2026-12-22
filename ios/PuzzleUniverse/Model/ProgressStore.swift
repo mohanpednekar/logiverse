@@ -45,6 +45,8 @@ private struct SaveData: Codable {
     var dailySolvedOn: [String: DayKey]?
     /// Pack levels opened with streak keys.
     var keyedLevels: Set<PackLevelRef>?
+    /// The weekly league. Optional so older saves still decode; nil until the player joins.
+    var league: LeagueState?
 }
 
 @MainActor
@@ -193,6 +195,51 @@ final class ProgressStore {
         return true
     }
 
+    // MARK: League
+
+    var league: LeagueState { data.league ?? LeagueState() }
+
+    /// Joins the league the first time and settles every finished week. Returns the new results.
+    @discardableResult
+    func settleLeague(today: DayKey) -> [LeagueResult] {
+        var state = league
+        state.join(today: today)
+        let results = state.settle(today: today)
+        if state != data.league { data.league = state }
+        return results
+    }
+
+    /// Spends a try on today's league puzzle. A try under way is abandoned and its board dropped.
+    func startLeagueAttempt(today: DayKey) -> LeagueAttempt? {
+        var state = league
+        if let open = state.openAttempt(today: today) {
+            clearSession(id: LeagueRound.puzzle(for: open).id)
+        }
+        guard let attempt = state.startAttempt(today: today) else { return nil }
+        data.league = state
+        return attempt
+    }
+
+    /// Records a league solve. Returns true when it counted toward the week (an unaided solve of
+    /// the try under way, on its own day).
+    @discardableResult
+    func recordLeagueSolve(_ session: GameSession) -> Bool {
+        guard session.completed, let attempt = session.leagueAttempt else { return false }
+        var state = league
+        let counted = state.recordSolve(attempt, seconds: session.elapsed, aided: session.hintsUsed > 0,
+                                        today: DayKey(date: now()))
+        guard counted else { return false }
+        data.league = state
+        if let week = state.week { LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week)) }
+        return true
+    }
+
+    func acknowledgeLeagueResult() {
+        var state = league
+        state.markResultSeen()
+        data.league = state
+    }
+
     // MARK: In-progress games
 
     func savedSession(id: String) -> GameSession? { data.inProgress[id] }
@@ -205,7 +252,8 @@ final class ProgressStore {
     func save(_ session: GameSession) {
         guard !session.completed else { return }
         data.inProgress[session.puzzle.id] = session
-        data.lastSessionID = session.puzzle.id
+        // A league try is picked up from the League tab, never from Continue.
+        if session.leagueAttempt == nil { data.lastSessionID = session.puzzle.id }
         data.recentIDs.removeAll { $0 == session.puzzle.id }
         data.recentIDs.append(session.puzzle.id)
         // Keep the save small: drop stale games beyond the most recent dozen.

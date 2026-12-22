@@ -69,5 +69,19 @@ final class NavigationTourTests: XCTestCase {
         app.buttons["profile-settings"].tap()
         XCTAssertTrue(app.switches["Haptic feedback"].waitForExistence(timeout: 5))
         attachScreenshot(app, "09-settings")
+
+        // League: today's league puzzle opens with no Hint and no Check.
+        app.openTab("League")
+        app.assertReachable(app.buttons["league-play"], "league play")
+        app.scrollToTop()
+        attachScreenshot(app, "10-league")
+        app.assertReachable(app.buttons["league-play"], "league play")
+        app.buttons["league-play"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["league-game-label"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["game-tool-hint"].exists, "league games have no Hint")
+        XCTAssertFalse(app.buttons["game-tool-check"].exists, "league games have no Check")
+        attachScreenshot(app, "11-league-game")
+        app.goBack()
+        app.assertReachable(app.buttons["league-continue"], "continue the league try")
     }
 }

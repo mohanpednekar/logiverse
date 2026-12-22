@@ -1,0 +1,409 @@
+import PuzzleCore
+import SwiftUI
+
+extension League {
+    var symbol: String {
+        switch self {
+        case .asteroid: "circle.hexagongrid.fill"
+        case .comet: "sparkle"
+        case .moon: "moon.fill"
+        case .planet: "globe.europe.africa.fill"
+        case .nova: "sun.max.fill"
+        case .pulsar: "dot.radiowaves.left.and.right"
+        case .quasar: "rays"
+        case .singularity: "smallcircle.filled.circle.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .asteroid: Color(red: 0.62, green: 0.58, blue: 0.54)
+        case .comet: Color(red: 0.45, green: 0.80, blue: 1.0)
+        case .moon: Color(red: 0.82, green: 0.84, blue: 0.95)
+        case .planet: Color(red: 0.40, green: 0.85, blue: 0.62)
+        case .nova: Color(red: 1.0, green: 0.78, blue: 0.35)
+        case .pulsar: Color(red: 1.0, green: 0.50, blue: 0.70)
+        case .quasar: Color(red: 0.70, green: 0.55, blue: 1.0)
+        case .singularity: Color(red: 0.95, green: 0.95, blue: 1.0)
+        }
+    }
+}
+
+/// The weekly league: today's league puzzle, this week's standings and the ladder. League play
+/// starts only here, so a player always knows when a solve counts (and that it has no Hint or
+/// Check). Everything shown comes from `LeagueState` and the seeded field in PuzzleCore.
+struct LeagueView: View {
+    let today: DayKey
+    @Environment(ProgressStore.self) private var store
+    @Environment(\.playGame) private var play
+    /// This week's rivals, built off the main thread (each day's reference needs its puzzle).
+    @State private var field: [LeagueRival] = []
+    @State private var fieldKey = ""
+
+    var body: some View {
+        let state = store.league
+        let week = state.week ?? LeagueWeek(containing: today)
+        TabScreen {
+            TabHeader(title: "League", subtitle: subtitle(week))
+            if let result = state.unseenResult {
+                ResultCard(result: result) { acknowledge(result) }
+            }
+            LeagueCard(league: state.league)
+            RoundCard(state: state, today: today, start: start, resume: { play(.league($0)) })
+            StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league) ? field : nil)
+            LadderCard(current: state.league)
+            Text("Time is the score. Your best time each day adds up over the week, and a day without a solve counts as \(LeagueRules.dayCapSeconds.clockString). League puzzles are free for everyone and have no Hint or Check. Each try is a new board. The week ends on Sunday at midnight.")
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.6))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .task(id: today) {
+            store.settleLeague(today: today)
+        }
+        .task(id: key(week, state.league)) {
+            let league = state.league
+            let built = await Task.detached(priority: .userInitiated) {
+                LeagueField.rivals(week: week, league: league)
+            }.value
+            field = built
+            fieldKey = key(week, league)
+        }
+    }
+
+    private func key(_ week: LeagueWeek, _ league: League) -> String { "\(week)-\(league.rawValue)" }
+
+    private func subtitle(_ week: LeagueWeek) -> String {
+        let left = today.days(to: week.sunday)
+        let ends = left <= 0 ? "Ends tonight" : left == 1 ? "Ends tomorrow night" : "Ends in \(left + 1) days"
+        return "Week of \(week.monday.date().formatted(.dateTime.month(.abbreviated).day())) · \(ends)"
+    }
+
+    /// A new try: any try under way is given up (the button says so first).
+    private func start() {
+        guard let attempt = store.startLeagueAttempt(today: today) else { return }
+        play(.league(attempt))
+    }
+
+    /// Feeling the week's outcome is the player's own tap, never a surprise on opening the tab.
+    private func acknowledge(_ result: LeagueResult) {
+        store.acknowledgeLeagueResult()
+        switch result.outcome {
+        case .up: Haptics.shared.play(.promoted)
+        case .down: Haptics.shared.play(.relegated)
+        case .stay: break // Closing the card is navigation: no haptic.
+        }
+    }
+}
+
+private struct ResultCard: View {
+    let result: LeagueResult
+    let onDone: () -> Void
+
+    private var headline: String {
+        switch result.outcome {
+        case .up: "Up to \(result.next.displayName)!"
+        case .down: "Down to \(result.next.displayName)"
+        case .stay: "Staying in \(result.next.displayName)"
+        }
+    }
+
+    var body: some View {
+        Panel(tint: result.next.color) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    LeagueEmblem(league: result.next, size: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Last week")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.6))
+                        Text(headline)
+                            .font(.title3.bold())
+                    }
+                }
+                Text("You finished \(ordinal(result.rank)) of \(LeagueRules.groupSize) in \(result.league.displayName), with \(result.seconds.clockString) in all.")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.8))
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: onDone) {
+                    Text("Onward")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(result.next.color.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("league-result-done")
+            }
+        }
+        .accessibilityIdentifier("league-result")
+    }
+}
+
+private struct LeagueCard: View {
+    let league: League
+
+    var body: some View {
+        let bands = LeagueRules.bands(in: league)
+        Panel(tint: league.color) {
+            HStack(spacing: 14) {
+                LeagueEmblem(league: league, size: 56)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(league.displayName)
+                        .font(.title2.bold())
+                    Text(movement(bands))
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("\(league.triesPerDay) \(league.triesPerDay == 1 ? "try" : "tries") a day")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(league.color)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("league-current")
+    }
+
+    private func movement(_ bands: (up: Int, stay: Int, down: Int)) -> String {
+        if bands.up == 0 { return "The top league. The fastest \(bands.stay) stay; the rest drop." }
+        if bands.down == 0 { return "The fastest \(bands.up) of \(LeagueRules.groupSize) move up each week." }
+        return "The fastest \(bands.up) move up and the slowest \(bands.down) drop each week."
+    }
+}
+
+private struct RoundCard: View {
+    let state: LeagueState
+    let today: DayKey
+    let start: () -> Void
+    let resume: (LeagueAttempt) -> Void
+
+    var body: some View {
+        let kind = LeagueRound.kind(on: today)
+        let day = state.day(today)
+        let left = state.triesLeft(today: today)
+        let open = state.openAttempt(today: today)
+        Panel(tint: kind.color) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    PlanetDot(kind: kind, size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Today's league puzzle")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.6))
+                        Text("\(kind.displayName) · \(LeagueRound.difficulty.displayName)")
+                            .font(.headline)
+                    }
+                    Spacer(minLength: 0)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(day.bestSeconds?.clockString ?? "–")
+                            .font(.title3.bold().monospacedDigit())
+                        Text("Best today")
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                Text(status(day: day, left: left, open: open))
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let open {
+                    primary("Continue try \(open.number)", color: kind.color, id: "league-continue") { resume(open) }
+                    if left > 0 {
+                        secondary("Give it up and start a new try", id: "league-new-try", action: start)
+                    }
+                } else if left > 0 {
+                    primary(day.bestSeconds == nil ? "Play" : "Try again for a faster time", color: kind.color,
+                            id: "league-play", action: start)
+                }
+            }
+        }
+    }
+
+    private func status(day: LeagueDay, left: Int, open: LeagueAttempt?) -> String {
+        let tries = "\(left) of \(state.league.triesPerDay) \(state.league.triesPerDay == 1 ? "try" : "tries") left"
+        if open != nil { return "A try is under way. The clock only runs while you play. \(tries)." }
+        if left == 0 {
+            return day.bestSeconds == nil ? "No tries left today. A new league puzzle comes at midnight."
+                : "That's all your tries for today. A new league puzzle comes at midnight."
+        }
+        return "No Hint or Check. The clock starts as soon as the board opens, and your best try counts. \(tries)."
+    }
+
+    private func primary(_ title: String, color: Color, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 13)
+                .background(color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityIdentifier(id)
+    }
+
+    private func secondary(_ title: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 11)
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.panelStroke))
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityIdentifier(id)
+    }
+}
+
+private struct StandingsCard: View {
+    let state: LeagueState
+    let week: LeagueWeek
+    let today: DayKey
+    /// Nil while the rivals are still being built.
+    let field: [LeagueRival]?
+
+    private struct Row: Identifiable {
+        let rank: Int
+        let name: String
+        let seconds: Double
+        let isPlayer: Bool
+        var id: Int { rank }
+    }
+
+    var body: some View {
+        let counted = state.countedDays(today: today)
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(text: "This week")
+            if counted == 0 {
+                note("Standings start once you've played today's puzzle.")
+            } else if let field {
+                let standings = rows(field: field, counted: counted)
+                let player = standings.first { $0.isPlayer }
+                if let player {
+                    Text("You're \(ordinal(player.rank)) of \(LeagueRules.groupSize), on \(player.seconds.clockString) over \(counted) \(counted == 1 ? "day" : "days").")
+                        .font(.subheadline.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("league-rank")
+                }
+                VStack(spacing: 0) {
+                    ForEach(window(standings, around: player?.rank ?? 1)) { row in
+                        rowView(row)
+                    }
+                }
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.panelStroke))
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(.white.opacity(0.6))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Everyone's total over the days that count so far, fastest first; the player wins ties.
+    private func rows(field: [LeagueRival], counted: Int) -> [Row] {
+        let mine = state.weekSeconds(week, throughDay: counted)
+        var entries = field.map { (name: $0.name, seconds: $0.seconds(throughDay: counted), isPlayer: false) }
+        entries.append((name: "You", seconds: mine, isPlayer: true))
+        entries.sort { $0.seconds == $1.seconds ? $0.isPlayer && !$1.isPlayer : $0.seconds < $1.seconds }
+        return entries.enumerated().map { Row(rank: $0.offset + 1, name: $0.element.name, seconds: $0.element.seconds, isPlayer: $0.element.isPlayer) }
+    }
+
+    /// Seven rows around the player.
+    private func window(_ rows: [Row], around rank: Int) -> [Row] {
+        let low = min(max(1, rank - 3), max(1, rows.count - 6))
+        return Array(rows.filter { $0.rank >= low }.prefix(7))
+    }
+
+    private func rowView(_ row: Row) -> some View {
+        let bands = LeagueRules.bands(in: state.league)
+        let zone: Color? = row.rank <= bands.up ? Theme.lineDone : row.rank > bands.up + bands.stay ? Theme.conflict : nil
+        return HStack(spacing: 10) {
+            Text("\(row.rank)")
+                .font(.subheadline.monospacedDigit().weight(.semibold))
+                .foregroundStyle(zone ?? .white.opacity(0.7))
+                .frame(width: 34, alignment: .trailing)
+            Image(systemName: zone == Theme.lineDone ? "arrow.up" : zone == nil ? "minus" : "arrow.down")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(zone ?? .white.opacity(0.4))
+                .accessibilityHidden(true)
+            Text(row.name)
+                .font(.subheadline.weight(row.isPlayer ? .bold : .regular))
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Text(row.seconds.clockString)
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.8))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(row.isPlayer ? state.league.color.opacity(0.18) : .clear)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct LadderCard: View {
+    let current: League
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(text: "The ladder")
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(League.allCases) { league in
+                    VStack(spacing: 6) {
+                        LeagueEmblem(league: league, size: 34)
+                            .opacity(league <= current ? 1 : 0.45)
+                        Text(league.displayName)
+                            .font(.caption2.weight(league == current ? .bold : .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .cosmicCard(league.color, radius: 14, emphasis: league == current ? 1.4 : 0.5)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(league == current ? "\(league.displayName), your league" : league.displayName)
+                }
+            }
+        }
+    }
+}
+
+/// A league's mark: its symbol on a glowing disc.
+struct LeagueEmblem: View {
+    let league: League
+    var size: CGFloat = 44
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(colors: [league.color.opacity(0.9), league.color.opacity(0.35)],
+                                     center: UnitPoint(x: 0.35, y: 0.3), startRadius: 1, endRadius: size * 0.7))
+                .shadow(color: league.color.opacity(0.5), radius: size * 0.12)
+            Image(systemName: league.symbol)
+                .font(.system(size: size * 0.45, weight: .bold))
+                .foregroundStyle(.black.opacity(0.7))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+private func ordinal(_ n: Int) -> String {
+    let suffix: String
+    switch (n % 10, n % 100) {
+    case (_, 11...13): suffix = "th"
+    case (1, _): suffix = "st"
+    case (2, _): suffix = "nd"
+    case (3, _): suffix = "rd"
+    default: suffix = "th"
+    }
+    return "\(n)\(suffix)"
+}

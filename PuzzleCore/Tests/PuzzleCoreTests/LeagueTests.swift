@@ -1,0 +1,250 @@
+import XCTest
+@testable import PuzzleCore
+
+final class LeagueTests: XCTestCase {
+    private func day(_ y: Int, _ m: Int, _ d: Int) -> DayKey { DayKey(year: y, month: m, day: d) }
+
+    // MARK: Ladder
+
+    private func bands(_ league: League) -> [Int] {
+        let b = LeagueRules.bands(in: league)
+        return [b.up, b.stay, b.down]
+    }
+
+    func testBandsMoveEighthsOfTheGroup() {
+        XCTAssertEqual(bands(.asteroid), [87, 13, 0])
+        XCTAssertEqual(bands(.planet), [50, 13, 37])
+        XCTAssertEqual(bands(.quasar), [12, 13, 75])
+        XCTAssertEqual(bands(.singularity), [0, 13, 87])
+        for league in League.allCases {
+            let b = LeagueRules.bands(in: league)
+            XCTAssertEqual(b.up + b.stay + b.down, LeagueRules.groupSize, "\(league)")
+            XCTAssertGreaterThanOrEqual(b.stay, LeagueRules.groupSize / 8, "\(league)")
+        }
+    }
+
+    func testRankDecidesTheNextLeague() {
+        XCTAssertEqual(LeagueRules.league(after: 1, in: .asteroid), .comet)
+        XCTAssertEqual(LeagueRules.league(after: 87, in: .asteroid), .comet)
+        XCTAssertEqual(LeagueRules.league(after: 100, in: .asteroid), .asteroid)
+        XCTAssertEqual(LeagueRules.league(after: 50, in: .planet), .nova)
+        XCTAssertEqual(LeagueRules.league(after: 63, in: .planet), .planet)
+        XCTAssertEqual(LeagueRules.league(after: 64, in: .planet), .moon)
+        XCTAssertEqual(LeagueRules.league(after: 1, in: .singularity), .singularity)
+        XCTAssertEqual(LeagueRules.league(after: 14, in: .singularity), .quasar)
+    }
+
+    func testTriesShrinkAsYouClimb() {
+        XCTAssertEqual(League.allCases.map(\.triesPerDay), [8, 7, 6, 5, 4, 3, 2, 1])
+        XCTAssertEqual(League.allCases.map(\.displayName),
+                       ["Asteroid", "Comet", "Moon", "Planet", "Nova", "Pulsar", "Quasar", "Singularity"])
+    }
+
+    func testSingularityIsTheTopOneIn128() {
+        let total = League.allCases.reduce(0) { $0 + LeagueRules.stationaryShare($1) }
+        XCTAssertEqual(total, 1, accuracy: 1e-12)
+        XCTAssertEqual(LeagueRules.stationaryShare(.singularity), 1.0 / 128, accuracy: 1e-12)
+        XCTAssertEqual(LeagueRules.skillBand(.singularity).upperBound, 1, accuracy: 1e-12)
+        XCTAssertEqual(LeagueRules.skillBand(.asteroid).lowerBound, 0)
+    }
+
+    func testTimeIsCappedPerDay() {
+        XCTAssertEqual(LeagueRules.countedSeconds(nil), LeagueRules.dayCapSeconds)
+        XCTAssertEqual(LeagueRules.countedSeconds(95), 95)
+        XCTAssertEqual(LeagueRules.countedSeconds(99_999), LeagueRules.dayCapSeconds)
+    }
+
+    // MARK: Weeks and puzzles
+
+    func testWeeksRunMondayToSundayWithIsoIds() {
+        let week = LeagueWeek(containing: day(2026, 12, 22)) // a Tuesday
+        XCTAssertEqual(week.monday, day(2026, 12, 21))
+        XCTAssertEqual(week.sunday, day(2026, 12, 27))
+        XCTAssertEqual(week.description, "2026-W52")
+        XCTAssertEqual(LeagueWeek(containing: day(2026, 12, 27)), week)
+        XCTAssertEqual(LeagueWeek(containing: day(2027, 1, 1)).description, "2026-W53")
+        XCTAssertEqual(LeagueWeek(containing: day(2027, 1, 4)).description, "2027-W01")
+        XCTAssertEqual(week.next.monday, day(2026, 12, 28))
+    }
+
+    func testEachTryIsANewBoardOfTheDaysKind() {
+        let today = day(2026, 12, 22)
+        let kind = LeagueRound.kind(on: today)
+        XCTAssertTrue(LeagueRound.pool.contains(kind))
+        let first = LeagueRound.puzzle(for: LeagueAttempt(day: today, number: 1))
+        let second = LeagueRound.puzzle(for: LeagueAttempt(day: today, number: 2))
+        XCTAssertEqual(first.kind, kind)
+        XCTAssertEqual(second.kind, kind)
+        XCTAssertEqual(first.difficulty, LeagueRound.difficulty)
+        XCTAssertNotEqual(first.id, second.id)
+        XCTAssertEqual(first, LeagueRound.puzzle(for: LeagueAttempt(day: today, number: 1)))
+        // League boards never collide with the day's daily of the same kind.
+        XCTAssertNotEqual(first.id, DailyChallenge.puzzle(for: kind, day: today).id)
+        XCTAssertGreaterThan(LeagueRound.referenceSeconds(for: first), 0)
+    }
+
+    func testLeaguePuzzlesAreFree() {
+        XCTAssertFalse(StoreRules.standard.needsPlus(LeagueRound.difficulty))
+    }
+
+    func testTheWeekCoversSeveralKinds() {
+        let kinds = Set((0..<28).map { LeagueRound.kind(on: day(2027, 1, 4).offset(by: $0)) })
+        XCTAssertGreaterThanOrEqual(kinds.count, 5)
+    }
+
+    // MARK: Rivals
+
+    private let flat = Array(repeating: 300.0, count: 7)
+
+    func testRivalsAreSeededAndFasterHigherUp() {
+        let week = LeagueWeek(containing: day(2026, 12, 22))
+        let low = LeagueField.rivals(week: week, league: .asteroid, references: flat)
+        XCTAssertEqual(low.count, LeagueRules.groupSize - 1)
+        XCTAssertEqual(low, LeagueField.rivals(week: week, league: .asteroid, references: flat))
+        XCTAssertNotEqual(low, LeagueField.rivals(week: week.next, league: .asteroid, references: flat))
+        let high = LeagueField.rivals(week: week, league: .singularity, references: flat)
+        func median(_ field: [LeagueRival]) -> Double { field.map { $0.seconds(throughDay: 7) }.sorted()[49] }
+        XCTAssertLessThan(median(high), median(low))
+        for rival in low + high {
+            XCTAssertEqual(rival.days.count, 7)
+            XCTAssertTrue(rival.days.allSatisfy { $0 > 0 && $0 <= LeagueRules.dayCapSeconds })
+        }
+    }
+
+    func testThePlayerWinsTies() {
+        XCTAssertEqual(LeagueField.rank(seconds: 100, among: [90, 100, 110]), 2)
+        XCTAssertEqual(LeagueField.rank(seconds: 50, among: [90, 100]), 1)
+    }
+
+    // MARK: State
+
+    func testTriesAreSpentAndOnlyTheOpenTryScores() {
+        let today = day(2026, 12, 22)
+        var state = LeagueState()
+        XCTAssertNil(state.startAttempt(today: today), "must join first")
+        state.join(today: today)
+        XCTAssertEqual(state.triesLeft(today: today), 8)
+        let first = try! XCTUnwrap(state.startAttempt(today: today))
+        XCTAssertEqual(first.number, 1)
+        XCTAssertEqual(state.openAttempt(today: today), first)
+        XCTAssertFalse(state.recordSolve(first, seconds: 200, aided: true, today: today), "aided solves never count")
+        XCTAssertFalse(state.recordSolve(first, seconds: 200, aided: false, today: today.offset(by: 1)), "only on its day")
+        XCTAssertTrue(state.recordSolve(first, seconds: 200, aided: false, today: today))
+        XCTAssertNil(state.openAttempt(today: today))
+        XCTAssertFalse(state.recordSolve(first, seconds: 100, aided: false, today: today), "a try scores once")
+
+        let second = try! XCTUnwrap(state.startAttempt(today: today))
+        let third = try! XCTUnwrap(state.startAttempt(today: today)) // abandons the second
+        XCTAssertFalse(state.recordSolve(second, seconds: 90, aided: false, today: today))
+        XCTAssertTrue(state.recordSolve(third, seconds: 250, aided: false, today: today))
+        XCTAssertEqual(state.day(today).bestSeconds, 200, "a slower try keeps the best")
+        XCTAssertEqual(state.triesLeft(today: today), 5)
+        for _ in 0..<5 { XCTAssertNotNil(state.startAttempt(today: today)) }
+        XCTAssertNil(state.startAttempt(today: today))
+    }
+
+    func testStandingsCountTodayOnlyOnceItsDone() {
+        let tuesday = day(2026, 12, 22)
+        var state = LeagueState()
+        state.join(today: tuesday)
+        XCTAssertEqual(state.countedDays(today: tuesday), 1)
+        let attempt = try! XCTUnwrap(state.startAttempt(today: tuesday))
+        state.recordSolve(attempt, seconds: 120, aided: false, today: tuesday)
+        XCTAssertEqual(state.countedDays(today: tuesday), 2)
+        let week = LeagueWeek(containing: tuesday)
+        XCTAssertEqual(state.weekSeconds(week, throughDay: 2), LeagueRules.dayCapSeconds + 120)
+    }
+
+    private func rivals(at seconds: Double) -> (LeagueWeek, League) -> [LeagueRival] {
+        { _, _ in Array(repeating: LeagueRival(name: "Test", days: Array(repeating: seconds, count: 7)), count: 99) }
+    }
+
+    func testAFastWeekClimbsAndAMissedOneDrops() {
+        let monday = day(2026, 12, 21)
+        var state = LeagueState()
+        state.join(today: monday)
+        for offset in 0..<7 {
+            let today = monday.offset(by: offset)
+            let attempt = try! XCTUnwrap(state.startAttempt(today: today))
+            state.recordSolve(attempt, seconds: 100, aided: false, today: today)
+        }
+        let results = state.settle(today: monday.offset(by: 7), rivals: rivals(at: 300))
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results[0].rank, 1)
+        XCTAssertEqual(results[0].seconds, 700)
+        XCTAssertEqual(results[0].outcome, .up)
+        XCTAssertEqual(state.league, .comet)
+        XCTAssertEqual(state.unseenResult, results[0])
+        state.markResultSeen()
+        XCTAssertNil(state.unseenResult)
+
+        // Nothing played the next week: last place, so down a league.
+        let empty = state.settle(today: monday.offset(by: 14), rivals: rivals(at: 300))
+        XCTAssertEqual(empty.map(\.rank), [LeagueRules.groupSize])
+        XCTAssertEqual(state.league, .asteroid)
+        XCTAssertEqual(state.unseenResult?.outcome, .down)
+    }
+
+    func testALongAbsenceEndsInAsteroidQuickly() {
+        let monday = day(2026, 12, 21)
+        var state = LeagueState()
+        state.join(today: monday)
+        // Climb to Moon with two fast weeks.
+        for week in 0..<2 {
+            for offset in 0..<7 {
+                let today = monday.offset(by: week * 7 + offset)
+                if offset == 0 { state.settle(today: today, rivals: rivals(at: 300)) }
+                let attempt = try! XCTUnwrap(state.startAttempt(today: today))
+                state.recordSolve(attempt, seconds: 100, aided: false, today: today)
+            }
+        }
+        state.settle(today: monday.offset(by: 14), rivals: rivals(at: 300))
+        XCTAssertEqual(state.league, .moon)
+        let later = monday.offset(by: 14 + 7 * 52)
+        let results = state.settle(today: later, rivals: rivals(at: 300))
+        XCTAssertEqual(state.league, .asteroid)
+        XCTAssertLessThanOrEqual(results.count, 3)
+        XCTAssertEqual(state.triesLeft(today: later), 8)
+        XCTAssertLessThanOrEqual(state.results.count, LeagueRules.resultHistory)
+    }
+
+    func testAClockSetBackNeverReopensAWeek() {
+        let monday = day(2026, 12, 21)
+        var state = LeagueState()
+        state.join(today: monday.offset(by: 7))
+        XCTAssertTrue(state.settle(today: monday, rivals: rivals(at: 300)).isEmpty)
+        XCTAssertEqual(state.triesLeft(today: monday), 0)
+        XCTAssertNil(state.startAttempt(today: monday))
+    }
+
+    func testStateSurvivesASaveRoundTrip() throws {
+        let today = day(2026, 12, 22)
+        var state = LeagueState()
+        state.join(today: today)
+        let attempt = try XCTUnwrap(state.startAttempt(today: today))
+        state.recordSolve(attempt, seconds: 321, aided: false, today: today)
+        let decoded = try JSONDecoder().decode(LeagueState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(decoded, state)
+    }
+
+    // MARK: Games
+
+    func testLeagueGamesHaveNoHintsAndNoCheck() {
+        let attempt = LeagueAttempt(day: day(2026, 12, 22), number: 1)
+        var session = GameSession(puzzle: LeagueRound.puzzle(for: attempt), leagueAttempt: attempt)
+        XCTAssertNil(session.nextHint)
+        session.recordHint()
+        XCTAssertEqual(session.hintsUsed, 0)
+        let open = (0..<session.puzzle.cellCount).first { !session.isGiven($0) }!
+        let wrong = session.puzzle.kind == .nonogram ? (session.puzzle.solution[open] == 1 ? 0 : 1)
+            : (session.puzzle.solution[open] == 1 ? 2 : 1)
+        session.set(open, to: wrong)
+        XCTAssertEqual(session.clearMistakes(), 0)
+        XCTAssertEqual(session.entries[open], wrong, "Check never runs in a league game")
+
+        // Old saves without the field still load, as ordinary games.
+        var plain = GameSession(puzzle: session.puzzle)
+        plain.recordHint()
+        XCTAssertEqual(plain.hintsUsed, 1)
+    }
+}

@@ -18,6 +18,9 @@ public struct GameSession: Codable, Hashable, Sendable {
     /// The pack level this game belongs to, if it was opened from a puzzle pack.
     /// Optional for compatibility with saves from before packs existed.
     public private(set) var packLevel: PackLevelRef?
+    /// The league try this game is, if any. League games have no hints and no Check.
+    /// Optional for compatibility with saves from before leagues existed.
+    public private(set) var leagueAttempt: LeagueAttempt?
     public private(set) var entries: [Int?]
     public private(set) var notes: [Set<Int>]
     public private(set) var history: [Move] = []
@@ -27,10 +30,12 @@ public struct GameSession: Codable, Hashable, Sendable {
     private var nextGroup = 0
     private var batching = false
 
-    public init(puzzle: Puzzle, dailyDay: DayKey? = nil, packLevel: PackLevelRef? = nil) {
+    public init(puzzle: Puzzle, dailyDay: DayKey? = nil, packLevel: PackLevelRef? = nil,
+                leagueAttempt: LeagueAttempt? = nil) {
         self.puzzle = puzzle
         self.dailyDay = dailyDay
         self.packLevel = packLevel
+        self.leagueAttempt = leagueAttempt
         entries = puzzle.startEntries
         notes = Array(repeating: [], count: puzzle.cellCount)
     }
@@ -192,18 +197,19 @@ public struct GameSession: Codable, Hashable, Sendable {
 
     /// The easiest next step from here, as a hint that points at it without taking it: where
     /// to look, then which rule applies. It never changes the board (see `Hints`).
-    public var nextHint: Hint? { Hints.next(for: self) }
+    public var nextHint: Hint? { leagueAttempt == nil ? Hints.next(for: self) : nil }
 
     /// Counts a hint the player opened. Each tap counts: the first shows where to look, the
     /// second names the rule.
     public mutating func recordHint() {
-        guard !completed else { return }
+        guard !completed, leagueAttempt == nil else { return }
         hintsUsed += 1
     }
 
     /// Removes every wrong entry (a gentle "check" for stuck players). For move-based kinds,
     /// takes back moves until the position can be finished again, and returns how many.
     public mutating func clearMistakes() -> Int {
+        guard leagueAttempt == nil else { return 0 } // League games have no Check.
         if puzzle.kind.isMoveBased {
             var undone = 0
             while !canStillFinish, undo() != nil { undone += 1 }

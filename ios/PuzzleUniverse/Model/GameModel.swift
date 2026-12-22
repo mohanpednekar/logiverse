@@ -8,11 +8,14 @@ enum GameRoute: Hashable {
     case daily(PuzzleKind, DayKey)
     case resume(String)
     case pack(PackLevelRef)
+    /// A try at a day's league puzzle: no hints, no Check, the time is the score.
+    case league(LeagueAttempt)
 
     var kind: PuzzleKind? {
         switch self {
         case .new(let k, _, _), .daily(let k, _): k
         case .pack(let ref): PackCatalog.bundled.level(ref)?.kind
+        case .league(let attempt): LeagueRound.kind(on: attempt.day)
         case .resume: nil
         }
     }
@@ -48,6 +51,8 @@ final class GameModel {
     private(set) var showCompletion = false
     /// True when this solve finished the last unsolved level of a pack.
     private(set) var finishedPack = false
+    /// For a league try: whether its solve counted toward the week (it must finish on its day).
+    private(set) var leagueSolveCounted = false
 
     /// A hint on show: what it points at, how far it's been opened, and the board it was for.
     struct ShownHint: Equatable {
@@ -64,8 +69,10 @@ final class GameModel {
     var hintText: String? { shownHint.map { $0.hint.text(at: $0.depth) } }
     /// Whether tapping Hint again would open the hint further (from where to look to the rule).
     var hintCanOpenFurther: Bool { shownHint?.depth == .look }
-    /// Competitive rounds have no hints.
-    var hintsAllowed: Bool { clockStart.allowsHints }
+    /// Competitive rounds and league games have no hints.
+    var hintsAllowed: Bool { clockStart.allowsHints && league == nil }
+    /// League games have no Check: the time is the score, and nobody gets help the others don't.
+    var checkAllowed: Bool { league == nil }
     /// Whether a hint can be shown right now (so a free player never sits through an ad for nothing).
     var hintAvailable: Bool {
         guard hintsAllowed, let s = session, !s.completed, !isLocked else { return false }
@@ -104,6 +111,13 @@ final class GameModel {
         return nil
     }
 
+    /// The league try this game is, if any.
+    var league: LeagueAttempt? {
+        if let attempt = session?.leagueAttempt { return attempt }
+        if case .league(let attempt) = route { return attempt }
+        return nil
+    }
+
     var pack: PuzzlePack? { packLevel.flatMap { PackCatalog.bundled.pack(id: $0.packID) } }
 
     var puzzle: Puzzle? { session?.puzzle }
@@ -111,7 +125,7 @@ final class GameModel {
     /// Where "Next" goes from the completion screen: the next level of a pack, another
     /// puzzle of the same kind, or nowhere for a daily (there is only one per day).
     var nextRoute: GameRoute? {
-        guard let s = session, daily == nil else { return nil }
+        guard let s = session, daily == nil, league == nil else { return nil }
         if let level = packLevel {
             guard let next = pack?.level(level.index + 1) else { return nil }
             return .pack(next.ref)
@@ -141,6 +155,15 @@ final class GameModel {
             } else {
                 begin(GameSession(puzzle: puzzle, dailyDay: day), isNew: true)
             }
+        case .league(let attempt):
+            let puzzle = await Task.detached(priority: .userInitiated) {
+                LeagueRound.puzzle(for: attempt)
+            }.value
+            if let saved = store.savedSession(id: puzzle.id), saved.leagueAttempt == attempt {
+                begin(saved, isNew: false)
+            } else {
+                begin(GameSession(puzzle: puzzle, leagueAttempt: attempt), isNew: true)
+            }
         case .pack(let ref):
             guard let level = PackCatalog.bundled.level(ref) else { return }
             let puzzle = await Task.detached(priority: .userInitiated) { level.puzzle() }.value
@@ -164,8 +187,9 @@ final class GameModel {
         countdownTask?.cancel()
         countdown = nil
         clockRunning = false
-        if ClockStart.isRunning(s) {
-            // A game already under way (resumed) carries on at once.
+        if ClockStart.isRunning(s) || s.leagueAttempt != nil {
+            // A game already under way (resumed) carries on at once. A league try's clock runs
+            // from the moment its board shows, since the time is the score.
             startClock()
         } else if clockStart.countdownSeconds > 0 {
             startCountdown(clockStart.countdownSeconds)
@@ -416,7 +440,7 @@ final class GameModel {
 
     @discardableResult
     func clearMistakes() -> Int {
-        guard var s = session, countdown == nil else { return 0 }
+        guard checkAllowed, var s = session, countdown == nil else { return 0 }
         let removed = s.clearMistakes()
         commit(s)
         haptics.play(removed > 0 ? .mistakesRemoved : .checkClean)
@@ -439,8 +463,11 @@ final class GameModel {
         haptics.play(.toggle)
     }
 
+    /// League tries can't restart: a fresh clock on a board already seen would be a free retry.
+    var canRestart: Bool { league == nil }
+
     func restart() {
-        guard let p = session?.puzzle else { return }
+        guard canRestart, let p = session?.puzzle else { return }
         haptics.play(.destructive)
         store.clearSession(id: p.id)
         selected = nil
@@ -499,6 +526,7 @@ final class GameModel {
             let before = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let packWasComplete = pack.map { store.isComplete($0) } ?? true
             isNewBest = store.recordSolve(s)
+            if s.leagueAttempt != nil { leagueSolveCounted = store.recordLeagueSolve(s) }
             let after = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let streakBefore = before.current, streakAfter = after.current
             // A streak milestone earns a badge, a freeze slot and a sky.

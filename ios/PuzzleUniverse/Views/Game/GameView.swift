@@ -36,7 +36,8 @@ struct GameView: View {
             if model.showCompletion, let session = model.session {
                 CompletionView(session: session, isNewBest: model.isNewBest, isDaily: model.daily != nil,
                                pack: model.pack, finishedPack: model.finishedPack,
-                               hasNext: model.nextRoute != nil) {
+                               hasNext: model.nextRoute != nil,
+                               league: model.league, leagueCounted: model.leagueSolveCounted) {
                     Haptics.shared.play(.confirm)
                     let next = model.nextRoute
                     model.dismissCompletion()
@@ -195,6 +196,13 @@ struct GameView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 DifficultyStars(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color)
+                if let attempt = model.league {
+                    // Said on the board itself, so nobody wonders where Hint and Check went.
+                    Label("League try \(attempt.number) · no Hint or Check", systemImage: "flag.checkered")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .accessibilityIdentifier("league-game-label")
+                }
             }
             Spacer()
             if session.hintsUsed > 0 {
@@ -321,7 +329,7 @@ struct GameView: View {
                     ToolButton(title: "Erase", symbol: "eraser", tint: kind.color) { model.erase() }
                     ToolButton(title: "Notes", symbol: model.noteMode ? "pencil.circle.fill" : "pencil.circle",
                                tint: kind.color, isOn: model.noteMode) { model.toggleNoteMode() }
-                } else {
+                } else if model.checkAllowed {
                     ToolButton(title: "Check", symbol: "checkmark.circle", tint: kind.color) { check() }
                 }
                 if model.hintsAllowed {
@@ -487,10 +495,12 @@ struct GameView: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Button { showRules = true } label: { Label("How to play", systemImage: "questionmark.circle") }
-                if model.puzzle?.kind.usesNumberPad == true {
+                if model.puzzle?.kind.usesNumberPad == true && model.checkAllowed {
                     Button { check() } label: { Label("Check for mistakes", systemImage: "checkmark.circle") }
                 }
-                Button(role: .destructive) { model.restart() } label: { Label("Restart puzzle", systemImage: "arrow.counterclockwise") }
+                if model.canRestart {
+                    Button(role: .destructive) { model.restart() } label: { Label("Restart puzzle", systemImage: "arrow.counterclockwise") }
+                }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }

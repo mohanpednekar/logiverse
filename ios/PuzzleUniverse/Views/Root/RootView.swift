@@ -1,10 +1,10 @@
 import PuzzleCore
 import SwiftUI
 
-/// The four places in Logiverse. Each tab is short enough to take in at a glance on any
+/// The five places in Logiverse. Each tab is short enough to take in at a glance on any
 /// iPhone; deeper content (a pack's levels, a planet's records, settings) opens on demand.
 enum AppTab: Hashable {
-    case today, worlds, explore, profile
+    case today, worlds, league, explore, profile
 }
 
 struct RootView: View {
@@ -30,6 +30,9 @@ struct RootView: View {
             GameStack { WorldsView() }
                 .tabItem { Label("Worlds", systemImage: "globe.asia.australia.fill") }
                 .tag(AppTab.worlds)
+            GameStack { LeagueView(today: today) }
+                .tabItem { Label("League", systemImage: "flag.checkered") }
+                .tag(AppTab.league)
             GameStack { ExploreView() }
                 .tabItem { Label("Explore", systemImage: "sparkles") }
                 .tag(AppTab.explore)
@@ -117,6 +120,8 @@ struct GameStack<Content: View>: View {
         case .pack(let level): return policy.access(to: level)
         // A saved game was open when it started.
         case .resume: return .free
+        // League puzzles are free for everyone, so paying never helps a rank.
+        case .league: return .free
         }
     }
 }

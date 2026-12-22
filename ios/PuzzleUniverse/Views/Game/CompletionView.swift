@@ -8,6 +8,9 @@ struct CompletionView: View {
     var pack: PuzzlePack? = nil
     var finishedPack = false
     var hasNext = true
+    var league: LeagueAttempt? = nil
+    /// Whether a league solve counted toward the week.
+    var leagueCounted = false
     let onNext: () -> Void
     let onHome: () -> Void
 
@@ -28,6 +31,14 @@ struct CompletionView: View {
                         .foregroundStyle(session.puzzle.kind.color)
                         .multilineTextAlignment(.center)
                 }
+                if league != nil {
+                    Text(leagueCounted ? "Your time counts for this week's league."
+                         : "League tries count only on their own day, so this one is practice.")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("league-solve-note")
+                }
                 if isNewBest {
                     Label("New best time", systemImage: "trophy.fill")
                         .font(.headline)
@@ -35,7 +46,11 @@ struct CompletionView: View {
                 }
                 HStack(spacing: 28) {
                     stat("Time", session.elapsed.clockString)
-                    stat("Hints", "\(session.hintsUsed)")
+                    if let league {
+                        stat("Try", "\(league.number)")
+                    } else {
+                        stat("Hints", "\(session.hintsUsed)")
+                    }
                     stat("Level", session.puzzle.difficulty.displayName)
                 }
                 VStack(spacing: 10) {
