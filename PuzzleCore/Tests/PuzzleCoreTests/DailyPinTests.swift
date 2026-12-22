@@ -92,6 +92,10 @@ final class DailyPinTests: XCTestCase {
         for pack in PackCatalog.bundled.packs {
             if let level = pack.level(0) { result.append(("pack \(pack.id) 1", level.puzzle())) }
         }
+        // Expedition sites are rebuilt from seeds like pack levels: pin each planet's first site.
+        for kind in Expedition.kinds {
+            if let level = Expedition.pack(for: kind)?.level(0) { result.append(("expedition \(kind.rawValue) 1", level.puzzle())) }
+        }
         return result
     }
 

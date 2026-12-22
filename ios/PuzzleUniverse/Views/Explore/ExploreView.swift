@@ -2,17 +2,41 @@ import PuzzleCore
 import SwiftUI
 
 /// Explore: every puzzle type as a planet, in one grid that fits a screen. Tapping a planet
-/// picks a difficulty for a fresh, generated puzzle.
+/// picks a difficulty for a fresh, generated puzzle. Expedition, at the top, swaps the grid
+/// for a map of the same planets to travel across.
 struct ExploreView: View {
     @Environment(ProgressStore.self) private var store
     @Environment(\.playGame) private var play
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var choosing: PuzzleKind?
+    /// Whether the Expedition map is showing in place of the grid (kept across launches).
+    @SceneStorage("explore.expedition") private var onExpedition = false
 
     var body: some View {
+        Group {
+            if onExpedition {
+                // Opening and leaving the map is navigation: no haptic.
+                ExpeditionView { onExpedition = false }
+            } else {
+                planets
+            }
+        }
+        .sheet(item: $choosing) { kind in
+            NewGameSheet(kind: kind) { difficulty in
+                choosing = nil
+                play(.new(kind, difficulty))
+            }
+            .presentationDetents([.fraction(0.62), .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(.ultraThinMaterial)
+        }
+    }
+
+    private var planets: some View {
         TabScreen {
             TabHeader(title: "Explore", subtitle: "Start a fresh puzzle on any planet. Every one is provably solvable.")
+            ExpeditionCard(solved: store.expeditionSitesSolved) { onExpedition = true }
             grid(PuzzleKind.allCases.filter { !$0.isBranded })
             // Types sold under a brand name sit apart, each with a credit to its creator and brand.
             let branded = PuzzleKind.allCases.filter(\.isBranded)
@@ -29,15 +53,6 @@ struct ExploreView: View {
                 .accessibilityAddTraits(.isHeader)
                 grid(branded)
             }
-        }
-        .sheet(item: $choosing) { kind in
-            NewGameSheet(kind: kind) { difficulty in
-                choosing = nil
-                play(.new(kind, difficulty))
-            }
-            .presentationDetents([.fraction(0.62), .large])
-            .presentationDragIndicator(.visible)
-            .presentationBackground(.ultraThinMaterial)
         }
     }
 }
@@ -83,5 +98,49 @@ private struct KindCard: View {
         .buttonStyle(PressableStyle())
         .accessibilityLabel("\(kind.displayName), \(kind.planetName)\(solved > 0 ? ", \(solved) solved" : "")")
         .accessibilityIdentifier("explore-\(kind.rawValue)")
+    }
+}
+
+/// The way into Expedition: a small cosmos and how far the player has travelled.
+private struct ExpeditionCard: View {
+    let solved: Int
+    let action: () -> Void
+    @ScaledMetric(relativeTo: .headline) private var dot: CGFloat = 26
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                ZStack {
+                    PlanetDot(kind: .sudoku, size: dot).offset(x: -dot * 0.55, y: dot * 0.35)
+                    PlanetDot(kind: .nonogram, size: dot * 0.8).offset(x: dot * 0.6, y: dot * 0.2)
+                    PlanetDot(kind: .maze, size: dot * 0.65).offset(x: dot * 0.05, y: -dot * 0.5)
+                    Image(systemName: "location.north.fill")
+                        .font(.system(size: dot * 0.42, weight: .black))
+                        .rotationEffect(.degrees(35))
+                        .offset(x: -dot * 0.05, y: dot * 0.1)
+                        .shadow(color: Theme.hint, radius: 4)
+                }
+                .frame(width: dot * 2.4, height: dot * 2)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Expedition")
+                        .font(.headline)
+                    Text(solved == 0
+                         ? "Cross the cosmos from star to star and land on every planet."
+                         : "\(solved) of \(Expedition.totalSites) sites explored. Your ship is waiting.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cosmicCard(Color(red: 0.62, green: 0.50, blue: 1.0), radius: 18, emphasis: 1.3)
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityIdentifier("explore-expedition")
     }
 }

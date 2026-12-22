@@ -45,6 +45,8 @@ private struct SaveData: Codable {
     var dailySolvedOn: [String: DayKey]?
     /// Pack levels opened with streak keys.
     var keyedLevels: Set<PackLevelRef>?
+    /// The Expedition planet the ship is at. Optional so older saves still decode.
+    var expeditionLocation: PuzzleKind?
 }
 
 @MainActor
@@ -154,6 +156,36 @@ final class ProgressStore {
     func nextLevel(in pack: PuzzlePack) -> PackLevel? {
         let solved = solvedLevels(in: pack.id)
         return pack.levels.first { !solved.contains($0.ref.index) }
+    }
+
+    // MARK: Expedition
+
+    /// Expedition sites are stored with pack levels, under their planet's pack id.
+    private var expeditionSolved: (String) -> Set<Int> {
+        let all = data.packsSolved ?? [:]
+        return { all[$0] ?? [] }
+    }
+
+    var expeditionOpenSystems: Int { Expedition.openSystems(solved: expeditionSolved) }
+
+    var expeditionSitesSolved: Int {
+        Expedition.kinds.reduce(0) { $0 + solvedLevels(in: Expedition.packID(for: $1)).count }
+    }
+
+    func isExpeditionOpen(_ kind: PuzzleKind) -> Bool { Expedition.isOpen(kind, solved: expeditionSolved) }
+
+    func isExpeditionSiteOpen(_ ref: PackLevelRef) -> Bool { Expedition.isOpen(ref, solved: expeditionSolved) }
+
+    /// Where the ship is: the last planet travelled to while it is still reachable, otherwise
+    /// the planet the route suggests.
+    var expeditionLocation: PuzzleKind {
+        if let kind = data.expeditionLocation, isExpeditionOpen(kind) { return kind }
+        return Expedition.suggestedPlanet(solved: expeditionSolved)
+    }
+
+    func travel(to kind: PuzzleKind) {
+        guard isExpeditionOpen(kind), data.expeditionLocation != kind else { return }
+        data.expeditionLocation = kind
     }
 
     // MARK: Daily
