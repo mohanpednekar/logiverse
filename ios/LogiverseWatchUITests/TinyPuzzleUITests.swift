@@ -93,6 +93,36 @@ final class TinyPuzzleUITests: XCTestCase {
         capture(app, named: "09-solved")
     }
 
+    func testMagicSquareAndFiveQueensFitTheWatch() {
+        let app = XCUIApplication()
+        app.launch()
+        for (title, count, firstSymbol) in [("Magic Square", 9, "1"), ("Five Queens", 25, "Queen")] {
+            let open = app.buttons[title]
+            XCTAssertTrue(open.waitForExistence(timeout: 12), title)
+            for _ in 0..<4 where !open.isHittable { app.swipeUp() }
+            open.tap()
+            let startNew = app.buttons["Start new"]
+            if startNew.waitForExistence(timeout: 2) { startNew.tap() }
+            let cells = (0..<count).map { app.buttons["tiny-cell-\($0)"] }
+            XCTAssertTrue(cells[count - 1].waitForExistence(timeout: 10), title)
+            assertBoardDominates(cells, in: app)
+            capture(app, named: title == "Magic Square" ? "10-magic-square" : "11-five-queens")
+            guard let editable = cells.first(where: { $0.isEnabled && $0.isHittable && ($0.value as? String) == "Empty" }) else {
+                XCTFail("No visible editable cell on \(title)"); return
+            }
+            editable.tap()
+            XCTAssertTrue((editable.value as? String)?.hasPrefix(firstSymbol) == true, title)
+            bar(app, "Undo").tap()
+            XCTAssertEqual(editable.value as? String, "Empty", title)
+            app.buttons["Puzzle rules"].tap()
+            XCTAssertTrue(bar(app, "OK").waitForExistence(timeout: 5), title)
+            assertRulesFit(app)
+            capture(app, named: title == "Magic Square" ? "12-magic-rules" : "13-queens-rules")
+            bar(app, "OK").tap()
+            bar(app, "Puzzle menu").tap()
+        }
+    }
+
     /// watchOS can list a toolbar button more than once; use the copy on screen.
     private func bar(_ app: XCUIApplication, _ label: String) -> XCUIElement {
         let matches = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", label, label))
