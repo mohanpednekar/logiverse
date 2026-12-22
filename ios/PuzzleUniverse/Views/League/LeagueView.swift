@@ -241,6 +241,7 @@ private struct RoundCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if let open {
                     primary("Continue try \(open.number)", color: kind.color, id: "league-continue") { resume(open) }
+                        .disabled(starting)
                     if left > 0 {
                         secondary("Give it up and start a new try", id: "league-new-try", action: start)
                             .disabled(starting)
@@ -349,7 +350,7 @@ private struct StandingsCard: View {
         let solved = week.days.prefix(counted).dropFirst(first).contains { state.day($0).bestSeconds != nil }
         var entries = field.map { (name: $0.name, seconds: $0.seconds(from: first, throughDay: counted), isPlayer: false) }
         entries.sort { $0.seconds < $1.seconds }
-        let place = solved ? (entries.firstIndex(where: { $0.seconds > mine }) ?? entries.count) : entries.count
+        let place = solved ? (entries.firstIndex(where: { $0.seconds >= mine }) ?? entries.count) : entries.count
         entries.insert((name: "You", seconds: mine, isPlayer: true), at: place)
         return entries.enumerated().map { Row(rank: $0.offset + 1, name: $0.element.name, seconds: $0.element.seconds, isPlayer: $0.element.isPlayer) }
     }
