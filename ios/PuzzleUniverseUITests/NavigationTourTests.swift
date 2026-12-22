@@ -51,6 +51,7 @@ final class NavigationTourTests: XCTestCase {
 
         // Explore: every planet can be reached, and the difficulty sheet fits its first size.
         app.openTab("Explore")
+        app.leaveExploreModes()
         attachScreenshot(app, "05-explore")
         for kind in allKinds { app.assertReachable(app.buttons["explore-\(kind)"], "explore \(kind)") }
         app.scrollToTop()

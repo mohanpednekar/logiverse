@@ -46,7 +46,7 @@ struct LeagueView: View {
     /// True while a new try is being started, so a second tap can't spend another try.
     @State private var starting = false
 
-    /// The real day: the tab's `today` only refreshes when the app comes back, so an app left
+    /// The real day: `today` only refreshes when the app comes back, so an app left
     /// open past midnight would otherwise show yesterday's round.
     private var day: DayKey { max(today, DayKey(date: store.now())) }
 
@@ -132,7 +132,7 @@ struct LeagueView: View {
         }
     }
 
-    /// Feeling the week's outcome is the player's own tap, never a surprise on opening the tab.
+    /// Feeling the week's outcome is the player's own tap, never a surprise on opening League.
     private func acknowledge(_ result: LeagueResult) {
         store.acknowledgeLeagueResult()
         if let event = Self.haptic(for: result.outcome) { Haptics.shared.play(event) }

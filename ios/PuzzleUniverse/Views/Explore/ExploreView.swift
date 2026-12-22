@@ -17,7 +17,11 @@ struct ExploreView: View {
     /// Whether the weekly league is showing in place of the grid (kept across launches).
     @SceneStorage("explore.league") private var onLeague = false
 
+    /// The real day: `today` only refreshes when the app comes back or the dev clock moves.
+    private var day: DayKey { max(today, DayKey(date: store.now())) }
+
     var body: some View {
+        let _ = store.clockRevision // dev mode's time skips move the day
         Group {
             if onExpedition {
                 // Opening and leaving the map is navigation: no haptic.
@@ -38,13 +42,16 @@ struct ExploreView: View {
             .presentationDragIndicator(.visible)
             .presentationBackground(.ultraThinMaterial)
         }
+        // Settle a finished league week here too, so the League card never shows a week that
+        // has ended (its tries would read 0 until League was opened).
+        .task(id: day) { await store.settleLeague(today: day) }
     }
 
     private var planets: some View {
         TabScreen {
             TabHeader(title: "Explore", subtitle: "Start a fresh puzzle on any planet. Every one is provably solvable.")
             ExpeditionCard(solved: store.expeditionSitesSolved) { onLeague = false; onExpedition = true }
-            LeagueEntryCard(state: store.league, today: max(today, DayKey(date: store.now()))) {
+            LeagueEntryCard(state: store.league, today: day) {
                 onExpedition = false
                 onLeague = true
             }
@@ -120,6 +127,7 @@ private struct LeagueEntryCard: View {
 
     private var detail: String {
         guard state.hasJoined else { return "A new league puzzle every day. Time is the score, and the fastest climb." }
+        if state.unseenResult != nil { return "Last week's result is in." }
         let left = state.triesLeft(today: today)
         if let best = state.day(today).bestSeconds {
             return "Today's best \(best.clockString) · \(left) \(left == 1 ? "try" : "tries") left"
