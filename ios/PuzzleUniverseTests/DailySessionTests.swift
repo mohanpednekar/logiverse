@@ -98,6 +98,33 @@ final class DailySessionTests: XCTestCase {
     }
 
     @MainActor
+    func testTokensPayForAttemptsAndHintsAndAWeekOfStarsGivesAFreeAttempt() throws {
+        let suite = "DailySessionTests-tokens-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        let first = DayKey(year: 2027, month: 1, day: 4)
+        for offset in 0..<7 {
+            let day = first.offset(by: offset)
+            store.now = { day.date() }
+            store.clearDailySet(day)
+        }
+        let today = first.offset(by: 6)
+        XCTAssertEqual(store.freeAttemptsLeft(today: today), 1)
+        XCTAssertEqual(store.tokensNow.stored, 10)
+        XCTAssertTrue(store.spendTokens(try XCTUnwrap(TokenBank.cost(for: .expert))))
+        XCTAssertTrue(store.spendTokens(try XCTUnwrap(TokenBank.cost(for: .hard))))
+        XCTAssertTrue(store.spendTokens(TokenBank.perHint))
+        XCTAssertEqual(store.tokensNow.stored, 4)
+        XCTAssertFalse(store.spendTokens(5), "too few spends none")
+        XCTAssertEqual(store.tokensNow.stored, 4)
+        store.earnAdTokens()
+        XCTAssertEqual(store.tokensNow.stored, 9, "an ad gives five")
+        store.earnAdTokens()
+        XCTAssertEqual(store.tokensNow.stored, 10, "never past ten")
+    }
+
+    @MainActor
     func testClearingAPreLadderTierLaterKeepsTheOriginalStar() throws {
         let suite = "DailySessionTests-legacy-late-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

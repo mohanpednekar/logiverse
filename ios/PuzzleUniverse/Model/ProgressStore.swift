@@ -48,8 +48,8 @@ struct SaveData: Codable {
     /// The day each daily day first had a whole tier cleared (its streak star), by day.
     /// Optional so older saves still decode.
     var dailyStarOn: [String: DayKey]?
-    /// Ad unlocks left for Galactic and Cosmic attempts. Optional: nil means a full bank.
-    var adCharges: AdCharges?
+    /// Tokens for Galactic and Cosmic attempts and hints. Optional: nil means a full bank.
+    var tokens: TokenBank?
     /// Streak-perk attempts used, by day (only today's matters).
     var freeAttemptsUsed: [String: Int]?
     /// Daily levels (by `dailyKey`) where a solve used a hint or a check, for achievements that
@@ -391,16 +391,21 @@ final class ProgressStore {
         data.dailyCompleted[Self.dailyKey(day, tier: tier)] ?? []
     }
 
-    /// The ad-unlock bank as of now: up to ten charges, one back each hour.
-    var adChargesNow: AdCharges {
-        (data.adCharges ?? AdCharges(since: now())).settled(at: now())
+    /// The token bank as of now: up to ten tokens, one back each hour.
+    var tokensNow: TokenBank {
+        (data.tokens ?? TokenBank(since: now())).settled(at: now())
     }
 
-    /// Uses one ad-unlock charge. Returns false if the bank is empty.
+    /// Adds an ad's tokens (`TokenBank.perAd`), up to ten.
+    func earnAdTokens() {
+        data.tokens = (data.tokens ?? TokenBank(since: now())).addingAdTokens(at: now())
+    }
+
+    /// Spends `count` tokens. Returns false, spending none, if too few are left.
     @discardableResult
-    func spendAdCharge() -> Bool {
-        guard let after = (data.adCharges ?? AdCharges(since: now())).spending(at: now()) else { return false }
-        data.adCharges = after
+    func spendTokens(_ count: Int) -> Bool {
+        guard let after = (data.tokens ?? TokenBank(since: now())).spending(count, at: now()) else { return false }
+        data.tokens = after
         return true
     }
 
@@ -409,7 +414,8 @@ final class ProgressStore {
         DailyRewards.currentRun(of: Set(dailyDays.filter { dailyTiersCleared($0) >= Self.tierRewardTiers }), through: today)
     }
 
-    /// Ad-free Galactic or Cosmic attempts left today from the streak perk.
+    /// Ad-free Galactic or Cosmic attempts left today from the streak perk. They're lost if the
+    /// streak breaks, since the grant follows the streak as it stands.
     func freeAttemptsLeft(today: DayKey) -> Int {
         let perk = DailyRewards.freeAttempts(starStreak: streak(today: today).current, nebulaStreak: nebulaStreak(today: today))
         return max(0, perk - (data.freeAttemptsUsed?[today.description] ?? 0))

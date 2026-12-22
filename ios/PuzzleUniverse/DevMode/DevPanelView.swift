@@ -52,6 +52,7 @@ struct DevPanelView: View {
                     timeSection
                     dailySection
                     streakSection
+                    tokenSection
                     plusSection
                     packSection
                     achievementSection
@@ -126,6 +127,18 @@ struct DevPanelView: View {
             Button("Clear the streak", role: .destructive) { dev.clearStreak() }
         } header: { Text("Streak") } footer: {
             Text("Then clear today's first level to cross the milestone for real.")
+        }
+    }
+
+    private var tokenSection: some View {
+        Section {
+            LabeledContent("Tokens", value: "\(store.tokensNow.stored) of \(TokenBank.capacity)")
+            LabeledContent("Streak attempts today", value: "\(store.freeAttemptsLeft(today: dev.today))")
+            Button("Empty the tokens") { dev.setTokens(0) }
+            Button("One token") { dev.setTokens(1) }
+            Button("Fill the tokens") { dev.setTokens(TokenBank.capacity) }
+        } header: { Text("Tokens") } footer: {
+            Text("Galactic takes 2, Cosmic 3, a hint or a Check 1. An ad gives 5, up to 10.")
         }
     }
 

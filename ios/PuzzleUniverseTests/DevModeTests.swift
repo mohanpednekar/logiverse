@@ -57,6 +57,18 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
+    func testTokenShortcutsSetTheBank() {
+        let (dev, store, _) = makeDev()
+        dev.setTokens(0)
+        XCTAssertEqual(store.tokensNow.stored, 10, "nothing changes without the dev save")
+        dev.setActive(true)
+        dev.setTokens(0)
+        XCTAssertEqual(store.tokensNow.stored, 0)
+        dev.setTokens(99)
+        XCTAssertEqual(store.tokensNow.stored, 10)
+    }
+
+    @MainActor
     func testControlsDoNothingWithoutTheDevSave() async {
         let (dev, store, _) = makeDev()
         await dev.solveAllDailies()
