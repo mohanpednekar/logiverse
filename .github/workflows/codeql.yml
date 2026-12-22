@@ -3,8 +3,8 @@ name: CodeQL
 # Code scanning, set up the way Tens does it. Actions, JavaScript and Python are scanned on every
 # pull request (they run on Linux in a minute or two). Swift needs a Mac and a full app build, so
 # it is scanned only after merges to main and once a week, never on pull requests: Mac machines
-# are scarce on the free plan, and pull requests already run the engine tests and, when app files
-# change, the iOS build and UI tests. Swift findings are fixed in follow-up pull requests.
+# are scarce on the free plan, so pull requests run only Linux checks (the engine and script tests).
+# Swift findings are fixed in follow-up pull requests.
 #
 # This replaces GitHub's default CodeQL setup, which has to be turned off in the repository's
 # code security settings: GitHub refuses results from this workflow while default setup is on.

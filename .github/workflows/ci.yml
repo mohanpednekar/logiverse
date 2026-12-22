@@ -62,9 +62,8 @@ jobs:
           node-version: 22
       - run: node --test 'tools/*.test.mjs'
 
-  # Pull requests that touch the app only compile it, as Tens does: both apps and their test
-  # targets build on one Mac in a few minutes. The simulator suites below run after merge, on
-  # main, before TestFlight uploads the build.
+  # The simulator suites run only after merge, on main; TestFlight uploads a commit only once they
+  # (and the rest of this workflow) have passed on it.
   ios-simulator:
     name: iPhone simulator tests
     if: github.event_name != 'pull_request'

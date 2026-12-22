@@ -107,7 +107,7 @@ One-time setup:
 
 How builds ship (the same flow as Tens, TestFlight only, never the App Store):
 
-- **Every merge to main:** the workflow archives that exact commit while CI runs the post-merge checks, uploads it as an internal-testing-only build once CI has passed on that commit (nothing is uploaded if it fails), then adds it to `Logiverse Dev`. If main has already moved on, only the newest commit ships. The wait for Apple ends 55 minutes after it starts, and a timeout names the newest build the group does list.
+- **Every merge to main:** the workflow archives that exact commit while CI runs the post-merge checks, uploads it as an internal-testing-only build once CI has passed on that commit (nothing is uploaded if it fails), then adds it to `Logiverse Dev`. After a flaky CI failure, re-run the failed CI jobs, then re-run that TestFlight run: a green CI re-run doesn't start an upload by itself. If main has already moved on, only the newest commit ships. The wait for Apple ends 55 minutes after it starts, and a timeout names the newest build the group does list.
 - **Nightly at 05:37 IST:** the newest valid build in `Logiverse Dev` is added to `Logiverse Nightly`. Nothing is rebuilt.
 - **By hand:** *Actions* → *TestFlight* → *Run workflow* on `main`. Untick *internal_only* for a build that can later go to external testers, which you add in App Store Connect.
 
