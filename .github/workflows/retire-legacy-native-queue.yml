@@ -1,0 +1,68 @@
+name: Retire superseded native runs
+
+# One-time migration of the old job-level Mac queue. Never run on PRs or any
+# branch other than main. No TestFlight upload or release run is touched.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/retire-legacy-native-queue.yml']
+
+permissions: {}
+
+jobs:
+  retire:
+    if: github.repository == 'mohanpednekar/logiverse' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Retire only the known superseded, runnerless CI and CodeQL runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # IDs observed while migrating #73; do not discover or cancel other runs.
+          ids=(51100197839)
+          eligible() {
+            local id="$1" run main jobs
+            run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id")"
+            main="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+            jq -e --arg main "$main" '
+              .event == "push" and .head_branch == "main" and .head_sha != $main
+              and .head_sha == "54102599305bff640161b82a04e151536f6825f6"
+              and .name == "CodeQL"
+              and (.status == "queued" or .status == "pending" or .status == "in_progress")
+            ' <<< "$run" >/dev/null || return 1
+            jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100")"
+            jq -e '
+              [.jobs[] | select(.status != "completed")] as $active
+              | ($active | length > 0) and ($active | all(
+                  (.status == "queued" or .status == "pending")
+                  and ((.runner_name // "") == "")
+                  and ((.steps // []) | length == 0)
+                  and .id == 157793019753 and .name == "Analyze (swift)"
+                  and any(.labels[]; . == "macos-15")
+              ))
+            ' <<< "$jobs" >/dev/null
+          }
+          requested=()
+          for id in "${ids[@]}"; do
+            if eligible "$id"; then
+              if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel"; then
+                requested+=("$id")
+                echo "Requested cancellation of obsolete runnerless run $id"
+              fi
+            fi
+          done
+          if (( ${#requested[@]} == 0 )); then exit 0; fi
+          # GitHub's normal cancellation timeout is five minutes. Force-cancel only
+          # still-runnerless runs after that, as the REST API recommends.
+          sleep 300
+          for id in "${requested[@]}"; do
+            if eligible "$id"; then
+              gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/force-cancel" || true
+            fi
+          done
