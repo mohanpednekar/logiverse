@@ -1,8 +1,9 @@
 import PuzzleCore
 import SwiftUI
 
-/// Explore: every puzzle type as a planet, in one grid that fits a screen. Tapping a planet
-/// picks a difficulty for a fresh, generated puzzle.
+/// Explore: every puzzle type as a planet floating in space, three to a row, with no card around
+/// it, so puzzle types never look like the packs on Worlds or the daily tiles on Today. Tapping a
+/// planet picks a difficulty for a fresh, generated puzzle.
 struct ExploreView: View {
     @Environment(ProgressStore.self) private var store
     @Environment(\.playGame) private var play
@@ -47,7 +48,7 @@ struct ExploreView: View {
 
 extension ExploreView {
     private func grid(_ kinds: [PuzzleKind]) -> some View {
-        LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
+        LazyVGrid(columns: tileColumns(compact: 3, regular: 5, sizeClass: sizeClass, typeSize: typeSize, spacing: 8), spacing: 14) {
             ForEach(kinds) { kind in
                 // Opening the difficulty sheet is navigation; the haptic comes when a game starts.
                 KindCard(kind: kind, solved: store.stats(for: kind).solved) { choosing = kind }
@@ -60,28 +61,27 @@ private struct KindCard: View {
     let kind: PuzzleKind
     let solved: Int
     let action: () -> Void
-    @ScaledMetric(relativeTo: .subheadline) private var dot: CGFloat = 36
+    @ScaledMetric(relativeTo: .subheadline) private var planet: CGFloat = 42
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                PlanetDot(kind: kind, size: dot)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(kind.displayName)
-                        .font(.subheadline.weight(.bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Text(solved > 0 ? "\(solved) solved" : kind.planetName)
-                        .font(.caption)
-                        .foregroundStyle(solved > 0 ? .white.opacity(0.6) : kind.color)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                Spacer(minLength: 0)
+            VStack(spacing: 4) {
+                PlanetBadge(kind: kind, size: planet)
+                    .padding(.vertical, 6)
+                Text(kind.displayName)
+                    .font(.footnote.weight(.bold))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2, reservesSpace: true)
+                    .minimumScaleFactor(0.8)
+                Text(solved > 0 ? "\(solved) solved" : kind.planetName)
+                    .font(.caption2)
+                    .foregroundStyle(solved > 0 ? .white.opacity(0.6) : kind.color)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-            .cosmicCard(kind.color, radius: 16)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel("\(kind.displayName), \(kind.planetName)\(solved > 0 ? ", \(solved) solved" : "")")
