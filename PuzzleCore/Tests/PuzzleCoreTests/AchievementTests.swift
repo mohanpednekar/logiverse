@@ -145,9 +145,17 @@ final class AchievementTests: XCTestCase {
         var year = AchievementProgress()
         var long = StreakSummary()
         long.current = 365
+        long.best = 365
         long.stars = (0..<365).map { start.offset(by: $0) }
-        long.frozenDays = [start.offset(by: 100)]
-        XCTAssertEqual(year.record(.streak(long), at: date), [.lightYear, .reEntry])
+        XCTAssertEqual(year.record(.streak(long), at: date), [.steadyOrbit, .lightYear])
+
+        // A run that has since broken still counts when an older save catches up.
+        var broken = AchievementProgress()
+        let history = Dictionary(uniqueKeysWithValues: (0..<30).map { (start.offset(by: $0), start.offset(by: $0)) })
+        let later = Streak.summary(solves: history, today: start.offset(by: 60))
+        XCTAssertEqual(later.current, 0)
+        XCTAssertEqual(broken.catchUp(kindsSolved: [], firstLevelsSolved: [], streak: later, at: date, context: context),
+                       [.steadyOrbit])
     }
 
     func testExpedition() {

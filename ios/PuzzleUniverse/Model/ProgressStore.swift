@@ -336,15 +336,25 @@ final class ProgressStore {
     }
 
     /// Solves from before achievements existed still count, quietly (nothing is announced).
+    /// It runs once per save, while the save has no achievement record yet; after that every
+    /// solve reports itself, so stats are never imported twice.
     private func catchUpAchievements() {
-        var progress = achievements
-        let kinds = Set(data.stats.filter { $0.value.solved > 0 }.keys)
+        guard data.achievements == nil else { return }
+        var progress = AchievementProgress()
+        let kinds = Set(data.stats.filter { Self.hasFreeSolve($0.value) }.keys)
         let firstLevels = Set((data.packsSolved ?? [:]).filter { $0.value.contains(0) }.keys)
         let hasDailies = data.dailyCompleted.values.contains { !$0.isEmpty }
         let earned = progress.catchUp(kindsSolved: kinds, firstLevelsSolved: firstLevels,
                                       streak: hasDailies ? streak(today: DayKey(date: now())) : nil, at: now())
-        if progress != achievements { data.achievements = progress }
+        if progress != AchievementProgress() { data.achievements = progress }
         AchievementGameCenter.report(earned)
+    }
+
+    /// Whether a puzzle type's record holds a solve that achievements count: Plus-only tiers
+    /// never do. Saves from before solves were kept by difficulty predate the Plus tiers.
+    private static func hasFreeSolve(_ stats: KindStats) -> Bool {
+        guard let levels = stats.byDifficulty else { return stats.solved > 0 }
+        return levels.contains { Achievements.counts($0.key) && $0.value.solved > 0 }
     }
 
     // MARK: In-progress games

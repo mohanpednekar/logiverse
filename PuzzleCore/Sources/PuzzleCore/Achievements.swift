@@ -405,16 +405,30 @@ public struct AchievementProgress: Codable, Hashable, Sendable {
         return earned
     }
 
+    /// Looks at the whole record, not just the current run, so a streak that has since ended
+    /// still counts (an older save catching up, or a run that broke before this event).
     private func streak(_ summary: StreakSummary) -> Set<AchievementID> {
         var earned: Set<AchievementID> = []
-        guard summary.current > 0, summary.stars.count >= summary.current else { return earned }
-        let runStart = summary.stars[summary.stars.count - summary.current]
-        let lastStar = summary.stars[summary.stars.count - 1]
-        let frozenInRun = summary.frozenDays.filter { $0 >= runStart }
-        if summary.current >= Achievements.lightYearDays { earned.insert(.lightYear) }
-        if summary.current >= Achievements.steadyOrbitDays, frozenInRun.isEmpty { earned.insert(.steadyOrbit) }
-        // A freeze saved the streak once a solved day follows the day it covered.
-        if frozenInRun.contains(where: { $0 < lastStar }) { earned.insert(.reEntry) }
+        if summary.best >= Achievements.lightYearDays { earned.insert(.lightYear) }
+        // Stars are only the solved days, so a run of consecutive stars had no freeze in it.
+        let days = summary.stars.map(\.dayNumber).sorted()
+        var run = 0, longest = 0, previous: Int?
+        for day in days {
+            run = previous.map { day == $0 + 1 } == true ? run + 1 : 1
+            longest = max(longest, run)
+            previous = day
+        }
+        if longest >= Achievements.steadyOrbitDays { earned.insert(.steadyOrbit) }
+        // A freeze saved the streak when the run carried on to a solved day after it (perhaps
+        // across more frozen days).
+        let stars = Set(days)
+        let frozen = Set(summary.frozenDays.map(\.dayNumber))
+        let saved = frozen.contains { day in
+            var next = day + 1
+            while frozen.contains(next) { next += 1 }
+            return stars.contains(next)
+        }
+        if saved { earned.insert(.reEntry) }
         return earned
     }
 
