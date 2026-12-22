@@ -184,3 +184,11 @@ final class StreakPerkTests: XCTestCase {
         XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 100, nebulaStreak: 100), 6)
     }
 }
+
+final class LadderStartTests: XCTestCase {
+    func testTheLadderStartsOnAnUnplayedDay() {
+        // Launch was 2026-12-21; the ladder rules start after the days already played.
+        XCTAssertEqual(DailyChallenge.ladderStart, DayKey(year: 2026, month: 12, day: 23))
+        XCTAssertGreaterThan(DailyChallenge.ladderStart, StoreRules.bundled.launchDay)
+    }
+}

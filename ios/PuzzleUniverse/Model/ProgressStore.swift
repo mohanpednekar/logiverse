@@ -299,9 +299,11 @@ final class ProgressStore {
         })
     }
 
-    /// Whether a day has its streak star: a whole tier of the player's own set cleared.
+    /// Whether a day has its streak star: a whole tier of the player's own set cleared. Days
+    /// before the ladder (`DailyChallenge.ladderStart`) keep the old rule: any daily solved.
     func hasDailyStar(_ day: DayKey) -> Bool {
-        DailyChallenge.tiers.contains { dailyCleared(day, tier: $0) }
+        if day < DailyChallenge.ladderStart { return dailyDays.contains(day) }
+        return DailyChallenge.tiers.contains { dailyCleared(day, tier: $0) }
     }
 
     /// How many tiers the player cleared on a day.

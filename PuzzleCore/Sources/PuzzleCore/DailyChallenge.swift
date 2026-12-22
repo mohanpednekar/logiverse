@@ -84,6 +84,11 @@ public enum DailyChallenge {
     /// How many puzzles each tier's set holds.
     public static let setSize = 5
 
+    /// The first day of the ladder rules: from here a streak day needs a whole tier cleared.
+    /// Days before it keep the old rule (any one daily solved), so streaks, milestones and keys
+    /// earned then are never taken back.
+    public static let ladderStart = DayKey(year: 2026, month: 12, day: 23)
+
     /// The pools that daily sets are drawn from, by the first day each applied, oldest first.
     /// A pool is a frozen list, not `PuzzleKind.allCases`, so adding a puzzle type never
     /// reshuffles a day anyone may have played: give the new type a new entry starting on a

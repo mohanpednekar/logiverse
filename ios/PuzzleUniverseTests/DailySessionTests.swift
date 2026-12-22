@@ -9,7 +9,8 @@ final class DailySessionTests: XCTestCase {
         let suite = "DailySessionTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let day = DayKey(year: 2026, month: 12, day: 21)
+        // A day under the ladder rules, where one puzzle isn't a streak day.
+        let day = DayKey(year: 2027, month: 1, day: 4)
         let firstStore = ProgressStore(defaults: defaults)
         let first = GameModel(route: .daily(.sudoku, day), store: firstStore)
         await first.load()
@@ -37,6 +38,19 @@ final class DailySessionTests: XCTestCase {
         XCTAssertEqual(secondStore.dailyStreak(today: day), 0)
         secondStore.clearDailySet(day)
         XCTAssertEqual(secondStore.dailyStreak(today: day), 1)
+    }
+
+    /// Days before the ladder keep the old rule, so a streak earned then isn't taken back.
+    @MainActor
+    func testDaysBeforeTheLadderKeepTheOneDailyRule() throws {
+        let suite = "DailySessionTests-legacy-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        let day = DailyChallenge.ladderStart.offset(by: -1)
+        store.now = { day.date() }
+        store.recordSolve(.finished(DailyChallenge.puzzle(for: .sudoku, day: day, tier: .easy), dailyDay: day))
+        XCTAssertEqual(store.dailyStreak(today: day), 1)
     }
 
     @MainActor
