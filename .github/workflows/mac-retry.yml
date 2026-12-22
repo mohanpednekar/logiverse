@@ -1,0 +1,94 @@
+name: Retry dropped Mac jobs
+
+# GitHub sometimes never hands a queued Mac job a machine: after about 15 minutes it cancels the
+# job with "The job was not acquired by Runner of type hosted even after multiple attempts". That
+# limit is GitHub's own, and a later try often gets a Mac at once. This Linux job watches each
+# finished TestFlight run and re-runs only those dropped jobs, spaced out and capped, and only
+# while the run's commit is still main's newest. It never re-runs a job that ran and failed, and
+# never touches a run whose upload already succeeded, so a commit is never uploaded twice.
+on:
+  workflow_run:
+    workflows: [TestFlight]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write # to re-run the dropped jobs
+
+concurrency:
+  group: mac-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    # Only the first attempt starts a watcher; re-runs it starts are watched by that same job.
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      MAX_RETRIES: 6
+    steps:
+      - name: Re-run Mac jobs that never got a machine
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          retries=0
+          while true; do
+            # Wait for the run (and any re-run we started) to finish.
+            while [[ "$(gh api "repos/$repo/actions/runs/$RUN_ID" --jq .status)" != completed ]]; do sleep 60; done
+            conclusion="$(gh api "repos/$repo/actions/runs/$RUN_ID" --jq .conclusion)"
+            echo "Run $RUN_ID finished: $conclusion"
+            if [[ "$conclusion" == success ]]; then exit 0; fi
+
+            if [[ "$(gh api "repos/$repo/commits/main" --jq .sha)" != "$SHA" ]]; then
+              echo "::notice::Main moved on; the newer commit's run will be retried instead."
+              exit 0
+            fi
+
+            jobs="$(gh api "repos/$repo/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100")"
+            if jq -e '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")] | length > 0' <<< "$jobs" > /dev/null; then
+              echo "::notice::A job ran and failed; that is a real failure, not a dropped Mac. Not retrying."
+              exit 0
+            fi
+            if jq -e '[.jobs[] | select(.name | test("upload"; "i")) | select(.conclusion == "success")] | length > 0' <<< "$jobs" > /dev/null; then
+              echo "::notice::The upload already succeeded; nothing to retry."
+              exit 0
+            fi
+
+            # Cancelled jobs that never had a runner and carry GitHub's "not acquired" annotation.
+            dropped=0
+            for id in $(jq -r '.jobs[] | select(.conclusion == "cancelled" and ((.runner_name // "") == "")) | .id' <<< "$jobs"); do
+              if gh api "repos/$repo/check-runs/$id/annotations" --jq '.[].message' | grep -q "not acquired by Runner"; then
+                dropped=$((dropped + 1))
+              fi
+            done
+            if [[ "$dropped" -eq 0 ]]; then
+              echo "::notice::No job was dropped for want of a Mac; not retrying."
+              exit 0
+            fi
+
+            if [[ "$retries" -ge "$MAX_RETRIES" ]]; then
+              echo "::warning::Gave up after $retries re-runs: GitHub still isn't handing out a Mac."
+              exit 0
+            fi
+            retries=$((retries + 1))
+            wait=$((retries * 120))
+            echo "$dropped Mac job(s) never got a machine; re-run $retries of $MAX_RETRIES in $((wait / 60)) minutes."
+            sleep "$wait"
+
+            # Check again after the wait: main may have moved on, or someone may have re-run it.
+            if [[ "$(gh api "repos/$repo/commits/main" --jq .sha)" != "$SHA" ]]; then
+              echo "::notice::Main moved on while waiting; not retrying."
+              exit 0
+            fi
+            if [[ "$(gh api "repos/$repo/actions/runs/$RUN_ID" --jq .status)" != completed ]]; then
+              echo "Someone already re-ran it; watching that attempt."
+              continue
+            fi
+            gh api -X POST "repos/$repo/actions/runs/$RUN_ID/rerun-failed-jobs"
+            sleep 30
+          done
