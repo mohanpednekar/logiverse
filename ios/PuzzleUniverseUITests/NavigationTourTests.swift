@@ -81,6 +81,7 @@ final class NavigationTourTests: XCTestCase {
         app.assertReachable(app.buttons["league-play"], "league play")
         app.buttons["league-play"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["league-game-label"].waitForExistence(timeout: 30))
+        app.dismissFirstRules()
         XCTAssertFalse(app.buttons["game-tool-hint"].exists, "league games have no Hint")
         XCTAssertFalse(app.buttons["game-tool-check"].exists, "league games have no Check")
         attachScreenshot(app, "11-league-game")

@@ -346,7 +346,10 @@ final class ProgressStore {
                                         aided: session.hintsUsed > 0, today: DayKey(date: now()))
         guard counted else { return false }
         data.league = state
-        if let week = state.week { LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week)) }
+        // The dev save never reaches the real leaderboard.
+        if saveKey != Self.devSaveKey, let week = state.week {
+            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week))
+        }
         return true
     }
 

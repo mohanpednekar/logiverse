@@ -72,6 +72,7 @@ struct GameView: View {
             }
         }
         .sheet(isPresented: $showRules, onDismiss: {
+            model.rulesClosed()
             if rulesPausedClock {
                 rulesPausedClock = false
                 model.isPaused = false
@@ -487,7 +488,9 @@ struct GameView: View {
     }
 
     /// Opens How to play. Reading the rules isn't playing: a running clock (or countdown) waits
-    /// while they're open and carries on when they close. Opening them plays no haptic.
+    /// while they're open and carries on when they close. A league try's real-time clock keeps
+    /// running, except when the rules open by themselves before its board was ever shown: then it
+    /// starts once they close. Opening them plays no haptic.
     private func openRules() {
         if (model.clockRunning || model.countdown != nil), !model.isPaused {
             model.isPaused = true

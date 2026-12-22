@@ -196,11 +196,6 @@ final class GameModel: SaveWriter {
 
     private func begin(_ s: GameSession, isNew: Bool) {
         haptics.prepare()
-        if let attempt = s.leagueAttempt {
-            // The try's clock starts the first time its board shows, never again.
-            store.markLeagueBoardOpened(attempt)
-            leagueWallSeconds = store.leagueElapsed(attempt) ?? 0
-        }
         session = s
         conflicts = s.conflicts
         shownHint = nil
@@ -208,6 +203,10 @@ final class GameModel: SaveWriter {
             store.markRulesSeen(s.puzzle.kind)
             rulesDue = true
         }
+        // A league try's real-time clock starts the first time its board shows, never again. When
+        // How to play opens by itself first, it starts once that closes (`rulesClosed`), so
+        // meeting a new puzzle type in the league costs no time.
+        if !rulesDue { startLeagueClock() }
         if isNew, ownsSave, s.dailyDay.map({ !store.dailyCompleted($0).contains(s.puzzle.kind) }) ?? true {
             store.recordStart(s.puzzle.kind)
         }
@@ -585,8 +584,19 @@ final class GameModel: SaveWriter {
 
     func dismissCompletion() { showCompletion = false }
 
+    /// How to play closed. Starts a league try's clock if it waited for the rules.
+    func rulesClosed() { startLeagueClock() }
+
+    private func startLeagueClock() {
+        guard let attempt = session?.leagueAttempt else { return }
+        if ownsSave { store.markLeagueBoardOpened(attempt) }
+        leagueWallSeconds = store.leagueElapsed(attempt) ?? 0
+    }
+
     /// Dev mode only: finishes the puzzle as if the player had, so completion, streaks, rewards
-    /// and their haptics all run for real. It counts as hinted, so it never sets a best time.
+    /// and their haptics all run for real. It counts as hinted, so it never sets a best time,
+    /// except in a league try, which has no hints to mark: there a dev solve counts as a real
+    /// time on the dev save.
     /// Returns false when the puzzle couldn't be finished.
     @discardableResult
     func solveForDev() -> Bool {
