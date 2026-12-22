@@ -1,0 +1,40 @@
+name: Probe macos-26 (temporary)
+
+# Throwaway check: does GitHub hand out macos-26 Macs right now, and does the app build there with
+# Xcode 26? Lives only on this probe pull request, which is closed without merging.
+on:
+  pull_request:
+    paths: ['.github/workflows/probe-macos-26.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version && xcrun --sdk watchos --show-sdk-version
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Build iPhone app and its tests
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
+            -destination 'generic/platform=iOS Simulator' -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build-for-testing | tail -n 40
+      - name: Build Apple Watch app and its tests
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
+            -destination 'generic/platform=watchOS Simulator' -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build-for-testing | tail -n 40
+      - name: Archive for a device (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
+            -destination 'generic/platform=iOS' -configuration Release \
+            CODE_SIGNING_ALLOWED=NO -archivePath "$RUNNER_TEMP/probe.xcarchive" archive | tail -n 20
