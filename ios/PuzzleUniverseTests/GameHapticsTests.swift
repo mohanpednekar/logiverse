@@ -204,6 +204,31 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertTrue([HapticEvent.streakExtended, .personalBest].contains(nextHaptics.events.last), "\(nextHaptics.events)")
     }
 
+    /// Solving the last Easy daily of a day opens its Medium tier: an unlock, once.
+    @MainActor
+    func testFinishingADailyTierUnlocksTheNext() async throws {
+        // A day whose Easy set is all number grids, so each solves by filling in the answer.
+        let day = DayKey(year: 2027, month: 2, day: 14)
+        let kinds = DailyChallenge.kinds(on: day)
+        let last = try XCTUnwrap(kinds.last)
+        let (model, store, haptics) = try await makeGame(.daily(last, day), suite: "GameHaptics-tier") { store in
+            store.now = { day.date() }
+            for kind in kinds.dropLast() {
+                let puzzle = DailyChallenge.puzzle(for: kind, day: day)
+                var session = GameSession(puzzle: puzzle, dailyDay: day)
+                for i in 0..<puzzle.cellCount where puzzle.givens[i] == nil { session.set(i, to: puzzle.solution[i]) }
+                store.recordSolve(session)
+            }
+        }
+        defer { model.stop() }
+        XCTAssertEqual(store.openDailyTiers(day), [.easy])
+        try solve(model)
+        XCTAssertEqual(store.openDailyTiers(day), [.easy, .medium])
+        XCTAssertEqual(model.openedTier, .medium)
+        XCTAssertEqual(haptics.events.last, .unlock)
+        XCTAssertEqual(store.dailySolvedCount(day), kinds.count)
+    }
+
     @MainActor
     func testMagicSquareLinesIncludeDiagonals() async throws {
         let (model, _, haptics) = try await makeGame(.new(.magicSquare, .hard), suite: "GameHaptics-magic")

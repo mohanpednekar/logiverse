@@ -5,13 +5,14 @@ import PuzzleCore
 enum GameRoute: Hashable {
     /// The nonce makes every "new puzzle" route distinct, so "Next puzzle" always pushes a fresh game.
     case new(PuzzleKind, Difficulty, nonce: UUID = UUID())
-    case daily(PuzzleKind, DayKey)
+    /// One puzzle of a day's daily ladder, in the tier it belongs to.
+    case daily(PuzzleKind, DayKey, tier: Difficulty = .easy)
     case resume(String)
     case pack(PackLevelRef)
 
     var kind: PuzzleKind? {
         switch self {
-        case .new(let k, _, _), .daily(let k, _): k
+        case .new(let k, _, _), .daily(let k, _, _): k
         case .pack(let ref): PackCatalog.bundled.level(ref)?.kind
         case .resume: nil
         }
@@ -48,6 +49,8 @@ final class GameModel {
     private(set) var showCompletion = false
     /// True when this solve finished the last unsolved level of a pack.
     private(set) var finishedPack = false
+    /// The daily tier this solve opened, by finishing every puzzle of the tier before it.
+    private(set) var openedTier: Difficulty?
 
     /// A hint on show: what it points at, how far it's been opened, and the board it was for.
     struct ShownHint: Equatable {
@@ -94,7 +97,7 @@ final class GameModel {
 
     var daily: DayKey? {
         if let day = session?.dailyDay { return day }
-        if case .daily(_, let day) = route { return day }
+        if case .daily(_, let day, _) = route { return day }
         return nil
     }
 
@@ -131,9 +134,9 @@ final class GameModel {
                 PuzzleGenerator.random(kind: kind, difficulty: difficulty)
             }.value
             begin(GameSession(puzzle: puzzle), isNew: true)
-        case .daily(let kind, let day):
+        case .daily(let kind, let day, let tier):
             let puzzle = await Task.detached(priority: .userInitiated) {
-                DailyChallenge.puzzle(for: kind, day: day)
+                DailyChallenge.puzzle(for: kind, day: day, tier: tier)
             }.value
             if var saved = store.savedSession(id: puzzle.id) {
                 saved.identifyDaily(day)
@@ -157,7 +160,7 @@ final class GameModel {
         session = s
         conflicts = s.conflicts
         shownHint = nil
-        if isNew, s.dailyDay.map({ !store.dailyCompleted($0).contains(s.puzzle.kind) }) ?? true {
+        if isNew, s.dailyDay.map({ !store.dailyCompleted($0, tier: s.puzzle.difficulty).contains(s.puzzle.kind) }) ?? true {
             store.recordStart(s.puzzle.kind)
         }
         timerTask?.cancel()
@@ -498,7 +501,10 @@ final class GameModel {
             let today = DayKey(date: store.now())
             let before = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let packWasComplete = pack.map { store.isComplete($0) } ?? true
+            let tiersBefore = s.dailyDay.map { store.openDailyTiers($0) } ?? []
             isNewBest = store.recordSolve(s)
+            let tiersAfter = s.dailyDay.map { store.openDailyTiers($0) } ?? []
+            openedTier = tiersAfter.count > tiersBefore.count ? tiersAfter.last : nil
             let after = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let streakBefore = before.current, streakAfter = after.current
             // A streak milestone earns a badge, a freeze slot and a sky.
@@ -507,7 +513,7 @@ final class GameModel {
             store.flush()
             // Finishing a whole pack is the rarest moment, so it leads.
             let celebrations: [HapticEvent?] = [
-                finishedPack || reachedMilestone ? .unlock : nil,
+                finishedPack || reachedMilestone || openedTier != nil ? .unlock : nil,
                 isNewBest ? .personalBest : nil,
                 streakAfter > streakBefore && streakAfter >= 2 ? .streakExtended : nil,
                 .solved,

@@ -12,12 +12,13 @@ final class NavigationTourTests: XCTestCase {
         let app = XCUIApplication.onTestDay()
         app.launch()
 
-        // Today: the day's ten daily puzzles, and only those, can be reached.
+        // Today: the day's five Easy dailies, and only those, can be reached; Medium waits.
         XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 10))
         for kind in testDayKinds { app.assertReachable(app.buttons["daily-\(kind)"], "daily \(kind)") }
         for kind in allKinds where !testDayKinds.contains(kind) {
             XCTAssertFalse(app.buttons["daily-\(kind)"].exists, "daily \(kind) is not in the day's set")
         }
+        app.assertReachable(app.descendants(matching: .any)["daily-locked-medium"], "locked Medium tier")
         app.scrollToTop()
 
         // A game takes the whole screen: no tab bar, board and number pad both visible.
@@ -34,7 +35,7 @@ final class NavigationTourTests: XCTestCase {
 
         // Back on Today, now with a Continue card, everything still fits.
         app.assertOnScreen(app.buttons["today-continue"], "continue card")
-        app.assertReachable(app.buttons["daily-sowing"], "a later daily tile with a continue card")
+        app.assertReachable(app.buttons["daily-loneNumbers"], "the last daily tile with a continue card")
         attachScreenshot(app, "01-today")
 
         // Worlds: the region with the most packs shows all of them at once.

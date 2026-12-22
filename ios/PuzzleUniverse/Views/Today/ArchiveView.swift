@@ -14,9 +14,8 @@ struct ArchiveView: View {
         List {
             Section {
                 ForEach(policy.archiveDays(today: today), id: \.self) { day in
-                    let kinds = DailyChallenge.kinds(on: day)
-                    let done = store.dailyCompleted(day).intersection(kinds).count
-                    let total = kinds.count
+                    let done = store.dailySolvedCount(day)
+                    let total = DailyChallenge.tiers.count * DailyChallenge.setSize
                     if policy.access(toDaily: day, today: today).isPlayable {
                         NavigationLink {
                             ArchiveDayView(day: day, today: today)
@@ -56,10 +55,7 @@ private struct ArchiveRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold))
-                DifficultyBadge(difficulty: DailyChallenge.difficulty(for: day))
-            }
+            Text(title).font(.subheadline.weight(.semibold))
             Spacer()
             if locked {
                 Image(systemName: "lock.fill").foregroundStyle(.white.opacity(0.5))
@@ -82,35 +78,16 @@ private struct ArchiveRow: View {
     }
 }
 
-/// One past day's dailies, played and scored like the day itself. Solving one inside the
+/// One past day's daily ladder, played and scored like the day itself. Solving one inside the
 /// repair window mends a missed day in the streak.
 struct ArchiveDayView: View {
     let day: DayKey
     let today: DayKey
-    @Environment(ProgressStore.self) private var store
-    @Environment(\.playGame) private var play
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let kinds = DailyChallenge.kinds(on: day)
-        let done = store.dailyCompleted(day).intersection(kinds)
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    DifficultyBadge(difficulty: DailyChallenge.difficulty(for: day))
-                    Spacer()
-                    Text("\(done.count)/\(kinds.count)")
-                        .font(.subheadline.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
-                    ForEach(kinds) { kind in
-                        DailyTile(kind: kind, done: done.contains(kind)) { play(.daily(kind, day)) }
-                    }
-                }
-            }
-            .padding(20)
+            DailyLadder(day: day)
+                .padding(20)
         }
         .background { StarfieldBackground() }
         .navigationTitle(day.date().formatted(date: .abbreviated, time: .omitted))

@@ -7,6 +7,8 @@ struct CompletionView: View {
     let isDaily: Bool
     var pack: PuzzlePack? = nil
     var finishedPack = false
+    /// The daily tier this solve opened, if it finished the tier before.
+    var openedTier: Difficulty? = nil
     var hasNext = true
     let onNext: () -> Void
     let onHome: () -> Void
@@ -27,6 +29,12 @@ struct CompletionView: View {
                         .font(.headline)
                         .foregroundStyle(session.puzzle.kind.color)
                         .multilineTextAlignment(.center)
+                }
+                if let openedTier {
+                    Label("\(openedTier.displayName) dailies unlocked", systemImage: "lock.open.fill")
+                        .font(.headline)
+                        .foregroundStyle(Theme.difficultyTint)
+                        .accessibilityIdentifier("completion-opened-tier")
                 }
                 if isNewBest {
                     Label("New best time", systemImage: "trophy.fill")

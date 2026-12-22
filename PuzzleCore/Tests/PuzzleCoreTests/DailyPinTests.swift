@@ -8,7 +8,7 @@ import XCTest
 /// reachable under its version (see `DailyChallenge.generatorHistory`) and start the new one
 /// on a day nobody has played yet. Only add new pins, never edit existing ones.
 final class DailyPinTests: XCTestCase {
-    /// Launch day and a weekend (Hard) day, for every kind, plus the first level of each pack.
+    /// Launch day (Easy) and a weekend day's Hard tier, for every kind, plus the first level of each pack.
     static let pinned: [String: UInt64] = [
         "daily 2026-12-21 sudoku": 4287466572474040214,
         "daily 2026-12-21 futoshiki": 2131413852125105470,
@@ -84,9 +84,12 @@ final class DailyPinTests: XCTestCase {
 
     static func cases() -> [(String, Puzzle)] {
         var result: [(String, Puzzle)] = []
-        for day in [DayKey(year: 2026, month: 12, day: 21), DayKey(year: 2026, month: 12, day: 26)] {
+        // Launch day was all Easy; the Saturday pins hold its Hard tier (dailies were one
+        // difficulty a day before the Easy, Medium, Hard ladder, and the seeds didn't change).
+        for (day, tier) in [(DayKey(year: 2026, month: 12, day: 21), Difficulty.easy),
+                            (DayKey(year: 2026, month: 12, day: 26), Difficulty.hard)] {
             for kind in PuzzleKind.allCases {
-                result.append(("daily \(day) \(kind.rawValue)", DailyChallenge.puzzle(for: kind, day: day)))
+                result.append(("daily \(day) \(kind.rawValue)", DailyChallenge.puzzle(for: kind, day: day, tier: tier)))
             }
         }
         for pack in PackCatalog.bundled.packs {

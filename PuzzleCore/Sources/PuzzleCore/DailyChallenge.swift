@@ -76,8 +76,12 @@ public struct DayKey: Codable, Hashable, Comparable, Sendable, CustomStringConve
 }
 
 public enum DailyChallenge {
-    /// How many puzzles a day's daily set holds.
-    public static let setSize = 10
+    /// The day's ladder: every player starts on the Easy set, and solving all of a set opens
+    /// the next, harder one. Every tier is free (dailies are free forever).
+    public static let tiers: [Difficulty] = [.easy, .medium, .hard]
+
+    /// How many puzzles each tier's set holds.
+    public static let setSize = 5
 
     /// The pools that daily sets are drawn from, by the first day each applied, oldest first.
     /// A pool is a frozen list, not `PuzzleKind.allCases`, so adding a puzzle type never
@@ -92,41 +96,45 @@ public enum DailyChallenge {
         ]),
     ]
 
-    /// The pool a day's set is drawn from.
+    /// The pool a day's sets are drawn from.
     public static func pool(on day: DayKey) -> [PuzzleKind] {
         (poolHistory.last { $0.from <= day } ?? poolHistory[0]).pool
     }
 
-    /// The puzzle types in a day's daily set: `setSize` types picked at random from the day's
-    /// pool, the same for everyone on that date, listed in pool order.
-    public static func kinds(on day: DayKey) -> [PuzzleKind] {
+    /// The puzzle types in one tier of a day's ladder: `setSize` types picked at random from
+    /// the day's pool, the same for everyone on that date, listed in pool order. Each tier
+    /// draws its own set.
+    public static func kinds(on day: DayKey, tier: Difficulty = .easy) -> [PuzzleKind] {
         let pool = pool(on: day)
         guard pool.count > setSize else { return pool }
-        var rng = SeededRandom(seed: Seeds.combine(Seeds.code(for: "daily-set"),
-                                                   UInt64(day.year), UInt64(day.month), UInt64(day.day)))
+        var rng = SeededRandom(seed: Seeds.combine(Seeds.code(for: "daily-set"), UInt64(day.year),
+                                                   UInt64(day.month), UInt64(day.day), Seeds.code(for: tier)))
         let picked = Set(rng.shuffled(pool).prefix(setSize))
         return pool.filter(picked.contains)
     }
 
-    /// Difficulty ramps through the week: easy early, hard at the weekend. Every puzzle in a
-    /// day's set shares it.
-    public static func difficulty(for day: DayKey) -> Difficulty {
-        switch day.isoWeekday {
-        case 1, 2: .easy
-        case 3, 4, 5: .medium
-        default: .hard
+    /// The tiers open on a day: Easy always, and each later tier once every puzzle of the tier
+    /// before it is solved. `solved` gives the types solved in a tier that day.
+    public static func openTiers(on day: DayKey, solved: (Difficulty) -> Set<PuzzleKind>) -> [Difficulty] {
+        var open = [tiers[0]]
+        for (tier, next) in zip(tiers, tiers.dropFirst()) {
+            guard Set(kinds(on: day, tier: tier)).isSubset(of: solved(tier)) else { break }
+            open.append(next)
         }
+        return open
     }
 
     public static func seed(for kind: PuzzleKind, day: DayKey) -> UInt64 {
         Seeds.combine(Seeds.code(for: kind), UInt64(day.year), UInt64(day.month), UInt64(day.day))
     }
 
-    /// The same puzzle for everyone on a given day, forever. Past days are rebuilt from their
-    /// date rather than stored, so a day keeps the generator version it was first played with
-    /// (see `generatorVersion(on:)`), and `DailyPinTests` fails if any past puzzle changes.
-    public static func puzzle(for kind: PuzzleKind, day: DayKey) -> Puzzle {
-        PuzzleGenerator.generate(kind: kind, difficulty: difficulty(for: day), seed: seed(for: kind, day: day),
+    /// The same puzzle for everyone on a given day and tier, forever. Past days are rebuilt
+    /// from their date rather than stored, so a day keeps the generator version it was first
+    /// played with (see `generatorVersion(on:)`), and `DailyPinTests` fails if any past puzzle
+    /// changes. The seed doesn't depend on the tier, so the Easy puzzles of the first days,
+    /// which were all Easy, are the ones players already solved.
+    public static func puzzle(for kind: PuzzleKind, day: DayKey, tier: Difficulty = .easy) -> Puzzle {
+        PuzzleGenerator.generate(kind: kind, difficulty: tier, seed: seed(for: kind, day: day),
                                  version: generatorVersion(on: day))
     }
 

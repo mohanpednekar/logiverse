@@ -1,22 +1,17 @@
 import PuzzleCore
 import SwiftUI
 
-/// Today: pick up where you left off, and today's daily set (10 puzzle types picked at random
-/// for the date, the same for everyone) in one compact grid.
+/// Today: pick up where you left off, and today's daily ladder: five Easy puzzles picked at
+/// random for the date (the same for everyone); finishing them opens five Medium, then five Hard.
 struct TodayView: View {
     let today: DayKey
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let kinds = DailyChallenge.kinds(on: today)
-        let done = store.dailyCompleted(today).intersection(kinds)
         let summary = store.streak(today: today)
         let streak = summary.current
-        let total = kinds.count
         TabScreen {
             TabHeader(title: "Logiverse", subtitle: today.date().formatted(date: .complete, time: .omitted)) {
                 if streak > 0 {
@@ -55,24 +50,8 @@ struct TodayView: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    SectionTitle(text: "Daily Challenge")
-                    DifficultyBadge(difficulty: DailyChallenge.difficulty(for: today))
-                    Spacer(minLength: 0)
-                    Text("\(done.count)/\(total)")
-                        .font(.subheadline.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .accessibilityLabel("\(done.count) of \(total) complete today")
-                }
-                ProgressView(value: Double(done.count), total: Double(total))
-                    .tint(Color(red: 0.69, green: 0.58, blue: 1.0))
-                    .accessibilityHidden(true)
-                LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
-                    ForEach(kinds) { kind in
-                        DailyTile(kind: kind, done: done.contains(kind)) { play(.daily(kind, today)) }
-                    }
-                }
-                .padding(.top, 4)
+                SectionTitle(text: "Daily Challenge")
+                DailyLadder(day: today)
             }
 
             // Opening the archive is navigation: no haptic.
@@ -133,8 +112,79 @@ private struct RepairCard: View {
     }
 }
 
+/// A day's daily ladder: one row of puzzles per tier, easiest first. The first tier is open;
+/// each later one opens once every puzzle of the tier before it is solved. Every tier is free.
+struct DailyLadder: View {
+    let day: DayKey
+    @Environment(ProgressStore.self) private var store
+    @Environment(\.playGame) private var play
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let open = store.openDailyTiers(day)
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(DailyChallenge.tiers.enumerated()), id: \.element) { index, tier in
+                let kinds = DailyChallenge.kinds(on: day, tier: tier)
+                let done = store.dailyCompleted(day, tier: tier).intersection(kinds)
+                if open.contains(tier) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            DifficultyBadge(difficulty: tier)
+                            Spacer(minLength: 0)
+                            Text("\(done.count)/\(kinds.count)")
+                                .font(.subheadline.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(done.count == kinds.count ? .green : .white.opacity(0.7))
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(tier.displayName): \(done.count) of \(kinds.count) solved")
+                        .accessibilityAddTraits(.isHeader)
+                        ProgressView(value: Double(done.count), total: Double(kinds.count))
+                            .tint(Theme.difficultyTint)
+                            .accessibilityHidden(true)
+                        LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
+                            ForEach(kinds) { kind in
+                                DailyTile(kind: kind, tier: tier, done: done.contains(kind)) { play(.daily(kind, day, tier: tier)) }
+                            }
+                        }
+                    }
+                } else if index > 0 {
+                    LockedTierRow(tier: tier, previous: DailyChallenge.tiers[index - 1])
+                }
+            }
+        }
+    }
+}
+
+/// A tier that isn't open yet: what opens it, with no puzzles to press.
+private struct LockedTierRow: View {
+    let tier: Difficulty
+    let previous: Difficulty
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "lock.fill")
+                .foregroundStyle(.white.opacity(0.5))
+            DifficultyBadge(difficulty: tier, color: .white.opacity(0.5))
+            Text("Solve all \(DailyChallenge.setSize) \(previous.displayName) puzzles to open")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.6))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.panelStroke))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(tier.displayName) locked. Solve all \(DailyChallenge.setSize) \(previous.displayName) puzzles to open it.")
+        .accessibilityIdentifier("daily-locked-\(tier.rawValue)")
+    }
+}
+
 struct DailyTile: View {
     let kind: PuzzleKind
+    var tier: Difficulty = DailyChallenge.tiers[0]
     let done: Bool
     let action: () -> Void
     @ScaledMetric(relativeTo: .footnote) private var dot: CGFloat = 30
@@ -165,8 +215,9 @@ struct DailyTile: View {
             .cosmicCard(kind.color, radius: 16, emphasis: done ? 0.55 : 1)
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel("Daily \(kind.displayName)\(done ? ", completed" : "")")
-        .accessibilityIdentifier("daily-\(kind.rawValue)")
+        .accessibilityLabel("Daily \(kind.displayName), \(tier.displayName)\(done ? ", completed" : "")")
+        // The first tier keeps the plain id; later tiers name theirs, since a type can repeat.
+        .accessibilityIdentifier(tier == DailyChallenge.tiers[0] ? "daily-\(kind.rawValue)" : "daily-\(tier.rawValue)-\(kind.rawValue)")
     }
 }
 

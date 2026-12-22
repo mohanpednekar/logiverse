@@ -110,7 +110,7 @@ final class ProgressStore {
         let daily = session.dailyDay
         // A daily replay is allowed for practice, but it cannot inflate the stats or
         // best time, even if the app was relaunched or the date has rolled over.
-        if let daily, dailyCompleted(daily).contains(kind) {
+        if let daily, dailyCompleted(daily, tier: session.puzzle.difficulty).contains(kind) {
             clearSession(id: session.puzzle.id)
             return false
         }
@@ -132,7 +132,7 @@ final class ProgressStore {
         }
         data.stats[kind] = s
         if let daily {
-            data.dailyCompleted[daily.description, default: []].insert(kind)
+            data.dailyCompleted[Self.dailyKey(daily, tier: session.puzzle.difficulty), default: []].insert(kind)
             if data.dailySolvedOn?[daily.description] == nil {
                 var solvedOn = data.dailySolvedOn ?? [:]
                 solvedOn[daily.description] = DayKey(date: now())
@@ -174,15 +174,38 @@ final class ProgressStore {
 
     // MARK: Daily
 
-    func dailyCompleted(_ day: DayKey) -> Set<PuzzleKind> { data.dailyCompleted[day.description] ?? [] }
+    /// Saved under the day for Easy (as every daily was before the ladder) and under the day
+    /// and tier for the rest, such as "2026-12-23 medium".
+    static func dailyKey(_ day: DayKey, tier: Difficulty) -> String {
+        tier == DailyChallenge.tiers[0] ? day.description : "\(day) \(tier.rawValue)"
+    }
+
+    /// The types solved in one tier of a day's ladder.
+    func dailyCompleted(_ day: DayKey, tier: Difficulty = DailyChallenge.tiers[0]) -> Set<PuzzleKind> {
+        data.dailyCompleted[Self.dailyKey(day, tier: tier)] ?? []
+    }
+
+    /// The day's tiers the player can play: the first, then each one after a finished tier.
+    func openDailyTiers(_ day: DayKey) -> [Difficulty] {
+        DailyChallenge.openTiers(on: day) { dailyCompleted(day, tier: $0) }
+    }
+
+    /// Daily puzzles of the day's ladder solved so far, across its tiers.
+    func dailySolvedCount(_ day: DayKey) -> Int {
+        DailyChallenge.tiers.reduce(0) { total, tier in
+            total + dailyCompleted(day, tier: tier).intersection(DailyChallenge.kinds(on: day, tier: tier)).count
+        }
+    }
 
     /// The streak as of `today`: any one daily keeps a day, late solves inside the repair window
     /// count, and earned freezes cover missed days (see `Streak` in PuzzleCore).
     func streak(today: DayKey) -> StreakSummary {
         var solves: [DayKey: DayKey] = [:]
         for (key, kinds) in data.dailyCompleted where !kinds.isEmpty {
-            guard let day = DayKey(key) else { continue }
-            solves[day] = data.dailySolvedOn?[key] ?? day
+            // Keys are the day, or the day and a tier ("2026-12-23 medium").
+            let dayText = String(key.prefix { $0 != " " })
+            guard let day = DayKey(dayText) else { continue }
+            solves[day] = data.dailySolvedOn?[dayText] ?? day
         }
         let rules = StoreRulesSource.current()
         return Streak.summary(solves: solves, today: today, rules: rules.streak, earliest: rules.launchDay)
