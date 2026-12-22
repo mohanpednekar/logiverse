@@ -16,12 +16,15 @@ struct ExploreView: View {
     @SceneStorage("explore.expedition") private var onExpedition = false
     /// Whether the weekly league is showing in place of the grid (kept across launches).
     @SceneStorage("explore.league") private var onLeague = false
+    /// Bumped at local midnight so the League card moves on to the new day by itself.
+    @State private var midnightTick = 0
 
     /// The real day: `today` only refreshes when the app comes back or the dev clock moves.
     private var day: DayKey { max(today, DayKey(date: store.now())) }
 
     var body: some View {
         let _ = store.clockRevision // dev mode's time skips move the day
+        let _ = midnightTick
         Group {
             if onExpedition {
                 // Opening and leaving the map is navigation: no haptic.
@@ -43,8 +46,14 @@ struct ExploreView: View {
             .presentationBackground(.ultraThinMaterial)
         }
         // Settle a finished league week here too, so the League card never shows a week that
-        // has ended (its tries would read 0 until League was opened).
-        .task(id: day) { await store.settleLeague(today: day) }
+        // has ended (its tries would read 0 until League was opened). Only a player who has
+        // joined: opening League is what joins, and Explore alone never does.
+        .task(id: day) {
+            if store.league.hasJoined { await store.settleLeague(today: day) }
+            let wait = day.offset(by: 1).date().timeIntervalSince(store.now())
+            try? await Task.sleep(for: .seconds(max(1, wait + 1)))
+            if !Task.isCancelled { midnightTick += 1 }
+        }
     }
 
     private var planets: some View {
