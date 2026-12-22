@@ -294,11 +294,16 @@ final class ProgressStore {
     var league: LeagueState { data.league ?? LeagueState() }
 
     /// Joins the league the first time and settles every finished week. Settling a week with
-    /// solves builds its rivals (seven boards), so it runs off the main thread.
-    func settleLeague(today: DayKey) async {
+    /// solves builds its rivals (seven boards), so it runs off the main thread. Returns false when
+    /// the save changed meanwhile (dev mode turned on or off): `today` belonged to the old save's
+    /// clock, so nothing is written and the caller stops.
+    @discardableResult
+    func settleLeague(today: DayKey) async -> Bool {
+        let generation = saveGeneration
         // Anything that changes meanwhile (a try started, a solve, another settle) wins, and the
         // settle runs again on top of it.
         for _ in 0..<3 {
+            guard saveGeneration == generation else { return false }
             let before = league
             let after = await Task.detached(priority: .userInitiated) { () -> LeagueState in
                 var state = before
@@ -306,10 +311,12 @@ final class ProgressStore {
                 state.settle(today: today)
                 return state
             }.value
+            guard saveGeneration == generation else { return false }
             guard league == before else { continue }
             if after != data.league { data.league = after }
-            return
+            return true
         }
+        return saveGeneration == generation
     }
 
     /// Spends a try on today's league puzzle. A try under way is abandoned and its board dropped.

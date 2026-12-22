@@ -102,7 +102,8 @@ struct LeagueView: View {
         let now = day
         Task {
             defer { starting = false }
-            await store.settleLeague(today: now)
+            // A save switch meanwhile (dev mode on or off) ends this tap: its day was the old save's.
+            guard await store.settleLeague(today: now) else { return }
             guard let attempt = store.startLeagueAttempt(today: now) else { return }
             play(.league(attempt))
         }
