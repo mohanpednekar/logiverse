@@ -398,15 +398,18 @@ final class GameModel {
     func hint() {
         guard hintsAllowed, var s = session, !s.completed, !isLocked else { return }
         let next: ShownHint
+        let deepening: Bool
         if var shown = shownHint, shown.entries == s.entries {
             guard shown.depth == .look else { return } // Already fully open.
             shown.depth = .rule
             next = shown
+            deepening = true
         } else {
             guard let found = s.nextHint else { return }
             next = ShownHint(hint: found, depth: .look, entries: s.entries)
+            deepening = false
         }
-        s.recordHint()
+        s.recordHint(deepening: deepening)
         commit(s)
         shownHint = next
         haptics.play(.hint)

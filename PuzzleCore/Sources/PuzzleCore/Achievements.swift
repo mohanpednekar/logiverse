@@ -99,6 +99,7 @@ public struct AchievementSolve: Hashable, Sendable {
     /// The player's local clock when it was solved.
     public var hour: Int
     public var minute: Int
+    /// Different hints opened (a hint opened to its rule is still one).
     public var hints: Int
     public var checks: Int
     public var mistakes: Int
@@ -124,7 +125,7 @@ public struct AchievementSolve: Hashable, Sendable {
         let clock = calendar.dateComponents([.hour, .minute], from: date)
         self.init(kind: session.puzzle.kind, difficulty: session.puzzle.difficulty, seconds: session.elapsed,
                   typicalSeconds: Achievements.typicalSeconds(for: session.puzzle),
-                  hour: clock.hour ?? 12, minute: clock.minute ?? 0, hints: session.hintsUsed,
+                  hour: clock.hour ?? 12, minute: clock.minute ?? 0, hints: session.hintsOpened,
                   checks: session.checksUsed, mistakes: session.mistakesMade, packLevel: session.packLevel)
     }
 }

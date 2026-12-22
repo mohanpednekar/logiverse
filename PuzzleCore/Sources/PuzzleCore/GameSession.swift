@@ -24,6 +24,7 @@ public struct GameSession: Codable, Hashable, Sendable {
     public private(set) var hintsUsed = 0
     /// Checks run and mistakes made (see `mistakesMade`). Optional so older saves still decode.
     private var checksCount: Int?
+    private var openedCount: Int?
     private var mistakesCount: Int?
     /// Cells changed by the latest move, settled as right or wrong when the player moves on.
     private var pendingCells: [Int]?
@@ -204,11 +205,17 @@ public struct GameSession: Codable, Hashable, Sendable {
     public var nextHint: Hint? { Hints.next(for: self) }
 
     /// Counts a hint the player opened. Each tap counts: the first shows where to look, the
-    /// second names the rule.
-    public mutating func recordHint() {
+    /// second names the rule. `deepening` marks the second tap on the same hint, so
+    /// `hintsOpened` counts each hint once.
+    public mutating func recordHint(deepening: Bool = false) {
         guard !completed else { return }
+        let opened = hintsOpened
         hintsUsed += 1
+        openedCount = deepening ? opened : opened + 1
     }
+
+    /// Different hints the player opened, however far (older saves: every tap).
+    public var hintsOpened: Int { openedCount ?? hintsUsed }
 
     /// Removes every wrong entry (a gentle "check" for stuck players). For move-based kinds,
     /// takes back moves until the position can be finished again, and returns how many.

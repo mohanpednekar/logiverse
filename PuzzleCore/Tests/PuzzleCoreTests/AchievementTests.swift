@@ -245,6 +245,17 @@ final class AchievementTests: XCTestCase {
         XCTAssertEqual(session.mistakesMade, 1)
     }
 
+    func testAHintOpenedToItsRuleIsOneHint() {
+        let puzzle = PuzzleGenerator.generate(kind: .sudoku, difficulty: .medium, seed: 13)
+        var session = GameSession(puzzle: puzzle)
+        session.recordHint()
+        session.recordHint(deepening: true)
+        XCTAssertEqual(session.hintsUsed, 2)
+        XCTAssertEqual(session.hintsOpened, 1)
+        session.recordHint()
+        XCTAssertEqual(session.hintsOpened, 2)
+    }
+
     func testSolveReadsTheSession() throws {
         let puzzle = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .easy, seed: 5)
         var session = GameSession(puzzle: puzzle, packLevel: PackLevelRef(packID: "alpha", index: 0))
