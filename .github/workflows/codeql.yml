@@ -46,10 +46,21 @@ jobs:
 
       # Swift only: generate the Xcode project before CodeQL starts tracing, so only the build
       # below is traced.
+      # The Apple Watch app is left out of the scanned build: under CodeQL's tracer Xcode can't start
+      # swift-plugin-server, and the watchOS SDK's @State is a macro that needs it. The iPhone app and
+      # the PuzzleCore engine, which hold nearly all the Swift, are scanned.
       - name: Generate Xcode project
         if: matrix.language == 'swift'
         run: |
           brew install xcodegen
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("ios/project.yml")
+          text = p.read_text()
+          watch = "      - target: LogiverseWatch\n        embed: true\n"
+          assert watch in text, "the iPhone app's Watch dependency moved; update this step"
+          p.write_text(text.replace(watch, "", 1))
+          PY
           cd ios && xcodegen generate
 
       # Under CodeQL's tracer, Xcode can't start /usr/bin/sandbox-exec, which it wraps around the
@@ -74,7 +85,6 @@ jobs:
           xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
-            -skipMacroValidation -skipPackagePluginValidation \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build \
             > "$RUNNER_TEMP/codeql-build.log" 2>&1 || {
               grep -nE 'error:|warning: .*(macro|plugin)' "$RUNNER_TEMP/codeql-build.log" | head -n 60
