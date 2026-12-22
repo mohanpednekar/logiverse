@@ -15,6 +15,8 @@ struct CompletionView: View {
     var earnedMeteorShower = false
     /// Expedition: the star system this solve opened the route to.
     var chartedSystem: Expedition.StarSystem? = nil
+    /// Whether that system is in Odyssey and the player doesn't have it.
+    var chartedSystemNeedsOdyssey = false
     /// Achievements this solve earned.
     var achievements: [AchievementID] = []
     var hasNext = true
@@ -59,7 +61,8 @@ struct CompletionView: View {
                         .accessibilityIdentifier("league-solve-note")
                 }
                 if let chartedSystem {
-                    Label("Route charted to the \(chartedSystem.name) system", systemImage: "location.north.line.fill")
+                    Label("Route charted to the \(chartedSystem.name) system\(chartedSystemNeedsOdyssey ? ", part of Odyssey" : "")",
+                          systemImage: "location.north.line.fill")
                         .font(.headline)
                         .foregroundStyle(Theme.hint)
                         .multilineTextAlignment(.center)

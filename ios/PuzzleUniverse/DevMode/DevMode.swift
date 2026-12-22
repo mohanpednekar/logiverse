@@ -42,6 +42,8 @@ final class DevModeController {
     private(set) var dayOffset = 0
     /// Pretend Plus: nil follows what's owned.
     private(set) var plus: Bool?
+    /// Pretend Odyssey: nil follows what's owned.
+    private(set) var odyssey: Bool?
     private(set) var allPacks = false
     /// The game on screen, for Solve.
     @ObservationIgnored weak var activeGame: GameModel? {
@@ -63,6 +65,7 @@ final class DevModeController {
         static let active = "logiverse.dev.active"
         static let dayOffset = "logiverse.dev.day-offset"
         static let plus = "logiverse.dev.plus"
+        static let odyssey = "logiverse.dev.odyssey"
         static let allPacks = "logiverse.dev.all-packs"
     }
 
@@ -74,6 +77,7 @@ final class DevModeController {
         isActive = defaults.bool(forKey: Key.active)
         dayOffset = defaults.integer(forKey: Key.dayOffset)
         plus = defaults.object(forKey: Key.plus) as? Bool
+        odyssey = defaults.object(forKey: Key.odyssey) as? Bool
         allPacks = defaults.bool(forKey: Key.allPacks)
     }
 
@@ -126,6 +130,7 @@ final class DevModeController {
             return Calendar.current.date(byAdding: .day, value: days, to: now) ?? now
         }
         purchases?.devPlus = on ? plus : nil
+        purchases?.devOdyssey = on ? odyssey : nil
         purchases?.devAllPacks = on && allPacks
     }
 
@@ -334,6 +339,13 @@ final class DevModeController {
         guard isActive else { return }
         plus = value
         if let value { defaults.set(value, forKey: Key.plus) } else { defaults.removeObject(forKey: Key.plus) }
+        apply()
+    }
+
+    func setOdyssey(_ value: Bool?) {
+        guard isActive else { return }
+        odyssey = value
+        if let value { defaults.set(value, forKey: Key.odyssey) } else { defaults.removeObject(forKey: Key.odyssey) }
         apply()
     }
 

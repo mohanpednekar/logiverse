@@ -82,6 +82,67 @@ final class MonetisationTests: XCTestCase {
                        .locked(.pack("lo-shu")))
     }
 
+    // MARK: Odyssey
+
+    func testLumenIsFreeAndEveryOtherSystemIsInOdyssey() {
+        let free = AccessPolicy(rules: rules, entitlements: .none)
+        let odyssey = AccessPolicy(rules: rules, entitlements: .init(ownsOdyssey: true))
+        let infinity = AccessPolicy(rules: rules, entitlements: .init(hasPlus: true))
+        for system in Expedition.systems {
+            let isLumen = system.id == "lumen"
+            XCTAssertEqual(free.access(to: system), isLumen ? .free : .locked(.odyssey), system.id)
+            XCTAssertEqual(odyssey.access(to: system), isLumen ? .free : .unlocked, system.id)
+            XCTAssertEqual(infinity.access(to: system), isLumen ? .free : .unlocked, "Infinity includes Odyssey")
+        }
+        // A system added later is in Odyssey without touching the rules.
+        let added = Expedition.StarSystem(id: "new-star", name: "New", blurb: "", kinds: [], center: .init(x: 0, y: 0))
+        XCTAssertEqual(free.access(to: added), .locked(.odyssey))
+        XCTAssertEqual(odyssey.access(to: added), .unlocked)
+        // Packs don't open systems, and Odyssey opens nothing else.
+        let packs = AccessPolicy(rules: rules, entitlements: .init(ownedPacks: Set(PackCatalog.bundled.packs.map(\.id))))
+        XCTAssertEqual(packs.access(to: Expedition.systems[1]), .locked(.odyssey))
+        XCTAssertEqual(odyssey.access(to: Difficulty.hard), .locked(.difficulty))
+        XCTAssertEqual(odyssey.access(to: PackLevelRef(packID: "lo-shu", index: 5)), .locked(.pack("lo-shu")))
+        XCTAssertTrue(odyssey.hintNeedsAd)
+    }
+
+    func testSitesKeepTheirDifficultyGateAndStartedOnesStayOpen() throws {
+        let free = AccessPolicy(rules: rules, entitlements: .none)
+        let odyssey = AccessPolicy(rules: rules, entitlements: .init(ownsOdyssey: true))
+        let infinity = AccessPolicy(rules: rules, entitlements: .init(hasPlus: true))
+        let vesper = try XCTUnwrap(Expedition.pack(for: .takuzu)), lumen = try XCTUnwrap(Expedition.pack(for: .sudoku))
+        for site in vesper.levels {
+            XCTAssertEqual(free.access(toSite: site, started: false), .locked(.odyssey))
+            // The last site is Galactic, which Odyssey doesn't include.
+            let hard = site.difficulty == .hard
+            XCTAssertEqual(odyssey.access(toSite: site, started: false), hard ? .locked(.difficulty) : .free)
+            XCTAssertEqual(infinity.access(toSite: site, started: false), hard ? .unlocked : .free)
+            // Progress from before Odyssey is kept.
+            XCTAssertEqual(free.access(toSite: site, started: true), hard ? .locked(.difficulty) : .free)
+        }
+        XCTAssertEqual(free.access(toSite: lumen.levels[0], started: false), .free)
+        XCTAssertEqual(free.access(toSite: lumen.levels[4], started: false), .locked(.difficulty))
+    }
+
+    func testTheOdysseySplitCanMoveAndOlderFilesKeepIt() throws {
+        XCTAssertNil(rules.packID(forProduct: rules.odysseyProductID), "Odyssey isn't a pack")
+        XCTAssertFalse(rules.plusProductIDs.contains(rules.odysseyProductID))
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(rules)) as? [String: Any])
+        object["freeSystems"] = ["lumen", "vesper"]
+        let moved = try StoreRules.decode(JSONSerialization.data(withJSONObject: object))
+        XCTAssertFalse(moved.needsOdyssey(Expedition.systems[1]))
+        XCTAssertTrue(moved.needsOdyssey(Expedition.systems[2]))
+        // A rules file from before Odyssey has neither key.
+        object.removeValue(forKey: "freeSystems")
+        var products = try XCTUnwrap(object["products"] as? [String: Any])
+        products.removeValue(forKey: "odyssey")
+        object["products"] = products
+        let older = try StoreRules.decode(JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(older.odysseyProductID, rules.odysseyProductID)
+        XCTAssertFalse(older.needsOdyssey(Expedition.systems[0]))
+        XCTAssertTrue(older.needsOdyssey(Expedition.systems[1]))
+    }
+
     func testDailyArchiveFreeWindowAndLaunchDay() {
         let today = day(12, 31)
         let free = AccessPolicy(rules: rules, entitlements: .none)

@@ -236,6 +236,21 @@
       "productID": "com.mohanpednekar.logiverse.pack.indiana_to_tokyo",
       "referenceName": "Pack: From Indiana to Tokyo",
       "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "2.99",
+      "familyShareable": true,
+      "internalID": "6700000100",
+      "localizations": [
+        {
+          "description": "Every star system in Expedition, bought once.",
+          "displayName": "Logiverse Odyssey",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.mohanpednekar.logiverse.odyssey",
+      "referenceName": "Logiverse Odyssey (every expedition)",
+      "type": "NonConsumable"
     }
   ],
   "settings": {

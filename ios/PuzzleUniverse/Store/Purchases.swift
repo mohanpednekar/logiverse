@@ -7,6 +7,8 @@ import StoreKit
 struct StoreItem: Identifiable, Hashable {
     enum Kind: Hashable {
         case plusMonthly, plusYearly
+        /// Logiverse Odyssey: every Expedition system, bought once.
+        case odyssey
         case pack(String)
     }
 
@@ -68,21 +70,27 @@ final class Purchases {
 
     /// Dev mode only (internal TestFlight builds): pretend Plus is on or off, whatever is owned.
     var devPlus: Bool?
+    /// Dev mode only: pretend Odyssey is owned or not, whatever was bought.
+    var devOdyssey: Bool?
     /// Dev mode only: pretend every pack is owned.
     var devAllPacks = false
 
     var isTestStore: Bool { backend.isTestStore }
     var hasPlus: Bool { devPlus ?? owned.contains { rules.plusProductIDs.contains($0) } }
+    /// Bought Logiverse Odyssey itself. Infinity includes it too: ask `policy(for:)` what's open.
+    var ownsOdyssey: Bool { devOdyssey ?? owned.contains(rules.odysseyProductID) }
     var ownedPacks: Set<String> {
         if devAllPacks { return Set(PackCatalog.bundled.packs.map(\.id)) }
         return Set(owned.compactMap { rules.packID(forProduct: $0) })
     }
     var plusYearly: StoreItem? { items[rules.products.plusYearly] }
     var plusMonthly: StoreItem? { items[rules.products.plusMonthly] }
+    var odyssey: StoreItem? { items[rules.odysseyProductID] }
     func item(forPack packID: String) -> StoreItem? { items[rules.productID(forPack: packID)] }
 
     func entitlements(keyedLevels: Set<PackLevelRef>) -> Entitlements {
-        Entitlements(hasPlus: hasPlus, ownedPacks: ownedPacks, keyedLevels: keyedLevels)
+        Entitlements(hasPlus: hasPlus, ownsOdyssey: ownsOdyssey, ownedPacks: ownedPacks,
+                     keyedLevels: keyedLevels)
     }
 
     /// What this player can open right now.
@@ -92,7 +100,8 @@ final class Purchases {
 
     func load(packs: [PuzzlePack] = PackCatalog.bundled.packs) async {
         var kinds: [String: StoreItem.Kind] = [rules.products.plusMonthly: .plusMonthly,
-                                               rules.products.plusYearly: .plusYearly]
+                                               rules.products.plusYearly: .plusYearly,
+                                               rules.odysseyProductID: .odyssey]
         for pack in packs { kinds[rules.productID(forPack: pack.id)] = .pack(pack.id) }
         let loaded = await backend.loadItems(Array(kinds.keys).sorted(), kinds: kinds)
         items = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -121,6 +130,13 @@ final class Purchases {
         let message = await backend.restore()
         await refreshOwned()
         return message
+    }
+
+    /// Restores, and says how it went in a line for the player.
+    func restoreAndDescribe() async -> String {
+        if let failure = await restore() { return failure }
+        return hasPlus || ownsOdyssey || !ownedPacks.isEmpty
+            ? "Your purchases are restored." : "No purchases were found for this Apple Account."
     }
 
     /// Test store only: forget every test purchase.
@@ -215,6 +231,7 @@ final class TestStoreBackend: PurchaseBackend {
                 let price = switch kind {
                 case .plusMonthly: "$2.99"
                 case .plusYearly: "$19.99"
+                case .odyssey: "$2.99"
                 case .pack: "$0.99"
                 }
                 return StoreItem(id: id, kind: kind, displayPrice: price)

@@ -49,6 +49,51 @@ final class PurchasesTests: XCTestCase {
         XCTAssertTrue(relaunched.ownedPacks.isEmpty)
     }
 
+    func testOdysseyOpensEverySystemOnceBought() async throws {
+        let store = ProgressStore(defaults: defaults)
+        let purchases = Purchases(backend: TestStoreBackend(defaults: defaults), rules: .standard)
+        await purchases.load()
+        let vesper = Expedition.systems[1]
+        XCTAssertFalse(purchases.ownsOdyssey)
+        XCTAssertEqual(purchases.policy(for: store).access(to: vesper), .locked(.odyssey))
+
+        let odyssey = try XCTUnwrap(purchases.odyssey)
+        XCTAssertEqual(odyssey.displayPrice, "$2.99")
+        let outcome = await purchases.buy(odyssey)
+        XCTAssertEqual(outcome, .purchased)
+        XCTAssertTrue(purchases.ownsOdyssey)
+        XCTAssertFalse(purchases.hasPlus, "Odyssey is not Infinity")
+        XCTAssertTrue(purchases.ownedPacks.isEmpty)
+        for system in Expedition.systems { XCTAssertTrue(purchases.policy(for: store).access(to: system).isPlayable) }
+        let restored = await purchases.restoreAndDescribe()
+        XCTAssertEqual(restored, "Your purchases are restored.")
+
+        await purchases.resetTestPurchases()
+        XCTAssertEqual(purchases.policy(for: store).access(to: vesper), .locked(.odyssey))
+        // Infinity opens the systems too, without owning Odyssey.
+        await purchases.buy(try XCTUnwrap(purchases.plusMonthly))
+        XCTAssertFalse(purchases.ownsOdyssey)
+        XCTAssertEqual(purchases.policy(for: store).access(to: vesper), .unlocked)
+    }
+
+    /// Players who were past Lumen before Odyssey existed keep their sites and their place.
+    func testProgressInALockedSystemIsKept() throws {
+        let store = ProgressStore(defaults: defaults)
+        let free = AccessPolicy(rules: .standard, entitlements: .none)
+        let owner = AccessPolicy(rules: .standard, entitlements: .init(ownsOdyssey: true))
+        for index in 0..<3 { store.markPackLevelSolved(PackLevelRef(packID: Expedition.packID(for: .sudoku), index: index)) }
+        let explored = PackLevelRef(packID: Expedition.packID(for: .takuzu), index: 0)
+        store.markPackLevelSolved(explored)
+        store.travel(to: .takuzu)
+
+        XCTAssertEqual(store.expeditionLocation(policy: owner), .takuzu)
+        XCTAssertEqual(Expedition.system(of: store.expeditionLocation(policy: free))?.id, "lumen", "the ship waits in Lumen")
+        XCTAssertEqual(store.expeditionLocation(policy: owner), .takuzu, "and goes back once Odyssey is owned")
+        XCTAssertTrue(store.hasStartedExpeditionSite(explored))
+        XCTAssertFalse(store.hasStartedExpeditionSite(PackLevelRef(packID: explored.packID, index: 1)))
+        XCTAssertEqual(store.expeditionSitesSolved, 4)
+    }
+
     func testStreakKeysOpenOneLevelEach() throws {
         let store = ProgressStore(defaults: defaults)
         let start = DayKey(year: 2027, month: 1, day: 1)

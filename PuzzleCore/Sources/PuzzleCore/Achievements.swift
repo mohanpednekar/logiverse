@@ -72,8 +72,9 @@ public enum AchievementEvent: Sendable {
     case dailyLevelCleared(level: Int, assisted: Bool)
     /// The streak as it stands now, after a daily counted (see `Streak.summary`).
     case streak(StreakSummary)
-    /// An Expedition star system became reachable. `allSystems` lists every system's id.
-    case expeditionSystemReached(systemID: String, allSystems: [String])
+    /// Expedition sites explored so far, at the levels that are free to play
+    /// (`Expedition.freeLevelSitesSolved`).
+    case expeditionSitesExplored(count: Int)
     /// A landing (a solved site) on an Expedition planet, on the player's local `day`.
     case expeditionLanding(systemID: String, planet: String, planetsInSystem: Set<String>, day: DayKey)
     /// A league week settled. `week` is that week's first day; `tier` is the tier the player is
@@ -155,7 +156,7 @@ public enum Achievements {
                     symbol: "airplane.departure", category: .daily),
         Achievement(id: .polymath, title: "Polymath", detail: "Solve every type of puzzle at least once.",
                     symbol: "square.grid.3x3.fill", category: .puzzles),
-        Achievement(id: .cartographer, title: "Cartographer", detail: "Reach all five star systems in Expedition.",
+        Achievement(id: .cartographer, title: "Cartographer", detail: "Explore \(cartographerSites) Expedition sites.",
                     symbol: "map.fill", category: .expedition),
         Achievement(id: .unaided, title: "Unaided",
                     detail: "Clear the Solar or Stellar level of a daily with no hints or checks.",
@@ -219,6 +220,9 @@ public enum Achievements {
     /// Escape Velocity: three solves in a row under this in all, that usually take `escapeTypical` in all.
     public static let escapeSeconds: TimeInterval = 300
     public static let escapeTypical: TimeInterval = 600
+    /// Cartographer: as many sites as the shortest way across all five systems takes (three in
+    /// each of four). Lumen alone, which is free, has 20 at the levels that count.
+    public static let cartographerSites = 12
     public static let steadyOrbitDays = 30
     public static let lightYearDays = 365
     public static let spacedOutDays = 30
@@ -271,7 +275,6 @@ public struct AchievementProgress: Codable, Hashable, Sendable {
     public private(set) var earnedOn: [String: Date] = [:]
     private var kindsSolved: Set<String> = []
     private var firstLevelsSolved: Set<String> = []
-    private var systemsReached: Set<String> = []
     private var landingDay: DayKey?
     private var landings: [String: Set<String>] = [:]
     private var lastDemotion: DayKey?
@@ -307,9 +310,8 @@ public struct AchievementProgress: Codable, Hashable, Sendable {
             if (1..<Achievements.freeDailyLevels).contains(level), !assisted { earned.insert(.unaided) }
         case .streak(let summary):
             earned = streak(summary)
-        case .expeditionSystemReached(let system, let all):
-            systemsReached.insert(system)
-            if !all.isEmpty, systemsReached.isSuperset(of: all) { earned.insert(.cartographer) }
+        case .expeditionSitesExplored(let count):
+            if count >= Achievements.cartographerSites { earned.insert(.cartographer) }
         case .expeditionLanding(let system, let planet, let planets, let day):
             if landingDay != day {
                 landingDay = day
@@ -441,7 +443,7 @@ public struct AchievementProgress: Codable, Hashable, Sendable {
     // MARK: Codable
 
     private enum CodingKeys: String, CodingKey {
-        case earnedOn, kindsSolved, firstLevelsSolved, systemsReached, landingDay, landings, lastDemotion,
+        case earnedOn, kindsSolved, firstLevelsSolved, landingDay, landings, lastDemotion,
              recentSolves, lastOpened
     }
 
@@ -451,7 +453,6 @@ public struct AchievementProgress: Codable, Hashable, Sendable {
         earnedOn = try c.decodeIfPresent([String: Date].self, forKey: .earnedOn) ?? [:]
         kindsSolved = try c.decodeIfPresent(Set<String>.self, forKey: .kindsSolved) ?? []
         firstLevelsSolved = try c.decodeIfPresent(Set<String>.self, forKey: .firstLevelsSolved) ?? []
-        systemsReached = try c.decodeIfPresent(Set<String>.self, forKey: .systemsReached) ?? []
         landingDay = try c.decodeIfPresent(DayKey.self, forKey: .landingDay)
         landings = try c.decodeIfPresent([String: Set<String>].self, forKey: .landings) ?? [:]
         lastDemotion = try c.decodeIfPresent(DayKey.self, forKey: .lastDemotion)

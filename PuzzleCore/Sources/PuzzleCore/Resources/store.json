@@ -1,5 +1,5 @@
 {
-  "about": "What's free and what's paid. Changing this file (or serving a copy remotely) changes the split without an app release; prices live in the App Store. launchDay is the first day of the daily archive. plusDifficulties lists the levels in Logiverse Infinity (plus in these keys and the product ids) by internal name (hard is Galactic, expert is Cosmic), for quick play and the daily ladder; Lunar to Stellar stay free everywhere; free players can also open single Galactic or Cosmic attempts with ads (AdCharges: 10, one back per hour). plusSkies lists skies in Infinity by id (streak skies are always earned, never sold); plusStats puts the by-difficulty stats in Infinity. Streak rules: see Streak.swift. Product ids: see StoreRules.productID(forPack:).",
+  "about": "What's free and what's paid. Changing this file (or serving a copy remotely) changes the split without an app release; prices live in the App Store. launchDay is the first day of the daily archive. plusDifficulties lists the levels in Logiverse Infinity (plus in these keys and the product ids) by internal name (hard is Galactic, expert is Cosmic), for quick play and the daily ladder; Lunar to Stellar stay free everywhere; free players can also open single Galactic or Cosmic attempts with ads (AdCharges: 10, one back per hour). plusSkies lists skies in Infinity by id (streak skies are always earned, never sold); plusStats puts the by-difficulty stats in Infinity. freeSystems lists the Expedition star systems that are free, by id; every other system, new ones included, is in Logiverse Odyssey (a one-time purchase, also included in Infinity). Streak rules: see Streak.swift. Product ids: see StoreRules.productID(forPack:).",
   "launchDay": {
     "year": 2026,
     "month": 12,
@@ -18,6 +18,9 @@
     "eclipse"
   ],
   "plusStats": true,
+  "freeSystems": [
+    "lumen"
+  ],
   "streak": {
     "repairWindowDays": 7,
     "freezeEveryDays": 7,
@@ -33,6 +36,7 @@
   "products": {
     "plusMonthly": "com.mohanpednekar.logiverse.plus.monthly",
     "plusYearly": "com.mohanpednekar.logiverse.plus.yearly",
-    "packPrefix": "com.mohanpednekar.logiverse.pack."
+    "packPrefix": "com.mohanpednekar.logiverse.pack.",
+    "odyssey": "com.mohanpednekar.logiverse.odyssey"
   }
 }

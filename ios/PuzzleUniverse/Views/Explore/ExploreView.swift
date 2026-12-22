@@ -215,7 +215,7 @@ private struct ExpeditionCard: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .cosmicCard(Color(red: 0.62, green: 0.50, blue: 1.0), radius: 18, emphasis: 1.3)
+            .cosmicCard(odysseyTint, radius: 18, emphasis: 1.3)
         }
         .buttonStyle(PressableStyle())
         .accessibilityIdentifier("explore-expedition")

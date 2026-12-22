@@ -200,10 +200,23 @@ struct DevPanelView: View {
     }
 
     private var expeditionSection: some View {
-        Section("Expedition (\(store.expeditionOpenSystems)/\(Expedition.systems.count) systems charted)") {
+        Section {
+            Picker("Odyssey", selection: Binding(get: { dev.odyssey }, set: { dev.setOdyssey($0) })) {
+                Text("As bought").tag(Bool?.none)
+                Text("Owned").tag(Bool?.some(true))
+                Text("Not owned").tag(Bool?.some(false))
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("dev-odyssey")
+            LabeledContent("Odyssey right now",
+                           value: purchases.ownsOdyssey ? "Owned" : purchases.hasPlus ? "Through Infinity" : "Not owned")
             Button("Chart the next system") { dev.chartNextSystem() }
             Button("Explore every site") { dev.exploreEverySite() }
             Button("Back to the start", role: .destructive) { dev.resetExpedition() }
+        } header: {
+            Text("Expedition (\(store.expeditionOpenSystems)/\(Expedition.systems.count) systems charted)")
+        } footer: {
+            Text("To see the locked systems, pick Not owned here and turn Infinity off above.")
         }
     }
 

@@ -160,9 +160,8 @@ final class AchievementTests: XCTestCase {
 
     func testExpedition() {
         var progress = AchievementProgress()
-        let systems = ["lumen", "vesper"]
-        XCTAssertEqual(progress.record(.expeditionSystemReached(systemID: "lumen", allSystems: systems), at: date), [])
-        XCTAssertEqual(progress.record(.expeditionSystemReached(systemID: "vesper", allSystems: systems), at: date),
+        XCTAssertEqual(progress.record(.expeditionSitesExplored(count: Achievements.cartographerSites - 1), at: date), [])
+        XCTAssertEqual(progress.record(.expeditionSitesExplored(count: Achievements.cartographerSites), at: date),
                        [.cartographer])
 
         let planets: Set<String> = ["a", "b"]
@@ -172,6 +171,28 @@ final class AchievementTests: XCTestCase {
                                                           day: day(2, 2)), at: date), [])
         XCTAssertEqual(progress.record(.expeditionLanding(systemID: "lumen", planet: "a", planetsInSystem: planets,
                                                           day: day(2, 2)), at: date), [.planetaryAlignment])
+    }
+
+    /// Every achievement can be earned for free, so the free star system has to be enough for the
+    /// Expedition ones.
+    func testExpeditionAchievementsAreEarnableInTheFreeSystems() throws {
+        let policy = AccessPolicy(rules: .bundled, entitlements: .none)
+        let free = Expedition.systems.filter { policy.access(to: $0) == .free }
+        let lumen = try XCTUnwrap(free.first)
+        XCTAssertEqual(lumen.id, "lumen")
+        var solved: [String: Set<Int>] = [:]
+        for kind in lumen.kinds {
+            // Planetary Alignment: each planet's first site is open from the start.
+            let pack = try XCTUnwrap(Expedition.pack(for: kind))
+            XCTAssertTrue(policy.access(toSite: pack.levels[0], started: false).isPlayable, "\(kind)")
+            solved[pack.id] = Set(pack.levels.filter { policy.access(toSite: $0, started: false).isPlayable }.map(\.ref.index))
+        }
+        let explored = Expedition.freeLevelSitesSolved { solved[$0] ?? [] }
+        XCTAssertEqual(explored, 20)
+        XCTAssertGreaterThanOrEqual(explored, Achievements.cartographerSites)
+        // A Galactic site needs Infinity or tokens, so it never counts.
+        for pack in lumen.kinds.map(Expedition.packID(for:)) { solved[pack]?.insert(4) }
+        XCTAssertEqual(Expedition.freeLevelSitesSolved { solved[$0] ?? [] }, 20)
     }
 
     func testLeagues() {

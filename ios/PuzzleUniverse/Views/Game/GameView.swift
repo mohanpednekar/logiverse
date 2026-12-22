@@ -42,6 +42,7 @@ struct GameView: View {
                                earnedStar: model.earnedStar, earnedTierReward: model.earnedTierReward,
                                earnedFullClear: model.earnedFullClear, earnedMeteorShower: model.earnedMeteorShower,
                                chartedSystem: model.chartedSystem,
+                               chartedSystemNeedsOdyssey: model.chartedSystem.map { !model.canEnterSystem($0) } ?? false,
                                achievements: model.newAchievements,
                                hasNext: model.nextRoute != nil,
                                league: model.league, leagueCounted: model.leagueSolveCounted) {
@@ -59,7 +60,11 @@ struct GameView: View {
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.showCompletion)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
-        .task { await model.load() }
+        .task {
+            let shop = purchases, progress = store
+            model.canEnterSystem = { shop.policy(for: progress).access(to: $0).isPlayable }
+            await model.load()
+        }
         .onDisappear { model.stop() }
         .devTracksGame(model)
         .onChange(of: scenePhase) { _, phase in

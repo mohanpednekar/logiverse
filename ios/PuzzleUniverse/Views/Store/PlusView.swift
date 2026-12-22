@@ -47,6 +47,7 @@ struct PlusView: View {
 
                 VStack(alignment: .leading, spacing: 12) {
                     Benefit(symbol: "square.stack.3d.up.fill", title: "Every pack", detail: "Every pack today and every new one we add.")
+                    Benefit(symbol: "location.north.circle.fill", title: "Every expedition", detail: "Logiverse Odyssey is included: every star system, and every new one.")
                     Benefit(symbol: "calendar", title: "The whole daily archive", detail: "Every daily since launch. The last 7 days stay free for everyone.")
                     Benefit(symbol: "lightbulb.fill", title: "Hints without ads", detail: "Hints are unlimited for everyone; with Logiverse Infinity there's no ad first.")
                     Benefit(symbol: "flame.fill", title: "Galactic and Cosmic", detail: "The two hardest levels, in every puzzle type and in the daily ladder.")
@@ -159,25 +160,25 @@ struct PlusView: View {
     private func restore() {
         busy = true
         Task {
-            let failure = await purchases.restore()
+            message = await purchases.restoreAndDescribe()
             busy = false
-            message = failure ?? (purchases.hasPlus || !purchases.ownedPacks.isEmpty
-                ? "Your purchases are restored." : "No purchases were found for this Apple Account.")
         }
     }
 }
 
-private struct Benefit: View {
+/// One line of what a purchase adds.
+struct Benefit: View {
     let symbol: String
     let title: String
     let detail: String
+    var tint = plusTint
     var soon = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol)
                 .font(.headline)
-                .foregroundStyle(plusTint)
+                .foregroundStyle(tint)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -187,7 +188,7 @@ private struct Benefit: View {
                             .font(.caption2.weight(.bold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(plusTint.opacity(0.2), in: Capsule())
+                            .background(tint.opacity(0.2), in: Capsule())
                     }
                 }
                 Text(detail)
@@ -204,7 +205,7 @@ private struct Benefit: View {
 struct FinePrint: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Logiverse Infinity renews automatically at the price shown until you cancel. Payment is charged to your Apple Account. Cancel at least 24 hours before the end of a period in your Apple Account's subscription settings. Packs are one-time purchases and stay yours.")
+            Text("Logiverse Infinity renews automatically at the price shown until you cancel. Payment is charged to your Apple Account. Cancel at least 24 hours before the end of a period in your Apple Account's subscription settings. Packs and Logiverse Odyssey are one-time purchases and stay yours.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
