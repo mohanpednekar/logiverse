@@ -351,9 +351,12 @@ final class ProgressStore {
     }
 
     /// Whether a puzzle type's record holds a solve that achievements count: Plus-only tiers
-    /// never do. Saves from before solves were kept by difficulty predate the Plus tiers.
-    private static func hasFreeSolve(_ stats: KindStats) -> Bool {
-        guard let levels = stats.byDifficulty else { return stats.solved > 0 }
+    /// never do. Solves from before they were kept by difficulty (the total beyond what
+    /// `byDifficulty` holds) predate the Plus tiers, so they count.
+    static func hasFreeSolve(_ stats: KindStats) -> Bool {
+        let levels = stats.byDifficulty ?? [:]
+        let tracked = levels.values.reduce(0) { $0 + $1.solved }
+        if stats.solved > tracked { return true }
         return levels.contains { Achievements.counts($0.key) && $0.value.solved > 0 }
     }
 
