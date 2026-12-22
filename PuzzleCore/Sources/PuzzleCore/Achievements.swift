@@ -161,7 +161,7 @@ public enum Achievements {
                     detail: "Clear the Solar or Stellar level of a daily with no hints or checks.",
                     symbol: "brain.head.profile", category: .daily),
         Achievement(id: .clockwork, title: "Clockwork",
-                    detail: "Solve a Medium or harder puzzle that usually takes over two minutes in under one.",
+                    detail: "Solve a Solar or Stellar puzzle that usually takes over two minutes in under one.",
                     symbol: "stopwatch.fill", category: .puzzles),
         Achievement(id: .nightOwl, title: "Night Owl", detail: "Solve a puzzle between midnight and 4 AM.",
                     symbol: "moon.zzz.fill", category: .puzzles),
@@ -179,17 +179,17 @@ public enum Achievements {
         Achievement(id: .lightYear, title: "Light Year", detail: "Keep a 365-day streak.",
                     symbol: "star.circle.fill", category: .streaks),
         Achievement(id: .notRocketScience, title: "Not Rocket Science",
-                    detail: "Solve an Easy puzzle that usually takes over a minute in under 30 seconds.",
+                    detail: "Solve a Lunar puzzle that usually takes over a minute in under 30 seconds.",
                     symbol: "hare.fill", category: .puzzles),
         Achievement(id: .piInTheSky, title: "Pi in the Sky", detail: "Solve a puzzle at 3:14.",
                     symbol: "function", category: .puzzles),
         Achievement(id: .houstonNoProblem, title: "Houston, No Problem",
-                    detail: "Finish a Medium or harder puzzle without a single mistake or check.",
+                    detail: "Finish a Solar or Stellar puzzle without a single mistake or check.",
                     symbol: "checkmark.seal.fill", category: .puzzles),
         Achievement(id: .gravityAssist, title: "Gravity Assist", detail: "Use exactly one hint and still finish.",
                     symbol: "lightbulb.fill", category: .puzzles),
         Achievement(id: .escapeVelocity, title: "Escape Velocity",
-                    detail: "Solve three Medium or harder puzzles in a row, under five minutes in all, that usually take ten.",
+                    detail: "Solve three Solar or Stellar puzzles in a row, under five minutes in all, that usually take ten.",
                     symbol: "bolt.fill", category: .puzzles),
         Achievement(id: .retrograde, title: "Retrograde", detail: "Drop a league, then win it back the next week.",
                     symbol: "arrow.uturn.up.circle.fill", category: .leagues),
@@ -213,7 +213,7 @@ public enum Achievements {
     /// Clockwork: under this many seconds, on a puzzle that usually takes at least `clockworkTypical`.
     public static let clockworkSeconds: TimeInterval = 60
     public static let clockworkTypical: TimeInterval = 120
-    /// Not Rocket Science: an Easy (Lunar) puzzle under this, that usually takes at least `rocketTypical`.
+    /// Not Rocket Science: a Lunar puzzle under this, that usually takes at least `rocketTypical`.
     public static let rocketSeconds: TimeInterval = 30
     public static let rocketTypical: TimeInterval = 60
     /// Escape Velocity: three solves in a row under this in all, that usually take `escapeTypical` in all.
