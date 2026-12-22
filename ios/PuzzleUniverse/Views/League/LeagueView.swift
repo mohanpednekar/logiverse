@@ -41,6 +41,8 @@ struct LeagueView: View {
     @State private var fieldKey = ""
     /// Bumped at local midnight so an open League tab moves on to the new day by itself.
     @State private var midnightTick = 0
+    /// True while a new try is being started, so a second tap can't spend another try.
+    @State private var starting = false
 
     /// The real day: the tab's `today` only refreshes when the app comes back, so an app left
     /// open past midnight would otherwise show yesterday's round.
@@ -57,7 +59,7 @@ struct LeagueView: View {
                 ResultCard(result: result) { acknowledge(result) }
             }
             LeagueCard(league: state.league)
-            RoundCard(state: state, today: today, start: start, resume: { play(.league($0)) })
+            RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
             StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league) ? field : nil)
             LadderCard(current: state.league)
             Text("Time is the score. Your best time each day adds up over the week, and a day without a solve counts as \(LeagueRules.dayCapSeconds.clockString). League puzzles are free for everyone and have no Hint or Check. Each try is a new board. The week ends on Sunday at midnight.")
@@ -94,8 +96,11 @@ struct LeagueView: View {
     /// A new try: any try under way is given up (the button says so first). Settles first in
     /// case midnight passed since the screen was drawn.
     private func start() {
+        guard !starting else { return }
+        starting = true
         let now = day
         Task {
+            defer { starting = false }
             await store.settleLeague(today: now)
             guard let attempt = store.startLeagueAttempt(today: now) else { return }
             play(.league(attempt))
@@ -199,6 +204,8 @@ private struct LeagueCard: View {
 private struct RoundCard: View {
     let state: LeagueState
     let today: DayKey
+    /// A new try is being started: its buttons wait.
+    let starting: Bool
     let start: () -> Void
     let resume: (LeagueAttempt) -> Void
 
@@ -236,10 +243,12 @@ private struct RoundCard: View {
                     primary("Continue try \(open.number)", color: kind.color, id: "league-continue") { resume(open) }
                     if left > 0 {
                         secondary("Give it up and start a new try", id: "league-new-try", action: start)
+                            .disabled(starting)
                     }
                 } else if left > 0 {
                     primary(day.bestSeconds == nil ? "Play" : "Try again for a faster time", color: kind.color,
                             id: "league-play", action: start)
+                        .disabled(starting)
                 }
             }
         }
@@ -334,11 +343,14 @@ private struct StandingsCard: View {
     }
 
     /// Everyone's total over the days that count so far, fastest first; the player wins ties.
+    /// Without a solve yet the player is last, as settling the week would place them.
     private func rows(field: [LeagueRival], first: Int, counted: Int) -> [Row] {
         let mine = state.weekSeconds(week, from: first, throughDay: counted)
+        let solved = week.days.prefix(counted).dropFirst(first).contains { state.day($0).bestSeconds != nil }
         var entries = field.map { (name: $0.name, seconds: $0.seconds(from: first, throughDay: counted), isPlayer: false) }
-        entries.append((name: "You", seconds: mine, isPlayer: true))
-        entries.sort { $0.seconds == $1.seconds ? $0.isPlayer && !$1.isPlayer : $0.seconds < $1.seconds }
+        entries.sort { $0.seconds < $1.seconds }
+        let place = solved ? (entries.firstIndex(where: { $0.seconds > mine }) ?? entries.count) : entries.count
+        entries.insert((name: "You", seconds: mine, isPlayer: true), at: place)
         return entries.enumerated().map { Row(rank: $0.offset + 1, name: $0.element.name, seconds: $0.element.seconds, isPlayer: $0.element.isPlayer) }
     }
 
