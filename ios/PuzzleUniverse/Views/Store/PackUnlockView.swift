@@ -136,6 +136,8 @@ struct UnlockSheet: View {
             PlusView(reason: "Dailies older than a week are in Plus. The last 7 days are free.")
         case .difficulty:
             PlusView(reason: "Expert puzzles are in Plus. Easy to Hard are free.")
+        case .feature:
+            PlusView(reason: "Plus adds skies and deeper stats. Nothing in it changes how puzzles play.")
         case .unavailable:
             Text("There's no puzzle for that day.")
                 .padding(40)

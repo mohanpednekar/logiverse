@@ -85,3 +85,52 @@ final class PurchasesTests: XCTestCase {
         XCTAssertEqual(store.streak(today: day.offset(by: 7)).stars, [])
     }
 }
+
+@MainActor
+final class LooksAndStatsTests: XCTestCase {
+    func testSkiesFollowMilestonesAndPlus() {
+        let free = AccessPolicy(rules: .standard, entitlements: .init())
+        let plus = AccessPolicy(rules: .standard, entitlements: .init(hasPlus: true))
+        XCTAssertEqual(Sky.named(nil), .cosmos)
+        XCTAssertEqual(Sky.named("no-such-sky"), .cosmos)
+        let dawn = Sky.named("dawn"), ember = Sky.named("ember")
+        XCTAssertFalse(dawn.isAvailable(milestonesReached: [], policy: plus), "streak skies are earned, never bought")
+        XCTAssertTrue(dawn.isAvailable(milestonesReached: [7], policy: free))
+        XCTAssertFalse(ember.isAvailable(milestonesReached: [7, 30, 100, 365], policy: free))
+        XCTAssertTrue(ember.isAvailable(milestonesReached: [], policy: plus))
+        XCTAssertTrue(Sky.cosmos.isAvailable(milestonesReached: [], policy: free))
+        XCTAssertEqual(Set(Sky.all.map(\.id)).count, Sky.all.count)
+        // Every sky the rules sell exists, and none of them is a streak sky.
+        for id in StoreRules.standardPlusSkies {
+            XCTAssertEqual(Sky.named(id).id, id)
+            XCTAssertTrue(Sky.named(id).isInPlus(free))
+        }
+        // A lapsed Plus sky shows Cosmos; an earned sky stays after the streak breaks.
+        XCTAssertEqual(Sky.shown("ember", milestonesReached: [], policy: free), .cosmos)
+        XCTAssertEqual(Sky.shown("dawn", milestonesReached: [7], policy: free).id, "dawn")
+        // The rules can move a sky out of Plus without an app release.
+        var rules = StoreRules.standard
+        rules.plusSkies = []
+        XCTAssertTrue(ember.isAvailable(milestonesReached: [], policy: AccessPolicy(rules: rules, entitlements: .init())))
+    }
+
+    func testSolvesAreCountedByDifficulty() throws {
+        let suite = "LooksAndStatsTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        for (seed, hinted) in [(UInt64(1), false), (2, true)] {
+            let puzzle = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .medium, seed: seed)
+            var session = GameSession(puzzle: puzzle)
+            for i in 0..<puzzle.cellCount where puzzle.givens[i] == nil { session.set(i, to: puzzle.solution[i]) }
+            if hinted { session.recordHint() }
+            session.elapsed = 60
+            store.recordSolve(session)
+        }
+        let level = try XCTUnwrap(store.stats(for: .latinSquare).byDifficulty?[.medium])
+        XCTAssertEqual(level.solved, 2)
+        XCTAssertEqual(level.unaided, 1)
+        XCTAssertEqual(level.averageTime, 60)
+        XCTAssertEqual(level.unaidedShare, 0.5)
+    }
+}

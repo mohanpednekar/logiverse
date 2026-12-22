@@ -11,6 +11,15 @@ struct RootView: View {
     @State private var tab: AppTab = .today
     @State private var today = DayKey(date: .now)
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+
+    /// The chosen sky while the player still has it: a Plus sky ends with Plus; a streak sky,
+    /// once earned, stays.
+    private var currentSky: Sky {
+        Sky.shown(store.settings.sky, milestonesReached: store.streak(today: today).milestonesReached,
+                  policy: purchases.policy(for: store))
+    }
 
     var body: some View {
         // Switching tabs is navigation, so it deliberately plays no haptic (see HAPTICS.md).
@@ -28,6 +37,7 @@ struct RootView: View {
                 .tabItem { Label("Profile", systemImage: "person.crop.circle.fill") }
                 .tag(AppTab.profile)
         }
+        .environment(\.sky, currentSky)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { today = DayKey(date: .now) }
         }
