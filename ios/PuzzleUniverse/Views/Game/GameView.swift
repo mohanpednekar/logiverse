@@ -333,6 +333,8 @@ struct GameView: View {
                     .disabled(!session.canUndo)
                 if kind.usesNumberPad {
                     ToolButton(title: "Erase", symbol: "eraser", tint: kind.color) { model.erase() }
+                    ToolButton(title: "Notes", symbol: model.noteMode ? "pencil.circle.fill" : "pencil.circle",
+                               tint: kind.color, isOn: model.noteMode) { model.toggleNoteMode() }
                 }
             }
             switch kind {
@@ -486,19 +488,14 @@ struct GameView: View {
         showRules = true
     }
 
-    /// The top bar holds the tools a player reaches for now and then: notes, Check, Hint and How
-    /// to play, each one tap away. The bottom keeps only Undo and Erase, beside the board.
+    /// The top bar holds the tools a player reaches for now and then: Check, Hint and How to
+    /// play, each one tap away. The bottom keeps Undo, Erase and Notes, beside the board.
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if let session = model.session {
                 let kind = session.puzzle.kind
                 let idle = model.isLocked || session.completed
-                if kind.usesNumberPad {
-                    TopBarTool(title: "Notes", symbol: model.noteMode ? "pencil.circle.fill" : "pencil.circle",
-                               tint: kind.color, isOn: model.noteMode) { model.toggleNoteMode() }
-                        .disabled(idle)
-                }
                 // Competitive rounds offer neither Check nor Hint, so nobody gets help the others don't.
                 if model.hintsAllowed {
                     TopBarTool(title: "Check", symbol: "checkmark.circle", tint: kind.color) { check() }
