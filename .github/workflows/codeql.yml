@@ -74,7 +74,14 @@ jobs:
           xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 40
+            -skipMacroValidation -skipPackagePluginValidation \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build \
+            > "$RUNNER_TEMP/codeql-build.log" 2>&1 || {
+              grep -nE 'error:|warning: .*(macro|plugin)' "$RUNNER_TEMP/codeql-build.log" | head -n 60
+              tail -n 40 "$RUNNER_TEMP/codeql-build.log"
+              exit 1
+            }
+          tail -n 20 "$RUNNER_TEMP/codeql-build.log"
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v4
