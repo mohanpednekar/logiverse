@@ -18,6 +18,8 @@ enum KnightsTour {
     static let fewestGivens = 8
     /// Expert boards go further.
     static let fewestExpertGivens = 6
+    /// Search steps allowed when proving an Expert board unique below `fewestGivens`.
+    static let expertSearchBudget = 200_000
 
     // MARK: Board
 
@@ -105,7 +107,9 @@ enum KnightsTour {
     // MARK: Solver
 
     /// Counts the tours that agree with `grid` (square → number, 0 = empty), up to `limit`.
-    static func countSolutions(n: Int, grid: [Int], limit: Int = 2) -> Int {
+    /// After `budget` search steps it gives up and returns `limit`, so a hard proof counts as
+    /// "not unique". The step count, not the clock, keeps the answer the same on every device.
+    static func countSolutions(n: Int, grid: [Int], limit: Int = 2, budget: Int = .max) -> Int {
         let total = n * n
         var square = [Int](repeating: -1, count: total + 1) // number → square
         for (i, v) in grid.enumerated() where v > 0 {
@@ -123,8 +127,14 @@ enum KnightsTour {
         }
         var used = grid.map { $0 > 0 }
         var count = 0
+        var steps = 0
         func place(_ k: Int, after previous: Int) {
             if count >= limit { return }
+            steps += 1
+            if steps > budget {
+                count = limit
+                return
+            }
             if k > total {
                 count += 1
                 return
@@ -213,7 +223,12 @@ enum KnightsTour {
             if difficulty >= .hard && givens <= (difficulty == .expert ? fewestExpertGivens : fewestGivens) { break }
             let saved = grid[square]
             grid[square] = 0
-            let ok = difficulty >= .hard ? countSolutions(n: n, grid: grid) == 1 : solvableByLogic(n: n, grid: grid)
+            // Expert's extra clue removals get a search budget, so a slow proof keeps the clue
+            // instead of leaving the player on the loading screen.
+            let budget = givens <= fewestGivens ? expertSearchBudget : .max
+            let ok = difficulty >= .hard
+                ? countSolutions(n: n, grid: grid, budget: budget) == 1
+                : solvableByLogic(n: n, grid: grid)
             if ok { givens -= 1 } else { grid[square] = saved }
         }
         return Puzzle(

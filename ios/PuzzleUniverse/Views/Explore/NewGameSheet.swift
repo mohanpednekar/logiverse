@@ -60,7 +60,7 @@ struct NewGameSheet: View {
                             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(kind.color.opacity(0.3)))
                         }
                         .buttonStyle(PressableStyle())
-                        .accessibilityLabel("\(difficulty.displayName)\(locked ? ", in Plus" : "")")
+                        .accessibilityLabel(rowLabel(difficulty, locked: locked))
                         .accessibilityIdentifier("new-game-\(difficulty.rawValue)")
                     }
                 }
@@ -99,6 +99,14 @@ struct NewGameSheet: View {
             PlusView(reason: "Expert puzzles are in Plus. Easy to Hard are free, and always will be.")
                 .presentationBackground(.ultraThinMaterial)
         }
+    }
+
+    /// What VoiceOver reads for a difficulty row: name, board details, best time and Plus status.
+    private func rowLabel(_ difficulty: Difficulty, locked: Bool) -> String {
+        var parts = [difficulty.displayName, detail(for: difficulty)]
+        if let best = store.stats(for: kind).bestTimes[difficulty] { parts.append("best time \(best.clockString)") }
+        if locked { parts.append("in Plus") }
+        return parts.joined(separator: ", ")
     }
 
     private func detail(for difficulty: Difficulty) -> String {
