@@ -57,6 +57,13 @@ final class AchievementTests: XCTestCase {
         XCTAssertTrue(earned.isSuperset(of: [AchievementID.nightOwl, .piInTheSky]))
     }
 
+    func testPlusOnlySolvesCountForNothing() {
+        var progress = AchievementProgress()
+        XCTAssertEqual(progress.record(solve(.sudoku, .expert, seconds: 20, typical: 300, hour: 3, minute: 14, hints: 1,
+                                             mistakes: 0), at: date, context: context), [])
+        XCTAssertEqual(progress.kindsSolvedCount, 0)
+    }
+
     func testGravityAssistNeedsExactlyOneHint() {
         var progress = AchievementProgress()
         XCTAssertFalse(progress.record(solve(hints: 2), at: date, context: context).contains(.gravityAssist))

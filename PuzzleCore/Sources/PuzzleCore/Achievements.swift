@@ -361,6 +361,8 @@ public struct AchievementProgress: Codable, Hashable, Sendable {
     // MARK: Rules
 
     private mutating func solved(_ solve: AchievementSolve, context: AchievementContext) -> Set<AchievementID> {
+        // Plus-only tiers count for nothing, so paying is never a shortcut to any achievement.
+        guard Achievements.counts(solve.difficulty) else { return [] }
         var earned: Set<AchievementID> = [.firstLight]
         kindsSolved.insert(solve.kind.rawValue)
         if let level = solve.packLevel, level.index == 0 { firstLevelsSolved.insert(level.packID) }
@@ -371,11 +373,7 @@ public struct AchievementProgress: Codable, Hashable, Sendable {
         if solve.hour % 12 == 3, solve.minute == 14 { earned.insert(.piInTheSky) }
         if solve.hints == 1 { earned.insert(.gravityAssist) }
 
-        // Skill: never a Plus-only tier, and the speed ones measured against the puzzle's size.
-        guard Achievements.counts(solve.difficulty) else {
-            recentSolves = []
-            return earned
-        }
+        // Skill: the speed ones are measured against the puzzle's size.
         let lunar = Achievements.isLunar(solve.difficulty)
         if lunar, solve.seconds < Achievements.rocketSeconds, solve.typicalSeconds >= Achievements.rocketTypical {
             earned.insert(.notRocketScience)
