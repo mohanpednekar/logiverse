@@ -165,7 +165,7 @@ struct GameStack<Content: View>: View {
                 locked = nil
                 path.append(item.route)
                 Haptics.shared.play(.confirm)
-            } : nil)
+            } : nil, attemptDifficulty: item.route.attemptDifficulty)
                 .presentationDragIndicator(.visible)
                 .presentationBackground(.ultraThinMaterial)
         }
@@ -211,6 +211,18 @@ struct GameStack<Content: View>: View {
         case .resume: return .free
         // League puzzles are free for everyone, so paying never helps a rank.
         case .league: return .free
+        }
+    }
+}
+
+private extension GameRoute {
+    /// The level a locked route would be played at; packs and leagues never lock by level.
+    var attemptDifficulty: Difficulty {
+        switch self {
+        case .new(_, let difficulty, _): difficulty
+        case .daily(_, _, let tier): tier
+        case .expedition(let ref): Expedition.level(ref)?.difficulty ?? .hard
+        case .resume, .pack, .league: .hard
         }
     }
 }

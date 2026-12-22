@@ -1,8 +1,9 @@
 import PuzzleCore
 import SwiftUI
 
-/// The short ad a free player sees before a new hint. Hints stay unlimited: the ad is the only
-/// difference, and the game clock is paused while it shows, so it never costs time.
+/// The short ad a free player watches when they're out of tokens: it brings `TokenBank.perAd`
+/// tokens, which then pay for what they asked for. Hints stay unlimited, and the game clock is
+/// paused while the ad shows, so it never costs time.
 ///
 /// This is a stand-in until an ad network is chosen: it shows where the ad goes and runs the
 /// same flow (wait, then reward). A network's rewarded ad replaces `AdSlot` and calls `finish`
@@ -10,11 +11,11 @@ import SwiftUI
 struct HintAdView: View {
     /// What the ad pays for, in the words on screen. Hints by default; an ad-unlocked Galactic or
     /// Cosmic attempt uses the same flow.
-    var message = "Your hint is on its way. The clock is paused."
+    var message = "\(TokenBank.perAd) tokens are on their way, and your hint uses one. The clock is paused."
     var waiting = "Hint in"
     var reward = "See your hint"
-    var plusPitch = "Hints without ads with Plus"
-    var plusReason = "With Plus, hints come straight away with no ad. They're unlimited either way."
+    var plusPitch = "Hints without tokens with Plus"
+    var plusReason = "With Plus, hints come straight away with no ad or token. They're unlimited either way."
     /// Called with true when the player sat through the ad and earned the reward.
     let finish: (Bool) -> Void
     @State private var secondsLeft = 5

@@ -282,6 +282,17 @@ final class DevModeController {
         status = "No dailies solved, no streak."
     }
 
+    // MARK: Tokens
+
+    /// Sets the token bank to `count` (0 to 10), to try an empty bank, the ad top-up and the
+    /// hourly refill without waiting. The game has no button for this.
+    func setTokens(_ count: Int) {
+        guard isActive, let store else { return }
+        let now = store.now()
+        store.editSave { $0.tokens = TokenBank(stored: count, since: now) }
+        status = "Tokens set to \(min(max(count, 0), TokenBank.capacity))."
+    }
+
     /// Records a daily solved on its own day, and the day's star once a whole level is cleared.
     /// Only the streak presets use this: the game has no button for days already gone.
     private static func markSolved(_ kind: PuzzleKind, tier: Difficulty, day: DayKey, in save: inout SaveData) {

@@ -11,6 +11,7 @@ struct GameView: View {
     @Environment(Purchases.self) private var purchases
     @Environment(\.scenePhase) private var scenePhase
     @State private var showHintAd = false
+    @State private var showCheckAd = false
     private let onFinish: (GameRoute?) -> Void
 
     /// `clockStart` is `.solo` for every mode today; multiplayer modes pass `.multiplayer`.
@@ -72,7 +73,23 @@ struct GameView: View {
                 showHintAd = false
                 // The clock waited while the ad showed, so an ad never costs time.
                 model.isPaused = false
-                if earned { model.hint() }
+                // The ad's tokens land first, then the hint is paid from them like any other.
+                if earned {
+                    store.earnAdTokens()
+                    if store.spendTokens(TokenBank.perHint) { model.hint() }
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showCheckAd) {
+            HintAdView(message: "\(TokenBank.perAd) tokens are on their way, and your Check uses one. The clock is paused.",
+                       waiting: "Check in", reward: "Check now", plusPitch: "Checks without tokens with Plus",
+                       plusReason: "With Plus, checks and hints come straight away with no ad or token.") { earned in
+                showCheckAd = false
+                model.isPaused = false
+                if earned {
+                    store.earnAdTokens()
+                    if store.spendTokens(TokenBank.perCheck) { runCheck() }
+                }
             }
         }
         .sheet(isPresented: $showRules, onDismiss: {
@@ -159,14 +176,19 @@ struct GameView: View {
 
     private var hintNeedsAd: Bool { purchases.policy(for: store).hintNeedsAd }
 
-    /// Hints are unlimited for everyone. A free player's new hint follows a short ad; opening
-    /// the same hint further (from where to look to the rule) needs no second ad.
+    /// Hints are unlimited for everyone. A free player's new hint costs a token from the hourly
+    /// bank; with none left, a short ad brings five more first. Opening the same hint further
+    /// (from where to look to the rule) needs no second token.
     private func requestHint() {
         guard hintNeedsAd, !model.hintCanOpenFurther else {
             model.hint()
             return
         }
         guard model.hintAvailable else { return }
+        if store.spendTokens(TokenBank.perHint) {
+            model.hint()
+            return
+        }
         model.isPaused = true
         showHintAd = true
     }
@@ -477,7 +499,16 @@ struct GameView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Check costs a free player one token from the hourly bank, like a hint; with none left, a
+    /// short ad brings five more first. Plus players check freely.
     private func check() {
+        guard hintNeedsAd else { return runCheck() }
+        if store.spendTokens(TokenBank.perCheck) { return runCheck() }
+        model.isPaused = true
+        showCheckAd = true
+    }
+
+    private func runCheck() {
         let removed = model.clearMistakes()
         if model.puzzle?.kind.isMoveBased == true {
             toast = removed == 0 ? "This can still be finished ✨"
@@ -514,13 +545,14 @@ struct GameView: View {
                 // Competitive rounds and league games offer neither Check nor Hint, so nobody gets
                 // help the others don't.
                 if model.checkAllowed && model.clockStart.allowsHints {
-                    TopBarTool(title: "Check", symbol: "checkmark.circle", tint: kind.color) { check() }
+                    TopBarTool(title: "Check", symbol: "checkmark.circle", tint: kind.color,
+                               badge: hintNeedsAd && store.tokensNow.stored < TokenBank.perCheck ? "Ad" : nil) { check() }
                         .disabled(idle)
                 }
                 if model.hintsAllowed {
                     TopBarTool(title: "Hint", symbol: model.shownHint == nil ? "lightbulb" : "lightbulb.fill",
                                tint: kind.color, isOn: model.shownHint != nil,
-                               badge: hintNeedsAd && !model.hintCanOpenFurther ? "Ad" : nil) { requestHint() }
+                               badge: hintNeedsAd && !model.hintCanOpenFurther && store.tokensNow.stored < TokenBank.perHint ? "Ad" : nil) { requestHint() }
                         .disabled(idle)
                 }
             }
