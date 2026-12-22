@@ -16,7 +16,7 @@ jobs:
     runs-on: xcode-27
     concurrency:
       group: logiverse-macos
-      queue: max
+      queue: single
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4

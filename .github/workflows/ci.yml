@@ -4,24 +4,19 @@ on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch: # run the full suites, simulators included, on any branch by hand
+  workflow_dispatch: # run Linux checks by hand
 
 # Every job only reads the repository and uploads artifacts.
 permissions:
   contents: read
 
-# A new push to a pull request replaces its older run. Runs on main always finish: TestFlight
-# publishes a build only after a green run on its commit, so cancelling them on every merge meant
-# a busy day of merges never shipped a build.
+# New PR pushes replace older PR runs. The post-merge TestFlight workflow owns all native jobs.
 concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Pull requests run only the basic checks, all on Linux: the engine tests and the script tests
-  # (CodeQL scans them too, minus Swift). Everything that needs a Mac (the iPhone and Apple Watch
-  # simulator tests) runs after merge, on every push to main, on the shared macOS queue; the
-  # TestFlight workflow uploads a build only once this workflow has passed on that commit.
+  # Linux engine and tooling checks are independent of the Mac queue.
   core-tests:
     name: Puzzle engine tests
     runs-on: ubuntu-latest
@@ -62,136 +57,3 @@ jobs:
         with:
           node-version: 22
       - run: node --test 'tools/*.test.mjs'
-
-  # The simulator suites run only after merge, on main; TestFlight uploads a commit only once they
-  # (and the rest of this workflow) have passed on it.
-  ios-simulator:
-    name: iPhone simulator tests
-    if: github.event_name != 'pull_request'
-    runs-on: xcode-27
-    concurrency:
-      group: logiverse-macos
-      queue: max
-      cancel-in-progress: false
-    # Usually about 20 minutes; a hung simulator gives its Mac back instead of holding it.
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v4
-      - name: Generate Xcode project
-        run: |
-          brew install xcodegen
-          cd ios && xcodegen generate
-      - name: Build for simulator
-        run: |
-          set -o pipefail
-          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
-            -destination 'generic/platform=iOS Simulator' -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO build | tail -n 60
-      - name: Test iOS session persistence and visible gameplay
-        timeout-minutes: 30
-        run: |
-          set -o pipefail
-          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for key in sorted(d,reverse=True) for x in d[key] if x["name"].startswith("iPhone") and x["isAvailable"]))')
-          # Boot the simulator before testing: a cold boot inside the first UI test
-          # can exceed XCUIApplication's launch timeout on hosted runners.
-          xcrun simctl boot "$DEVICE_ID" || true
-          xcrun simctl bootstatus "$DEVICE_ID" -b
-          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
-            -destination "platform=iOS Simulator,id=$DEVICE_ID" -configuration Debug \
-            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tee "$RUNNER_TEMP/ios-test.log"
-      - name: Show UI test failures
-        if: failure()
-        run: |
-          grep -E 'error: |XCTAssert|Assertion Failure|failed \(' "$RUNNER_TEMP/ios-test.log" | head -n 60 || true
-
-  watch-simulator:
-    name: Apple Watch simulator tests
-    if: github.event_name != 'pull_request'
-    runs-on: xcode-27
-    concurrency:
-      group: logiverse-macos
-      queue: max
-      cancel-in-progress: false
-    # Usually about 16 minutes; the steps below have their own limits, this is the backstop.
-    timeout-minutes: 55
-    steps:
-      - uses: actions/checkout@v4
-      - name: Generate Xcode project
-        run: |
-          brew install xcodegen
-          cd ios && xcodegen generate
-      # Build, boot and test are separate steps so the step times show which one stalls, and each
-      # command is killed by its own clock: the job has hung past its step limit before, with no log.
-      - name: Build tiny puzzles for Apple Watch testing
-        timeout-minutes: 15
-        run: |
-          set -o pipefail
-          perl -e 'alarm shift; exec @ARGV' 840 \
-            xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
-            -destination 'generic/platform=watchOS Simulator' -configuration Debug \
-            -derivedDataPath "$RUNNER_TEMP/watch-dd" CODE_SIGNING_ALLOWED=NO build-for-testing | tail -n 40
-      - name: Boot an Apple Watch simulator
-        timeout-minutes: 6
-        run: |
-          WATCH_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; watches=[x for k,v in d.items() if "watchOS" in k for x in v if x["isAvailable"] and x["name"].startswith("Apple Watch")]; print(min(watches,key=lambda x: 0 if "40mm" in x["name"] or "40 mm" in x["name"] else 1)["udid"])')
-          echo "WATCH_ID=$WATCH_ID" >> "$GITHUB_ENV"
-          xcrun simctl shutdown all || true
-          xcrun simctl boot "$WATCH_ID" || true
-          perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl bootstatus "$WATCH_ID" -b
-      - name: Test tiny puzzles on Apple Watch
-        timeout-minutes: 30
-        run: |
-          set -o pipefail
-          # Each try is killed after 12 minutes (a full run takes about 5). A try that hangs is
-          # retried once on a freshly booted simulator; a test that fails is not.
-          watch_tests() {
-            rm -rf "$RUNNER_TEMP/watch-ui.xcresult"
-            perl -e 'alarm shift; exec @ARGV' 720 \
-              xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
-              -destination "platform=watchOS Simulator,id=$WATCH_ID" -configuration Debug \
-              -derivedDataPath "$RUNNER_TEMP/watch-dd" \
-              -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
-              CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/watch-ui.xcresult" test-without-building \
-              2>&1 | tee -a "$RUNNER_TEMP/watch-test.log" | { grep --line-buffered -E '^(Test Case|Test Suite|\*\*)|error:' || true; }
-          }
-          watch_tests && exit 0
-          status=$?
-          # perl's alarm ends xcodebuild with SIGALRM, exit status 142: that is a hang, not a failure.
-          if [ "$status" -ne 142 ]; then exit "$status"; fi
-          echo "::warning::Apple Watch tests hung for 12 minutes; rebooting the simulator and trying once more"
-          xcrun simctl shutdown all || true
-          xcrun simctl boot "$WATCH_ID" || true
-          perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl bootstatus "$WATCH_ID" -b
-          watch_tests
-      - name: Show Watch test output
-        if: failure()
-        run: tail -n 150 "$RUNNER_TEMP/watch-test.log" || true
-      - name: Export native Watch screenshots
-        if: always()
-        run: |
-          if [ -d "$RUNNER_TEMP/watch-ui.xcresult" ]; then
-            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/watch-ui.xcresult" --output-path "$RUNNER_TEMP/watch-attachments"
-          fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: watch-screenshots
-          path: |
-            ${{ runner.temp }}/watch-attachments/*.png
-            ${{ runner.temp }}/watch-attachments/manifest.json
-          if-no-files-found: warn
-
-  # Keeps the "iOS app build" check name for main: both native suites must pass.
-  ios-build:
-    name: iOS app build
-    needs: [ios-simulator, watch-simulator]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require both native suites
-        env:
-          IOS_RESULT: ${{ needs.ios-simulator.result }}
-          WATCH_RESULT: ${{ needs.watch-simulator.result }}
-        run: |
-          echo "iPhone: $IOS_RESULT; Apple Watch: $WATCH_RESULT"
-          test "$IOS_RESULT" = success && test "$WATCH_RESULT" = success

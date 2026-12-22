@@ -4,8 +4,9 @@ name: TestFlight
 # (.github/workflows/ios-testflight.yml). Nothing here uploads to the App Store or submits for
 # review: every build is TestFlight only, and production releases stay a manual human decision.
 #
-# - On each push to main: wait for exact-commit CI and CodeQL on Linux, then queue
-#   the macOS archive and upload. Stale or failing commits are not shipped.
+# - On each push to main: only the latest pending build gets a turn in the native queue.
+#   Wait for exact Linux CI/CodeQL, run iPhone and Watch tests on one Mac, then Swift CodeQL,
+#   then archive and upload. Stale or failing commits are not shipped.
 # - Nightly at 05:37 IST: add the newest valid build from the dev group to the internal group
 #   "Logiverse Nightly" (automatic distribution off). No rebuild; no external testers.
 # - Manual: Actions › TestFlight › Run workflow on main uploads and distributes like a merge.
@@ -24,6 +25,13 @@ on:
     branches: [main]
   schedule:
     - cron: '7 0 * * *' # 05:37 IST
+
+# One entire native build owns the Mac lock. Only the newest pending build is retained.
+# Existing runs use the same lock during migration; Nightly promotion never needs a Mac.
+concurrency:
+  group: ${{ github.event_name == 'schedule' && 'logiverse-nightly' || 'logiverse-macos' }}
+  queue: single
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -71,13 +79,139 @@ jobs:
             fi
             sleep 30
           done
-  testflight:
+  native-tests:
+    name: iPhone and Apple Watch simulator tests
     needs: preflight
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || needs.preflight.outputs.ship == 'true') }}
-    concurrency:
-      group: ${{ github.event_name == 'schedule' && format('logiverse-nightly-{0}', github.run_id) || 'logiverse-macos' }}
-      queue: max
-      cancel-in-progress: false
+    if: needs.preflight.outputs.ship == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 105
+    # Use one runner and generate the Xcode project once for both native suites.
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
+            -destination 'generic/platform=iOS Simulator' -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 60
+      - name: Test iOS session persistence and visible gameplay
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for key in sorted(d,reverse=True) for x in d[key] if x["name"].startswith("iPhone") and x["isAvailable"]))')
+          # Boot the simulator before testing: a cold boot inside the first UI test
+          # can exceed XCUIApplication's launch timeout on hosted runners.
+          xcrun simctl boot "$DEVICE_ID" || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" -configuration Debug \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tee "$RUNNER_TEMP/ios-test.log"
+      - name: Show UI test failures
+        if: failure()
+        run: |
+          grep -E 'error: |XCTAssert|Assertion Failure|failed \(' "$RUNNER_TEMP/ios-test.log" | head -n 60 || true
+      # Build, boot and test are separate steps so the step times show which one stalls, and each
+      # command is killed by its own clock: the job has hung past its step limit before, with no log.
+      - name: Build tiny puzzles for Apple Watch testing
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          perl -e 'alarm shift; exec @ARGV' 840 \
+            xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
+            -destination 'generic/platform=watchOS Simulator' -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/watch-dd" CODE_SIGNING_ALLOWED=NO build-for-testing | tail -n 40
+      - name: Boot an Apple Watch simulator
+        timeout-minutes: 6
+        run: |
+          WATCH_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; watches=[x for k,v in d.items() if "watchOS" in k for x in v if x["isAvailable"] and x["name"].startswith("Apple Watch")]; print(min(watches,key=lambda x: 0 if "40mm" in x["name"] or "40 mm" in x["name"] else 1)["udid"])')
+          echo "WATCH_ID=$WATCH_ID" >> "$GITHUB_ENV"
+          xcrun simctl shutdown all || true
+          xcrun simctl boot "$WATCH_ID" || true
+          perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl bootstatus "$WATCH_ID" -b
+      - name: Test tiny puzzles on Apple Watch
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          # Each try is killed after 12 minutes (a full run takes about 5). A try that hangs is
+          # retried once on a freshly booted simulator; a test that fails is not.
+          watch_tests() {
+            rm -rf "$RUNNER_TEMP/watch-ui.xcresult"
+            perl -e 'alarm shift; exec @ARGV' 720 \
+              xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
+              -destination "platform=watchOS Simulator,id=$WATCH_ID" -configuration Debug \
+              -derivedDataPath "$RUNNER_TEMP/watch-dd" \
+              -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
+              CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/watch-ui.xcresult" test-without-building \
+              2>&1 | tee -a "$RUNNER_TEMP/watch-test.log" | { grep --line-buffered -E '^(Test Case|Test Suite|\*\*)|error:' || true; }
+          }
+          watch_tests && exit 0
+          status=$?
+          # perl's alarm ends xcodebuild with SIGALRM, exit status 142: that is a hang, not a failure.
+          if [ "$status" -ne 142 ]; then exit "$status"; fi
+          echo "::warning::Apple Watch tests hung for 12 minutes; rebooting the simulator and trying once more"
+          xcrun simctl shutdown all || true
+          xcrun simctl boot "$WATCH_ID" || true
+          perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl bootstatus "$WATCH_ID" -b
+          watch_tests
+      - name: Show Watch test output
+        if: failure()
+        run: tail -n 150 "$RUNNER_TEMP/watch-test.log" || true
+      - name: Export native Watch screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/watch-ui.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/watch-ui.xcresult" --output-path "$RUNNER_TEMP/watch-attachments"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watch-screenshots
+          path: |
+            ${{ runner.temp }}/watch-attachments/*.png
+            ${{ runner.temp }}/watch-attachments/manifest.json
+          if-no-files-found: warn
+
+  still-current:
+    name: Check main before Swift scan
+    needs: native-tests
+    if: needs.native-tests.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ship: ${{ steps.fresh.outputs.ship }}
+    steps:
+      - id: fresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$SHA" ]]; then
+            echo "ship=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ship=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Main moved on; skipping remaining native work."
+          fi
+
+  swift-codeql:
+    name: Swift CodeQL
+    needs: still-current
+    if: needs.still-current.outputs.ship == 'true'
+    uses: ./.github/workflows/codeql.yml
+    with:
+      swift-only: true
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+      packages: read
+
+  testflight:
+    needs: [preflight, native-tests, swift-codeql]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (needs.preflight.outputs.ship == 'true' && needs.native-tests.result == 'success' && needs.swift-codeql.result == 'success')) }}
     uses: mohanpednekar/.github/.github/workflows/ios-testflight.yml@main
     with:
       project: ios/PuzzleUniverse.xcodeproj
@@ -93,7 +227,7 @@ jobs:
       nightly-group: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Logiverse Nightly' }}
       runner: xcode-27
       internal-only: ${{ github.event_name != 'workflow_dispatch' || inputs.internal_only }}
-      # The preflight completed both exact-commit workflows before leasing a Mac.
+      # The Linux and native prerequisites all passed on this commit.
       # Dev mode is compiled into internal-only builds alone (see ios/PuzzleUniverse/DevMode).
       internal-build-settings: LOGIVERSE_DEV_MODE=YES
     secrets: inherit
