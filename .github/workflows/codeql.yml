@@ -2,9 +2,10 @@ name: CodeQL
 
 # Code scanning, set up the way Tens does it. Actions, JavaScript and Python are scanned on every
 # pull request (they run on Linux in a minute or two). Swift (the PuzzleCore engine, see its build
-# step) needs a Mac, so it is scanned only after merges to main, once a week and by hand, never on
-# pull requests: Mac machines are scarce on the free plan. Swift findings are fixed in follow-up
-# pull requests.
+# step) is scanned on a Mac after merges to main, once a week and by hand. Pull requests scan it on
+# Linux instead: Mac machines are scarce on the free plan, but the ruleset's code scanning rule
+# blocks a merge until every CodeQL configuration that main has (Swift included) reports for the
+# pull request, and the engine builds on Linux (its tests already run there).
 #
 # This replaces GitHub's default CodeQL setup, which has to be turned off in the repository's
 # code security settings: GitHub refuses results from this workflow while default setup is on.
@@ -28,7 +29,7 @@ concurrency:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    runs-on: ${{ matrix.language == 'swift' && 'xcode-27' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.language == 'swift' && github.event_name != 'pull_request' && 'xcode-27' || 'ubuntu-latest' }}
     permissions:
       security-events: write
       packages: read
@@ -37,9 +38,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # `matrix` can't be used in a job-level `if`, so the Swift leg is left out of the matrix
-        # itself on pull requests.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"}]' || '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"},{"language":"swift","build-mode":"manual"}]') }}
+        include:
+          - language: actions
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          - language: python
+            build-mode: none
+          - language: swift
+            build-mode: manual
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
