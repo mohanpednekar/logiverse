@@ -28,6 +28,7 @@ final class ExpeditionUITests: XCTestCase {
         land.tap()
         XCTAssertTrue(app.descendants(matching: .any)["number-grid-cell-0"].waitForExistence(timeout: 30),
                       "landing opens the site's puzzle")
+        app.dismissFirstRules()
         app.goBack()
 
         // Back from the game, the map is still there; leaving it returns to the planets grid.
