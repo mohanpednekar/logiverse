@@ -8,7 +8,6 @@ struct ProfileView: View {
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @State private var showPlus = false
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -71,8 +70,12 @@ struct ProfileView: View {
             .accessibilityIdentifier("profile-achievements")
 
             SectionTitle(text: "Planets")
-            LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
-                ForEach(PuzzleKind.allCases) { kind in
+            // Records read as a table, one row per planet, so they don't look like Explore's planets.
+            LazyVStack(spacing: 0) {
+                ForEach(Array(PuzzleKind.allCases.enumerated()), id: \.element) { index, kind in
+                    if index > 0 {
+                        Divider().overlay(Theme.panelStroke).padding(.leading, 52)
+                    }
                     // Opening a planet's records is navigation: no haptic.
                     NavigationLink {
                         KindStatsView(kind: kind)
@@ -83,6 +86,9 @@ struct ProfileView: View {
                     .accessibilityIdentifier("profile-kind-\(kind.rawValue)")
                 }
             }
+            .padding(.vertical, 4)
+            .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.panelStroke))
         }
         .sheet(isPresented: $showPlus) {
             PlusView()
@@ -127,40 +133,46 @@ private struct SummaryTile: View {
     }
 }
 
+/// One planet's row in the records table: its name, how many solved and the best time.
 private struct KindStatTile: View {
     let kind: PuzzleKind
     let stats: KindStats
-    @ScaledMetric(relativeTo: .subheadline) private var dot: CGFloat = 30
+    @ScaledMetric(relativeTo: .subheadline) private var dot: CGFloat = 26
 
     private var best: TimeInterval? { stats.bestTimes.values.min() }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             PlanetDot(kind: kind, size: dot)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(kind.displayName)
-                    .font(.subheadline.weight(.bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Text(stats.solved == 0 ? "Not solved yet" : "\(stats.solved) solved\(best.map { " · best \($0.clockString)" } ?? "")")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.6))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+            Text(kind.displayName)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(stats.solved > 0 ? .white : .white.opacity(0.6))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(stats.solved == 0 ? "–" : "\(stats.solved)")
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(stats.solved > 0 ? kind.color : .white.opacity(0.35))
+                if let best {
+                    Text("best \(best.clockString)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.55))
+                }
             }
-            Spacer(minLength: 0)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.35))
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-        .cosmicCard(kind.color, radius: 16, emphasis: stats.solved > 0 ? 1 : 0.6)
+        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(kind.displayName), \(stats.solved == 0 ? "not solved yet" : "\(stats.solved) solved")\(best.map { ", best time \($0.clockString)" } ?? "")")
     }
 }
 
-/// One planet's full records.
 struct KindStatsView: View {
     let kind: PuzzleKind
     @Environment(ProgressStore.self) private var store

@@ -114,6 +114,10 @@ How builds ship (the same flow as Tens, TestFlight only, never the App Store):
 
 Until the secrets above exist, the automatic runs are skipped, not failed. The build number is the workflow run number.
 
+### Dev mode
+
+Internal TestFlight builds (both internal groups get the same build) have a 🧪 Dev button, like Tens. It plays on a separate dev save, so your own progress is never touched, and offers time skips, streak and daily shortcuts, pretend Plus and packs, Solve for the open puzzle, and the raw save as a last resort. Builds uploaded with *internal_only* unticked, and anything that reaches the App Store, are compiled without it. In Xcode, launch a Debug build with `-dev-mode` to show it. See `ios/PuzzleUniverse/DevMode/` and CLAUDE.md.
+
 ## Repository automation
 
 - **Auto-merge:** once CI passes on the latest commit of one of the owner's PRs, it gets auto-merge (squash), so it merges and ships to internal TestFlight as soon as the branch rules allow. A new push or a CI failure turns it off until CI passes again; add the `hold` label to keep a PR open. It needs a repository secret `AUTO_MERGE_TOKEN`: a fine-grained personal access token for this repository with *Contents* and *Pull requests* read and write, and *Actions* read (to see whether CI passed). GitHub's own token can't be used, because its merges don't start CI and nothing would ship.

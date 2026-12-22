@@ -54,6 +54,7 @@ struct GameView: View {
         .toolbar { toolbarContent }
         .task { await model.load() }
         .onDisappear { model.stop() }
+        .devTracksGame(model)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 model.isPaused = true

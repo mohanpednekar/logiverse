@@ -48,6 +48,15 @@ Achievements live in `PuzzleCore/Sources/PuzzleCore/Achievements.swift` (`Achiev
 
 Dailies and pack levels are rebuilt from their seeds on every device, so players can come back to them. `DailyPinTests` pins their fingerprints. If a generator change breaks a pin, don't edit the pin: keep the old path under its generator version (`DailyChallenge.generatorHistory`, `PuzzleGenerator.currentVersion`) and start the new one on a day nobody has played yet. New packs only ever add pins.
 
+### Dev mode keeps up with the game
+
+Internal TestFlight builds have a dev mode (`ios/PuzzleUniverse/DevMode/`), compiled in only when the TestFlight workflow passes `LOGIVERSE_DEV_MODE=YES` to an internal-only archive. It plays on its own save (`ProgressStore.devSaveKey`) and clock.
+
+- **New progression features add their dev controls in the same PR**: daily ladder tiers, leagues, rewards (stars, Nebula, Supernova, meteor showers), expedition, anything a tester would otherwise wait days for. Add a section to `DevPanelView` with methods on `DevModeController`.
+- **Press the real game where it has a control.** Solve goes through `GameModel.solveForDev()`, so completion, streaks, rewards and haptics run for real. Only shortcuts the game has no button for (time skips, streak presets, pretend purchases) write the save directly, through `ProgressStore.editSave`. Raw JSON editing is the last resort.
+- **Read today's date from `store.now()`, never `Date()`/`.now`**, so dev mode's time skips reach it. Screens that hold a `today` refresh on `store.clockRevision`.
+- **Never gate player-facing behaviour on dev mode**, and never compile it into a build that can reach external testers or the App Store. Dev controls play no haptic of their own.
+
 ### Shipping
 
 Merging to `main` ships to internal TestFlight only. Nothing in this repository submits to the App Store; production releases are a manual decision by the owner.
