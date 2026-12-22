@@ -275,6 +275,53 @@ final class DevModeController {
         status = "No pack levels solved."
     }
 
+    // MARK: League
+
+    /// The league as the dev save has it.
+    var league: LeagueState { store?.league ?? LeagueState() }
+
+    /// Up or down a league straight away (the League screen joins the player first if needed).
+    func moveLeague(by step: Int) {
+        guard isActive, let store else { return }
+        var state = store.league
+        state.join(today: today)
+        guard let next = League(rawValue: state.league.rawValue + step) else { return }
+        state.devSetLeague(next)
+        store.editSave { $0.league = state }
+        status = "Now in \(next.displayName)."
+    }
+
+    /// Today's league best, as if a try had been solved in that time.
+    func setLeagueBest(seconds: Double?) {
+        guard isActive, let store else { return }
+        var state = store.league
+        state.join(today: today)
+        state.devSetBest(seconds, on: today)
+        store.editSave { $0.league = state }
+        status = seconds.map { "Today's league best is \($0.clockString)." } ?? "Today's league best is cleared."
+    }
+
+    /// Skips to next Monday, which ends the league week; the League screen settles it.
+    func skipToNextLeagueWeek() {
+        guard isActive else { return }
+        skip(days: 8 - today.isoWeekday)
+        status = "Skipped to Monday. Open League in Explore to see last week's result."
+    }
+
+    func showLastLeagueResult() {
+        guard isActive, let store else { return }
+        var state = store.league
+        state.devShowLastResult()
+        store.editSave { $0.league = state }
+        status = state.unseenResult == nil ? "No week has been settled yet." : "Last week's result shows in League again."
+    }
+
+    func leaveLeague() {
+        guard isActive, let store else { return }
+        store.editSave { $0.league = nil }
+        status = "Left the league. Opening League joins Asteroid afresh."
+    }
+
     // MARK: Expedition
 
     /// Lands on just enough sites in the last charted system to chart the next one.
