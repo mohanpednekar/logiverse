@@ -47,7 +47,7 @@ struct PlusView: View {
                     Benefit(symbol: "square.stack.3d.up.fill", title: "Every pack", detail: "Every pack today and every new one we add.")
                     Benefit(symbol: "calendar", title: "The whole daily archive", detail: "Every daily since launch. The last 7 days stay free for everyone.")
                     Benefit(symbol: "lightbulb.fill", title: "Hints without ads", detail: "Hints are unlimited for everyone; with Plus there's no ad first.")
-                    Benefit(symbol: "flame.fill", title: "Expert puzzles", detail: "A tier above Hard for quick play, in every puzzle type.")
+                    Benefit(symbol: "flame.fill", title: "Galactic and Cosmic", detail: "The two hardest levels, in every puzzle type and in the daily ladder.")
                     Benefit(symbol: "chart.bar.xaxis", title: "Deeper stats", detail: "Solves, average times and hint-free solves for each difficulty.")
                     Benefit(symbol: "paintpalette.fill", title: "Three more skies", detail: "Deep Ocean, Ember and Eclipse. Streak skies stay free to earn.")
                 }

@@ -1,8 +1,8 @@
 import XCTest
 @testable import PuzzleCore
 
-/// Beginner, the fifth tier, sits below Easy: never a bigger board, and number grids start
-/// with more of the answer filled in.
+/// Lunar (internally `beginner`), the gentlest of the five levels, sits below Solar (`easy`):
+/// never a bigger board, and number grids start with more of the answer filled in.
 final class BeginnerTests: XCTestCase {
     func testBeginnerIsTheLowestTier() {
         XCTAssertEqual(Difficulty.allCases.count, 5)
@@ -46,5 +46,9 @@ final class BeginnerTests: XCTestCase {
     func testBeginnerIsFreeEverywhere() {
         let policy = AccessPolicy(rules: .bundled, entitlements: .init())
         XCTAssertEqual(policy.access(to: .beginner), .free)
+    }
+
+    func testLevelsHaveCosmicNames() {
+        XCTAssertEqual(Difficulty.allCases.map(\.displayName), ["Lunar", "Solar", "Stellar", "Galactic", "Cosmic"])
     }
 }

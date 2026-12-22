@@ -96,7 +96,7 @@ struct NewGameSheet: View {
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topTrailing) { SheetCloseButton() }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Expert puzzles are in Plus. Beginner to Hard are free. and always will be.")
+            PlusView(reason: "Galactic and Cosmic puzzles are in Plus. Lunar, Solar and Stellar are free, and always will be.")
                 .presentationBackground(.ultraThinMaterial)
         }
     }
@@ -197,7 +197,7 @@ struct NewGameSheet: View {
     /// smaller board or more spare moves (see `PuzzleGenerator.beginner(from:)`).
     private var beginnerDetail: String {
         switch kind {
-        case .sudoku: "9×9 · Easy with extra numbers filled in"
+        case .sudoku: "9×9 · Solar with extra numbers filled in"
         case .futoshiki, .skyscrapers, .kropki, .cageMath: "4×4 · extra numbers filled in"
         case .takuzu: "6×6 · extra suns and moons filled in"
         case .latinSquare: "5×5 · extra numbers filled in"

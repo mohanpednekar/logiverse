@@ -85,7 +85,7 @@ public struct StoreRules: Codable, Hashable, Sendable {
         freeArchiveDays: 7,
         freeLevelsPerPack: 3,
         freePacks: [],
-        plusDifficulties: ["expert"],
+        plusDifficulties: ["hard", "expert"],
         plusSkies: standardPlusSkies,
         plusStats: true,
         streak: .standard,
@@ -182,7 +182,7 @@ public struct AccessPolicy: Sendable {
         return entitlements.hasPlus ? .unlocked : .locked(.archive)
     }
 
-    /// Quick play. Beginner to Hard are free; tiers above Hard are in Plus.
+    /// Quick play and daily ladder tiers. Lunar to Stellar are free; Galactic and Cosmic are in Plus.
     public func access(to difficulty: Difficulty) -> Access {
         guard rules.needsPlus(difficulty) else { return .free }
         return entitlements.hasPlus ? .unlocked : .locked(.difficulty)

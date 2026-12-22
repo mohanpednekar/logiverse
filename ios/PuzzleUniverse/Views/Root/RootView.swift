@@ -114,7 +114,9 @@ struct GameStack<Content: View>: View {
         let policy = purchases.policy(for: store)
         switch route {
         case .new(_, let difficulty, _): return policy.access(to: difficulty)
-        case .daily(_, let day, _): return policy.access(toDaily: day, today: DayKey(date: store.now()))
+        case .daily(_, let day, let tier):
+            let dayAccess = policy.access(toDaily: day, today: DayKey(date: store.now()))
+            return dayAccess.isPlayable ? policy.access(to: tier) : dayAccess
         case .pack(let level): return policy.access(to: level)
         // A saved game was open when it started.
         case .resume: return .free

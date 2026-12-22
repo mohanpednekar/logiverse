@@ -5,10 +5,10 @@ let allKinds = ["sudoku", "futoshiki", "takuzu", "nonogram", "latinSquare",
                 "magicSquare", "maze", "pegSolitaire", "shapeFit", "sowing", "queens", "mapColouring", "knightsTour", "storehouseSowing",
                 "towerOfHanoi", "waterJugs", "skyscrapers", "kropki", "jigsawSudoku", "sumCages", "cageMath", "lightUp", "loneNumbers"]
 
-/// The day UI tests run on (`-today`), so the daily ladder is known, and its Easy tier's five
-/// puzzle types in the app's order. `DailySetTests` pins the same set in the engine.
-let testDay = "2027-02-11"
-let testDayKinds = ["sudoku", "futoshiki", "takuzu", "pegSolitaire", "loneNumbers"]
+/// The day UI tests run on (`-today`), so the daily ladder is known, and its first (Lunar)
+/// tier's five puzzle types in the app's order. `DailySetTests` pins the same set in the engine.
+let testDay = "2027-02-05"
+let testDayKinds = ["sudoku", "futoshiki", "takuzu", "waterJugs", "kropki"]
 
 extension XCUIApplication {
     /// The app on `testDay`, so the Today tab's daily ladder is the same on every run.

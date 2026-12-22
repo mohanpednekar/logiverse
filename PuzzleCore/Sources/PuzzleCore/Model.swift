@@ -292,20 +292,34 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     }
 }
 
+/// Five levels, gentlest first. Players see cosmic names (`displayName`): Lunar, Solar,
+/// Stellar, Galactic, Cosmic. The raw values are the older internal names, kept because seeds,
+/// save data, packs.json and store.json use them.
 public enum Difficulty: String, Codable, CaseIterable, Sendable, Identifiable, Comparable {
-    /// A gentle start below Easy, free for everyone in quick play. Grid puzzles are the Easy
-    /// puzzle with a third of its empty squares filled in; the others use the smallest board
-    /// or the most spare moves (see `PuzzleGenerator.beginner(from:)`). Dailies and packs never
-    /// use it.
+    /// Lunar: number grids are the Solar puzzle with a third of its empty squares filled in;
+    /// the others use the smallest board or the most spare moves (see
+    /// `PuzzleGenerator.beginner(from:)`).
     case beginner
+    /// Solar.
     case easy
+    /// Stellar.
     case medium
+    /// Galactic, in Logiverse Plus.
     case hard
-    /// A tier above Hard, in Logiverse Plus for quick play. Dailies and packs never use it.
+    /// Cosmic, in Logiverse Plus.
     case expert
 
     public var id: String { rawValue }
-    public var displayName: String { rawValue.capitalized }
+
+    public var displayName: String {
+        switch self {
+        case .beginner: "Lunar"
+        case .easy: "Solar"
+        case .medium: "Stellar"
+        case .hard: "Galactic"
+        case .expert: "Cosmic"
+        }
+    }
 
     private var order: Int {
         switch self {

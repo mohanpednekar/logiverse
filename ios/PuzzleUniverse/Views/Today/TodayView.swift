@@ -1,8 +1,9 @@
 import PuzzleCore
 import SwiftUI
 
-/// Today: pick up where you left off, and today's daily ladder: five Easy puzzles picked at
-/// random for the date (the same for everyone); finishing them opens five Medium, then five Hard.
+/// Today: pick up where you left off, and today's daily ladder: five Lunar puzzles picked at
+/// random for the date (the same for everyone); finishing them opens five Solar, then Stellar,
+/// then Galactic and Cosmic (those two in Plus).
 struct TodayView: View {
     let today: DayKey
     @Environment(ProgressStore.self) private var store
@@ -112,22 +113,32 @@ private struct RepairCard: View {
     }
 }
 
-/// A day's daily ladder: one row of puzzles per tier, easiest first. The first tier is open;
-/// each later one opens once every puzzle of the tier before it is solved. Every tier is free.
+/// A day's daily ladder: one row of puzzles per tier, gentlest first. The first tier is open;
+/// each later one opens once every puzzle of the tier before it is solved, and only the next
+/// closed tier is shown. Tiers in Plus (Galactic, Cosmic) show what they are and open the Plus
+/// page instead.
 struct DailyLadder: View {
     let day: DayKey
     @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
+    @State private var showPlus = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let open = store.openDailyTiers(day)
+        let policy = purchases.policy(for: store)
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array(DailyChallenge.tiers.enumerated()), id: \.element) { index, tier in
                 let kinds = DailyChallenge.kinds(on: day, tier: tier)
                 let done = store.dailyCompleted(day, tier: tier).intersection(kinds)
-                if open.contains(tier) {
+                if open.contains(tier) && !policy.access(to: tier).isPlayable {
+                    // Opening the Plus page is navigation: no haptic.
+                    Button { showPlus = true } label: { PlusTierRow(tier: tier) }
+                        .buttonStyle(PressableStyle())
+                        .accessibilityIdentifier("daily-plus-\(tier.rawValue)")
+                } else if open.contains(tier) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
                             DifficultyBadge(difficulty: tier)
@@ -148,11 +159,41 @@ struct DailyLadder: View {
                             }
                         }
                     }
-                } else if index > 0 {
-                    LockedTierRow(tier: tier, previous: DailyChallenge.tiers[index - 1])
+                } else if index > 0 && open.last == DailyChallenge.tiers[index - 1] {
+                    LockedTierRow(tier: tier, previous: DailyChallenge.tiers[index - 1],
+                                  inPlus: !policy.access(to: tier).isPlayable)
                 }
             }
         }
+        .sheet(isPresented: $showPlus) {
+            PlusView(reason: "Galactic and Cosmic dailies are in Plus. Lunar, Solar and Stellar are free every day.")
+                .presentationBackground(.ultraThinMaterial)
+        }
+    }
+}
+
+/// A tier the player has reached but that needs Plus.
+private struct PlusTierRow: View {
+    let tier: Difficulty
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "sparkles")
+                .foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
+            DifficultyBadge(difficulty: tier)
+            Text("\(DailyChallenge.setSize) \(tier.displayName) puzzles with Plus")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.75))
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.5))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.panelStroke))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(tier.displayName) dailies, in Plus")
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -160,13 +201,14 @@ struct DailyLadder: View {
 private struct LockedTierRow: View {
     let tier: Difficulty
     let previous: Difficulty
+    var inPlus = false
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "lock.fill")
                 .foregroundStyle(.white.opacity(0.5))
             DifficultyBadge(difficulty: tier, color: .white.opacity(0.5))
-            Text("Solve all \(DailyChallenge.setSize) \(previous.displayName) puzzles to open")
+            Text("Solve all \(DailyChallenge.setSize) \(previous.displayName) puzzles to open\(inPlus ? " (Plus)" : "")")
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.6))
                 .fixedSize(horizontal: false, vertical: true)

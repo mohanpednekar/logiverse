@@ -76,9 +76,10 @@ public struct DayKey: Codable, Hashable, Comparable, Sendable, CustomStringConve
 }
 
 public enum DailyChallenge {
-    /// The day's ladder: every player starts on the Easy set, and solving all of a set opens
-    /// the next, harder one. Every tier is free (dailies are free forever).
-    public static let tiers: [Difficulty] = [.easy, .medium, .hard]
+    /// The day's ladder, one tier per level from Lunar to Cosmic: every player starts on the
+    /// Lunar set, and solving all of a set opens the next, harder one. Which tiers need Plus is
+    /// up to `AccessPolicy` (today Galactic and Cosmic); the rest are free forever.
+    public static let tiers: [Difficulty] = Difficulty.allCases
 
     /// How many puzzles each tier's set holds.
     public static let setSize = 5
@@ -104,7 +105,7 @@ public enum DailyChallenge {
     /// The puzzle types in one tier of a day's ladder: `setSize` types picked at random from
     /// the day's pool, the same for everyone on that date, listed in pool order. Each tier
     /// draws its own set.
-    public static func kinds(on day: DayKey, tier: Difficulty = .easy) -> [PuzzleKind] {
+    public static func kinds(on day: DayKey, tier: Difficulty = tiers[0]) -> [PuzzleKind] {
         let pool = pool(on: day)
         guard pool.count > setSize else { return pool }
         var rng = SeededRandom(seed: Seeds.combine(Seeds.code(for: "daily-set"), UInt64(day.year),
@@ -131,9 +132,9 @@ public enum DailyChallenge {
     /// The same puzzle for everyone on a given day and tier, forever. Past days are rebuilt
     /// from their date rather than stored, so a day keeps the generator version it was first
     /// played with (see `generatorVersion(on:)`), and `DailyPinTests` fails if any past puzzle
-    /// changes. The seed doesn't depend on the tier, so the Easy puzzles of the first days,
-    /// which were all Easy, are the ones players already solved.
-    public static func puzzle(for kind: PuzzleKind, day: DayKey, tier: Difficulty = .easy) -> Puzzle {
+    /// changes. The seed doesn't depend on the tier, so the Solar (`easy`) puzzles of the first
+    /// days, when every daily was that level, are the ones players already solved.
+    public static func puzzle(for kind: PuzzleKind, day: DayKey, tier: Difficulty = tiers[0]) -> Puzzle {
         PuzzleGenerator.generate(kind: kind, difficulty: tier, seed: seed(for: kind, day: day),
                                  version: generatorVersion(on: day))
     }

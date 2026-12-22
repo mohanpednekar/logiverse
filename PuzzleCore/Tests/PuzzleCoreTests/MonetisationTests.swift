@@ -101,11 +101,15 @@ final class MonetisationTests: XCTestCase {
         XCTAssertEqual(free.access(toDaily: day(12, 1), today: day(12, 1)), .free)
     }
 
-    func testHardStaysFreeAndPlusSkipsHintAds() {
+    func testTopTwoLevelsNeedPlusAndPlusSkipsHintAds() {
         let free = AccessPolicy(rules: rules, entitlements: .none)
-        for difficulty in Difficulty.allCases where difficulty <= .hard { XCTAssertEqual(free.access(to: difficulty), .free) }
-        XCTAssertEqual(free.access(to: .expert), .locked(.difficulty))
-        XCTAssertEqual(AccessPolicy(rules: rules, entitlements: .init(hasPlus: true)).access(to: .expert), .unlocked)
+        let plus = AccessPolicy(rules: rules, entitlements: .init(hasPlus: true))
+        // Lunar, Solar and Stellar are free; Galactic and Cosmic are in Plus.
+        for difficulty in Difficulty.allCases where difficulty <= .medium { XCTAssertEqual(free.access(to: difficulty), .free) }
+        for difficulty in [Difficulty.hard, .expert] {
+            XCTAssertEqual(free.access(to: difficulty), .locked(.difficulty))
+            XCTAssertEqual(plus.access(to: difficulty), .unlocked)
+        }
         XCTAssertTrue(free.hintNeedsAd)
         XCTAssertFalse(AccessPolicy(rules: rules, entitlements: .init(hasPlus: true)).hintNeedsAd)
     }

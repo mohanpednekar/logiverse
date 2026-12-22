@@ -15,8 +15,14 @@ final class DailySetTests: XCTestCase {
         "2026-12-26 easy": [.sudoku, .maze, .storehouseSowing, .kropki, .loneNumbers],
         "2026-12-26 medium": [.magicSquare, .pegSolitaire, .waterJugs, .kropki, .cageMath],
         "2026-12-26 hard": [.nonogram, .towerOfHanoi, .skyscrapers, .cageMath, .loneNumbers],
-        // The UI tests' day (`testDay` in UITestHelpers.swift).
-        "2027-02-11 easy": [.sudoku, .futoshiki, .takuzu, .pegSolitaire, .loneNumbers],
+        "2026-12-21 beginner": [.nonogram, .latinSquare, .kropki, .cageMath, .lightUp],
+        "2026-12-21 expert": [.sudoku, .latinSquare, .pegSolitaire, .towerOfHanoi, .lightUp],
+        "2026-12-22 beginner": [.futoshiki, .takuzu, .shapeFit, .kropki, .jigsawSudoku],
+        "2026-12-22 expert": [.sudoku, .waterJugs, .kropki, .sumCages, .lightUp],
+        "2026-12-26 beginner": [.sudoku, .pegSolitaire, .towerOfHanoi, .sumCages, .loneNumbers],
+        "2026-12-26 expert": [.latinSquare, .magicSquare, .maze, .sowing, .knightsTour],
+        // The UI tests' day (`testDay` in UITestHelpers.swift): its first, Lunar tier.
+        "2027-02-05 beginner": [.sudoku, .futoshiki, .takuzu, .waterJugs, .kropki],
     ]
 
     func testPastSetsNeverChange() {
@@ -53,7 +59,7 @@ final class DailySetTests: XCTestCase {
     }
 
     func testTiersRiseInDifficulty() {
-        XCTAssertEqual(DailyChallenge.tiers.first, .easy)
+        XCTAssertEqual(DailyChallenge.tiers, Difficulty.allCases)
         XCTAssertEqual(DailyChallenge.tiers, DailyChallenge.tiers.sorted())
         let day = DayKey(year: 2026, month: 12, day: 23)
         for tier in DailyChallenge.tiers {
@@ -67,10 +73,10 @@ final class DailySetTests: XCTestCase {
         let tiers = DailyChallenge.tiers
         XCTAssertEqual(DailyChallenge.openTiers(on: day) { _ in [] }, [tiers[0]])
         // All but one of the first tier: still only the first.
-        let easy = DailyChallenge.kinds(on: day, tier: tiers[0])
-        XCTAssertEqual(DailyChallenge.openTiers(on: day) { $0 == tiers[0] ? Set(easy.dropLast()) : [] }, [tiers[0]])
+        let first = DailyChallenge.kinds(on: day, tier: tiers[0])
+        XCTAssertEqual(DailyChallenge.openTiers(on: day) { $0 == tiers[0] ? Set(first.dropLast()) : [] }, [tiers[0]])
         // The whole first tier opens the second.
-        XCTAssertEqual(DailyChallenge.openTiers(on: day) { $0 == tiers[0] ? Set(easy) : [] }, Array(tiers.prefix(2)))
+        XCTAssertEqual(DailyChallenge.openTiers(on: day) { $0 == tiers[0] ? Set(first) : [] }, Array(tiers.prefix(2)))
         // Everything solved opens every tier; solving a later tier alone opens nothing extra.
         XCTAssertEqual(DailyChallenge.openTiers(on: day) { Set(DailyChallenge.kinds(on: day, tier: $0)) }, tiers)
         XCTAssertEqual(DailyChallenge.openTiers(on: day) { $0 == tiers[1] ? Set(DailyChallenge.pool(on: day)) : [] },

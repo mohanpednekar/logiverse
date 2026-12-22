@@ -174,10 +174,10 @@ final class ProgressStore {
 
     // MARK: Daily
 
-    /// Saved under the day for Easy (as every daily was before the ladder) and under the day
-    /// and tier for the rest, such as "2026-12-23 medium".
+    /// Saved under the day for Solar (`easy`, the level of every daily before the ladder) and
+    /// under the day and tier for the rest, such as "2026-12-23 medium".
     static func dailyKey(_ day: DayKey, tier: Difficulty) -> String {
-        tier == DailyChallenge.tiers[0] ? day.description : "\(day) \(tier.rawValue)"
+        tier == .easy ? day.description : "\(day) \(tier.rawValue)"
     }
 
     /// The types solved in one tier of a day's ladder.

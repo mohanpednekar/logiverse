@@ -6,7 +6,7 @@ enum GameRoute: Hashable {
     /// The nonce makes every "new puzzle" route distinct, so "Next puzzle" always pushes a fresh game.
     case new(PuzzleKind, Difficulty, nonce: UUID = UUID())
     /// One puzzle of a day's daily ladder, in the tier it belongs to.
-    case daily(PuzzleKind, DayKey, tier: Difficulty = .easy)
+    case daily(PuzzleKind, DayKey, tier: Difficulty = DailyChallenge.tiers[0])
     case resume(String)
     case pack(PackLevelRef)
 

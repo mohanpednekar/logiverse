@@ -204,11 +204,11 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertTrue([HapticEvent.streakExtended, .personalBest].contains(nextHaptics.events.last), "\(nextHaptics.events)")
     }
 
-    /// Solving the last Easy daily of a day opens its Medium tier: an unlock, once.
+    /// Solving the last Lunar daily of a day opens its Solar tier: an unlock, once.
     @MainActor
     func testFinishingADailyTierUnlocksTheNext() async throws {
-        // A day whose Easy set is all number grids, so each solves by filling in the answer.
-        let day = DayKey(year: 2027, month: 2, day: 14)
+        // A day whose Lunar set is all number grids, so each solves by filling in the answer.
+        let day = DayKey(year: 2027, month: 3, day: 18)
         let kinds = DailyChallenge.kinds(on: day)
         let last = try XCTUnwrap(kinds.last)
         let (model, store, haptics) = try await makeGame(.daily(last, day), suite: "GameHaptics-tier") { store in
@@ -221,10 +221,10 @@ final class GameHapticsTests: XCTestCase {
             }
         }
         defer { model.stop() }
-        XCTAssertEqual(store.openDailyTiers(day), [.easy])
+        XCTAssertEqual(store.openDailyTiers(day), [.beginner])
         try solve(model)
-        XCTAssertEqual(store.openDailyTiers(day), [.easy, .medium])
-        XCTAssertEqual(model.openedTier, .medium)
+        XCTAssertEqual(store.openDailyTiers(day), [.beginner, .easy])
+        XCTAssertEqual(model.openedTier, .easy)
         XCTAssertEqual(haptics.events.last, .unlock)
         XCTAssertEqual(store.dailySolvedCount(day), kinds.count)
     }
