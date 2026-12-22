@@ -5,6 +5,9 @@ name: CodeQL
 # Swift on Linux. It runs on pull requests too, because the ruleset's code scanning rule blocks a
 # merge until every CodeQL configuration that main has (Swift included) reports for the pull
 # request. The engine builds with SwiftPM in a few minutes, so it costs one short Mac job per PR.
+# That job uses GitHub's standard macos-15 runner, not the xcode-27 Mac pool the app builds need:
+# the engine only needs Swift 5.9 and macOS 14, and when the xcode-27 pool was busy GitHub gave up
+# on queued scans after 15 minutes ("not acquired by Runner"), which blocked every merge.
 #
 # This replaces GitHub's default CodeQL setup, which has to be turned off in the repository's
 # code security settings: GitHub refuses results from this workflow while default setup is on.
@@ -28,7 +31,7 @@ concurrency:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    runs-on: ${{ matrix.language == 'swift' && 'xcode-27' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.language == 'swift' && 'macos-15' || 'ubuntu-latest' }}
     permissions:
       security-events: write
       packages: read
