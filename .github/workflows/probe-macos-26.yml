@@ -38,3 +38,22 @@ jobs:
           xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
             -destination 'generic/platform=iOS' -configuration Release \
             CODE_SIGNING_ALLOWED=NO -archivePath "$RUNNER_TEMP/probe.xcarchive" archive | tail -n 20
+
+  codeql-swift:
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: swift
+          build-mode: manual
+      - run: swift build --package-path PuzzleCore --disable-sandbox -c debug
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:swift-probe"
+          upload: never
