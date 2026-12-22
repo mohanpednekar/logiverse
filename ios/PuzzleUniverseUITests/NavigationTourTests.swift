@@ -72,6 +72,10 @@ final class NavigationTourTests: XCTestCase {
 
         // Archive: by date opens a day's dailies; by puzzle lists every day of one type.
         app.openTab("Archive")
+        // The chosen view is remembered between launches, so pick By date rather than assume it.
+        let byDate = app.segmentedControls["archive-browse"].buttons["By date"]
+        XCTAssertTrue(byDate.waitForExistence(timeout: 5))
+        byDate.tap()
         let todayKey = Self.dayKey(.now)
         let todayRow = app.buttons["archive-\(todayKey)"]
         XCTAssertTrue(todayRow.waitForExistence(timeout: 5), "today is the newest day in the archive")

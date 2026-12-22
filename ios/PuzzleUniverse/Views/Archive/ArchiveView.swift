@@ -180,7 +180,7 @@ private struct ArchiveKindCard: View {
                     .minimumScaleFactor(0.8)
                 Text("\(progress.solved) of \(progress.total) solved")
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(progress.solved == progress.total ? .green : .white.opacity(0.6))
+                    .foregroundStyle(progress.total > 0 && progress.solved == progress.total ? .green : .white.opacity(0.6))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
