@@ -411,8 +411,9 @@ public struct LeagueState: Codable, Hashable, Sendable {
     /// Records a solve finished at `time` after `played` seconds of play counted by the game
     /// itself. It counts only for the open try, finished on its own day (`today`), and only
     /// unaided. Its time is the longer of the real time since the board showed and the time
-    /// played, so neither pausing nor setting the clock back shortens it; a clock set back past
-    /// the board's opening doesn't count at all. A faster time replaces the day's best. Returns
+    /// played, so pausing doesn't shorten it and neither does setting the clock back during
+    /// play; a clock set back past the board's opening doesn't count at all. (Leaving the game,
+    /// solving elsewhere and then setting the clock back can't be caught on the device alone.) A faster time replaces the day's best. Returns
     /// true when it counted.
     @discardableResult
     public mutating func recordSolve(_ attempt: LeagueAttempt, at time: Double, played: Double, aided: Bool,

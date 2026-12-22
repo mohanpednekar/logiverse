@@ -39,6 +39,8 @@ struct LeagueView: View {
     /// This week's rivals, built off the main thread (each day's reference needs its puzzle).
     @State private var field: [LeagueRival] = []
     @State private var fieldKey = ""
+    /// Bumped at local midnight so an open League tab moves on to the new day by itself.
+    @State private var midnightTick = 0
 
     /// The real day: the tab's `today` only refreshes when the app comes back, so an app left
     /// open past midnight would otherwise show yesterday's round.
@@ -46,6 +48,7 @@ struct LeagueView: View {
 
     var body: some View {
         let state = store.league
+        let _ = midnightTick
         let today = day
         let week = state.week ?? LeagueWeek(containing: today)
         TabScreen {
@@ -65,6 +68,10 @@ struct LeagueView: View {
         .task(id: day) {
             LeagueGameCenter.authenticate()
             await store.settleLeague(today: day)
+            // Redraw at midnight: `day` then changes, and this task runs again for the new day.
+            let wait = day.offset(by: 1).date().timeIntervalSince(store.now())
+            try? await Task.sleep(for: .seconds(max(1, wait + 1)))
+            if !Task.isCancelled { midnightTick += 1 }
         }
         .task(id: key(week, state.league)) {
             let league = state.league

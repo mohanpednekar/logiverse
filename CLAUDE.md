@@ -33,7 +33,7 @@ The free and paid split lives in `PuzzleCore/Sources/PuzzleCore/Resources/store.
 - **Paid means more puzzles, looks and stats, never an advantage.** Hints, timers, scores, streaks and anything competitive work the same with or without Plus. Hints are unlimited for everyone; free players see an ad first.
 - **Gate through `AccessPolicy`, not ad hoc checks**, so the split stays in one file that can change without a release.
 - **Streak rewards are earned, never sold** (freezes, keys, milestones: see `Streak.swift`).
-- **Leagues stay level:** league puzzles (`LeagueRound` in `League.swift`) are free for everyone and have no Hint and no Check (enforced in `GameSession`) and no restart (`GameModel`). A try's time is the longer of the real time since its board first showed and the time played (`LeagueState.recordSolve`), so pausing, leaving or changing the clock never shortens it. Change league balance only through `LeagueRules`.
+- **Leagues stay level:** league puzzles (`LeagueRound` in `League.swift`) are free for everyone and have no Hint and no Check (enforced in `GameSession`) and no restart (`GameModel`). A try's time is the longer of the real time since its board first showed and the time played (`LeagueState.recordSolve`), so pausing or leaving never shortens it. Scores are on-device, so a device-clock change combined with leaving the game can't be fully stopped without a server. Change league balance only through `LeagueRules`.
 
 ### Old puzzles never change
 
