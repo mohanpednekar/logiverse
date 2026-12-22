@@ -10,12 +10,15 @@ enum GameRoute: Hashable {
     case pack(PackLevelRef)
     /// A try at a day's league puzzle: no hints, no Check, the time is the score.
     case league(LeagueAttempt)
+    /// A landing site on an Expedition planet (see `Expedition` in PuzzleCore).
+    case expedition(PackLevelRef)
 
     var kind: PuzzleKind? {
         switch self {
         case .new(let k, _, _), .daily(let k, _): k
         case .pack(let ref): PackCatalog.bundled.level(ref)?.kind
         case .league(let attempt): LeagueRound.kind(on: attempt.day)
+        case .expedition(let ref): Expedition.level(ref)?.kind
         case .resume: nil
         }
     }
@@ -52,7 +55,8 @@ final class GameModel: SaveWriter {
     /// Set when a game opens on a puzzle type the player has never met, so the screen shows its
     /// rules once. The screen clears it when it does.
     var rulesDue = false
-    /// True when this solve finished the last unsolved level of a pack.
+    /// True when this solve finished the last unsolved level of a pack (or every site of an
+    /// Expedition planet).
     private(set) var finishedPack = false
     /// For a league try: whether its solve counted toward the week (it must finish on its day).
     private(set) var leagueSolveCounted = false
@@ -65,6 +69,9 @@ final class GameModel: SaveWriter {
         let played = session?.elapsed ?? 0
         return league != nil ? max(played, leagueWallSeconds) : played
     }
+
+    /// Expedition: the star system this solve charted the jump to, if it opened one.
+    private(set) var chartedSystem: Expedition.StarSystem?
 
     /// A hint on show: what it points at, how far it's been opened, and the board it was for.
     struct ShownHint: Equatable {
@@ -127,6 +134,7 @@ final class GameModel: SaveWriter {
     var packLevel: PackLevelRef? {
         if let level = session?.packLevel { return level }
         if case .pack(let ref) = route { return ref }
+        if case .expedition(let ref) = route { return ref }
         return nil
     }
 
@@ -137,7 +145,12 @@ final class GameModel: SaveWriter {
         return nil
     }
 
-    var pack: PuzzlePack? { packLevel.flatMap { PackCatalog.bundled.pack(id: $0.packID) } }
+    /// The pack (or Expedition planet) this level belongs to.
+    var pack: PuzzlePack? {
+        packLevel.flatMap { PackCatalog.bundled.pack(id: $0.packID) ?? Expedition.pack(id: $0.packID) }
+    }
+
+    var isExpedition: Bool { packLevel.map { Expedition.isExpedition($0.packID) } ?? false }
 
     var puzzle: Puzzle? { session?.puzzle }
 
@@ -147,7 +160,7 @@ final class GameModel: SaveWriter {
         guard let s = session, daily == nil, league == nil else { return nil }
         if let level = packLevel {
             guard let next = pack?.level(level.index + 1) else { return nil }
-            return .pack(next.ref)
+            return isExpedition ? .expedition(next.ref) : .pack(next.ref)
         }
         return .new(s.puzzle.kind, s.puzzle.difficulty)
     }
@@ -183,8 +196,8 @@ final class GameModel: SaveWriter {
             } else {
                 begin(GameSession(puzzle: puzzle, leagueAttempt: attempt), isNew: true)
             }
-        case .pack(let ref):
-            guard let level = PackCatalog.bundled.level(ref) else { return }
+        case .pack(let ref), .expedition(let ref):
+            guard let level = PackCatalog.bundled.level(ref) ?? Expedition.level(ref) else { return }
             let puzzle = await Task.detached(priority: .userInitiated) { level.puzzle() }.value
             if let saved = store.savedSession(id: puzzle.id), saved.packLevel == ref {
                 begin(saved, isNew: false)
@@ -562,8 +575,12 @@ final class GameModel: SaveWriter {
             let today = DayKey(date: store.now())
             let before = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let packWasComplete = pack.map { store.isComplete($0) } ?? true
+            let systemsBefore = store.expeditionOpenSystems
             isNewBest = store.recordSolve(s)
             if s.leagueAttempt != nil { leagueSolveCounted = store.recordLeagueSolve(s) }
+            // Landing on enough sites in a system charts the jump to the next one.
+            let systemsAfter = store.expeditionOpenSystems
+            chartedSystem = isExpedition && systemsAfter > systemsBefore ? Expedition.systems[systemsAfter - 1] : nil
             let after = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let streakBefore = before.current, streakAfter = after.current
             // A streak milestone earns a badge, a freeze slot and a sky.
@@ -572,7 +589,7 @@ final class GameModel: SaveWriter {
             store.flush()
             // Finishing a whole pack is the rarest moment, so it leads.
             let celebrations: [HapticEvent?] = [
-                finishedPack || reachedMilestone ? .unlock : nil,
+                finishedPack || reachedMilestone || chartedSystem != nil ? .unlock : nil,
                 isNewBest ? .personalBest : nil,
                 streakAfter > streakBefore && streakAfter >= 2 ? .streakExtended : nil,
                 .solved,

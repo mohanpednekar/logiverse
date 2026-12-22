@@ -55,6 +55,7 @@ struct DevPanelView: View {
                     plusSection
                     packSection
                     leagueSection
+                    expeditionSection
                     rawSection
                 }
                 if !dev.status.isEmpty {
@@ -173,6 +174,14 @@ struct DevPanelView: View {
             Button("Leave the league", role: .destructive) { dev.leaveLeague() }
         } header: { Text("League") } footer: {
             Text("A league try plays for real: open one from the League tab and use Solve it. Its time is the real time since the board opened.")
+        }
+    }
+
+    private var expeditionSection: some View {
+        Section("Expedition (\(store.expeditionOpenSystems)/\(Expedition.systems.count) systems charted)") {
+            Button("Chart the next system") { dev.chartNextSystem() }
+            Button("Explore every site") { dev.exploreEverySite() }
+            Button("Back to the start", role: .destructive) { dev.resetExpedition() }
         }
     }
 
