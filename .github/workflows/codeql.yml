@@ -16,6 +16,7 @@ on:
     branches: [main]
   schedule:
     - cron: '41 21 * * 0' # Mondays 03:11 IST
+  workflow_dispatch: # run every scan, Swift included, on any branch by hand
 
 permissions:
   contents: read
@@ -51,12 +52,15 @@ jobs:
           brew install xcodegen
           cd ios && xcodegen generate
 
-      # Resolve the Swift packages before CodeQL starts tracing. Under the tracer, SwiftPM built the
-      # PuzzleCore manifest for Intel and the arm64 runner couldn't run it ("Bad CPU type in executable").
-      - name: Resolve Swift packages
+      # Under CodeQL's tracer, Xcode starts the Swift package manifest's sandbox as an Intel process,
+      # and this Apple silicon runner has no Rosetta ("Bad CPU type in executable (86)"). Installing
+      # Rosetta lets that one step run; everything else still builds for arm64.
+      - name: Install Rosetta for the traced build
         if: matrix.language == 'swift'
         run: |
-          xcodebuild -resolvePackageDependencies -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse
+          if ! /usr/bin/pgrep -q oahd; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
