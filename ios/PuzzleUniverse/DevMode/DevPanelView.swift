@@ -54,6 +54,7 @@ struct DevPanelView: View {
                     streakSection
                     plusSection
                     packSection
+                    expeditionSection
                     rawSection
                 }
                 if !dev.status.isEmpty {
@@ -144,6 +145,14 @@ struct DevPanelView: View {
             Toggle("Own every pack (pretend)", isOn: Binding(get: { dev.allPacks }, set: { dev.setAllPacks($0) }))
             Button("Solve every pack level") { dev.completeAllPacks() }
             Button("Unsolve every pack level", role: .destructive) { dev.clearPacks() }
+        }
+    }
+
+    private var expeditionSection: some View {
+        Section("Expedition (\(store.expeditionOpenSystems)/\(Expedition.systems.count) systems charted)") {
+            Button("Chart the next system") { dev.chartNextSystem() }
+            Button("Explore every site") { dev.exploreEverySite() }
+            Button("Back to the start", role: .destructive) { dev.resetExpedition() }
         }
     }
 
