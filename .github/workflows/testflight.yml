@@ -30,6 +30,9 @@ on:
 
 permissions:
   contents: read
+  # The shared workflow's upload job asks for actions: read (to wait for post-merge checks), and a
+  # called workflow can't get more than its caller grants: without this the run fails at startup.
+  actions: read
 
 jobs:
   testflight:
