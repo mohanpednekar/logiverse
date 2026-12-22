@@ -1,21 +1,19 @@
 import PuzzleCore
 import SwiftUI
 
-/// Worlds: "Puzzles of the World", one region at a time. A row of region chips picks the
-/// region and a compact grid shows its packs, so no region is ever more than a tap away and
-/// the screen never becomes a long list. Driven entirely by `PackCatalog`: a new pack or
-/// region in packs.json shows up here with no view changes.
+/// Worlds: "Puzzles of the World". Every pack in one scrolling grid, grouped under a header per
+/// region, so the player sees the whole catalogue without tapping through regions that hold only a
+/// pack or two. Driven entirely by `PackCatalog`: a new pack or region in packs.json shows up here
+/// with no view changes.
 struct WorldsView: View {
     var catalog: PackCatalog = .bundled
     @Environment(ProgressStore.self) private var store
     @Environment(\.playGame) private var play
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var chosenRegionID: String?
     @State private var openPack: PuzzlePack?
 
     var body: some View {
-        let region = currentRegion
         let complete = catalog.packs.filter { store.isComplete($0) }.count
         TabScreen {
             TabHeader(title: "Worlds", subtitle: "Puzzle packs from where each puzzle was born.") {
@@ -25,21 +23,23 @@ struct WorldsView: View {
                     .accessibilityLabel("\(complete) of \(catalog.packs.count) packs complete")
             }
 
-            RegionPicker(regions: catalog.regions, selection: region?.id,
-                         isComplete: { r in catalog.packs(in: r).allSatisfy { store.isComplete($0) } }) { id in
-                // Choosing a region is navigation: no haptic (see HAPTICS.md).
-                withAnimation(.snappy) { chosenRegionID = id }
-            }
-
-            if let region {
-                LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize, spacing: 12),
-                          spacing: 12) {
-                    ForEach(catalog.packs(in: region)) { pack in
-                        PackCard(pack: pack, solved: store.solvedLevels(in: pack.id).count) { openPack = pack }
+            // Scrolling the list is navigation: no haptic (see HAPTICS.md).
+            LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize, spacing: 12),
+                      alignment: .leading, spacing: 12) {
+                ForEach(catalog.regions) { region in
+                    let packs = catalog.packs(in: region)
+                    if !packs.isEmpty {
+                        Section {
+                            ForEach(packs) { pack in
+                                PackCard(pack: pack, solved: store.solvedLevels(in: pack.id).count) { openPack = pack }
+                            }
+                        } header: {
+                            RegionHeader(region: region,
+                                         done: packs.filter { store.isComplete($0) }.count,
+                                         total: packs.count)
+                        }
                     }
                 }
-                .id(region.id)
-                .transition(.opacity)
             }
         }
         .sheet(item: $openPack) { pack in
@@ -52,57 +52,34 @@ struct WorldsView: View {
             .presentationBackground(.ultraThinMaterial)
         }
     }
-
-    /// The region the player chose, or else the first one with a pack still to finish.
-    private var currentRegion: PackRegion? {
-        if let chosenRegionID, let chosen = catalog.regions.first(where: { $0.id == chosenRegionID }) {
-            return chosen
-        }
-        return catalog.regions.first { r in catalog.packs(in: r).contains { !store.isComplete($0) } } ?? catalog.regions.first
-    }
 }
 
-private struct RegionPicker: View {
-    let regions: [PackRegion]
-    let selection: String?
-    let isComplete: (PackRegion) -> Bool
-    let choose: (String) -> Void
+/// A region's name over its packs, with how many of them are complete.
+private struct RegionHeader: View {
+    let region: PackRegion
+    let done: Int
+    let total: Int
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(regions) { region in
-                        let selected = region.id == selection
-                        Button { choose(region.id) } label: {
-                            HStack(spacing: 6) {
-                                if isComplete(region) {
-                                    Image(systemName: "rosette").font(.caption.weight(.bold))
-                                }
-                                Text(region.name)
-                                    .font(.subheadline.weight(.semibold))
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .foregroundStyle(selected ? Color.black : Color.white)
-                            .background(selected ? Color(red: 0.78, green: 0.70, blue: 1.0) : Theme.panel, in: Capsule())
-                            .overlay(Capsule().strokeBorder(selected ? .clear : Theme.panelStroke))
-                        }
-                        .buttonStyle(.plain)
-                        .id(region.id)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .accessibilityIdentifier("region-\(region.id)")
-                    }
-                }
-                .padding(.vertical, 2)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(region.name)
+                .font(.system(.title3, design: .rounded, weight: .bold))
+                .foregroundStyle(.white)
+            if done == total {
+                Image(systemName: "rosette")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color(red: 0.78, green: 0.70, blue: 1.0))
             }
-            .scrollIndicators(.hidden)
-            .accessibilityIdentifier("region-picker")
-            .onChange(of: selection) { _, id in
-                if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } }
-            }
+            Spacer(minLength: 0)
+            Text("\(done)/\(total)")
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(.white.opacity(0.55))
         }
+        .padding(.top, 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(region.name), \(done) of \(total) \(total == 1 ? "pack" : "packs") complete")
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("region-\(region.id)")
     }
 }
 

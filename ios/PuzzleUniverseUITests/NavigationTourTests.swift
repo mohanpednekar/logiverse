@@ -1,8 +1,8 @@
 import XCTest
 
 /// Walks every tab and its main pages and attaches a screenshot of each. Games and sheets must
-/// fit the screen without scrolling at the default text size. The puzzle lists on Today, Explore
-/// and Profile grow with every new type, so they scroll: each tile must be reachable and clear of
+/// fit the screen without scrolling at the default text size. The pack list on Worlds and the puzzle lists on
+/// Today, Explore and Profile grow with every new type, so they scroll: each tile must be reachable and clear of
 /// the tab bar. CI's iOS app build runs it on
 /// one iPhone; the Screenshots workflow (on request) runs it on the smallest and largest.
 final class NavigationTourTests: XCTestCase {
@@ -38,17 +38,19 @@ final class NavigationTourTests: XCTestCase {
         app.assertReachable(app.buttons["daily-loneNumbers"], "the last daily tile with a continue card")
         attachScreenshot(app, "01-today")
 
-        // Worlds: the region with the most packs shows all of them at once.
-        app.openPack("durer-engraving", region: "europe")
+        // Worlds: one list of every pack, grouped by region. The first region's packs open the
+        // screen; any pack opens its sheet with the whole level grid; the last pack scrolls into view.
+        app.openTab("Worlds")
+        app.scrollToTop()
+        app.assertOnScreen(app.buttons["pack-grand-tour"], "the first pack")
+        attachScreenshot(app, "03-worlds")
+        app.openPack("durer-engraving")
         XCTAssertTrue(app.buttons["pack-play-next"].waitForExistence(timeout: 5))
         let lastLevel = app.buttons["pack-level-12"]
         XCTAssertTrue(lastLevel.exists && lastLevel.isHittable, "the whole level grid fits the sheet")
         attachScreenshot(app, "04-pack-sheet")
         app.closeSheet()
-        for id in ["euler-officers", "durer-engraving", "cretan-labyrinth", "court-solitaire", "binary-lowlands"] {
-            app.assertOnScreen(app.buttons["pack-\(id)"], "pack \(id)")
-        }
-        attachScreenshot(app, "03-worlds")
+        app.assertReachable(app.buttons["pack-indiana-to-tokyo"], "the last pack")
 
         // Explore: every planet can be reached, and the difficulty sheet fits its first size.
         app.openTab("Explore")

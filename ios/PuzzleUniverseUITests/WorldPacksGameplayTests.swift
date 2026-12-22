@@ -6,8 +6,8 @@ final class WorldPacksGameplayTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        // Open the pack the way a player does: Worlds tab, region, pack.
-        app.openPack("lo-shu", region: "east-asia")
+        // Open the pack the way a player does: Worlds tab, scroll to the pack.
+        app.openPack("lo-shu")
 
         // The sheet tells the puzzle's story and opens level 1; later levels stay locked.
         XCTAssertTrue(app.staticTexts["The Lo Shu Turtle"].waitForExistence(timeout: 5))
@@ -38,8 +38,8 @@ final class WorldPacksGameplayTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        // Open the pack the way a player does: Worlds tab, region, pack.
-        app.openPack("baghdad-squares", region: "west-asia")
+        // Open the pack the way a player does: Worlds tab, scroll to the pack.
+        app.openPack("baghdad-squares")
         let play = app.buttons["pack-play-next"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         play.tap()
@@ -65,8 +65,8 @@ final class WorldPacksGameplayTests: XCTestCase {
     func testLatinSquareBoardFitsTheScreen() throws {
         let app = XCUIApplication()
         app.launch()
-        // Open the pack the way a player does: Worlds tab, region, pack.
-        app.openPack("choi-squares", region: "east-asia")
+        // Open the pack the way a player does: Worlds tab, scroll to the pack.
+        app.openPack("choi-squares")
         let play = app.buttons["pack-play-next"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         play.tap()
