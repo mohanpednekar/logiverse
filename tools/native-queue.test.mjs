@@ -11,7 +11,9 @@ test('TestFlight owns one latest-pending native build and does not run on PRs', 
   const tf = workflow('testflight');
   assert.doesNotMatch(tf, /^  pull_request:/m);
   assert.match(tf, /^concurrency:\n  group: .*logiverse-macos.*\n  queue: single\n  cancel-in-progress: false/m);
-  assert.equal((tf.match(/runs-on: xcode-27/g) ?? []).length, 1);
+  assert.equal((tf.match(/runs-on: \$\{\{ vars\.MAC_RUNNER \|\| 'macos-26' \}\}/g) ?? []).length, 1);
+  assert.match(tf, /runner: \$\{\{ vars\.MAC_RUNNER \|\| 'macos-26' \}\}/);
+  assert.doesNotMatch(tf, /xcode-27'?\s*$/m);
   assert.match(tf, /native-tests:\n[^\n]+\n    needs: preflight/);
   assert.match(tf, /still-current:\n[^\n]+\n    needs: native-tests/);
   assert.match(tf, /swift-codeql:\n[^\n]+\n    needs: still-current/);
