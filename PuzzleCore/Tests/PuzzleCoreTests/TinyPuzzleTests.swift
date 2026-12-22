@@ -53,7 +53,8 @@ final class TinyPuzzleTests: XCTestCase {
         XCTAssertEqual(TinyPuzzle.queens.progress(session).done, placed)
         XCTAssertEqual(TinyPuzzle.queens.progress(session).total, 5)
         // A cross is a note, not a queen, so it doesn't count as progress.
-        let open = try XCTUnwrap(queens.givens.indices.first { queens.givens[$0] == nil })
+        // A square outside the answer, so the queen placed there can never finish the board.
+        let open = try XCTUnwrap(queens.givens.indices.first { queens.givens[$0] == nil && queens.solution[$0] == 0 })
         XCTAssertTrue(TinyPuzzle.queens.tap(open, session: &session))
         XCTAssertTrue(TinyPuzzle.queens.tap(open, session: &session))
         XCTAssertEqual(session.entries[open], 0)
