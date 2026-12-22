@@ -103,7 +103,7 @@ struct GameStack<Content: View>: View {
                 locked = nil
                 path.append(item.route)
                 Haptics.shared.play(.confirm)
-            } : nil)
+            } : nil, attemptDifficulty: item.route.attemptDifficulty)
                 .presentationDragIndicator(.visible)
                 .presentationBackground(.ultraThinMaterial)
         }
@@ -134,6 +134,17 @@ struct GameStack<Content: View>: View {
         case .pack(let level): return policy.access(to: level)
         // A saved game was open when it started.
         case .resume: return .free
+        }
+    }
+}
+
+private extension GameRoute {
+    /// The level a locked route would be played at; packs never lock by level.
+    var attemptDifficulty: Difficulty {
+        switch self {
+        case .new(_, let difficulty, _): difficulty
+        case .daily(_, _, let tier): tier
+        case .resume, .pack: .hard
         }
     }
 }

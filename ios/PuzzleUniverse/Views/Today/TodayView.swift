@@ -142,7 +142,7 @@ struct DailyLadder: View {
                             DifficultyBadge(difficulty: tier)
                             if inPlus {
                                 // Each puzzle opens with Plus, or one at a time with an ad.
-                                Label("Plus or ad", systemImage: "lock.fill")
+                                Label("Plus or tokens", systemImage: "lock.fill")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
                             }

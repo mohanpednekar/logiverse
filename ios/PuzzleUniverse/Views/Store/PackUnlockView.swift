@@ -120,6 +120,8 @@ struct UnlockSheet: View {
     /// Plays the locked Galactic or Cosmic attempt once an ad has unlocked it. Nil where an ad
     /// can't unlock the route.
     var adUnlock: (() -> Void)? = nil
+    /// The level of the locked attempt, which sets its price in streak tokens.
+    var attemptDifficulty: Difficulty = .hard
 
     var body: some View {
         switch lock {
@@ -139,7 +141,7 @@ struct UnlockSheet: View {
             PlusView(reason: "Dailies older than a week are in Plus. The last 7 days are free.")
         case .difficulty:
             if let adUnlock {
-                AdUnlockView(onUnlock: adUnlock)
+                AdUnlockView(difficulty: attemptDifficulty, onUnlock: adUnlock)
             } else {
                 PlusView(reason: "Galactic and Cosmic puzzles are in Plus. Lunar, Solar and Stellar are free.")
             }
@@ -153,9 +155,12 @@ struct UnlockSheet: View {
     }
 }
 
-/// A Galactic or Cosmic attempt for a free player: get Plus, or watch an ad that uses one of
-/// up to ten ad unlocks (one comes back each hour). Plus players never see this.
+/// A Galactic or Cosmic attempt for a free player. In order: a streak attempt if they have one
+/// today, then tokens from the hourly bank (two for Galactic, three for Cosmic). When too few
+/// are left, an ad brings five more and pays from them.
+/// Plus players never see this.
 struct AdUnlockView: View {
+    let difficulty: Difficulty
     let onUnlock: () -> Void
     @Environment(ProgressStore.self) private var store
     @State private var showAd = false
@@ -163,60 +168,54 @@ struct AdUnlockView: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
-            let bank = store.adChargesNow
-            let left = bank.stored
+            let bank = store.tokensNow
+            let tokens = bank.stored
+            let cost = TokenBank.cost(for: difficulty) ?? 2
             let today = DayKey(date: store.now())
             let free = store.freeAttemptsLeft(today: today)
             VStack(alignment: .leading, spacing: 16) {
                 Text("Galactic and Cosmic are in Plus")
                     .font(.title2.bold())
                     .padding(.trailing, 36)
-                Text("You can also watch a short ad to play this one. Scores, times and streaks work the same either way.")
+                Text("You can still play this one. Scores, times and streaks work the same either way.")
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.75))
                     .fixedSize(horizontal: false, vertical: true)
+                // Starting is navigation in every case; the game's own `confirm` plays when it opens.
                 if free > 0 {
-                    // A streak perk: no ad. Starting is navigation; the game plays `confirm`.
-                    Button {
+                    unlockButton("Play free: \(free) streak \(free == 1 ? "attempt" : "attempts") left today",
+                                 tint: .orange, id: "ad-unlock-free") {
                         if store.spendFreeAttempt(today: today) { onUnlock() }
-                    } label: {
-                        Text("Play free: \(free) streak \(free == 1 ? "attempt" : "attempts") left today")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(Color.orange.opacity(0.9), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .foregroundStyle(.black)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("ad-unlock-free")
-                } else {
+                }
+                unlockButton(tokens >= cost ? "Play for \(cost) tokens" : "\(difficulty.displayName) takes \(cost) tokens",
+                             tint: Theme.difficultyTint, enabled: tokens >= cost, id: "ad-unlock-tokens") {
+                    if store.spendTokens(cost) { onUnlock() }
+                }
+                Label("\(tokens) of \(TokenBank.capacity) tokens", systemImage: "circle.hexagongrid.fill")
+                    .font(.headline.monospacedDigit())
+                    .accessibilityIdentifier("ad-unlock-charges")
+                if let next = bank.nextRefill(at: store.now()) {
+                    Text("One more comes back \(next.formatted(.relative(presentation: .named))). Galactic takes 2, Cosmic 3, a hint or a Check 1.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("ad-unlock-next")
+                }
+                if free == 0 {
                     Text("A 7-day streak brings an ad-free attempt every day, and more as it grows. A Nebula streak adds more on top.")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.6))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Label("\(left) of \(AdCharges.capacity) ad unlocks left", systemImage: "play.rectangle.fill")
-                    .font(.headline.monospacedDigit())
-                    .accessibilityIdentifier("ad-unlock-charges")
-                if let next = bank.nextRefill(at: store.now()) {
-                    Text("One more comes back \(next.formatted(.relative(presentation: .named))).")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.6))
-                        .accessibilityIdentifier("ad-unlock-next")
+                // Ads only when short. Every cost is below an ad's five, so one ad always covers it.
+                if tokens < cost {
+                    Button { showAd = true } label: {
+                        Label("Watch an ad for \(TokenBank.perAd) tokens and play", systemImage: "play.rectangle.fill")
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .accessibilityIdentifier("ad-unlock-watch")
                 }
-                // Starting the ad is navigation; the game's own `confirm` plays when it opens.
-                Button { showAd = true } label: {
-                    Text(left > 0 ? "Watch an ad to play" : "No ad unlocks left")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Theme.difficultyTint.opacity(left > 0 ? 0.9 : 0.25),
-                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .foregroundStyle(left > 0 ? .black : .white)
-                }
-                .buttonStyle(.plain)
-                .disabled(left == 0)
-                .accessibilityIdentifier("ad-unlock-watch")
                 Button { showPlus = true } label: {
                     Label("Every level, no ads, with Plus", systemImage: "sparkles")
                         .font(.footnote.weight(.semibold))
@@ -227,16 +226,35 @@ struct AdUnlockView: View {
         }
         .overlay(alignment: .topTrailing) { SheetCloseButton() }
         .fullScreenCover(isPresented: $showAd) {
-            HintAdView(message: "Your puzzle is on its way.", waiting: "Play in", reward: "Play now",
+            HintAdView(message: "\(TokenBank.perAd) tokens are on their way, and this attempt uses \(TokenBank.cost(for: difficulty) ?? 2).",
+                       waiting: "Play in", reward: "Play now",
                        plusPitch: "Every level, no ads, with Plus",
-                       plusReason: "Galactic and Cosmic are in Plus, with no ads. You can also watch an ad for one attempt.") { earned in
+                       plusReason: "Galactic and Cosmic are in Plus, with no tokens needed. You can also use tokens for one attempt.") { earned in
                 showAd = false
-                if earned, store.spendAdCharge() { onUnlock() }
+                if earned {
+                    store.earnAdTokens()
+                    if store.spendTokens(TokenBank.cost(for: difficulty) ?? 2) { onUnlock() }
+                }
             }
         }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Galactic and Cosmic are in Plus, with no ads. You can also watch an ad for one attempt.")
+            PlusView(reason: "Galactic and Cosmic are in Plus, with no tokens needed. You can also use tokens for one attempt.")
                 .presentationBackground(.ultraThinMaterial)
         }
+    }
+
+    private func unlockButton(_ title: String, tint: Color, enabled: Bool = true, id: String,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(tint.opacity(enabled ? 0.9 : 0.25), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .foregroundStyle(enabled ? .black : .white)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityIdentifier(id)
     }
 }
