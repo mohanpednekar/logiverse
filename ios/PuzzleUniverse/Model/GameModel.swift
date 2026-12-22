@@ -71,6 +71,8 @@ final class GameModel: SaveWriter {
     private(set) var earnedMeteorShower = false
     /// Where the player's sky goes when it gains something (on this device only, for now).
     @ObservationIgnored var skyPublisher: SkyPublishing = LocalOnlySkyPublisher()
+    /// Achievements this solve earned, shown on the completion screen.
+    private(set) var newAchievements: [AchievementID] = []
     /// For a league try: whether its solve counted toward the week (it must finish on its day).
     private(set) var leagueSolveCounted = false
     /// For a league try: the real time since its board showed, which keeps running while paused.
@@ -478,15 +480,18 @@ final class GameModel: SaveWriter {
     func hint() {
         guard hintsAllowed, var s = session, !s.completed, !isLocked else { return }
         let next: ShownHint
+        let deepening: Bool
         if var shown = shownHint, shown.entries == s.entries {
             guard shown.depth == .look else { return } // Already fully open.
             shown.depth = .rule
             next = shown
+            deepening = true
         } else {
             guard let found = s.nextHint else { return }
             next = ShownHint(hint: found, depth: .look, entries: s.entries)
+            deepening = false
         }
-        s.recordHint()
+        s.recordHint(deepening: deepening)
         commit(s)
         shownHint = next
         haptics.play(.hint)
@@ -610,10 +615,11 @@ final class GameModel: SaveWriter {
             // A streak milestone earns a badge, a freeze slot and a sky.
             let reachedMilestone = after.milestonesReached.count > before.milestonesReached.count
             finishedPack = !packWasComplete && pack.map { store.isComplete($0) } == true
+            newAchievements = store.takeUnannouncedAchievements()
             store.flush()
-            // Finishing a whole pack is the rarest moment, so it leads.
+            // Finishing a whole pack, a milestone or an achievement is the rarest moment, so it leads.
             let celebrations: [HapticEvent?] = [
-                finishedPack || reachedMilestone || openedTier != nil || earnedTierReward || earnedFullClear || earnedMeteorShower || chartedSystem != nil ? .unlock : nil,
+                finishedPack || reachedMilestone || openedTier != nil || earnedTierReward || earnedFullClear || earnedMeteorShower || chartedSystem != nil || !newAchievements.isEmpty ? .unlock : nil,
                 isNewBest ? .personalBest : nil,
                 streakAfter > streakBefore && streakAfter >= 2 ? .streakExtended : nil,
                 .solved,

@@ -35,6 +35,16 @@ The free and paid split lives in `PuzzleCore/Sources/PuzzleCore/Resources/store.
 - **Streak rewards are earned, never sold** (freezes, keys, milestones: see `Streak.swift`).
 - **Leagues stay level:** league puzzles (`LeagueRound` in `League.swift`) are free for everyone and have no Hint and no Check (enforced in `GameSession`) and no restart (`GameModel`). A try's time is the longer of the real time since its board first showed and the time played (`LeagueState.recordSolve`), so pausing or leaving never shortens it. Scores are on-device, so a device-clock change combined with leaving the game can't be fully stopped without a server. Change league balance only through `LeagueRules`.
 
+### Achievements are earned, never bought, and keep up with the game
+
+Achievements live in `PuzzleCore/Sources/PuzzleCore/Achievements.swift` (`AchievementProgress`), and every mode reports to them through one seam, `ProgressStore.recordAchievement(_:)`.
+
+- **Every achievement can be earned for free.** Plus-only play (the top daily levels, Expert quick play) never counts toward one; the rules skip those levels in the engine, not in the UI.
+- **New modes report their moments.** A new mode, reward or ladder sends the matching `AchievementEvent` (the open hooks are listed on `recordAchievement`). Solves are reported for you by `recordSolve`.
+- **Skill stays meaningful.** Skill achievements skip the easiest level, and timed ones compare against `Achievements.typicalSeconds(for:)` for the puzzle's type and size, never a flat number. Revisit the weights there when a new puzzle type lands.
+- **Ids never change.** They are in save data and mirror Game Center (`AchievementGameCenter`). Add new achievements at the end, with a test in `AchievementTests`.
+- An earned achievement plays `unlock` (see HAPTICS.md); one earned without a touch plays nothing.
+
 ### Old puzzles never change
 
 Dailies and pack levels are rebuilt from their seeds on every device, so players can come back to them. `DailyPinTests` pins their fingerprints. If a generator change breaks a pin, don't edit the pin: keep the old path under its generator version (`DailyChallenge.generatorHistory`, `PuzzleGenerator.currentVersion`) and start the new one on a day nobody has played yet. New packs only ever add pins. Each player's daily sets (five types per ladder tier, drawn by `DailyChallenge.kinds(on:tier:player:)` from the day's pool) are pinned too, by `DailySetTests`: a new puzzle type joins the dailies through a new `DailyChallenge.poolHistory` entry that starts on an unplayed day, never by editing the current pool.

@@ -68,6 +68,36 @@ final class DailySessionTests: XCTestCase {
     }
 
     @MainActor
+    func testClearingDailyLevelsEarnsLiftoffAndOnlyAnUnaidedSolarEarnsUnaided() throws {
+        let suite = "DailySessionTests-levels-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        store.playerSeed = 1
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        store.now = { day.date() }
+        store.clearDailySet(day)
+        XCTAssertTrue(store.achievements.isEarned(.liftoff))
+
+        // Solar with a check on one puzzle: cleared, but not unaided.
+        let solar = store.dailyKinds(day, tier: .easy)
+        for (i, kind) in solar.enumerated() {
+            var session = GameSession.finished(DailyChallenge.puzzle(for: kind, day: day, tier: .easy), dailyDay: day)
+            if i == 0 { _ = session.clearMistakes() }
+            store.recordSolve(session)
+        }
+        XCTAssertTrue(store.dailyCleared(day, tier: .easy))
+        XCTAssertFalse(store.achievements.isEarned(.unaided))
+
+        // The next day's Solar, clean: unaided.
+        let next = day.offset(by: 1)
+        store.now = { next.date() }
+        store.clearDailySet(next)
+        store.clearDailySet(next, tier: .easy)
+        XCTAssertTrue(store.achievements.isEarned(.unaided))
+    }
+
+    @MainActor
     func testClearingAPreLadderTierLaterKeepsTheOriginalStar() throws {
         let suite = "DailySessionTests-legacy-late-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

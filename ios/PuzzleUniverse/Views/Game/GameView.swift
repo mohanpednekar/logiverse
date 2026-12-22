@@ -41,6 +41,7 @@ struct GameView: View {
                                earnedStar: model.earnedStar, earnedTierReward: model.earnedTierReward,
                                earnedFullClear: model.earnedFullClear, earnedMeteorShower: model.earnedMeteorShower,
                                chartedSystem: model.chartedSystem,
+                               achievements: model.newAchievements,
                                hasNext: model.nextRoute != nil,
                                league: model.league, leagueCounted: model.leagueSolveCounted) {
                     Haptics.shared.play(.confirm)

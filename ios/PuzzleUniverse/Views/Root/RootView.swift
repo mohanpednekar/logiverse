@@ -13,6 +13,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
+    /// Achievements earned outside a game, shown briefly at the top.
+    @State private var toast: [AchievementID] = []
 
     /// The chosen sky while the player still has it: a Plus sky ends with Plus; a streak sky,
     /// once earned, stays.
@@ -47,11 +49,44 @@ struct RootView: View {
         .onAppear { today = DayKey(date: store.now()) }
         .environment(\.selectTab, SelectTabAction { tab = $0 })
         .devModeButton()
+        .overlay(alignment: .top) {
+            if !toast.isEmpty {
+                AchievementToast(ids: toast)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .onTapGesture { withAnimation { toast = [] } }
+            }
+        }
+        .task { opened() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { today = DayKey(date: store.now()) }
+            if phase == .active {
+                today = DayKey(date: store.now())
+                opened()
+            }
         }
         // Dev mode's time skips move the store's clock.
-        .onChange(of: store.clockRevision) { today = DayKey(date: store.now()) }
+        .onChange(of: store.clockRevision) {
+            today = DayKey(date: store.now())
+            opened()
+        }
+        .onChange(of: store.unannouncedAchievements) { _, earned in
+            if !earned.isEmpty { showToast() }
+        }
+    }
+
+    /// Counts the visit (for Spaced Out) and shows anything it earned.
+    private func opened() {
+        store.recordAchievement(.opened(day: DayKey(date: store.now())))
+        showToast()
+    }
+
+    private func showToast() {
+        let earned = store.takeUnannouncedAchievements()
+        guard !earned.isEmpty else { return }
+        withAnimation { toast = earned }
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            withAnimation { if toast == earned { toast = [] } }
+        }
     }
 }
 
