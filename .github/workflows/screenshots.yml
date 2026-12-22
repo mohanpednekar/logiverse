@@ -13,7 +13,7 @@ permissions:
 jobs:
   ios-screenshots:
     name: iOS screenshots on the smallest and largest iPhone
-    runs-on: xcode-27
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
     concurrency:
       group: logiverse-macos
       queue: single
