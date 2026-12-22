@@ -65,7 +65,8 @@ extension XCUIApplication {
     func assertReachable(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         // Lazy grids only create a tile once it scrolls near the screen, so scroll before waiting.
         let tabBar = tabBars.firstMatch
-        for _ in 0..<12 {
+        // Worlds lists every pack, so its last one can be twenty-odd slow swipes away on a small phone.
+        for _ in 0..<24 {
             if element.exists && element.isHittable && (!tabBar.exists || element.frame.maxY <= tabBar.frame.minY + 1) { break }
             swipeUp(velocity: .slow)
         }
