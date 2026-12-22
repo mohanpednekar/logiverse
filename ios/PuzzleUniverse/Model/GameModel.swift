@@ -25,7 +25,7 @@ enum PaintMode: String, CaseIterable {
 
 @MainActor
 @Observable
-final class GameModel {
+final class GameModel: SaveWriter {
     let route: GameRoute
     private let store: ProgressStore
 
@@ -73,6 +73,11 @@ final class GameModel {
     }
 
     @ObservationIgnored private let haptics: Haptics
+    /// The save this game belongs to. If dev mode switches or replaces the save while the game
+    /// is still alive, it saves first and then stops writing, so dev progress never lands in the
+    /// player's save (or the reverse) and an emptied save stays empty.
+    @ObservationIgnored private let saveGeneration: Int
+    private var ownsSave: Bool { store.saveGeneration == saveGeneration }
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     @ObservationIgnored private var secondsSinceSave = 0
     /// The running countdown, if any (tests await it).
@@ -85,8 +90,10 @@ final class GameModel {
         self.route = route
         self.store = store
         self.haptics = haptics ?? .shared
+        saveGeneration = store.saveGeneration
         self.clockStart = clockStart
         self.sleep = sleep
+        store.register(self)
     }
 
     /// Input is ignored while paused or while the countdown runs.
@@ -157,7 +164,7 @@ final class GameModel {
         session = s
         conflicts = s.conflicts
         shownHint = nil
-        if isNew, s.dailyDay.map({ !store.dailyCompleted($0).contains(s.puzzle.kind) }) ?? true {
+        if isNew, ownsSave, s.dailyDay.map({ !store.dailyCompleted($0).contains(s.puzzle.kind) }) ?? true {
             store.recordStart(s.puzzle.kind)
         }
         timerTask?.cancel()
@@ -226,12 +233,13 @@ final class GameModel {
         secondsSinceSave += 1
         if secondsSinceSave >= 5 {
             secondsSinceSave = 0
-            store.save(s)
+            if ownsSave { store.save(s) }
         }
         if clockStart.ticksDuringPlay { haptics.play(.clockTick) }
     }
 
     func suspend() {
+        guard ownsSave else { return }
         if let s = session, !s.completed { store.save(s) }
         store.flush()
     }
@@ -241,6 +249,8 @@ final class GameModel {
         countdownTask?.cancel()
         suspend()
     }
+
+    func saveBeforeSaveChange() { stop() }
 
     // MARK: Input
 
@@ -442,7 +452,7 @@ final class GameModel {
     func restart() {
         guard let p = session?.puzzle else { return }
         haptics.play(.destructive)
-        store.clearSession(id: p.id)
+        if ownsSave { store.clearSession(id: p.id) }
         selected = nil
         begin(GameSession(puzzle: p, dailyDay: daily, packLevel: packLevel), isNew: false)
     }
@@ -492,7 +502,7 @@ final class GameModel {
         conflicts = s.conflicts
         if let shown = shownHint, shown.entries != s.entries { shownHint = nil }
         startClockOnFirstMove(s)
-        if s.completed && !showCompletion {
+        if s.completed && !showCompletion && ownsSave {
             timerTask?.cancel()
             // Archive dailies can extend today's streak too (a repair), so measure it as of today.
             let today = DayKey(date: store.now())
@@ -518,4 +528,16 @@ final class GameModel {
     }
 
     func dismissCompletion() { showCompletion = false }
+
+    /// Dev mode only: finishes the puzzle as if the player had, so completion, streaks, rewards
+    /// and their haptics all run for real. It counts as hinted, so it never sets a best time.
+    /// Returns false when the puzzle couldn't be finished.
+    @discardableResult
+    func solveForDev() -> Bool {
+        guard var s = session, !s.completed, countdown == nil else { return false }
+        isPaused = false
+        guard s.solveForDev() else { return false }
+        commit(s)
+        return true
+    }
 }
