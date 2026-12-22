@@ -17,6 +17,40 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Mac machines are scarce (a handful at a time across every open pull request), so a pull
+  # request that only touches the puzzle engine, docs or the release tools runs the Linux jobs
+  # alone, as Tens does with its mobile build. Main always runs everything, so every merge is
+  # still built and UI-tested on a Mac before TestFlight uploads it.
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.diff.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # --no-renames lists both sides of a move, so moving app code into the engine still counts.
+          changed=$(git diff --name-only --no-renames "$BASE_SHA" HEAD)
+          echo "$changed"
+          # Anything outside the engine package, docs, Markdown and the release tools needs a Mac.
+          if echo "$changed" | grep -qvE '^(PuzzleCore/|docs/|tools/)|\.md$'; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "app=false" >> "$GITHUB_OUTPUT"
+            echo "Engine, docs or tools only: skipping the iOS build and UI tests." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   core-tests:
     name: Puzzle engine tests
     runs-on: ubuntu-latest
@@ -60,6 +94,8 @@ jobs:
 
   ios-simulator:
     name: iPhone simulator tests
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
@@ -92,6 +128,8 @@ jobs:
 
   watch-simulator:
     name: Apple Watch simulator tests
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
@@ -127,14 +165,17 @@ jobs:
   # Separate runners prevent simultaneous simulator memory contention.
   ios-build:
     name: iOS app build
-    needs: [ios-simulator, watch-simulator]
-    if: always()
+    needs: [changes, ios-simulator, watch-simulator]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Require both native suites
         env:
+          APP_CHANGED: ${{ needs.changes.outputs.app }}
           IOS_RESULT: ${{ needs.ios-simulator.result }}
           WATCH_RESULT: ${{ needs.watch-simulator.result }}
         run: |
-          echo "iPhone: $IOS_RESULT; Apple Watch: $WATCH_RESULT"
+          echo "App files changed: $APP_CHANGED; iPhone: $IOS_RESULT; Apple Watch: $WATCH_RESULT"
+          # Engine-only pull requests skip both Mac suites; nothing to require then.
+          if [ "$APP_CHANGED" = false ]; then exit 0; fi
           test "$IOS_RESULT" = success && test "$WATCH_RESULT" = success
