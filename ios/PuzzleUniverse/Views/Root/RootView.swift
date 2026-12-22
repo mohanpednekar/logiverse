@@ -37,11 +37,17 @@ struct RootView: View {
                 .tabItem { Label("Profile", systemImage: "person.crop.circle.fill") }
                 .tag(AppTab.profile)
         }
+        // A new save (dev mode switching) starts every tab afresh, so no game from the old save
+        // stays open.
+        .id(store.saveGeneration)
         .environment(\.sky, currentSky)
         .onAppear { today = DayKey(date: store.now()) }
+        .devModeButton()
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { today = DayKey(date: store.now()) }
         }
+        // Dev mode's time skips move the store's clock.
+        .onChange(of: store.clockRevision) { today = DayKey(date: store.now()) }
     }
 }
 

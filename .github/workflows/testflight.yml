@@ -11,6 +11,7 @@ name: TestFlight
 #   "Logiverse Nightly" (automatic distribution off). No rebuild; no external testers.
 # - Manual: Actions › TestFlight › Run workflow on main uploads and distributes like a merge.
 #   Untick "internal_only" to upload a build that can later go to external testers by hand.
+#   Only internal-only builds have dev mode (LOGIVERSE_DEV_MODE); a build with it unticked never does.
 # TESTFLIGHT_DEV_GROUP and TESTFLIGHT_NIGHTLY_GROUP select the internal groups. If set, BUNDLE_ID
 # must match LOGIVERSE_BUNDLE_ID in ios/project.yml. Automatic runs skip until secrets exist.
 on:
@@ -47,4 +48,6 @@ jobs:
       nightly-group: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Logiverse Nightly' }}
       runner: xcode-27
       internal-only: ${{ github.event_name != 'workflow_dispatch' || inputs.internal_only }}
+      # Dev mode is compiled into internal-only builds alone (see ios/PuzzleUniverse/DevMode).
+      internal-build-settings: LOGIVERSE_DEV_MODE=YES
     secrets: inherit

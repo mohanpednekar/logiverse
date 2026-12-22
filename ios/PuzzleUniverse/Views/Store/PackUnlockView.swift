@@ -120,6 +120,7 @@ struct UnlockSheet: View {
     /// Plays the locked Galactic or Cosmic attempt once an ad has unlocked it. Nil where an ad
     /// can't unlock the route.
     var adUnlock: (() -> Void)? = nil
+    @Environment(ProgressStore.self) private var store
 
     var body: some View {
         switch lock {
@@ -128,7 +129,7 @@ struct UnlockSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(pack.name).font(.title2.bold()).padding(.top, 24).padding(.trailing, 36)
-                        PackUnlockPanel(pack: pack, today: DayKey(date: .now))
+                        PackUnlockPanel(pack: pack, today: DayKey(date: store.now()))
                     }
                     .padding(.horizontal, 24)
                     .padding(.bottom, 24)
