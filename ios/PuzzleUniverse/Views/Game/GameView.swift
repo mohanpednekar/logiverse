@@ -241,7 +241,7 @@ struct GameView: View {
         let conflicts = store.settings.highlightConflicts ? model.conflicts : []
         let hinted = model.hintCells
         switch session.puzzle.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour:
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
             NumberGridBoard(session: session, selected: model.selected, conflicts: conflicts,
                             highlightPeers: store.settings.highlightPeers,
                             showRuleColors: store.settings.highlightConflicts, hintCells: hinted) { model.tap($0) }
@@ -249,6 +249,10 @@ struct GameView: View {
             TakuzuBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
         case .queens:
             QueensBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
+        case .lightUp:
+            LightUpBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
+        case .loneNumbers:
+            LoneNumbersBoard(session: session, conflicts: conflicts, hintCells: hinted, tint: session.puzzle.kind.color) { model.tap($0) }
         case .mapColouring:
             MapBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
         case .nonogram:
@@ -302,7 +306,7 @@ struct GameView: View {
                 }
             }
             switch kind {
-            case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour:
+            case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
                 NumberPad(session: session, tint: kind.color, noteMode: model.noteMode) { model.enter($0) }
             case .takuzu:
                 HStack(spacing: 18) {
@@ -328,6 +332,30 @@ struct GameView: View {
                 .padding(.vertical, 12)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Tap a square to cycle between queen, cross and empty")
+            case .lightUp:
+                HStack(spacing: 18) {
+                    Label("Bulb", systemImage: "lightbulb.fill").foregroundStyle(LightUpBoard.bulbColor)
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Label("Cross", systemImage: "xmark").foregroundStyle(.white.opacity(0.6))
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Text("Empty").foregroundStyle(.white.opacity(0.6))
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Tap a white cell to cycle between bulb, cross and empty")
+            case .loneNumbers:
+                HStack(spacing: 18) {
+                    Label("Shade", systemImage: "square.fill").foregroundStyle(.white.opacity(0.8))
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Label("Keep", systemImage: "circle").foregroundStyle(kind.color)
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Text("Empty").foregroundStyle(.white.opacity(0.6))
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Tap a cell to cycle between shaded, kept and open")
             case .nonogram:
                 Picker("Paint mode", selection: Binding(get: { model.paintMode }, set: { model.setPaintMode($0) })) {
                     Label("Fill", systemImage: "square.fill").tag(PaintMode.fill)
@@ -477,6 +505,12 @@ struct RulesSheet: View {
                         .background(kind.color.opacity(0.4), in: Circle())
                     Text(rule)
                 }
+            }
+            if let credit = kind.credit {
+                Text(credit)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
         }
