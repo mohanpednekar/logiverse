@@ -511,9 +511,9 @@ final class GameHapticsTests: XCTestCase {
         // the clock starts once the rules close.
         XCTAssertTrue(model.rulesDue)
         clock.now += 60
-        model.secondPassed()
-        XCTAssertEqual(model.shownElapsed, 0, "reading the first-meeting rules costs no league time")
+        XCTAssertNil(store.leagueElapsed(attempt), "reading the first-meeting rules costs no league time")
         model.rulesClosed()
+        XCTAssertEqual(store.leagueElapsed(attempt), 0)
         XCTAssertTrue(model.clockRunning, "a league try's clock runs from the moment the board shows")
         XCTAssertFalse(model.hintsAllowed)
         XCTAssertFalse(model.checkAllowed)
