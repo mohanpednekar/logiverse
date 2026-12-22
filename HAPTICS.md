@@ -102,3 +102,7 @@ The simulator plays no haptics, so after a haptics change, try on an iPhone 8 or
 - A multiplayer countdown ticks gently once a second, fainter than a cell tap, then *go* lands as one sharp tap. During the round the clock keeps ticking, fainter still; a solo game's clock is silent.
 - Solving plays the crescendo once, with no stray tap after it. A first clean solve adds the sparkle.
 - With Reduce Motion on, a solve is a single success tap. With *Haptic feedback* off, nothing plays.
+
+## Apple Watch
+
+Tiny Latin Square and Binary Puzzle use the shared events for tap/clear, undo, visible conflict or line completion, start/replace and solved. The watchOS adapter in `ios/LogiverseWatch/Haptics/` maps them to wrist-native system feedback through `HapticGate`; its on-watch toggle silences feedback. Menu navigation, saving and resuming do not vibrate. The Watch boards keep their own local save and highlight rule conflicts visually; no phone achievements are awarded.

@@ -83,7 +83,7 @@ jobs:
           path: coverage.lcov
 
   release-tools:
-    name: TestFlight script tests
+    name: Script tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -92,8 +92,8 @@ jobs:
           node-version: 22
       - run: node --test 'tools/*.test.mjs'
 
-  ios-build:
-    name: iOS app build
+  ios-simulator:
+    name: iPhone simulator tests
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: xcode-27
@@ -110,6 +110,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -configuration Debug \
             CODE_SIGNING_ALLOWED=NO build | tail -n 60
       - name: Test iOS session persistence and visible gameplay
+        timeout-minutes: 30
         run: |
           set -o pipefail
           DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for key in sorted(d,reverse=True) for x in d[key] if x["name"].startswith("iPhone") and x["isAvailable"]))')
@@ -119,8 +120,62 @@ jobs:
           xcrun simctl bootstatus "$DEVICE_ID" -b
           xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
             -destination "platform=iOS Simulator,id=$DEVICE_ID" -configuration Debug \
-            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tee "$RUNNER_TEMP/ios-test.log" | tail -n 120
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tee "$RUNNER_TEMP/ios-test.log"
       - name: Show UI test failures
         if: failure()
         run: |
           grep -E 'error: |XCTAssert|Assertion Failure|failed \(' "$RUNNER_TEMP/ios-test.log" | head -n 60 || true
+
+  watch-simulator:
+    name: Apple Watch simulator tests
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Build and test tiny puzzles on Apple Watch
+        run: |
+          set -o pipefail
+          WATCH_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; watches=[x for k,v in d.items() if "watchOS" in k for x in v if x["isAvailable"] and x["name"].startswith("Apple Watch")]; print(min(watches,key=lambda x: 0 if "40mm" in x["name"] or "40 mm" in x["name"] else 1)["udid"])')
+          xcrun simctl boot "$WATCH_ID" || true
+          xcrun simctl bootstatus "$WATCH_ID" -b
+          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
+            -destination "platform=watchOS Simulator,id=$WATCH_ID" -configuration Debug \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/watch-ui.xcresult" test | tail -n 100
+      - name: Export native Watch screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/watch-ui.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/watch-ui.xcresult" --output-path "$RUNNER_TEMP/watch-attachments"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watch-screenshots
+          path: |
+            ${{ runner.temp }}/watch-attachments/*.png
+            ${{ runner.temp }}/watch-attachments/manifest.json
+          if-no-files-found: warn
+
+  # Preserve the existing check name and require both native suites to succeed.
+  # Separate runners prevent simultaneous simulator memory contention.
+  ios-build:
+    name: iOS app build
+    needs: [changes, ios-simulator, watch-simulator]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both native suites
+        env:
+          APP_CHANGED: ${{ needs.changes.outputs.app }}
+          IOS_RESULT: ${{ needs.ios-simulator.result }}
+          WATCH_RESULT: ${{ needs.watch-simulator.result }}
+        run: |
+          echo "App files changed: $APP_CHANGED; iPhone: $IOS_RESULT; Apple Watch: $WATCH_RESULT"
+          # Engine-only pull requests skip both Mac suites; nothing to require then.
+          if [ "$APP_CHANGED" = false ]; then exit 0; fi
+          test "$IOS_RESULT" = success && test "$WATCH_RESULT" = success

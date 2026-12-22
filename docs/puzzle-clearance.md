@@ -55,3 +55,7 @@ Last reviewed: 2026-12-21. Markets considered: India, United States, European Un
 2. If any market has a live registration on the name for games or puzzles, use a generic or original player-facing name instead. Internal identifiers can keep the old name.
 3. Write all rules, histories and art ourselves. Generate levels rather than copying them from books, sites or apps.
 4. Add a row to the table above with sources and the decision.
+
+## Tiny puzzles on Apple Watch
+
+The 3×3 Latin Square and 4×4 Binary Puzzle are size variants of the existing cleared generic mechanics above, not new puzzle types or packs. All boards are newly generated on device from seeds using the existing engine and validated using the same independent rules and uniqueness checks. No licensed puzzles, puzzle brand names or third-party art are added.
