@@ -35,7 +35,7 @@ final class NavigationTourTests: XCTestCase {
 
         // Back on Today, now with a Continue card, everything still fits.
         app.assertOnScreen(app.buttons["today-continue"], "continue card")
-        app.assertReachable(app.buttons["daily-kropki"], "the last daily tile with a continue card")
+        app.assertReachable(app.buttons["daily-loneNumbers"], "the last daily tile with a continue card")
         attachScreenshot(app, "01-today")
 
         // Worlds: the region with the most packs shows all of them at once.

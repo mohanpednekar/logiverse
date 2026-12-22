@@ -32,8 +32,11 @@ final class DailySessionTests: XCTestCase {
             continued.enter(puzzle.solution[i])
         }
         XCTAssertEqual(secondStore.dailyCompleted(day), [.sudoku])
-        XCTAssertEqual(secondStore.dailyStreak(today: day), 1)
         XCTAssertEqual(secondStore.stats(for: .sudoku).solved, 1)
+        // One puzzle isn't the day's star: clearing a whole set of five is.
+        XCTAssertEqual(secondStore.dailyStreak(today: day), 0)
+        secondStore.clearDailySet(day)
+        XCTAssertEqual(secondStore.dailyStreak(today: day), 1)
     }
 
     @MainActor

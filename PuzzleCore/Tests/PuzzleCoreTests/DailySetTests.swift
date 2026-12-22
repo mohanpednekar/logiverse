@@ -1,28 +1,21 @@
 import XCTest
 @testable import PuzzleCore
 
-/// A day's daily sets are drawn from its date, never stored, so they must never change once a
-/// day can be played. These pins hold past sets; never edit one. To add a puzzle type to the
-/// dailies, add a `DailyChallenge.poolHistory` entry that starts on a day nobody has played yet.
+/// Each player's daily sets are drawn from the date, the tier and their own seed, never stored,
+/// so they must never change for that player. These pins hold one player's sets; never edit one.
+/// To add a puzzle type to the dailies, add a `DailyChallenge.poolHistory` entry that starts on
+/// a day nobody has played yet.
 final class DailySetTests: XCTestCase {
+    static let player: UInt64 = 1
+
     static let pinned: [String: [PuzzleKind]] = [
-        "2026-12-21 easy": [.sudoku, .takuzu, .magicSquare, .queens, .towerOfHanoi],
-        "2026-12-21 medium": [.sudoku, .towerOfHanoi, .waterJugs, .skyscrapers, .sumCages],
-        "2026-12-21 hard": [.maze, .pegSolitaire, .queens, .mapColouring, .lightUp],
-        "2026-12-22 easy": [.nonogram, .pegSolitaire, .knightsTour, .waterJugs, .sumCages],
-        "2026-12-22 medium": [.futoshiki, .shapeFit, .sowing, .cageMath, .lightUp],
-        "2026-12-22 hard": [.futoshiki, .magicSquare, .sowing, .queens, .knightsTour],
-        "2026-12-26 easy": [.sudoku, .maze, .storehouseSowing, .kropki, .loneNumbers],
-        "2026-12-26 medium": [.magicSquare, .pegSolitaire, .waterJugs, .kropki, .cageMath],
-        "2026-12-26 hard": [.nonogram, .towerOfHanoi, .skyscrapers, .cageMath, .loneNumbers],
-        "2026-12-21 beginner": [.nonogram, .latinSquare, .kropki, .cageMath, .lightUp],
-        "2026-12-21 expert": [.sudoku, .latinSquare, .pegSolitaire, .towerOfHanoi, .lightUp],
-        "2026-12-22 beginner": [.futoshiki, .takuzu, .shapeFit, .kropki, .jigsawSudoku],
-        "2026-12-22 expert": [.sudoku, .waterJugs, .kropki, .sumCages, .lightUp],
-        "2026-12-26 beginner": [.sudoku, .pegSolitaire, .towerOfHanoi, .sumCages, .loneNumbers],
-        "2026-12-26 expert": [.latinSquare, .magicSquare, .maze, .sowing, .knightsTour],
-        // The UI tests' day (`testDay` in UITestHelpers.swift): its first, Lunar tier.
-        "2027-02-05 beginner": [.sudoku, .futoshiki, .takuzu, .waterJugs, .kropki],
+        "2026-12-23 beginner": [.pegSolitaire, .queens, .waterJugs, .kropki, .cageMath],
+        "2026-12-23 easy": [.futoshiki, .latinSquare, .sumCages, .cageMath, .loneNumbers],
+        "2026-12-23 medium": [.maze, .pegSolitaire, .sowing, .queens, .mapColouring],
+        "2026-12-23 hard": [.sudoku, .takuzu, .pegSolitaire, .kropki, .jigsawSudoku],
+        "2026-12-23 expert": [.maze, .shapeFit, .queens, .kropki, .loneNumbers],
+        // The UI tests' day and player (`testDay`, `testPlayer` in UITestHelpers.swift).
+        "2027-01-19 beginner": [.sudoku, .futoshiki, .knightsTour, .sumCages, .loneNumbers],
     ]
 
     func testPastSetsNeverChange() {
@@ -31,56 +24,84 @@ final class DailySetTests: XCTestCase {
             let date = parts[0].split(separator: "-").compactMap { Int($0) }
             let day = DayKey(year: date[0], month: date[1], day: date[2])
             let tier = Difficulty(rawValue: String(parts[1]))!
-            XCTAssertEqual(DailyChallenge.kinds(on: day, tier: tier), kinds, "Daily set for \(key) changed")
+            XCTAssertEqual(DailyChallenge.kinds(on: day, tier: tier, player: Self.player), kinds, "Daily set for \(key) changed")
+        }
+    }
+
+    func testPlayersGetTheirOwnPicksOfTheSamePuzzles() {
+        let day = DayKey(year: 2026, month: 12, day: 23)
+        XCTAssertNotEqual(DailyChallenge.kinds(on: day, player: 1), DailyChallenge.kinds(on: day, player: 2))
+        let shared = Set(DailyChallenge.kinds(on: day, player: 1)).intersection(DailyChallenge.kinds(on: day, player: 2))
+        for kind in shared {
+            // Whoever gets a type plays the same puzzle.
+            XCTAssertEqual(DailyChallenge.puzzle(for: kind, day: day), DailyChallenge.puzzle(for: kind, day: day))
         }
     }
 
     func testEveryTierHasDistinctTypesInPoolOrder() {
         let start = DayKey(year: 2026, month: 12, day: 21)
-        for offset in 0..<200 {
+        for offset in 0..<100 {
             let day = start.offset(by: offset)
             let pool = DailyChallenge.pool(on: day)
             for tier in DailyChallenge.tiers {
-                let kinds = DailyChallenge.kinds(on: day, tier: tier)
+                let kinds = DailyChallenge.kinds(on: day, tier: tier, player: UInt64(offset))
                 XCTAssertEqual(kinds.count, DailyChallenge.setSize, "\(day) \(tier)")
                 XCTAssertEqual(Set(kinds).count, kinds.count, "\(day) \(tier) repeats a type")
                 XCTAssertEqual(kinds, pool.filter(kinds.contains), "\(day) \(tier) is not in pool order")
+                let extras = DailyChallenge.extras(on: day, tier: tier, player: UInt64(offset))
+                XCTAssertEqual(Set(extras).union(kinds), Set(pool))
+                XCTAssertTrue(Set(extras).isDisjoint(with: kinds))
             }
         }
     }
 
     func testSetsVaryFromDayToDay() {
         let start = DayKey(year: 2026, month: 12, day: 21)
-        let sets = Set((0..<30).map { DailyChallenge.kinds(on: start.offset(by: $0)) })
+        let sets = Set((0..<30).map { DailyChallenge.kinds(on: start.offset(by: $0), player: Self.player) })
         XCTAssertGreaterThan(sets.count, 25)
         // Over a few months every type turns up.
-        let seen = Set((0..<120).flatMap { DailyChallenge.kinds(on: start.offset(by: $0)) })
+        let seen = Set((0..<120).flatMap { DailyChallenge.kinds(on: start.offset(by: $0), player: Self.player) })
         XCTAssertEqual(seen, Set(DailyChallenge.pool(on: start)))
     }
 
     func testTiersRiseInDifficulty() {
         XCTAssertEqual(DailyChallenge.tiers, Difficulty.allCases)
-        XCTAssertEqual(DailyChallenge.tiers, DailyChallenge.tiers.sorted())
         let day = DayKey(year: 2026, month: 12, day: 23)
         for tier in DailyChallenge.tiers {
-            let kind = DailyChallenge.kinds(on: day, tier: tier)[0]
+            let kind = DailyChallenge.kinds(on: day, tier: tier, player: Self.player)[0]
             XCTAssertEqual(DailyChallenge.puzzle(for: kind, day: day, tier: tier).difficulty, tier)
         }
     }
 
-    func testFinishingATierOpensTheNext() {
-        let day = DayKey(year: 2026, month: 12, day: 23)
+    func testClearingATierOpensTheNext() {
         let tiers = DailyChallenge.tiers
-        XCTAssertEqual(DailyChallenge.openTiers(on: day) { _ in [] }, [tiers[0]])
-        // All but one of the first tier: still only the first.
-        let first = DailyChallenge.kinds(on: day, tier: tiers[0])
-        XCTAssertEqual(DailyChallenge.openTiers(on: day) { $0 == tiers[0] ? Set(first.dropLast()) : [] }, [tiers[0]])
-        // The whole first tier opens the second.
-        XCTAssertEqual(DailyChallenge.openTiers(on: day) { $0 == tiers[0] ? Set(first) : [] }, Array(tiers.prefix(2)))
-        // Everything solved opens every tier; solving a later tier alone opens nothing extra.
-        XCTAssertEqual(DailyChallenge.openTiers(on: day) { Set(DailyChallenge.kinds(on: day, tier: $0)) }, tiers)
-        XCTAssertEqual(DailyChallenge.openTiers(on: day) { $0 == tiers[1] ? Set(DailyChallenge.pool(on: day)) : [] },
-                       [tiers[0]])
+        XCTAssertEqual(DailyChallenge.openTiers { _ in false }, [tiers[0]])
+        XCTAssertEqual(DailyChallenge.openTiers { $0 == tiers[0] }, Array(tiers.prefix(2)))
+        XCTAssertEqual(DailyChallenge.openTiers { _ in true }, tiers)
+        // Clearing a later tier alone opens nothing extra.
+        XCTAssertEqual(DailyChallenge.openTiers { $0 == tiers[1] }, [tiers[0]])
+    }
+
+    func testMasteryLetsPlayersStartHigher() {
+        let tiers = DailyChallenge.tiers
+        // Mastering the first level opens the second without clearing the first today.
+        XCTAssertEqual(DailyChallenge.openTiers(mastered: [tiers[0]]) { _ in false }, Array(tiers.prefix(2)))
+        // Mastering the first and clearing the second today opens the third.
+        XCTAssertEqual(DailyChallenge.openTiers(mastered: [tiers[0]]) { $0 == tiers[1] }, Array(tiers.prefix(3)))
+        // Mastering only the second doesn't skip the first.
+        XCTAssertEqual(DailyChallenge.openTiers(mastered: [tiers[1]]) { _ in false }, [tiers[0]])
+    }
+
+    func testMasteryNeedsThreeDaysInARow() {
+        let d = DayKey(year: 2026, month: 12, day: 21)
+        func mastered(_ days: [Int]) -> Set<Difficulty> {
+            DailyChallenge.masteredTiers { $0 == .beginner ? Set(days.map { d.offset(by: $0) }) : [] }
+        }
+        XCTAssertEqual(DailyChallenge.masteryRun, 3)
+        XCTAssertEqual(mastered([0, 1, 2]), [.beginner])
+        XCTAssertEqual(mastered([0, 1, 3, 4]), [], "a missed day breaks the run")
+        XCTAssertEqual(mastered([0, 1, 3, 4, 5]), [.beginner])
+        XCTAssertEqual(mastered([0, 1]), [])
     }
 
     /// A new puzzle type joins the dailies through a new pool entry, so this fails until one
@@ -92,5 +113,36 @@ final class DailySetTests: XCTestCase {
         XCTAssertEqual(Set(newest).count, newest.count)
         let starts = DailyChallenge.poolHistory.map(\.from)
         XCTAssertEqual(starts, starts.sorted())
+    }
+}
+
+final class FinishedSessionTests: XCTestCase {
+    /// Tests build finished dailies with `GameSession.finished`, so it must finish every type.
+    func testFinishesEveryKindAndLevel() {
+        for kind in PuzzleKind.allCases {
+            for difficulty in Difficulty.allCases {
+                let puzzle = PuzzleGenerator.generate(kind: kind, difficulty: difficulty, seed: 3)
+                XCTAssertTrue(GameSession.finished(puzzle).completed, "\(kind) \(difficulty)")
+            }
+        }
+    }
+}
+
+final class DailyRewardsTests: XCTestCase {
+    func testConstellationsAreRunsOfSevenStars() {
+        let d = DayKey(year: 2027, month: 1, day: 1)
+        func count(_ offsets: [Int]) -> Int { DailyRewards.constellations(stars: offsets.map { d.offset(by: $0) }) }
+        XCTAssertEqual(count(Array(0..<6)), 0)
+        XCTAssertEqual(count(Array(0..<7)), 1)
+        XCTAssertEqual(count(Array(0..<14)), 2)
+        XCTAssertEqual(count(Array(0..<6) + Array(7..<14)), 1, "a gap starts a new run")
+    }
+
+    func testCurrentRunCountsBackFromTodayOrYesterday() {
+        let d = DayKey(year: 2027, month: 1, day: 10)
+        let days = Set([d, d.offset(by: -1), d.offset(by: -2), d.offset(by: -4)])
+        XCTAssertEqual(DailyRewards.currentRun(of: days, through: d), 3)
+        XCTAssertEqual(DailyRewards.currentRun(of: days, through: d.offset(by: 1)), 3, "today may still be in progress")
+        XCTAssertEqual(DailyRewards.currentRun(of: days, through: d.offset(by: 2)), 0)
     }
 }

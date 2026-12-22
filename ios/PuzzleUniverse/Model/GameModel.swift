@@ -51,6 +51,12 @@ final class GameModel {
     private(set) var finishedPack = false
     /// The daily tier this solve opened, by finishing every puzzle of the tier before it.
     private(set) var openedTier: Difficulty?
+    /// Whether this solve earned the day's streak star (the first whole tier cleared that day).
+    private(set) var earnedStar = false
+    /// Whether this solve earned the day's tier reward (its third tier cleared, 15 puzzles).
+    private(set) var earnedTierReward = false
+    /// Whether this solve cleared the day's last tier: all 25 puzzles.
+    private(set) var earnedFullClear = false
 
     /// A hint on show: what it points at, how far it's been opened, and the board it was for.
     struct ShownHint: Equatable {
@@ -502,9 +508,16 @@ final class GameModel {
             let before = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let packWasComplete = pack.map { store.isComplete($0) } ?? true
             let tiersBefore = s.dailyDay.map { store.openDailyTiers($0) } ?? []
+            let starBefore = s.dailyDay.map { store.hasDailyStar($0) } ?? true
+            let clearedBefore = s.dailyDay.map { store.dailyTiersCleared($0) } ?? 0
             isNewBest = store.recordSolve(s)
             let tiersAfter = s.dailyDay.map { store.openDailyTiers($0) } ?? []
             openedTier = tiersAfter.count > tiersBefore.count ? tiersAfter.last : nil
+            earnedStar = !starBefore && (s.dailyDay.map { store.hasDailyStar($0) } ?? false)
+            let clearedAfter = s.dailyDay.map { store.dailyTiersCleared($0) } ?? 0
+            earnedTierReward = clearedBefore < ProgressStore.tierRewardTiers
+                && clearedAfter >= ProgressStore.tierRewardTiers
+            earnedFullClear = clearedBefore < DailyChallenge.tiers.count && clearedAfter == DailyChallenge.tiers.count
             let after = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let streakBefore = before.current, streakAfter = after.current
             // A streak milestone earns a badge, a freeze slot and a sky.
@@ -513,7 +526,7 @@ final class GameModel {
             store.flush()
             // Finishing a whole pack is the rarest moment, so it leads.
             let celebrations: [HapticEvent?] = [
-                finishedPack || reachedMilestone || openedTier != nil ? .unlock : nil,
+                finishedPack || reachedMilestone || openedTier != nil || earnedTierReward || earnedFullClear ? .unlock : nil,
                 isNewBest ? .personalBest : nil,
                 streakAfter > streakBefore && streakAfter >= 2 ? .streakExtended : nil,
                 .solved,

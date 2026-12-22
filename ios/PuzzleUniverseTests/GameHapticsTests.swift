@@ -161,17 +161,28 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertNil(model.nextRoute, "the last level has nowhere to go next")
     }
 
-    /// Solves the Latin square daily for each day, on that day, so the streak counts them.
+    /// Clears the first tier of each day, on that day, so the streak counts them.
     @MainActor
     private func solveDailies(_ store: ProgressStore, from start: DayKey, count: Int) {
         for offset in 0..<count {
             let day = start.offset(by: offset)
             store.now = { day.date() }
-            let puzzle = DailyChallenge.puzzle(for: .latinSquare, day: day)
-            var session = GameSession(puzzle: puzzle, dailyDay: day)
-            for i in 0..<puzzle.cellCount where puzzle.givens[i] == nil { session.set(i, to: puzzle.solution[i]) }
-            store.recordSolve(session)
+            store.clearDailySet(day)
         }
+    }
+
+    /// The tests' player, whose first-tier sets on the days below end in a number grid, so the
+    /// last puzzle solves by filling in the answer.
+    private static let player: UInt64 = 1
+
+    /// Clears all but the last of the first tier on `day` and returns that last type.
+    @MainActor
+    private func clearAllButLast(_ store: ProgressStore, on day: DayKey) -> PuzzleKind {
+        let kinds = DailyChallenge.kinds(on: day, player: Self.player)
+        for kind in kinds.dropLast() {
+            store.recordSolve(.finished(DailyChallenge.puzzle(for: kind, day: day), dailyDay: day))
+        }
+        return kinds.last!
     }
 
     @MainActor
@@ -180,9 +191,12 @@ final class GameHapticsTests: XCTestCase {
         let seventh = start.offset(by: 6)
         // Six days in a row, then the seventh daily reaches the 7-day milestone: it unlocks, and
         // that one celebration leads any personal best or streak extension.
-        let (model, store, haptics) = try await makeGame(.daily(.latinSquare, seventh), suite: "GameHaptics-milestone") { store in
+        let seventhLast = try XCTUnwrap(DailyChallenge.kinds(on: seventh, player: Self.player).last)
+        let (model, store, haptics) = try await makeGame(.daily(seventhLast, seventh), suite: "GameHaptics-milestone") { store in
+            store.playerSeed = Self.player
             self.solveDailies(store, from: start, count: 6)
             store.now = { seventh.date() }
+            _ = self.clearAllButLast(store, on: seventh)
         }
         defer { model.stop() }
         XCTAssertEqual(store.streak(today: seventh).milestonesReached, [])
@@ -191,40 +205,43 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(haptics.events.last, .unlock)
         XCTAssertEqual(haptics.events.filter { $0.spec.tier == .celebration }.count, 1, "\(haptics.events)")
 
-        // The next day extends the streak but the milestone is already earned: no unlock.
+        // The next day extends the streak but earns no second badge. Clearing its first tier still
+        // opens the next tier, which is its one celebration.
         let eighth = start.offset(by: 7)
         store.now = { eighth.date() }
-        let (next, _, nextHaptics) = try await makeGame(.daily(.latinSquare, eighth), suite: "GameHaptics-milestone-next") { fresh in
+        let eighthLast = try XCTUnwrap(DailyChallenge.kinds(on: eighth, player: Self.player).last)
+        let (next, _, nextHaptics) = try await makeGame(.daily(eighthLast, eighth), suite: "GameHaptics-milestone-next") { fresh in
+            fresh.playerSeed = Self.player
             self.solveDailies(fresh, from: start, count: 7)
             fresh.now = { eighth.date() }
+            _ = self.clearAllButLast(fresh, on: eighth)
         }
         defer { next.stop() }
         try solve(next)
-        XCTAssertFalse(nextHaptics.events.contains(.unlock), "\(nextHaptics.events)")
-        XCTAssertTrue([HapticEvent.streakExtended, .personalBest].contains(nextHaptics.events.last), "\(nextHaptics.events)")
+        XCTAssertEqual(next.openedTier, .easy)
+        XCTAssertEqual(nextHaptics.events.last, .unlock)
+        XCTAssertEqual(nextHaptics.events.filter { $0.spec.tier == .celebration }.count, 1, "\(nextHaptics.events)")
     }
 
     /// Solving the last Lunar daily of a day opens its Solar tier: an unlock, once.
     @MainActor
     func testFinishingADailyTierUnlocksTheNext() async throws {
-        // A day whose Lunar set is all number grids, so each solves by filling in the answer.
+        // The tests' player's last Lunar type that day is a number grid.
         let day = DayKey(year: 2027, month: 3, day: 18)
-        let kinds = DailyChallenge.kinds(on: day)
+        let kinds = DailyChallenge.kinds(on: day, player: Self.player)
         let last = try XCTUnwrap(kinds.last)
         let (model, store, haptics) = try await makeGame(.daily(last, day), suite: "GameHaptics-tier") { store in
+            store.playerSeed = Self.player
             store.now = { day.date() }
-            for kind in kinds.dropLast() {
-                let puzzle = DailyChallenge.puzzle(for: kind, day: day)
-                var session = GameSession(puzzle: puzzle, dailyDay: day)
-                for i in 0..<puzzle.cellCount where puzzle.givens[i] == nil { session.set(i, to: puzzle.solution[i]) }
-                store.recordSolve(session)
-            }
+            _ = self.clearAllButLast(store, on: day)
         }
         defer { model.stop() }
         XCTAssertEqual(store.openDailyTiers(day), [.beginner])
         try solve(model)
         XCTAssertEqual(store.openDailyTiers(day), [.beginner, .easy])
         XCTAssertEqual(model.openedTier, .easy)
+        XCTAssertTrue(model.earnedStar, "clearing the first five is the day's streak star")
+        XCTAssertFalse(model.earnedTierReward)
         XCTAssertEqual(haptics.events.last, .unlock)
         XCTAssertEqual(store.dailySolvedCount(day), kinds.count)
     }

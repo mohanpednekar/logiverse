@@ -114,9 +114,13 @@ struct GameStack<Content: View>: View {
         let policy = purchases.policy(for: store)
         switch route {
         case .new(_, let difficulty, _): return policy.access(to: difficulty)
-        case .daily(_, let day, let tier):
+        case .daily(let kind, let day, let tier):
             let dayAccess = policy.access(toDaily: day, today: DayKey(date: store.now()))
-            return dayAccess.isPlayable ? policy.access(to: tier) : dayAccess
+            guard dayAccess.isPlayable else { return dayAccess }
+            let tierAccess = policy.access(to: tier)
+            guard tierAccess.isPlayable else { return tierAccess }
+            // Types beyond the player's five are Plus extras.
+            return store.dailyKinds(day, tier: tier).contains(kind) ? tierAccess : policy.access(to: .dailyExtras)
         case .pack(let level): return policy.access(to: level)
         // A saved game was open when it started.
         case .resume: return .free

@@ -137,7 +137,7 @@ struct UnlockSheet: View {
         case .difficulty:
             PlusView(reason: "Galactic and Cosmic puzzles are in Plus. Lunar, Solar and Stellar are free.")
         case .feature:
-            PlusView(reason: "Plus adds skies and deeper stats. Nothing in it changes how puzzles play.")
+            PlusView(reason: "Plus adds skies, deeper stats and extra daily puzzles for fun. Nothing in it changes how puzzles play.")
         case .unavailable:
             Text("There's no puzzle for that day.")
                 .padding(40)

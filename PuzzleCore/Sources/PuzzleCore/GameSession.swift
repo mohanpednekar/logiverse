@@ -271,3 +271,22 @@ public struct GameSession: Codable, Hashable, Sendable {
             && (puzzle.moveLimit.map { movesMade <= $0 } ?? true)
     }
 }
+
+extension GameSession {
+    /// A session played to the finish: grids filled in from the answer, move puzzles replayed
+    /// one hinted move at a time (`MoveRules.nextMove`). For tests and previews.
+    public static func finished(_ puzzle: Puzzle, dailyDay: DayKey? = nil, packLevel: PackLevelRef? = nil) -> GameSession {
+        var session = GameSession(puzzle: puzzle, dailyDay: dailyDay, packLevel: packLevel)
+        if puzzle.kind.isMoveBased {
+            while !session.completed,
+                  let move = MoveRules.nextMove(in: puzzle, entries: session.entries, movesMade: session.movesMade) {
+                session.make(move)
+            }
+        } else {
+            for cell in 0..<puzzle.cellCount where puzzle.givens[cell] == nil {
+                session.set(cell, to: puzzle.solution[cell])
+            }
+        }
+        return session
+    }
+}

@@ -101,7 +101,7 @@ private struct RepairCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Mend your streak")
                     .font(.subheadline.weight(.semibold))
-                Text("You missed \(day.date().formatted(.dateTime.weekday(.wide))). Solve one of its dailies \(daysLeft == 0 ? "today" : "within \(daysLeft + 1) days") to count it.")
+                Text("You missed \(day.date().formatted(.dateTime.weekday(.wide))). Clear five of its dailies \(daysLeft == 0 ? "today" : "within \(daysLeft + 1) days") to count it.")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)
@@ -113,9 +113,10 @@ private struct RepairCard: View {
     }
 }
 
-/// A day's daily ladder: one row of puzzles per tier, gentlest first. The first tier is open;
-/// each later one opens once every puzzle of the tier before it is solved, and only the next
-/// closed tier is shown. Tiers in Plus (Galactic, Cosmic) show what they are and open the Plus
+/// A day's daily ladder: one row of the player's own five puzzles per tier, gentlest first.
+/// The first tier is open; each later one opens once the tier before it is cleared that day, or
+/// right away once the player has mastered the tier before (cleared it three days in a row).
+/// Only the next closed tier is shown. Tiers in Plus (Galactic, Cosmic) show what they are and open the Plus
 /// page instead.
 struct DailyLadder: View {
     let day: DayKey
@@ -131,8 +132,9 @@ struct DailyLadder: View {
         let policy = purchases.policy(for: store)
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array(DailyChallenge.tiers.enumerated()), id: \.element) { index, tier in
-                let kinds = DailyChallenge.kinds(on: day, tier: tier)
-                let done = store.dailyCompleted(day, tier: tier).intersection(kinds)
+                let kinds = store.dailyKinds(day, tier: tier)
+                let solved = store.dailyCompleted(day, tier: tier)
+                let done = solved.intersection(kinds)
                 if open.contains(tier) && !policy.access(to: tier).isPlayable {
                     // Opening the Plus page is navigation: no haptic.
                     Button { showPlus = true } label: { PlusTierRow(tier: tier) }
@@ -158,6 +160,9 @@ struct DailyLadder: View {
                                 DailyTile(kind: kind, tier: tier, done: done.contains(kind)) { play(.daily(kind, day, tier: tier)) }
                             }
                         }
+                        if done.count == kinds.count {
+                            DailyExtras(day: day, tier: tier, solved: solved, showPlus: $showPlus)
+                        }
                     }
                 } else if index > 0 && open.last == DailyChallenge.tiers[index - 1] {
                     LockedTierRow(tier: tier, previous: DailyChallenge.tiers[index - 1],
@@ -168,6 +173,56 @@ struct DailyLadder: View {
         .sheet(isPresented: $showPlus) {
             PlusView(reason: "Galactic and Cosmic dailies are in Plus. Lunar, Solar and Stellar are free every day.")
                 .presentationBackground(.ultraThinMaterial)
+        }
+    }
+}
+
+/// Once a tier is cleared, the rest of its puzzle types: with Plus, extra tiles that earn
+/// nothing and don't count toward the ladder or streak; without it, one row about them.
+private struct DailyExtras: View {
+    let day: DayKey
+    let tier: Difficulty
+    let solved: Set<PuzzleKind>
+    @Binding var showPlus: Bool
+    @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+    @Environment(\.playGame) private var play
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var expanded = false
+
+    var body: some View {
+        let extras = store.dailyExtras(day, tier: tier)
+        if purchases.policy(for: store).access(to: .dailyExtras).isPlayable {
+            // Unfolding the list is navigation: no haptic.
+            DisclosureGroup(isExpanded: $expanded) {
+                LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
+                    ForEach(extras) { kind in
+                        DailyTile(kind: kind, tier: tier, done: solved.contains(kind), isExtra: true) {
+                            play(.daily(kind, day, tier: tier))
+                        }
+                    }
+                }
+                .padding(.top, 6)
+            } label: {
+                Text("\(extras.count) more \(tier.displayName) puzzles, just for fun")
+                    .font(.footnote.weight(.semibold))
+            }
+            .tint(.white)
+            .accessibilityIdentifier("daily-extras-\(tier.rawValue)")
+        } else {
+            // Opening the Plus page is navigation: no haptic.
+            Button { showPlus = true } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles").foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
+                    Text("\(extras.count) more \(tier.displayName) puzzles with Plus, just for fun")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.75))
+                    Spacer(minLength: 0)
+                }
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityIdentifier("daily-extras-plus-\(tier.rawValue)")
         }
     }
 }
@@ -228,6 +283,8 @@ struct DailyTile: View {
     let kind: PuzzleKind
     var tier: Difficulty = DailyChallenge.tiers[0]
     let done: Bool
+    /// A Plus extra beyond the player's five: played for fun, with no reward.
+    var isExtra = false
     let action: () -> Void
     @ScaledMetric(relativeTo: .footnote) private var dot: CGFloat = 30
 
@@ -257,9 +314,10 @@ struct DailyTile: View {
             .cosmicCard(kind.color, radius: 16, emphasis: done ? 0.55 : 1)
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel("Daily \(kind.displayName), \(tier.displayName)\(done ? ", completed" : "")")
-        // The first tier keeps the plain id; later tiers name theirs, since a type can repeat.
-        .accessibilityIdentifier(tier == DailyChallenge.tiers[0] ? "daily-\(kind.rawValue)" : "daily-\(tier.rawValue)-\(kind.rawValue)")
+        .accessibilityLabel("Daily \(kind.displayName), \(tier.displayName)\(isExtra ? ", extra" : "")\(done ? ", completed" : "")")
+        // The first tier keeps the plain id; later tiers and extras name theirs, since a type can repeat.
+        .accessibilityIdentifier(isExtra ? "daily-extra-\(tier.rawValue)-\(kind.rawValue)"
+                                 : tier == DailyChallenge.tiers[0] ? "daily-\(kind.rawValue)" : "daily-\(tier.rawValue)-\(kind.rawValue)")
     }
 }
 

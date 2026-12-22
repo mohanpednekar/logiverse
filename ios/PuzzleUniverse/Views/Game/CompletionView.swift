@@ -9,6 +9,9 @@ struct CompletionView: View {
     var finishedPack = false
     /// The daily tier this solve opened, if it finished the tier before.
     var openedTier: Difficulty? = nil
+    var earnedStar = false
+    var earnedTierReward = false
+    var earnedFullClear = false
     var hasNext = true
     let onNext: () -> Void
     let onHome: () -> Void
@@ -29,6 +32,22 @@ struct CompletionView: View {
                         .font(.headline)
                         .foregroundStyle(session.puzzle.kind.color)
                         .multilineTextAlignment(.center)
+                }
+                if earnedFullClear {
+                    Label("\(DailyRewards.fullClearReward): all \(DailyChallenge.tiers.count * DailyChallenge.setSize) today", systemImage: "circle.circle.fill")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                        .accessibilityIdentifier("completion-full-clear")
+                } else if earnedTierReward {
+                    Label("\(DailyRewards.tierReward) earned", systemImage: "sparkles")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                        .accessibilityIdentifier("completion-tier-reward")
+                } else if earnedStar {
+                    Label("A star for your streak", systemImage: "star.fill")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                        .accessibilityIdentifier("completion-star")
                 }
                 if let openedTier {
                     Label("\(openedTier.displayName) dailies unlocked", systemImage: "lock.open.fill")

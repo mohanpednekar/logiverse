@@ -5,17 +5,19 @@ let allKinds = ["sudoku", "futoshiki", "takuzu", "nonogram", "latinSquare",
                 "magicSquare", "maze", "pegSolitaire", "shapeFit", "sowing", "queens", "mapColouring", "knightsTour", "storehouseSowing",
                 "towerOfHanoi", "waterJugs", "skyscrapers", "kropki", "jigsawSudoku", "sumCages", "cageMath", "lightUp", "loneNumbers"]
 
-/// The day UI tests run on (`-today`), so the daily ladder is known, and its first (Lunar)
-/// tier's five puzzle types in the app's order. `DailySetTests` pins the same set in the engine.
-let testDay = "2027-02-05"
-let testDayKinds = ["sudoku", "futoshiki", "takuzu", "waterJugs", "kropki"]
+/// The day and player seed UI tests run with (`-today`, `-player-seed`), so the daily ladder is
+/// known, and that player's first (Lunar) five puzzle types in the app's order. `DailySetTests`
+/// pins the same set in the engine.
+let testDay = "2027-01-19"
+let testPlayer = "1"
+let testDayKinds = ["sudoku", "futoshiki", "knightsTour", "sumCages", "loneNumbers"]
 
 extension XCUIApplication {
     /// The app on `testDay`, so the Today tab's daily ladder is the same on every run.
     @MainActor
     static func onTestDay() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-today", testDay]
+        app.launchArguments += ["-today", testDay, "-player-seed", testPlayer]
         return app
     }
 

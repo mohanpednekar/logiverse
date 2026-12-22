@@ -50,7 +50,9 @@ struct ProfileView: View {
                 // The streak's freezes, keys and badges open on their own page: navigation, no haptic.
                 NavigationLink {
                     StreakDetailView(streak: streak, keys: store.keysAvailable(today: today),
-                                     milestones: purchases.rules.streak.milestones)
+                                     milestones: purchases.rules.streak.milestones, tierRewards: store.tierRewards,
+                                     fullClears: store.fullClearDays.count,
+                                     fullClearRun: DailyRewards.currentRun(of: store.fullClearDays, through: today))
                 } label: {
                     SummaryTile(title: "Day streak", value: "\(streak.current)", symbol: "flame.fill", tint: .orange)
                 }
@@ -300,6 +302,9 @@ private struct StreakCard: View {
     let streak: StreakSummary
     let keys: Int
     let milestones: [Int]
+    let tierRewards: Int
+    let fullClears: Int
+    let fullClearRun: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -307,6 +312,7 @@ private struct StreakCard: View {
                 Fact(symbol: "flame.fill", tint: .orange, value: "\(streak.best)", label: "Best streak")
                 Fact(symbol: "snowflake", tint: .cyan, value: "\(streak.freezes)/\(streak.freezeSlots)", label: "Freezes")
                 Fact(symbol: "key.fill", tint: .yellow, value: "\(keys)", label: "Level keys")
+                Fact(symbol: "sparkles", tint: .yellow, value: "\(tierRewards)", label: DailyRewards.tierRewardPlural)
             }
             HStack(spacing: 8) {
                 ForEach(milestones, id: \.self) { days in
@@ -321,7 +327,7 @@ private struct StreakCard: View {
                         .accessibilityLabel("\(days) day badge, \(reached ? "earned" : "not yet")")
                 }
             }
-            Text("Every 7 days in a row earns a freeze and a key that opens one pack level. Each badge adds a freeze slot.")
+            Text("Clear five dailies to add a day's star to your streak; every \(DailyRewards.starsPerConstellation) stars in a row join into a constellation (\(DailyRewards.constellations(stars: streak.stars)) so far). Clear three tiers in a day for a \(DailyRewards.tierReward.lowercased()), and all \(DailyChallenge.tiers.count) for an \(DailyRewards.fullClearReward.lowercased()) (\(fullClears) so far, \(fullClearRun) days in a row). Every 7 days in a row earns a freeze and a key that opens one pack level. Each badge adds a freeze slot.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
@@ -353,11 +359,15 @@ private struct StreakDetailView: View {
     let streak: StreakSummary
     let keys: Int
     let milestones: [Int]
+    let tierRewards: Int
+    let fullClears: Int
+    let fullClearRun: Int
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                StreakCard(streak: streak, keys: keys, milestones: milestones)
+                StreakCard(streak: streak, keys: keys, milestones: milestones, tierRewards: tierRewards,
+                           fullClears: fullClears, fullClearRun: fullClearRun)
                 Text("Solving any one daily keeps the day. Missed one? Solve that day's daily within a week to mend it, or a freeze covers it for you. Freezes, keys and badges are earned by playing and are the same with or without Plus.")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.7))

@@ -58,6 +58,7 @@ public struct StoreRules: Codable, Hashable, Sendable {
         switch feature {
         case .sky(let id): (plusSkies ?? Self.standardPlusSkies).contains(id)
         case .deepStats: plusStats ?? true
+        case .dailyExtras: true
         }
     }
 
@@ -144,6 +145,8 @@ public enum PlusFeature: Hashable, Sendable {
     case sky(String)
     /// Solves, average time and hint-free share by difficulty.
     case deepStats
+    /// The rest of a cleared daily tier's puzzle types, played for fun with no reward.
+    case dailyExtras
 }
 
 public struct AccessPolicy: Sendable {

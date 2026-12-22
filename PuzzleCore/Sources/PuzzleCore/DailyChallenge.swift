@@ -102,24 +102,53 @@ public enum DailyChallenge {
         (poolHistory.last { $0.from <= day } ?? poolHistory[0]).pool
     }
 
-    /// The puzzle types in one tier of a day's ladder: `setSize` types picked at random from
-    /// the day's pool, the same for everyone on that date, listed in pool order. Each tier
-    /// draws its own set.
-    public static func kinds(on day: DayKey, tier: Difficulty = tiers[0]) -> [PuzzleKind] {
+    /// The puzzle types one player gets in a tier of a day's ladder: `setSize` types picked at
+    /// random from the day's pool with the player's own seed, listed in pool order. Players can
+    /// get different picks, but a type's puzzle on a day and tier is the same for everyone
+    /// (`puzzle(for:day:tier:)`). The pick never changes for that player and day.
+    public static func kinds(on day: DayKey, tier: Difficulty = tiers[0], player: UInt64) -> [PuzzleKind] {
         let pool = pool(on: day)
         guard pool.count > setSize else { return pool }
         var rng = SeededRandom(seed: Seeds.combine(Seeds.code(for: "daily-set"), UInt64(day.year),
-                                                   UInt64(day.month), UInt64(day.day), Seeds.code(for: tier)))
+                                                   UInt64(day.month), UInt64(day.day), Seeds.code(for: tier), player))
         let picked = Set(rng.shuffled(pool).prefix(setSize))
         return pool.filter(picked.contains)
     }
 
-    /// The tiers open on a day: Easy always, and each later tier once every puzzle of the tier
-    /// before it is solved. `solved` gives the types solved in a tier that day.
-    public static func openTiers(on day: DayKey, solved: (Difficulty) -> Set<PuzzleKind>) -> [Difficulty] {
+    /// The rest of a tier's pool for a player: extras that Plus players can play once they
+    /// clear their set. They earn nothing and don't count toward the ladder.
+    public static func extras(on day: DayKey, tier: Difficulty, player: UInt64) -> [PuzzleKind] {
+        let mine = Set(kinds(on: day, tier: tier, player: player))
+        return pool(on: day).filter { !mine.contains($0) }
+    }
+
+    /// Clearing a level's set on this many days in a row lets a player start at the next level
+    /// on any later day, without clearing the one below first.
+    public static let masteryRun = 3
+
+    /// The levels a player has mastered: cleared on `masteryRun` days in a row at some point.
+    /// Mastery is kept for good, so starting higher never takes it away.
+    public static func masteredTiers(clearedDays: (Difficulty) -> Set<DayKey>) -> Set<Difficulty> {
+        Set(tiers.filter { tier in
+            let days = clearedDays(tier).map(\.dayNumber).sorted()
+            var run = 0
+            var previous: Int?
+            for day in days {
+                run = previous.map { day == $0 + 1 } == true ? run + 1 : 1
+                if run >= masteryRun { return true }
+                previous = day
+            }
+            return false
+        })
+    }
+
+    /// The tiers open to a player on a day: the first, then each one after a tier that is either
+    /// cleared that day or mastered. `cleared` says whether the player cleared a tier's set that
+    /// day. Whether a tier needs Plus is up to `AccessPolicy`.
+    public static func openTiers(mastered: Set<Difficulty> = [], cleared: (Difficulty) -> Bool) -> [Difficulty] {
         var open = [tiers[0]]
         for (tier, next) in zip(tiers, tiers.dropFirst()) {
-            guard Set(kinds(on: day, tier: tier)).isSubset(of: solved(tier)) else { break }
+            guard cleared(tier) || mastered.contains(tier) else { break }
             open.append(next)
         }
         return open
