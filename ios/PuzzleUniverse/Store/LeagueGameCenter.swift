@@ -21,7 +21,8 @@ enum LeagueGameCenter {
     }
 
     /// Submits the week's total so far (unplayed days count the cap, so it only falls as the week
-    /// goes on, and Game Center keeps the lowest).
+    /// goes on, and Game Center keeps the lowest). It's always the whole Monday-to-Sunday week,
+    /// even in the week a player joined, so every score on the shared board covers the same days.
     @MainActor
     static func submit(weekSeconds: Double) {
         guard isEnabled, GKLocalPlayer.local.isAuthenticated, weekSeconds.isFinite, weekSeconds > 0 else { return }

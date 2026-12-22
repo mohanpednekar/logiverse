@@ -182,9 +182,10 @@ final class LeagueTests: XCTestCase {
         let attempt = try! XCTUnwrap(state.open(today: thursday))
         state.recordSolve(attempt, seconds: 100, aided: false, today: thursday)
         XCTAssertEqual(state.weekSeconds(week, from: 3, throughDay: 4), 100)
-        // Rivals are compared over the same days: Thursday to Sunday, so a fast Thursday and
-        // three missed days lose to rivals who play all four at 300 seconds.
-        let results = state.settle(today: thursday.offset(by: 4), rivals: rivals(at: 300))
+        // Rivals are compared over the same days, Thursday to Sunday: a fast Thursday and three
+        // missed days (5500 s) lose to rivals who play those four at 1000 s each (4000 s). Over
+        // their whole week (7000 s) the player would have come first.
+        let results = state.settle(today: thursday.offset(by: 4), rivals: rivals(at: 1000))
         XCTAssertEqual(results.first?.seconds, 100 + 3 * LeagueRules.dayCapSeconds)
         XCTAssertEqual(results.first?.rank, LeagueRules.groupSize)
         let rival = LeagueRival(name: "Test", days: [1, 2, 3, 4, 5, 6, 7])

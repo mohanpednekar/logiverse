@@ -8,6 +8,7 @@ import Foundation
 //   no Check, so paying never helps a rank (see CLAUDE.md, "Paying never buys an edge").
 // - Time is the score. A week's score is the sum of each day's best solve time; a day without a
 //   solve, or a solve slower than `LeagueRules.dayCapSeconds`, counts as that cap. Lower wins.
+//   In the week a player joins, only the days from the join day count, for the rivals too.
 // - Until there are enough real players, each group is filled with seeded rivals drawn from the
 //   ladder's long-run distribution, as in Tens. Everything here is pure and deterministic.
 
