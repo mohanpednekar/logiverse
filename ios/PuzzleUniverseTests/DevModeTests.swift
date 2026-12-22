@@ -1,0 +1,122 @@
+import Foundation
+import PuzzleCore
+import XCTest
+@testable import PuzzleUniverse
+
+/// Dev mode plays on its own save and clock, and never touches the player's progress.
+final class DevModeTests: XCTestCase {
+    private var suite = ""
+    private var defaults: UserDefaults!
+
+    override func setUp() {
+        suite = "DevModeTests-" + UUID().uuidString
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    private let realToday = DayKey(year: 2026, month: 12, day: 22)
+
+    @MainActor
+    private func makeDev() -> (DevModeController, ProgressStore, Purchases) {
+        let store = ProgressStore(defaults: defaults)
+        let purchases = Purchases(backend: TestStoreBackend(defaults: defaults))
+        let today = realToday
+        let dev = DevModeController(defaults: defaults, realNow: { today.date().addingTimeInterval(12 * 3600) },
+                                     available: true)
+        dev.attach(store: store, purchases: purchases)
+        return (dev, store, purchases)
+    }
+
+    @MainActor
+    func testDevSaveLeavesThePlayersProgressAlone() {
+        let (dev, store, _) = makeDev()
+        XCTAssertEqual(store.saveKey, ProgressStore.playerSaveKey)
+        dev.setActive(true)
+        XCTAssertEqual(store.saveKey, ProgressStore.devSaveKey)
+        dev.solveAllDailies()
+        XCTAssertFalse(store.dailyCompleted(realToday).isEmpty)
+        dev.setActive(false)
+        XCTAssertEqual(store.saveKey, ProgressStore.playerSaveKey)
+        XCTAssertTrue(store.dailyCompleted(realToday).isEmpty)
+    }
+
+    @MainActor
+    func testControlsDoNothingWithoutTheDevSave() {
+        let (dev, store, _) = makeDev()
+        dev.solveAllDailies()
+        dev.skip(days: 3)
+        XCTAssertTrue(store.dailyCompleted(realToday).isEmpty)
+        XCTAssertEqual(dev.dayOffset, 0)
+    }
+
+    @MainActor
+    func testTimeSkipMovesTheGameDateAndBack() {
+        let (dev, store, _) = makeDev()
+        dev.setActive(true)
+        let revision = store.clockRevision
+        dev.skip(days: 7)
+        XCTAssertEqual(DayKey(date: store.now()), realToday.offset(by: 7))
+        XCTAssertGreaterThan(store.clockRevision, revision)
+        dev.backToRealDate()
+        XCTAssertEqual(DayKey(date: store.now()), realToday)
+        dev.skip(days: 1)
+        dev.setActive(false)
+        XCTAssertEqual(DayKey(date: store.now()), realToday, "Leaving dev mode restores the real date")
+    }
+
+    @MainActor
+    func testStreakOneShortReachesTheMilestoneWithTodaysSolve() {
+        let (dev, store, _) = makeDev()
+        dev.setActive(true)
+        dev.streakOneShort(of: 7)
+        XCTAssertEqual(store.streak(today: realToday).current, 6)
+        XCTAssertTrue(store.streak(today: realToday).milestonesReached.isEmpty)
+        dev.solveNextDaily()
+        let streak = store.streak(today: realToday)
+        XCTAssertEqual(streak.current, 7)
+        XCTAssertEqual(streak.milestonesReached, [7])
+        XCTAssertEqual(streak.keysEarned, 1)
+    }
+
+    @MainActor
+    func testMissingYesterdaySpendsAFreeze() {
+        let (dev, store, _) = makeDev()
+        dev.setActive(true)
+        dev.streakOneShort(of: 9) // 8 days ending yesterday; without yesterday, 7 earn a freeze
+        dev.missYesterday()
+        let streak = store.streak(today: realToday)
+        XCTAssertEqual(streak.frozenDays, [realToday.offset(by: -1)])
+    }
+
+    @MainActor
+    func testPretendPlusAndPacksEndWithDevMode() {
+        let (dev, _, purchases) = makeDev()
+        XCTAssertFalse(purchases.hasPlus)
+        dev.setActive(true)
+        dev.setPlus(true)
+        dev.setAllPacks(true)
+        XCTAssertTrue(purchases.hasPlus)
+        XCTAssertEqual(purchases.ownedPacks.count, PackCatalog.bundled.packs.count)
+        dev.setActive(false)
+        XCTAssertFalse(purchases.hasPlus)
+        XCTAssertTrue(purchases.ownedPacks.isEmpty)
+    }
+
+    @MainActor
+    func testSolveFinishesTheOpenGameThroughTheRealCompletion() async throws {
+        let (dev, store, _) = makeDev()
+        dev.setActive(true)
+        let game = GameModel(route: .daily(.sudoku, realToday), store: store)
+        await game.load()
+        defer { game.stop() }
+        dev.activeGame = game
+        XCTAssertTrue(dev.canSolveOpenPuzzle)
+        dev.solveOpenPuzzle()
+        XCTAssertTrue(game.showCompletion)
+        XCTAssertFalse(game.isNewBest, "A dev solve never sets a best time")
+        XCTAssertEqual(store.dailyCompleted(realToday), [.sudoku])
+    }
+}

@@ -38,9 +38,12 @@ struct RootView: View {
                 .tag(AppTab.profile)
         }
         .environment(\.sky, currentSky)
+        .devModeButton()
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { today = DayKey(date: .now) }
+            if phase == .active { today = DayKey(date: store.now()) }
         }
+        // Dev mode's time skips move the store's clock.
+        .onChange(of: store.clockRevision) { today = DayKey(date: store.now()) }
     }
 }
 

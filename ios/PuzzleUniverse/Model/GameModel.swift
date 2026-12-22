@@ -518,4 +518,13 @@ final class GameModel {
     }
 
     func dismissCompletion() { showCompletion = false }
+
+    /// Dev mode only: finishes the puzzle as if the player had, so completion, streaks, rewards
+    /// and their haptics all run for real. It counts as hinted, so it never sets a best time.
+    func solveForDev() {
+        guard var s = session, !s.completed, countdown == nil else { return }
+        isPaused = false
+        s.solveForDev()
+        commit(s)
+    }
 }

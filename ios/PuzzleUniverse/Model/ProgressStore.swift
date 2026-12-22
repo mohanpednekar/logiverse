@@ -31,7 +31,7 @@ struct Settings: Codable, Hashable {
 }
 
 /// Everything the player has done, persisted as one small JSON blob.
-private struct SaveData: Codable {
+struct SaveData: Codable {
     var stats: [PuzzleKind: KindStats] = [:]
     var dailyCompleted: [String: Set<PuzzleKind>] = [:]
     var inProgress: [String: GameSession] = [:]
@@ -55,18 +55,61 @@ final class ProgressStore {
     }
 
     private let defaults: UserDefaults
-    private let key = "puzzle-universe.save.v1"
-    /// The clock, replaceable in tests.
+    /// The player's own save.
+    static let playerSaveKey = "puzzle-universe.save.v1"
+    /// Dev mode's save (internal TestFlight builds only), kept apart so testing never touches
+    /// the player's progress.
+    static let devSaveKey = "puzzle-universe.save.dev"
+    /// The save in use: the player's, or dev mode's.
+    private(set) var saveKey: String
+    /// The clock, replaceable in tests. Set it with `setClock` where the screens should follow.
     @ObservationIgnored var now: () -> Date = Date.init
+    /// Changes whenever `setClock` moves the clock, so screens can refresh their idea of today.
+    private(set) var clockRevision = 0
     @ObservationIgnored private var saveTask: Task<Void, Never>?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, key: String = ProgressStore.playerSaveKey) {
         self.defaults = defaults
-        if let blob = defaults.data(forKey: key), let decoded = try? JSONDecoder().decode(SaveData.self, from: blob) {
-            data = decoded
-        } else {
-            data = SaveData()
+        saveKey = key
+        data = Self.load(key, from: defaults)
+    }
+
+    private static func load(_ key: String, from defaults: UserDefaults) -> SaveData {
+        guard let blob = defaults.data(forKey: key), let decoded = try? JSONDecoder().decode(SaveData.self, from: blob) else {
+            return SaveData()
         }
+        return decoded
+    }
+
+    /// Saves the current save, then carries on with the one under `key`.
+    func switchSave(to key: String) {
+        guard key != saveKey else { return }
+        flush()
+        saveTask?.cancel()
+        saveKey = key
+        data = Self.load(key, from: defaults)
+    }
+
+    /// Replaces the current save with a copy of the one under `key` (dev mode: start from the
+    /// player's progress).
+    func copySave(from key: String) {
+        guard key != saveKey else { return }
+        data = Self.load(key, from: defaults)
+    }
+
+    /// Moves the clock (dev mode's time skips) and tells the screens.
+    func setClock(_ clock: @escaping () -> Date) {
+        now = clock
+        clockRevision += 1
+    }
+
+    /// The save as it stands, for dev mode and tests.
+    var saveSnapshot: SaveData { data }
+
+    /// Edits the save directly. Only dev mode and tests do this: players change their progress
+    /// by playing.
+    func editSave(_ edit: (inout SaveData) -> Void) {
+        edit(&data)
     }
 
     // MARK: Settings
@@ -239,7 +282,7 @@ final class ProgressStore {
 
     func flush() {
         if let blob = try? JSONEncoder().encode(data) {
-            defaults.set(blob, forKey: key)
+            defaults.set(blob, forKey: saveKey)
         }
     }
 }
