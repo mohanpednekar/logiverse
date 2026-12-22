@@ -14,6 +14,7 @@ enum TowerOfHanoi {
 
     static func shape(for difficulty: Difficulty) -> (discs: Int, slack: Int) {
         switch difficulty {
+        case .beginner: (3, 3)
         case .easy: (4, 2)
         case .medium: (5, 1)
         case .hard: (6, 0)

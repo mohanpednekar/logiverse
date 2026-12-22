@@ -9,6 +9,7 @@ import Foundation
 enum Queens {
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
+        case .beginner: 5
         case .easy: 6
         case .medium: 7
         case .hard: 8
@@ -164,7 +165,7 @@ enum Queens {
             let ok = difficulty >= .hard ? countSolutions(n: n, grid: grid) == 1 : solvableByLogic(n: n, grid: grid)
             if ok { removed.append(square) } else { grid[square] = 1 }
         }
-        if difficulty == .easy, let back = removed.last { grid[back] = 1 }
+        if difficulty <= .easy, let back = removed.last { grid[back] = 1 }
 
         return Puzzle(
             kind: .queens, difficulty: difficulty, seed: seed, size: n,

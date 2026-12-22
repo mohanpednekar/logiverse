@@ -293,6 +293,11 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
 }
 
 public enum Difficulty: String, Codable, CaseIterable, Sendable, Identifiable, Comparable {
+    /// A gentle start below Easy, free for everyone in quick play. Grid puzzles are the Easy
+    /// puzzle with a third of its empty squares filled in; the others use the smallest board
+    /// or the most spare moves (see `PuzzleGenerator.beginner(from:)`). Dailies and packs never
+    /// use it.
+    case beginner
     case easy
     case medium
     case hard
@@ -304,10 +309,11 @@ public enum Difficulty: String, Codable, CaseIterable, Sendable, Identifiable, C
 
     private var order: Int {
         switch self {
-        case .easy: 0
-        case .medium: 1
-        case .hard: 2
-        case .expert: 3
+        case .beginner: 0
+        case .easy: 1
+        case .medium: 2
+        case .hard: 3
+        case .expert: 4
         }
     }
 

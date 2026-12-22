@@ -26,7 +26,7 @@ public struct GridPoint: Hashable, Comparable, Sendable {
 enum ShapeFit {
     static func shape(for difficulty: Difficulty) -> (n: Int, pieces: [Int]) {
         switch difficulty {
-        case .easy: (5, [3, 4, 4, 5])
+        case .beginner, .easy: (5, [3, 4, 4, 5])
         case .medium: (6, [4, 4, 5, 5, 4])
         case .hard: (7, [4, 5, 5, 5, 5, 4, 3])
         case .expert: (8, [5, 5, 5, 5, 5, 4, 4, 3])

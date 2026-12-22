@@ -175,7 +175,7 @@ extension Regions {
 enum CageMath {
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
-        case .easy: 4
+        case .beginner, .easy: 4
         case .medium: 5
         case .hard: 6
         case .expert: 7
@@ -209,7 +209,7 @@ enum CageMath {
         let values = cells.map { solution[$0] }
         var ops: [Cage.Operation] = [.add]
         if values.count == 2 { ops.append(.subtract) }
-        if difficulty != .easy && values.count > 1 {
+        if difficulty > .easy && values.count > 1 {
             ops.append(.multiply)
             if values.count == 2, let lo = values.min(), let hi = values.max(), hi % lo == 0 { ops.append(.divide) }
         }
@@ -236,7 +236,7 @@ enum CageMath {
             attempt += 1
             guard let solution = LatinCSP.randomSolution(n: n, grid: [Int](repeating: 0, count: n * n), rule: noRule,
                                                          check: { LatinCSP.isLatin(n: n, $0) }, rng: &rng) else { continue }
-            let groups = Regions.cages(n: n, solution: solution, sizes: 1...(difficulty == .easy ? 2 : 3), distinct: false, rng: &rng)
+            let groups = Regions.cages(n: n, solution: solution, sizes: 1...(difficulty <= .easy ? 2 : 3), distinct: false, rng: &rng)
             let cages = groups.map { cage($0, solution: solution, difficulty: difficulty, rng: &rng) }
             let empty = [Int](repeating: 0, count: n * n)
             if ok(empty, cages) {
@@ -264,7 +264,7 @@ enum CageMath {
 enum JigsawSudoku {
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
-        case .easy: 6
+        case .beginner, .easy: 6
         case .medium: 7
         case .hard: 8
         case .expert: 9
@@ -389,7 +389,7 @@ enum SumCages {
         while true {
             guard let solution = LatinCSP.randomSolution(n: n, grid: [Int](repeating: 0, count: n * n), units: units(n),
                                                          rule: noRule, check: latin, rng: &rng) else { continue }
-            let groups = Regions.cages(n: n, solution: solution, sizes: 2...(difficulty == .easy ? 3 : difficulty == .expert ? 5 : 4), distinct: true, rng: &rng)
+            let groups = Regions.cages(n: n, solution: solution, sizes: 2...(difficulty <= .easy ? 3 : difficulty == .expert ? 5 : 4), distinct: true, rng: &rng)
             let cages = groups.map { Cage(cells: $0, target: $0.map { solution[$0] }.reduce(0, +), operation: .add) }
             // Logic alone always decides the grid, so every level has one answer. Add numbers only
             // where the cages alone don't, then take away any that turn out not to be needed.

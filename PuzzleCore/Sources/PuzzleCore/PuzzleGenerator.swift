@@ -38,7 +38,31 @@ public enum PuzzleGenerator {
         }
     }
 
+    /// Number grids whose Beginner puzzle is the Easy one with squares filled in. The rest
+    /// get their own smaller boards or spare moves in their generators.
+    static let beginnerFillsKinds: Set<PuzzleKind> = [
+        .sudoku, .futoshiki, .takuzu, .latinSquare, .magicSquare, .knightsTour, .skyscrapers,
+        .kropki, .jigsawSudoku, .sumCages, .cageMath,
+    ]
+
+    /// The Easy puzzle from the same seed with a third of its empty squares (at least one)
+    /// filled in from the solution. More numbers never take away an answer or a deduction, so
+    /// it stays unique and solvable by the same logic.
+    static func beginner(from easy: Puzzle) -> Puzzle {
+        var rng = SeededRandom(seed: Seeds.combine(easy.seed, Seeds.code(for: "beginner")))
+        let empty = easy.givens.indices.filter { easy.givens[$0] == nil }
+        var givens = easy.givens
+        for i in rng.shuffled(empty).prefix((empty.count + 2) / 3) { givens[i] = easy.solution[i] }
+        return Puzzle(kind: easy.kind, difficulty: .beginner, seed: easy.seed, size: easy.size,
+                      givens: givens, solution: easy.solution, inequalities: easy.inequalities,
+                      rowClues: easy.rowClues, columnClues: easy.columnClues, layout: easy.layout,
+                      cages: easy.cages)
+    }
+
     static func generateUnchecked(kind: PuzzleKind, difficulty: Difficulty, seed: UInt64, size: Int? = nil) -> Puzzle {
+        if difficulty == .beginner && beginnerFillsKinds.contains(kind) {
+            return beginner(from: generateUnchecked(kind: kind, difficulty: .easy, seed: seed, size: size))
+        }
         if let size, supportedSizes(kind).contains(size) {
             switch kind {
             case .magicSquare: return MagicSquare.generate(difficulty: difficulty, seed: seed, size: size)

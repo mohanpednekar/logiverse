@@ -96,7 +96,7 @@ struct NewGameSheet: View {
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topTrailing) { SheetCloseButton() }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Expert puzzles are in Plus. Easy to Hard are free, and always will be.")
+            PlusView(reason: "Expert puzzles are in Plus. Beginner to Hard are free. and always will be.")
                 .presentationBackground(.ultraThinMaterial)
         }
     }
@@ -111,6 +111,7 @@ struct NewGameSheet: View {
 
     private func detail(for difficulty: Difficulty) -> String {
         switch (kind, difficulty) {
+        case (_, .beginner): beginnerDetail
         case (.sudoku, .easy): "9×9 · lots of clues, no guessing"
         case (.sudoku, .medium): "9×9 · fewer clues, still no guessing"
         case (.sudoku, .hard): "9×9 · minimal clues, deep deductions"
@@ -189,6 +190,32 @@ struct NewGameSheet: View {
         case (.sowing, .expert): "11 pits, the most seeds · no spare sowings"
         case (.futoshiki, _), (.takuzu, _), (.nonogram, _), (.latinSquare, _):
             sizeLabel(difficulty) + (difficulty >= .hard ? " · fewest clues" : " · solvable by pure logic")
+        }
+    }
+
+    /// Beginner: number grids are Easy with a third of the gaps filled in; the rest get a
+    /// smaller board or more spare moves (see `PuzzleGenerator.beginner(from:)`).
+    private var beginnerDetail: String {
+        switch kind {
+        case .sudoku: "9×9 · Easy with extra numbers filled in"
+        case .futoshiki, .skyscrapers, .kropki, .cageMath: "4×4 · extra numbers filled in"
+        case .takuzu: "6×6 · extra suns and moons filled in"
+        case .latinSquare: "5×5 · extra numbers filled in"
+        case .magicSquare: "3×3 · extra numbers filled in"
+        case .knightsTour: "5×5 · extra steps filled in"
+        case .jigsawSudoku, .sumCages: "6×6 · extra numbers filled in"
+        case .nonogram: "5×5 · a small picture, pure logic"
+        case .maze: "5×5 · short, open corridors"
+        case .pegSolitaire: "21 holes · 4 jumps to clear"
+        case .shapeFit: "5×5 · 4 pieces"
+        case .sowing: "7 pits · 4 more sowings than the fewest"
+        case .queens: "5×5 · 5 queens, pure logic"
+        case .mapColouring: "5×5 · 7 regions, pure logic"
+        case .storehouseSowing: "2 rows of 3 pits · 4 more sowings than the fewest"
+        case .towerOfHanoi: "3 discs · 3 spare moves"
+        case .waterJugs: "3 jugs · 3 spare pours"
+        case .lightUp: "6×6 · pure logic"
+        case .loneNumbers: "5×5 · pure logic"
         }
     }
 

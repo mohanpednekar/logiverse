@@ -153,7 +153,7 @@ enum Sudoku {
         let target: Int
         let needsSingles: Bool
         switch difficulty {
-        case .easy: target = 40; needsSingles = true
+        case .beginner, .easy: target = 40; needsSingles = true
         case .medium: target = 31; needsSingles = true
         case .hard: target = 24; needsSingles = false
         case .expert: target = 0; needsSingles = false
