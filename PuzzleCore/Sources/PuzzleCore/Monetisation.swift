@@ -204,14 +204,31 @@ public struct AccessPolicy: Sendable {
     }
 }
 
-/// Ad unlocks for the Plus levels (Galactic and Cosmic): a free player holds up to `capacity`
-/// charges, and one comes back every `refill` until the bank is full again. Each charge lets
-/// them watch an ad to play one Galactic or Cosmic attempt. Plus players never need one.
-public struct AdCharges: Codable, Hashable, Sendable {
+/// Tokens for a free player: up to `capacity`, refilling for free one every `refill` (no daily
+/// reset). Spending needs no ad: `cost(for:)` tokens open one Galactic or Cosmic attempt, and
+/// `perHint` or `perCheck` buys a hint or a Check. A player who is short watches an ad for
+/// `perAd` more, still capped at `capacity`. Plus players never need tokens.
+public struct TokenBank: Codable, Hashable, Sendable {
     public static let capacity = 10
     public static let refill: TimeInterval = 3600
+    /// Tokens for one hint.
+    public static let perHint = 1
+    /// Tokens for one Check (clearing mistakes, or stepping back in a move puzzle).
+    public static let perCheck = 1
+    /// Tokens one ad gives.
+    public static let perAd = 5
 
-    /// Charges held when last settled.
+    /// Tokens for one attempt at `difficulty`: two for Galactic, three for Cosmic. Nil for the
+    /// free levels, which never need any.
+    public static func cost(for difficulty: Difficulty) -> Int? {
+        switch difficulty {
+        case .hard: 2
+        case .expert: 3
+        default: nil
+        }
+    }
+
+    /// Tokens held when last settled.
     public var stored: Int
     /// When the refill under way started (ignored while the bank is full).
     public var since: Date
@@ -223,26 +240,33 @@ public struct AdCharges: Codable, Hashable, Sendable {
     }
 
     /// The bank at `now`, with every refill earned since added.
-    public func settled(at now: Date) -> AdCharges {
-        guard stored < Self.capacity else { return AdCharges(stored: Self.capacity, since: now) }
+    public func settled(at now: Date) -> TokenBank {
+        guard stored < Self.capacity else { return TokenBank(stored: Self.capacity, since: now) }
         let gained = Int(max(0, now.timeIntervalSince(since)) / Self.refill)
         let total = min(Self.capacity, stored + gained)
-        return AdCharges(stored: total, since: total == Self.capacity ? now : since.addingTimeInterval(Double(gained) * Self.refill))
+        return TokenBank(stored: total, since: total == Self.capacity ? now : since.addingTimeInterval(Double(gained) * Self.refill))
     }
 
     public func available(at now: Date) -> Int { settled(at: now).stored }
 
-    /// When the next charge comes back, or nil while the bank is full.
+    /// When the next token comes back, or nil while the bank is full.
     public func nextRefill(at now: Date) -> Date? {
         let bank = settled(at: now)
         return bank.stored >= Self.capacity ? nil : bank.since.addingTimeInterval(Self.refill)
     }
 
-    /// The bank after using one charge at `now`, or nil if none is left. Using one from a full
-    /// bank starts the refill clock.
-    public func spending(at now: Date) -> AdCharges? {
+    /// The bank after spending `count` tokens at `now`, or nil if too few are left. Spending from
+    /// a full bank starts the refill clock.
+    public func spending(_ count: Int = 1, at now: Date) -> TokenBank? {
         let bank = settled(at: now)
-        guard bank.stored > 0 else { return nil }
-        return AdCharges(stored: bank.stored - 1, since: bank.stored == Self.capacity ? now : bank.since)
+        guard count > 0, bank.stored >= count else { return nil }
+        return TokenBank(stored: bank.stored - count, since: bank.stored == Self.capacity ? now : bank.since)
+    }
+
+    /// The bank after an ad's `perAd` tokens at `now`, never past `capacity`.
+    public func addingAdTokens(at now: Date) -> TokenBank {
+        let bank = settled(at: now)
+        let total = min(Self.capacity, bank.stored + Self.perAd)
+        return TokenBank(stored: total, since: total == Self.capacity ? now : bank.since)
     }
 }

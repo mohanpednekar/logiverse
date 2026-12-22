@@ -171,7 +171,7 @@ final class PublicSkyTests: XCTestCase {
 }
 
 final class StreakPerkTests: XCTestCase {
-    func testFreeAttemptsGrowWithTheStreakAndANebulaStreakAddsMore() {
+    func testFreeAttemptsGrowWithTheStreakAndANebulaStreakAddsTheSameAgain() {
         XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 6, nebulaStreak: 0), 0)
         XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 7, nebulaStreak: 0), 1)
         XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 30, nebulaStreak: 0), 2)
@@ -180,8 +180,13 @@ final class StreakPerkTests: XCTestCase {
         XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 30, nebulaStreak: 7), 3, "a Nebula streak adds on top")
         XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 40, nebulaStreak: 6), 2)
         XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 400, nebulaStreak: 30), 7)
-        XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 365, nebulaStreak: 365), 9)
         XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 100, nebulaStreak: 100), 6)
+        XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 365, nebulaStreak: 365), 10)
+    }
+
+    func testNothingGrowsPastAYear() {
+        XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 1000, nebulaStreak: 1000), 10)
+        XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 730, nebulaStreak: 0), 5)
     }
 }
 

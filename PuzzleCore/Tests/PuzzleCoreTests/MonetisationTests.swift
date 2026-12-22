@@ -223,15 +223,15 @@ final class StreakTests: XCTestCase {
     }
 }
 
-final class AdChargesTests: XCTestCase {
+final class TokenBankTests: XCTestCase {
     func testTenChargesRefillOneAnHour() throws {
         let t0 = Date(timeIntervalSince1970: 1_000_000)
-        var bank = AdCharges(since: t0)
+        var bank = TokenBank(since: t0)
         XCTAssertEqual(bank.available(at: t0), 10)
         XCTAssertNil(bank.nextRefill(at: t0))
         for i in 0..<10 { bank = try XCTUnwrap(bank.spending(at: t0.addingTimeInterval(Double(i)))) }
         XCTAssertEqual(bank.available(at: t0.addingTimeInterval(60)), 0)
-        XCTAssertNil(bank.spending(at: t0.addingTimeInterval(60)), "an empty bank can't pay for an ad unlock")
+        XCTAssertNil(bank.spending(at: t0.addingTimeInterval(60)), "an empty bank can't pay")
         // The refill clock started with the first charge used, at t0.
         XCTAssertEqual(bank.nextRefill(at: t0.addingTimeInterval(60)), t0.addingTimeInterval(3600))
         XCTAssertEqual(bank.available(at: t0.addingTimeInterval(3600)), 1)
@@ -244,8 +244,32 @@ final class AdChargesTests: XCTestCase {
 
     func testUsingOneMidRefillKeepsTheClock() throws {
         let t0 = Date(timeIntervalSince1970: 2_000_000)
-        let half = try XCTUnwrap(AdCharges(stored: 5, since: t0).spending(at: t0.addingTimeInterval(1800)))
+        let half = try XCTUnwrap(TokenBank(stored: 5, since: t0).spending(at: t0.addingTimeInterval(1800)))
         XCTAssertEqual(half.available(at: t0.addingTimeInterval(1800)), 4)
         XCTAssertEqual(half.nextRefill(at: t0.addingTimeInterval(1800)), t0.addingTimeInterval(3600))
+    }
+
+    func testCostsAndSpendingSeveral() throws {
+        XCTAssertEqual(TokenBank.perHint, 1)
+        XCTAssertEqual(TokenBank.perCheck, 1)
+        XCTAssertEqual(TokenBank.cost(for: .hard), 2, "Galactic")
+        XCTAssertEqual(TokenBank.cost(for: .expert), 3, "Cosmic")
+        for free in [Difficulty.beginner, .easy, .medium] { XCTAssertNil(TokenBank.cost(for: free)) }
+        let t0 = Date(timeIntervalSince1970: 3_000_000)
+        let two = try XCTUnwrap(TokenBank(stored: 5, since: t0).spending(3, at: t0))
+        XCTAssertEqual(two.available(at: t0), 2)
+        XCTAssertNil(two.spending(3, at: t0), "too few tokens spends none")
+        XCTAssertNil(two.spending(0, at: t0))
+    }
+
+    func testAnAdGivesFiveButNeverPastTen() {
+        let t0 = Date(timeIntervalSince1970: 4_000_000)
+        XCTAssertEqual(TokenBank.perAd, 5)
+        let low = TokenBank(stored: 1, since: t0).addingAdTokens(at: t0.addingTimeInterval(1800))
+        XCTAssertEqual(low.available(at: t0.addingTimeInterval(1800)), 6)
+        XCTAssertEqual(low.nextRefill(at: t0.addingTimeInterval(1800)), t0.addingTimeInterval(3600), "the free refill keeps its clock")
+        let high = TokenBank(stored: 8, since: t0).addingAdTokens(at: t0)
+        XCTAssertEqual(high.available(at: t0), 10, "capped at ten")
+        XCTAssertNil(high.nextRefill(at: t0))
     }
 }
