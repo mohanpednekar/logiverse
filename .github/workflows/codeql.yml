@@ -1,10 +1,10 @@
 name: CodeQL
 
-# Code scanning, set up the way Tens does it. Actions, JavaScript and Python are scanned on every
-# pull request (they run on Linux in a minute or two). Swift (the PuzzleCore engine, see its build
-# step) needs a Mac, so it is scanned only after merges to main, once a week and by hand, never on
-# pull requests: Mac machines are scarce on the free plan. Swift findings are fixed in follow-up
-# pull requests.
+# Code scanning, set up the way Tens does it. Actions, JavaScript and Python are scanned on Linux
+# in a minute or two. Swift (the PuzzleCore engine, see its build step) needs a Mac: CodeQL refuses
+# Swift on Linux. It runs on pull requests too, because the ruleset's code scanning rule blocks a
+# merge until every CodeQL configuration that main has (Swift included) reports for the pull
+# request. The engine builds with SwiftPM in a few minutes, so it costs one short Mac job per PR.
 #
 # This replaces GitHub's default CodeQL setup, which has to be turned off in the repository's
 # code security settings: GitHub refuses results from this workflow while default setup is on.
@@ -37,9 +37,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # `matrix` can't be used in a job-level `if`, so the Swift leg is left out of the matrix
-        # itself on pull requests.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"}]' || '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"},{"language":"swift","build-mode":"manual"}]') }}
+        include:
+          - language: actions
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          - language: python
+            build-mode: none
+          - language: swift
+            build-mode: manual
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
