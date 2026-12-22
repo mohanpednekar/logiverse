@@ -7,14 +7,13 @@ import Foundation
 /// - The full-clear reward: clearing all five tiers in one day (25 puzzles; the top two tiers
 ///   need Plus, so it's a Plus look, never an edge).
 public enum DailyRewards {
-    /// The name players see for clearing three tiers in a day. A placeholder until the owner
-    /// picks one; change it here only.
+    /// The name players see for clearing three tiers in a day. Change it here only.
     public static let tierReward = "Nebula"
     public static let tierRewardPlural = "Nebulae"
 
-    /// The name players see for clearing every tier in a day. A placeholder too.
-    public static let fullClearReward = "Eclipse"
-    public static let fullClearRewardPlural = "Eclipses"
+    /// The name players see for clearing every tier in a day.
+    public static let fullClearReward = "Supernova"
+    public static let fullClearRewardPlural = "Supernovae"
 
     /// Streak stars in a row that make one constellation.
     public static let starsPerConstellation = 7
