@@ -135,6 +135,9 @@ public enum Lock: Hashable, Sendable {
     case difficulty
     /// A day before launch or after today: there is nothing to play.
     case unavailable
+    /// A daily ladder level that isn't open yet that day: clear the level named here first (or
+    /// master it on three days in a row).
+    case ladder(Difficulty)
     /// A look or an extra in Plus.
     case feature(PlusFeature)
 }

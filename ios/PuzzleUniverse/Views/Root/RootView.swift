@@ -154,9 +154,16 @@ struct GameStack<Content: View>: View {
         case .daily(let kind, let day, let tier):
             let dayAccess = policy.access(toDaily: day, today: DayKey(date: store.now()))
             guard dayAccess.isPlayable else { return dayAccess }
+            let saved = store.hasSavedDaily(kind, day: day, tier: tier)
+            // The ladder: a level opens once the one below is cleared that day, or mastered.
+            // Every way in (Today, a past day, the archive by puzzle) goes through here.
+            if !saved, !store.openDailyTiers(day).contains(tier),
+               let index = DailyChallenge.tiers.firstIndex(of: tier), index > 0 {
+                return .locked(.ladder(DailyChallenge.tiers[index - 1]))
+            }
             let tierAccess = policy.access(to: tier)
             // An attempt already paid for (ad, tokens or a streak attempt) carries on for free.
-            if !tierAccess.isPlayable, store.hasSavedDaily(kind, day: day, tier: tier) { return .free }
+            if !tierAccess.isPlayable, saved { return .free }
             guard tierAccess.isPlayable else { return tierAccess }
             // Types beyond the player's five are Plus extras.
             return store.dailyKinds(day, tier: tier).contains(kind) ? tierAccess : policy.access(to: .dailyExtras)

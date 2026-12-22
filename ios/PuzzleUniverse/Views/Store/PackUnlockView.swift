@@ -150,6 +150,10 @@ struct UnlockSheet: View {
             Text("There's no puzzle for that day.")
                 .padding(40)
                 .overlay(alignment: .topTrailing) { SheetCloseButton() }
+        case .ladder(let previous):
+            Text("Solve all \(DailyChallenge.setSize) \(previous.displayName) puzzles of that day to open the next level.")
+                .padding(40)
+                .overlay(alignment: .topTrailing) { SheetCloseButton() }
         }
     }
 }

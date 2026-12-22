@@ -236,6 +236,7 @@ struct ArchiveKindView: View {
                         let solved = store.dailyCompleted(day, tier: tier).contains(kind)
                         let locked = !policy.access(toDaily: day, today: today).isPlayable
                             || !policy.access(to: tier).isPlayable
+                            || !store.openDailyTiers(day).contains(tier)
                         // Starting a game plays the usual confirm haptic (in GameStack); a locked
                         // day or level opens what unlocks it there instead, with no haptic.
                         Button { play(.daily(kind, day, tier: tier)) } label: {
@@ -286,7 +287,7 @@ private struct ArchiveKindDayRow: View {
         .padding(.vertical, 10)
         .cosmicCard(kind.color, radius: 14, emphasis: solved ? 0.55 : 1)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), \(tier.displayName), \(locked ? "in Plus" : solved ? "solved" : "not solved yet")")
+        .accessibilityLabel("\(title), \(tier.displayName), \(locked ? "locked" : solved ? "solved" : "not solved yet")")
     }
 }
 
