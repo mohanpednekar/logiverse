@@ -246,6 +246,25 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(store.dailySolvedCount(day), kinds.count)
     }
 
+    /// Clearing an old day's first tier after its repair window opens the next tier but adds no
+    /// star to the streak, so the completion screen doesn't announce one.
+    @MainActor
+    func testALateTierClearEarnsNoStar() async throws {
+        let day = DayKey(year: 2027, month: 3, day: 18)
+        let later = day.offset(by: 8)
+        let last = try XCTUnwrap(DailyChallenge.kinds(on: day, player: Self.player).last)
+        let (model, store, _) = try await makeGame(.daily(last, day), suite: "GameHaptics-late") { store in
+            store.playerSeed = Self.player
+            store.now = { later.date() }
+            _ = self.clearAllButLast(store, on: day)
+        }
+        defer { model.stop() }
+        try solve(model)
+        XCTAssertEqual(model.openedTier, .easy)
+        XCTAssertFalse(model.earnedStar)
+        XCTAssertTrue(store.publicSky(today: later).stars.isEmpty)
+    }
+
     @MainActor
     func testMagicSquareLinesIncludeDiagonals() async throws {
         let (model, _, haptics) = try await makeGame(.new(.magicSquare, .hard), suite: "GameHaptics-magic")

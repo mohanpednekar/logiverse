@@ -54,6 +54,20 @@ final class DailySessionTests: XCTestCase {
     }
 
     @MainActor
+    func testAStartedDailyIsFoundForResuming() throws {
+        let suite = "DailySessionTests-saved-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        XCTAssertFalse(store.hasSavedDaily(.sudoku, day: day, tier: .hard))
+        store.save(GameSession(puzzle: DailyChallenge.puzzle(for: .sudoku, day: day, tier: .hard), dailyDay: day))
+        XCTAssertTrue(store.hasSavedDaily(.sudoku, day: day, tier: .hard))
+        XCTAssertFalse(store.hasSavedDaily(.sudoku, day: day, tier: .expert))
+        XCTAssertFalse(store.hasSavedDaily(.sudoku, day: day.offset(by: 1), tier: .hard))
+    }
+
+    @MainActor
     func testClearingAPreLadderTierLaterKeepsTheOriginalStar() throws {
         let suite = "DailySessionTests-legacy-late-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

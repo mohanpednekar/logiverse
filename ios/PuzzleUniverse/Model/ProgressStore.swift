@@ -479,6 +479,11 @@ final class ProgressStore {
 
     func savedSession(id: String) -> GameSession? { data.inProgress[id] }
 
+    /// Whether a daily of this type and tier was started on `day` and is waiting to be finished.
+    func hasSavedDaily(_ kind: PuzzleKind, day: DayKey, tier: Difficulty) -> Bool {
+        data.inProgress.values.contains { $0.dailyDay == day && $0.puzzle.kind == kind && $0.puzzle.difficulty == tier }
+    }
+
     var lastSession: GameSession? {
         guard let id = data.lastSessionID else { return nil }
         return data.inProgress[id]

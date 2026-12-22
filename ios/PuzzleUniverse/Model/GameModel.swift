@@ -529,17 +529,17 @@ final class GameModel: SaveWriter {
             let before = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let packWasComplete = pack.map { store.isComplete($0) } ?? true
             let tiersBefore = s.dailyDay.map { store.openDailyTiers($0) } ?? []
-            let starBefore = s.dailyDay.map { store.hasDailyStar($0) } ?? true
             let clearedBefore = s.dailyDay.map { store.dailyTiersCleared($0) } ?? 0
             isNewBest = store.recordSolve(s)
             let tiersAfter = s.dailyDay.map { store.openDailyTiers($0) } ?? []
             openedTier = tiersAfter.count > tiersBefore.count ? tiersAfter.last : nil
-            earnedStar = !starBefore && (s.dailyDay.map { store.hasDailyStar($0) } ?? false)
             let clearedAfter = s.dailyDay.map { store.dailyTiersCleared($0) } ?? 0
             earnedTierReward = clearedBefore < ProgressStore.tierRewardTiers
                 && clearedAfter >= ProgressStore.tierRewardTiers
             earnedFullClear = clearedBefore < DailyChallenge.tiers.count && clearedAfter == DailyChallenge.tiers.count
             let after = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
+            // Only a star the streak accepts counts: a tier cleared after the repair window earns none.
+            earnedStar = s.dailyDay.map { !before.stars.contains($0) && after.stars.contains($0) } ?? false
             let streakBefore = before.current, streakAfter = after.current
             earnedMeteorShower = DailyRewards.constellations(stars: after.stars) > DailyRewards.constellations(stars: before.stars)
             // A streak milestone earns a badge, a freeze slot and a sky.

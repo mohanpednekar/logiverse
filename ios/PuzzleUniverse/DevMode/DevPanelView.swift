@@ -103,9 +103,9 @@ struct DevPanelView: View {
     private var dailySection: some View {
         let progress = dev.dailyProgress
         return Section("Today's ladder (\(progress.solved)/\(progress.total) solved)") {
-            Button("Solve the next one") { dev.solveNextDaily() }
-            Button("Clear the next level") { dev.clearNextLevel() }
-            Button("Solve them all") { dev.solveAllDailies() }
+            Button("Solve the next one") { Task { await dev.solveNextDaily() } }
+            Button("Clear the next level") { Task { await dev.clearNextLevel() } }
+            Button("Solve them all") { Task { await dev.solveAllDailies() } }
             Button("Unsolve today") { dev.clearToday() }
         }
     }

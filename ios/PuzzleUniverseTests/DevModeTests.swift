@@ -31,12 +31,12 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
-    func testDevSaveLeavesThePlayersProgressAlone() {
+    func testDevSaveLeavesThePlayersProgressAlone() async {
         let (dev, store, _) = makeDev()
         XCTAssertEqual(store.saveKey, ProgressStore.playerSaveKey)
         dev.setActive(true)
         XCTAssertEqual(store.saveKey, ProgressStore.devSaveKey)
-        dev.solveAllDailies()
+        await dev.solveAllDailies()
         XCTAssertFalse(store.dailyCompleted(realToday).isEmpty)
         dev.setActive(false)
         XCTAssertEqual(store.saveKey, ProgressStore.playerSaveKey)
@@ -44,9 +44,9 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
-    func testControlsDoNothingWithoutTheDevSave() {
+    func testControlsDoNothingWithoutTheDevSave() async {
         let (dev, store, _) = makeDev()
-        dev.solveAllDailies()
+        await dev.solveAllDailies()
         dev.skip(days: 3)
         XCTAssertTrue(store.dailyCompleted(realToday).isEmpty)
         XCTAssertEqual(dev.dayOffset, 0)
@@ -68,13 +68,13 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
-    func testStreakOneShortReachesTheMilestoneWithTodaysSolve() {
+    func testStreakOneShortReachesTheMilestoneWithTodaysSolve() async {
         let (dev, store, _) = makeDev()
         dev.setActive(true)
         dev.streakOneShort(of: 7)
         XCTAssertEqual(store.streak(today: realToday).current, 6)
         XCTAssertTrue(store.streak(today: realToday).milestonesReached.isEmpty)
-        dev.clearNextLevel()
+        await dev.clearNextLevel()
         let streak = store.streak(today: realToday)
         XCTAssertEqual(streak.current, 7)
         XCTAssertEqual(streak.milestonesReached, [7])

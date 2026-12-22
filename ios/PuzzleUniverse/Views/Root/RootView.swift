@@ -134,6 +134,8 @@ struct GameStack<Content: View>: View {
             let dayAccess = policy.access(toDaily: day, today: DayKey(date: store.now()))
             guard dayAccess.isPlayable else { return dayAccess }
             let tierAccess = policy.access(to: tier)
+            // An attempt already paid for (ad, tokens or a streak attempt) carries on for free.
+            if !tierAccess.isPlayable, store.hasSavedDaily(kind, day: day, tier: tier) { return .free }
             guard tierAccess.isPlayable else { return tierAccess }
             // Types beyond the player's five are Plus extras.
             return store.dailyKinds(day, tier: tier).contains(kind) ? tierAccess : policy.access(to: .dailyExtras)
