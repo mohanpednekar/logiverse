@@ -48,7 +48,7 @@ jobs:
       nightly-group: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Logiverse Nightly' }}
       runner: xcode-27
       internal-only: ${{ github.event_name != 'workflow_dispatch' || inputs.internal_only }}
-      # Post-merge checks that must pass before a build is published. CodeQL isn't listed: its Swift
-      # scan can't run on the Xcode 27 runner yet (CodeQL traced analysis needs macOS 26 or older).
+      # Post-merge checks that must pass before a build is published. CodeQL isn't listed yet: its
+      # Swift scan on main had been failing; add it here once it passes reliably.
       wait-for-workflows: CI
     secrets: inherit
