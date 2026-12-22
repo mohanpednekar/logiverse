@@ -14,7 +14,7 @@ permissions:
 # uploads only after a green run on main, so cancelling them on every merge meant a busy day
 # of merges never shipped a build.
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && 'push' || 'pr' }} # main: one run at a time, only the newest waits
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
