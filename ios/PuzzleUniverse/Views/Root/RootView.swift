@@ -156,6 +156,10 @@ struct GameStack<Content: View>: View {
         case .new(_, let difficulty, _): return policy.access(to: difficulty)
         case .daily(_, let day): return policy.access(toDaily: day, today: DayKey(date: store.now()))
         case .pack(let level): return policy.access(to: level)
+        // Expedition isn't sold: a site that's on the route is gated only by its difficulty.
+        case .expedition(let ref):
+            guard let site = Expedition.level(ref), store.isExpeditionSiteOpen(ref) else { return .locked(.unavailable) }
+            return policy.access(to: site.difficulty)
         // A saved game was open when it started.
         case .resume: return .free
         }

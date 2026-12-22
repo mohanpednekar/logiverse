@@ -7,11 +7,20 @@ struct CompletionView: View {
     let isDaily: Bool
     var pack: PuzzlePack? = nil
     var finishedPack = false
+    /// Expedition: the star system this solve opened the route to.
+    var chartedSystem: Expedition.StarSystem? = nil
     /// Achievements this solve earned.
     var achievements: [AchievementID] = []
     var hasNext = true
     let onNext: () -> Void
     let onHome: () -> Void
+
+    private var isExpedition: Bool { pack.map { Expedition.isExpedition($0.id) } ?? false }
+
+    private var headline: String {
+        if finishedPack { return isExpedition ? "Planet explored!" : "Pack complete!" }
+        return isDaily ? "Daily complete!" : "Solved!"
+    }
 
     var body: some View {
         ZStack {
@@ -22,13 +31,21 @@ struct CompletionView: View {
             VStack(spacing: 18) {
                 PlanetBadge(kind: session.puzzle.kind, size: 72)
                     .padding(.top, 8)
-                Text(finishedPack ? "Pack complete!" : isDaily ? "Daily complete!" : "Solved!")
+                Text(headline)
                     .font(.system(.largeTitle, design: .rounded, weight: .heavy))
                 if finishedPack, let pack {
-                    Label("Every level of \(pack.name)", systemImage: "rosette")
+                    Label(isExpedition ? "Every site on \(session.puzzle.kind.planetName)" : "Every level of \(pack.name)",
+                          systemImage: "rosette")
                         .font(.headline)
                         .foregroundStyle(session.puzzle.kind.color)
                         .multilineTextAlignment(.center)
+                }
+                if let chartedSystem {
+                    Label("Route charted to the \(chartedSystem.name) system", systemImage: "location.north.line.fill")
+                        .font(.headline)
+                        .foregroundStyle(Theme.hint)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("charted-system")
                 }
                 if isNewBest {
                     Label("New best time", systemImage: "trophy.fill")
@@ -56,7 +73,7 @@ struct CompletionView: View {
                 VStack(spacing: 10) {
                     if hasNext && !isDaily {
                         Button(action: onNext) {
-                            Text(pack != nil ? "Next level" : "Next puzzle")
+                            Text(isExpedition ? "Next site" : pack != nil ? "Next level" : "Next puzzle")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)

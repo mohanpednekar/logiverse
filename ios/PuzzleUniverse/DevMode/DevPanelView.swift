@@ -55,6 +55,7 @@ struct DevPanelView: View {
                     plusSection
                     packSection
                     achievementSection
+                    expeditionSection
                     rawSection
                 }
                 if !dev.status.isEmpty {
@@ -152,6 +153,14 @@ struct DevPanelView: View {
         Section("Achievements (\(store.achievements.earnedCount)/\(Achievements.all.count) earned)") {
             Button("Earn every achievement") { dev.earnAllAchievements() }
             Button("Clear achievements", role: .destructive) { dev.clearAchievements() }
+        }
+    }
+
+    private var expeditionSection: some View {
+        Section("Expedition (\(store.expeditionOpenSystems)/\(Expedition.systems.count) systems charted)") {
+            Button("Chart the next system") { dev.chartNextSystem() }
+            Button("Explore every site") { dev.exploreEverySite() }
+            Button("Back to the start", role: .destructive) { dev.resetExpedition() }
         }
     }
 

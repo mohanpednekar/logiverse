@@ -261,16 +261,17 @@ final class DevModeController {
     func completeAllPacks() {
         guard isActive, let store else { return }
         store.editSave { save in
-            save.packsSolved = Dictionary(PackCatalog.bundled.packs.map { pack in
-                (pack.id, Set(pack.levels.map(\.ref.index)))
-            }, uniquingKeysWith: { first, _ in first })
+            var solved = save.packsSolved ?? [:]
+            for pack in PackCatalog.bundled.packs { solved[pack.id] = Set(pack.levels.map(\.ref.index)) }
+            save.packsSolved = solved
         }
         status = "Every pack level is solved."
     }
 
     func clearPacks() {
         guard isActive, let store else { return }
-        store.editSave { $0.packsSolved = nil }
+        // Expedition sites share the solved-levels store: leave them to their own controls.
+        store.editSave { save in save.packsSolved = save.packsSolved?.filter { Expedition.isExpedition($0.key) } }
         status = "No pack levels solved."
     }
 
@@ -287,6 +288,51 @@ final class DevModeController {
         guard isActive, let store else { return }
         store.editSave { $0.achievements = nil }
         status = "No achievements earned."
+    }
+
+    // MARK: Expedition
+
+    /// Lands on just enough sites in the last charted system to chart the next one.
+    func chartNextSystem() {
+        guard isActive, let store else { return }
+        let open = store.expeditionOpenSystems
+        guard open < Expedition.systems.count else {
+            status = "Every star system is charted."
+            return
+        }
+        store.editSave { save in
+            var solved = save.packsSolved ?? [:]
+            let lookup: (String) -> Set<Int> = { solved[$0] ?? [] }
+            for kind in Expedition.systems[open - 1].kinds {
+                for site in Expedition.siteDifficulties.indices
+                where Expedition.sitesSolved(inSystem: open - 1, solved: lookup) < Expedition.sitesToChartNextSystem {
+                    solved[Expedition.packID(for: kind), default: []].insert(site)
+                }
+            }
+            save.packsSolved = solved
+        }
+        status = "Charted the route to \(Expedition.systems[open].name)."
+    }
+
+    func exploreEverySite() {
+        guard isActive, let store else { return }
+        store.editSave { save in
+            var solved = save.packsSolved ?? [:]
+            for kind in Expedition.kinds {
+                solved[Expedition.packID(for: kind)] = Set(Expedition.siteDifficulties.indices)
+            }
+            save.packsSolved = solved
+        }
+        status = "Every Expedition site is explored."
+    }
+
+    func resetExpedition() {
+        guard isActive, let store else { return }
+        store.editSave { save in
+            save.packsSolved = save.packsSolved?.filter { !Expedition.isExpedition($0.key) }
+            save.expeditionLocation = nil
+        }
+        status = "Expedition is back at the start."
     }
 
     // MARK: Raw save (last resort)

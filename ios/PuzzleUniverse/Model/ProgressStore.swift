@@ -47,6 +47,8 @@ struct SaveData: Codable {
     var keyedLevels: Set<PackLevelRef>?
     /// Achievements earned and what their rules remember. Optional so older saves still decode.
     var achievements: AchievementProgress?
+    /// The Expedition planet the ship is at. Optional so older saves still decode.
+    var expeditionLocation: PuzzleKind?
     /// Puzzle types whose rules opened by themselves the first time the player met them.
     /// Optional so older saves still decode.
     var rulesSeen: Set<PuzzleKind>?
@@ -238,7 +240,21 @@ final class ProgressStore {
         if daily != nil {
             recordAchievement(.streak(streak(today: DayKey(date: solvedAt))))
         }
+        if let level = session.packLevel, Expedition.isExpedition(level.packID) {
+            recordExpeditionLanding(kind, on: DayKey(date: solvedAt))
+        }
         return isBest
+    }
+
+    /// A solved Expedition site is a landing on its planet; it may also chart the next system.
+    private func recordExpeditionLanding(_ kind: PuzzleKind, on day: DayKey) {
+        guard let system = Expedition.system(of: kind) else { return }
+        recordAchievement(.expeditionLanding(systemID: system.id, planet: kind.rawValue,
+                                             planetsInSystem: Set(system.kinds.map(\.rawValue)), day: day))
+        let all = Expedition.systems.map(\.id)
+        for reached in Expedition.systems.prefix(expeditionOpenSystems) {
+            recordAchievement(.expeditionSystemReached(systemID: reached.id, allSystems: all))
+        }
     }
 
     // MARK: Packs
@@ -265,6 +281,36 @@ final class ProgressStore {
     func nextLevel(in pack: PuzzlePack) -> PackLevel? {
         let solved = solvedLevels(in: pack.id)
         return pack.levels.first { !solved.contains($0.ref.index) }
+    }
+
+    // MARK: Expedition
+
+    /// Expedition sites are stored with pack levels, under their planet's pack id.
+    private var expeditionSolved: (String) -> Set<Int> {
+        let all = data.packsSolved ?? [:]
+        return { all[$0] ?? [] }
+    }
+
+    var expeditionOpenSystems: Int { Expedition.openSystems(solved: expeditionSolved) }
+
+    var expeditionSitesSolved: Int {
+        Expedition.kinds.reduce(0) { $0 + solvedLevels(in: Expedition.packID(for: $1)).count }
+    }
+
+    func isExpeditionOpen(_ kind: PuzzleKind) -> Bool { Expedition.isOpen(kind, solved: expeditionSolved) }
+
+    func isExpeditionSiteOpen(_ ref: PackLevelRef) -> Bool { Expedition.isOpen(ref, solved: expeditionSolved) }
+
+    /// Where the ship is: the last planet travelled to while it is still reachable, otherwise
+    /// the planet the route suggests.
+    var expeditionLocation: PuzzleKind {
+        if let kind = data.expeditionLocation, isExpeditionOpen(kind) { return kind }
+        return Expedition.suggestedPlanet(solved: expeditionSolved)
+    }
+
+    func travel(to kind: PuzzleKind) {
+        guard isExpeditionOpen(kind), data.expeditionLocation != kind else { return }
+        data.expeditionLocation = kind
     }
 
     // MARK: Daily
@@ -314,11 +360,11 @@ final class ProgressStore {
     /// The one seam every mode reports through: solves (from `recordSolve`), daily levels,
     /// Expedition, leagues and app opens. Returns what the event just earned.
     ///
+    /// Expedition landings and charted systems are reported from `recordSolve`.
+    ///
     /// Hooks still to wire as those features land on main:
     /// - Daily ladder: `.dailyLevelCleared(level:assisted:)` when a whole level is cleared
     ///   (0 = Lunar), with `assisted` true if any of its puzzles used a hint or a check.
-    /// - Expedition: `.expeditionSystemReached` when a system opens (the first one too) and
-    ///   `.expeditionLanding` for each solved site, with that system's planets.
     /// - Leagues: `.leagueWeekSettled` for each settled week, with the move and the new tier.
     @discardableResult
     func recordAchievement(_ event: AchievementEvent) -> [AchievementID] {
