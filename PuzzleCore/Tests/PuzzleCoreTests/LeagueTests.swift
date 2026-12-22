@@ -5,11 +5,16 @@ import XCTest
 private let opened = 1_000_000.0
 
 private extension LeagueState {
-    mutating func startAttempt(today: DayKey) -> LeagueAttempt? { startAttempt(today: today, at: opened) }
+    /// Starts a try and shows its board at `opened`.
+    mutating func open(today: DayKey) -> LeagueAttempt? {
+        guard let attempt = startAttempt(today: today) else { return nil }
+        markOpened(attempt, at: opened)
+        return attempt
+    }
 
     @discardableResult
     mutating func recordSolve(_ attempt: LeagueAttempt, seconds: Double, aided: Bool, today: DayKey) -> Bool {
-        recordSolve(attempt, at: opened + seconds, aided: aided, today: today)
+        recordSolve(attempt, at: opened + seconds, played: 0, aided: aided, today: today)
     }
 }
 
@@ -136,7 +141,7 @@ final class LeagueTests: XCTestCase {
         XCTAssertNil(state.startAttempt(today: today), "must join first")
         state.join(today: today)
         XCTAssertEqual(state.triesLeft(today: today), 8)
-        let first = try! XCTUnwrap(state.startAttempt(today: today))
+        let first = try! XCTUnwrap(state.open(today: today))
         XCTAssertEqual(first.number, 1)
         XCTAssertEqual(state.openAttempt(today: today), first)
         XCTAssertFalse(state.recordSolve(first, seconds: 200, aided: true, today: today), "aided solves never count")
@@ -145,14 +150,14 @@ final class LeagueTests: XCTestCase {
         XCTAssertNil(state.openAttempt(today: today))
         XCTAssertFalse(state.recordSolve(first, seconds: 100, aided: false, today: today), "a try scores once")
 
-        let second = try! XCTUnwrap(state.startAttempt(today: today))
-        let third = try! XCTUnwrap(state.startAttempt(today: today)) // abandons the second
+        let second = try! XCTUnwrap(state.open(today: today))
+        let third = try! XCTUnwrap(state.open(today: today)) // abandons the second
         XCTAssertFalse(state.recordSolve(second, seconds: 90, aided: false, today: today))
         XCTAssertTrue(state.recordSolve(third, seconds: 250, aided: false, today: today))
         XCTAssertEqual(state.day(today).bestSeconds, 200, "a slower try keeps the best")
         XCTAssertEqual(state.triesLeft(today: today), 5)
-        for _ in 0..<5 { XCTAssertNotNil(state.startAttempt(today: today)) }
-        XCTAssertNil(state.startAttempt(today: today))
+        for _ in 0..<5 { XCTAssertNotNil(state.open(today: today)) }
+        XCTAssertNil(state.open(today: today))
     }
 
     func testStandingsCountTodayOnlyOnceItsDone() {
@@ -160,7 +165,7 @@ final class LeagueTests: XCTestCase {
         var state = LeagueState()
         state.join(today: tuesday)
         XCTAssertEqual(state.countedDays(today: tuesday), 1)
-        let attempt = try! XCTUnwrap(state.startAttempt(today: tuesday))
+        let attempt = try! XCTUnwrap(state.open(today: tuesday))
         state.recordSolve(attempt, seconds: 120, aided: false, today: tuesday)
         XCTAssertEqual(state.countedDays(today: tuesday), 2)
         let week = LeagueWeek(containing: tuesday)
@@ -177,7 +182,7 @@ final class LeagueTests: XCTestCase {
         state.join(today: monday)
         for offset in 0..<7 {
             let today = monday.offset(by: offset)
-            let attempt = try! XCTUnwrap(state.startAttempt(today: today))
+            let attempt = try! XCTUnwrap(state.open(today: today))
             state.recordSolve(attempt, seconds: 100, aided: false, today: today)
         }
         let results = state.settle(today: monday.offset(by: 7), rivals: rivals(at: 300))
@@ -206,7 +211,7 @@ final class LeagueTests: XCTestCase {
             for offset in 0..<7 {
                 let today = monday.offset(by: week * 7 + offset)
                 if offset == 0 { state.settle(today: today, rivals: rivals(at: 300)) }
-                let attempt = try! XCTUnwrap(state.startAttempt(today: today))
+                let attempt = try! XCTUnwrap(state.open(today: today))
                 state.recordSolve(attempt, seconds: 100, aided: false, today: today)
             }
         }
@@ -226,14 +231,14 @@ final class LeagueTests: XCTestCase {
         state.join(today: monday.offset(by: 7))
         XCTAssertTrue(state.settle(today: monday, rivals: rivals(at: 300)).isEmpty)
         XCTAssertEqual(state.triesLeft(today: monday), 0)
-        XCTAssertNil(state.startAttempt(today: monday))
+        XCTAssertNil(state.open(today: monday))
     }
 
     func testStateSurvivesASaveRoundTrip() throws {
         let today = day(2026, 12, 22)
         var state = LeagueState()
         state.join(today: today)
-        let attempt = try XCTUnwrap(state.startAttempt(today: today))
+        let attempt = try XCTUnwrap(state.open(today: today))
         state.recordSolve(attempt, seconds: 321, aided: false, today: today)
         let decoded = try JSONDecoder().decode(LeagueState.self, from: JSONEncoder().encode(state))
         XCTAssertEqual(decoded, state)
@@ -243,13 +248,30 @@ final class LeagueTests: XCTestCase {
         let today = day(2026, 12, 22)
         var state = LeagueState()
         state.join(today: today)
-        let attempt = state.startAttempt(today: today, at: 5_000)!
+        let attempt = state.startAttempt(today: today)!
+        XCTAssertNil(state.elapsed(attempt, at: 5_000), "the clock waits for the board")
+        state.markOpened(attempt, at: 5_000)
+        state.markOpened(attempt, at: 5_050) // reopening never restarts it
         XCTAssertEqual(state.elapsed(attempt, at: 5_090.7), 90)
         // However long the player paused or left the game, the time since the board opened counts.
-        XCTAssertTrue(state.recordSolve(attempt, at: 5_600, aided: false, today: today))
+        XCTAssertTrue(state.recordSolve(attempt, at: 5_600, played: 420, aided: false, today: today))
         XCTAssertEqual(state.day(today).bestSeconds, 600)
         XCTAssertNil(state.day(today).openedAt)
         XCTAssertNil(state.elapsed(attempt, at: 6_000), "a solved try has no clock")
+    }
+
+    func testSettingTheClockBackNeverShortensATry() {
+        let today = day(2026, 12, 22)
+        var state = LeagueState()
+        state.join(today: today)
+        let first = state.open(today: today)!
+        // The clock went back an hour mid-try: the game's own count of play still holds.
+        XCTAssertTrue(state.recordSolve(first, at: opened + 100, played: 700, aided: false, today: today))
+        XCTAssertEqual(state.day(today).bestSeconds, 700)
+        // Set back to before the board even showed: the solve doesn't count at all.
+        let second = state.open(today: today)!
+        XCTAssertFalse(state.recordSolve(second, at: opened - 3_600, played: 5, aided: false, today: today))
+        XCTAssertEqual(state.day(today).bestSeconds, 700)
     }
 
     func testSettingTheDateBackNeverReopensAMissedDay() {
@@ -257,7 +279,7 @@ final class LeagueTests: XCTestCase {
         var state = LeagueState()
         state.join(today: monday.offset(by: 2))
         XCTAssertEqual(state.triesLeft(today: monday), 0)
-        XCTAssertNil(state.startAttempt(today: monday))
+        XCTAssertNil(state.open(today: monday))
         XCTAssertEqual(state.triesLeft(today: monday.offset(by: 2)), 8)
         state.settle(today: monday.offset(by: 3), rivals: rivals(at: 300))
         XCTAssertEqual(state.triesLeft(today: monday.offset(by: 2)), 0, "a later day was seen")

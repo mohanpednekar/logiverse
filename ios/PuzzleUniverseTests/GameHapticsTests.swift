@@ -528,7 +528,7 @@ final class GameHapticsTests: XCTestCase {
                 model.togglePause()
                 clock.now += 300
                 model.secondPassed()
-                XCTAssertEqual(model.session?.elapsed, 300)
+                XCTAssertEqual(model.shownElapsed, 300)
                 model.togglePause()
             }
         }

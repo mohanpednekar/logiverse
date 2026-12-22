@@ -53,6 +53,15 @@ final class GameModel {
     private(set) var finishedPack = false
     /// For a league try: whether its solve counted toward the week (it must finish on its day).
     private(set) var leagueSolveCounted = false
+    /// For a league try: the real time since its board showed, which keeps running while paused.
+    private(set) var leagueWallSeconds: TimeInterval = 0
+
+    /// The time the clock shows. A league try shows the longer of the real time since its board
+    /// showed and the time played, the same time that will count.
+    var shownElapsed: TimeInterval {
+        let played = session?.elapsed ?? 0
+        return league != nil ? max(played, leagueWallSeconds) : played
+    }
 
     /// A hint on show: what it points at, how far it's been opened, and the board it was for.
     struct ShownHint: Equatable {
@@ -177,8 +186,11 @@ final class GameModel {
 
     private func begin(_ s: GameSession, isNew: Bool) {
         haptics.prepare()
-        var s = s
-        if let attempt = s.leagueAttempt, let wall = store.leagueElapsed(attempt) { s.elapsed = wall }
+        if let attempt = s.leagueAttempt {
+            // The try's clock starts the first time its board shows, never again.
+            store.markLeagueBoardOpened(attempt)
+            leagueWallSeconds = store.leagueElapsed(attempt) ?? 0
+        }
         session = s
         conflicts = s.conflicts
         shownHint = nil
@@ -246,13 +258,8 @@ final class GameModel {
     /// One second of play: adds it to the clock (unless paused) and, in multiplayer, plays
     /// the faint clock tick. Solo play stays silent.
     func secondPassed() {
-        // A league try's clock is the real clock: it shows the time since its board opened,
-        // paused or not.
-        if let attempt = league, clockRunning, var s = session, !s.completed {
-            if let wall = store.leagueElapsed(attempt) { s.elapsed = wall }
-            session = s
-            return
-        }
+        // A league try's real-time clock keeps running while paused.
+        if let attempt = league, clockRunning { leagueWallSeconds = store.leagueElapsed(attempt) ?? leagueWallSeconds }
         guard clockRunning, !isPaused, var s = session, !s.completed else { return }
         s.elapsed += 1
         session = s
@@ -525,7 +532,10 @@ final class GameModel {
 
     private func commit(_ s: GameSession) {
         var s = s
-        if s.completed, let attempt = s.leagueAttempt, let wall = store.leagueElapsed(attempt) { s.elapsed = wall }
+        if s.completed, let attempt = s.leagueAttempt {
+            // A league solve counts the longer of the real time and the time played.
+            s.elapsed = max(s.elapsed, (store.leagueElapsed(attempt) ?? 0).rounded(.down))
+        }
         session = s
         conflicts = s.conflicts
         if let shown = shownHint, shown.entries != s.entries { shownHint = nil }

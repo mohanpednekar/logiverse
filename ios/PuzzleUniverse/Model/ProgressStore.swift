@@ -202,16 +202,20 @@ final class ProgressStore {
     /// Joins the league the first time and settles every finished week. Settling a week with
     /// solves builds its rivals (seven boards), so it runs off the main thread.
     func settleLeague(today: DayKey) async {
-        let before = league
-        let after = await Task.detached(priority: .userInitiated) { () -> LeagueState in
-            var state = before
-            state.join(today: today)
-            state.settle(today: today)
-            return state
-        }.value
-        // Anything that changed meanwhile (a try started, a solve) wins; settle again later.
-        guard league == before, after != data.league else { return }
-        data.league = after
+        // Anything that changes meanwhile (a try started, a solve, another settle) wins, and the
+        // settle runs again on top of it.
+        for _ in 0..<3 {
+            let before = league
+            let after = await Task.detached(priority: .userInitiated) { () -> LeagueState in
+                var state = before
+                state.join(today: today)
+                state.settle(today: today)
+                return state
+            }.value
+            guard league == before else { continue }
+            if after != data.league { data.league = after }
+            return
+        }
     }
 
     /// Spends a try on today's league puzzle. A try under way is abandoned and its board dropped.
@@ -221,9 +225,16 @@ final class ProgressStore {
         if let open = state.openAttempt(today: today) {
             clearSession(id: LeagueRound.puzzleID(for: open))
         }
-        guard let attempt = state.startAttempt(today: today, at: now().timeIntervalSince1970) else { return nil }
+        guard let attempt = state.startAttempt(today: today) else { return nil }
         data.league = state
         return attempt
+    }
+
+    /// Starts a league try's clock the first time its board shows.
+    func markLeagueBoardOpened(_ attempt: LeagueAttempt) {
+        var state = league
+        state.markOpened(attempt, at: now().timeIntervalSince1970)
+        if state != data.league { data.league = state }
     }
 
     /// Seconds a league try has run, on the real clock: pausing or leaving the game never stops it.
@@ -237,8 +248,8 @@ final class ProgressStore {
     func recordLeagueSolve(_ session: GameSession) -> Bool {
         guard session.completed, let attempt = session.leagueAttempt else { return false }
         var state = league
-        let counted = state.recordSolve(attempt, at: now().timeIntervalSince1970, aided: session.hintsUsed > 0,
-                                        today: DayKey(date: now()))
+        let counted = state.recordSolve(attempt, at: now().timeIntervalSince1970, played: session.elapsed,
+                                        aided: session.hintsUsed > 0, today: DayKey(date: now()))
         guard counted else { return false }
         data.league = state
         if let week = state.week { LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week)) }

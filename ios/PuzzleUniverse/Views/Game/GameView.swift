@@ -215,7 +215,7 @@ struct GameView: View {
                 model.togglePause()
             } label: {
                 HStack(spacing: 6) {
-                    Text(session.elapsed.clockString)
+                    Text(model.shownElapsed.clockString)
                         .font(.body.monospacedDigit().weight(.semibold))
                         .contentTransition(.numericText())
                         // Dimmed until the clock runs: solo play starts it with the first move.
@@ -234,10 +234,10 @@ struct GameView: View {
     }
 
     private func clockLabel(_ session: GameSession) -> String {
-        if model.isPaused { return "Resume, \(session.elapsed.clockString)" }
+        if model.isPaused { return "Resume, \(model.shownElapsed.clockString)" }
         if model.countdown != nil { return "Pause, the clock starts after the countdown" }
         if !model.clockRunning { return "Pause, the clock starts with your first move" }
-        return "Pause, \(session.elapsed.clockString)"
+        return "Pause, \(model.shownElapsed.clockString)"
     }
 
     /// The pre-round countdown over the hidden board (multiplayer).

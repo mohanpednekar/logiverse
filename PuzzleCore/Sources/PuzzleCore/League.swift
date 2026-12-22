@@ -249,8 +249,8 @@ public struct LeagueDay: Codable, Hashable, Sendable {
     public var bestSeconds: Double?
     /// The try under way (started and not solved), if any.
     public var openTry: Int?
-    /// When the open try's board opened (seconds since 1970). Its time runs from here on the
-    /// real clock, so pausing, leaving the game or losing the saved board never stops it.
+    /// When the open try's board first showed (seconds since 1970). Its time runs from here on
+    /// the real clock, so pausing, leaving the game or losing the saved board never stops it.
     public var openedAt: Double?
 
     public init() {}
@@ -379,17 +379,26 @@ public struct LeagueState: Codable, Hashable, Sendable {
         return LeagueAttempt(day: today, number: n)
     }
 
-    /// Spends a try on today's puzzle, its board opening at `time` (seconds since 1970), and
-    /// returns it, or nil when none are left. A try under way is abandoned (it never scores).
-    public mutating func startAttempt(today: DayKey, at time: Double) -> LeagueAttempt? {
+    /// Spends a try on today's puzzle and returns it, or nil when none are left. A try under way
+    /// is abandoned (it never scores). Its clock starts when its board first shows (`markOpened`).
+    public mutating func startAttempt(today: DayKey) -> LeagueAttempt? {
         guard triesLeft(today: today) > 0 else { return nil }
         var record = day(today)
         record.triesUsed += 1
         record.openTry = record.triesUsed
-        record.openedAt = time
+        record.openedAt = nil
         days[today.description] = record
         see(today)
         return LeagueAttempt(day: today, number: record.triesUsed)
+    }
+
+    /// Starts the open try's clock at `time` (seconds since 1970) the first time its board shows.
+    /// Later calls change nothing, so reopening the board never restarts the clock.
+    public mutating func markOpened(_ attempt: LeagueAttempt, at time: Double) {
+        var record = day(attempt.day)
+        guard record.openTry == attempt.number, record.openedAt == nil else { return }
+        record.openedAt = time
+        days[attempt.day.description] = record
     }
 
     /// Seconds the open try has run at `time`, on the real clock (0 before it opened).
@@ -399,14 +408,20 @@ public struct LeagueState: Codable, Hashable, Sendable {
         return max(0, (time - opened).rounded(.down))
     }
 
-    /// Records a solve finished at `time`. It counts only for the open try, finished on its own
-    /// day (`today`), and only unaided; its time is the real time since the board opened, and a
-    /// faster one replaces the day's best. Returns true when it counted.
+    /// Records a solve finished at `time` after `played` seconds of play counted by the game
+    /// itself. It counts only for the open try, finished on its own day (`today`), and only
+    /// unaided. Its time is the longer of the real time since the board showed and the time
+    /// played, so neither pausing nor setting the clock back shortens it; a clock set back past
+    /// the board's opening doesn't count at all. A faster time replaces the day's best. Returns
+    /// true when it counted.
     @discardableResult
-    public mutating func recordSolve(_ attempt: LeagueAttempt, at time: Double, aided: Bool, today: DayKey) -> Bool {
-        guard attempt.day == today, isPlayable(today), !aided,
-              let seconds = elapsed(attempt, at: time).map({ max($0, 1) }) else { return false }
+    public mutating func recordSolve(_ attempt: LeagueAttempt, at time: Double, played: Double, aided: Bool,
+                                     today: DayKey) -> Bool {
         var record = day(today)
+        guard attempt.day == today, isPlayable(today), !aided, record.openTry == attempt.number else { return false }
+        if let opened = record.openedAt, time < opened { return false }
+        let wall = record.openedAt.map { (time - $0).rounded(.down) } ?? 0
+        let seconds = max(wall, played.isFinite ? played : 0, 1)
         record.openTry = nil
         record.openedAt = nil
         if record.bestSeconds.map({ seconds < $0 }) ?? true { record.bestSeconds = seconds }

@@ -40,8 +40,13 @@ struct LeagueView: View {
     @State private var field: [LeagueRival] = []
     @State private var fieldKey = ""
 
+    /// The real day: the tab's `today` only refreshes when the app comes back, so an app left
+    /// open past midnight would otherwise show yesterday's round.
+    private var day: DayKey { max(today, DayKey(date: store.now())) }
+
     var body: some View {
         let state = store.league
+        let today = day
         let week = state.week ?? LeagueWeek(containing: today)
         TabScreen {
             TabHeader(title: "League", subtitle: subtitle(week))
@@ -57,9 +62,9 @@ struct LeagueView: View {
                 .foregroundStyle(.white.opacity(0.6))
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .task(id: today) {
+        .task(id: day) {
             LeagueGameCenter.authenticate()
-            await store.settleLeague(today: today)
+            await store.settleLeague(today: day)
         }
         .task(id: key(week, state.league)) {
             let league = state.league
@@ -74,18 +79,17 @@ struct LeagueView: View {
     private func key(_ week: LeagueWeek, _ league: League) -> String { "\(week)-\(league.rawValue)" }
 
     private func subtitle(_ week: LeagueWeek) -> String {
-        let left = today.days(to: week.sunday)
+        let left = day.days(to: week.sunday)
         let ends = left <= 0 ? "Ends tonight" : left == 1 ? "Ends tomorrow night" : "Ends in \(left + 1) days"
         return "Week of \(week.monday.date().formatted(.dateTime.month(.abbreviated).day())) · \(ends)"
     }
 
-    /// A new try: any try under way is given up (the button says so first). If the app stayed
-    /// open past midnight, the screen's day is stale, so the try goes to the real day after
-    /// settling.
+    /// A new try: any try under way is given up (the button says so first). Settles first in
+    /// case midnight passed since the screen was drawn.
     private func start() {
-        let now = DayKey(date: store.now())
+        let now = day
         Task {
-            if now != today { await store.settleLeague(today: now) }
+            await store.settleLeague(today: now)
             guard let attempt = store.startLeagueAttempt(today: now) else { return }
             play(.league(attempt))
         }
