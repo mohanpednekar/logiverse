@@ -4,6 +4,8 @@ import SwiftUI
 struct GameView: View {
     @State private var model: GameModel
     @State private var showRules = false
+    /// Whether opening the rules paused a running clock, so closing them resumes it.
+    @State private var rulesPausedClock = false
     @State private var toast: String?
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
@@ -69,11 +71,22 @@ struct GameView: View {
                 if earned { model.hint() }
             }
         }
-        .sheet(isPresented: $showRules) {
+        .sheet(isPresented: $showRules, onDismiss: {
+            if rulesPausedClock {
+                rulesPausedClock = false
+                model.isPaused = false
+            }
+        }) {
             if let kind = model.puzzle?.kind ?? model.route.kind {
                 RulesSheet(kind: kind)
-                    .presentationDetents([.medium])
+                    .presentationDetents([.medium, .large])
             }
+        }
+        // The first time a player meets a puzzle type, its rules open by themselves.
+        .onChange(of: model.rulesDue, initial: true) { _, due in
+            guard due else { return }
+            model.rulesDue = false
+            openRules()
         }
         .overlay(alignment: .top) {
             if let toast {
@@ -323,24 +336,6 @@ struct GameView: View {
                     ToolButton(title: "Erase", symbol: "eraser", tint: kind.color) { model.erase() }
                     ToolButton(title: "Notes", symbol: model.noteMode ? "pencil.circle.fill" : "pencil.circle",
                                tint: kind.color, isOn: model.noteMode) { model.toggleNoteMode() }
-                } else {
-                    ToolButton(title: "Check", symbol: "checkmark.circle", tint: kind.color) { check() }
-                }
-                if model.hintsAllowed {
-                    ToolButton(title: "Hint", symbol: model.shownHint == nil ? "lightbulb" : "lightbulb.fill",
-                               tint: kind.color, isOn: model.shownHint != nil) { requestHint() }
-                        .overlay(alignment: .topTrailing) {
-                            if hintNeedsAd && !model.hintCanOpenFurther {
-                                Text("Ad")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1)
-                                    .background(Theme.hint.opacity(0.85), in: Capsule())
-                                    .foregroundStyle(.black)
-                                    .padding(4)
-                                    .accessibilityHidden(true)
-                            }
-                        }
                 }
             }
             switch kind {
@@ -484,18 +479,44 @@ struct GameView: View {
         }
     }
 
+    /// Opens How to play. Reading the rules isn't playing: a running clock (or countdown) waits
+    /// while they're open and carries on when they close. Opening them plays no haptic.
+    private func openRules() {
+        if (model.clockRunning || model.countdown != nil), !model.isPaused {
+            model.isPaused = true
+            rulesPausedClock = true
+        }
+        showRules = true
+    }
+
+    /// The top bar holds the tools a player reaches for now and then: Check, Hint and How to
+    /// play, each one tap away. The bottom keeps Undo, Erase and Notes, beside the board.
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Button { showRules = true } label: { Label("How to play", systemImage: "questionmark.circle") }
-                if model.puzzle?.kind.usesNumberPad == true {
-                    Button { check() } label: { Label("Check for mistakes", systemImage: "checkmark.circle") }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if let session = model.session {
+                let kind = session.puzzle.kind
+                let idle = model.isLocked || session.completed
+                // Competitive rounds offer neither Check nor Hint, so nobody gets help the others don't.
+                if model.hintsAllowed {
+                    TopBarTool(title: "Check", symbol: "checkmark.circle", tint: kind.color) { check() }
+                        .disabled(idle)
+                    TopBarTool(title: "Hint", symbol: model.shownHint == nil ? "lightbulb" : "lightbulb.fill",
+                               tint: kind.color, isOn: model.shownHint != nil,
+                               badge: hintNeedsAd && !model.hintCanOpenFurther ? "Ad" : nil) { requestHint() }
+                        .disabled(idle)
                 }
+            }
+            Button { openRules() } label: { Image(systemName: "questionmark.circle") }
+                .accessibilityLabel("How to play")
+                .accessibilityIdentifier("game-rules")
+                .disabled(model.session == nil)
+            Menu {
                 Button(role: .destructive) { model.restart() } label: { Label("Restart puzzle", systemImage: "arrow.counterclockwise") }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
+            .accessibilityLabel("More")
             .disabled(model.session == nil)
         }
     }
@@ -526,31 +547,83 @@ struct ToolButton: View {
     }
 }
 
+/// A tool in the game's top bar: an icon, tinted when on, with an optional small badge such as
+/// "Ad". Uses the same identifiers as the bottom tools did, so tests and VoiceOver find it by name.
+struct TopBarTool: View {
+    let title: String
+    let symbol: String
+    var tint: Color
+    var isOn = false
+    var badge: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .overlay(alignment: .topTrailing) {
+                    if let badge {
+                        Text(badge)
+                            .font(.system(size: 8, weight: .bold))
+                            .padding(.horizontal, 3)
+                            .background(Theme.hint.opacity(0.9), in: Capsule())
+                            .foregroundStyle(.black)
+                            .offset(x: 9, y: -6)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+        // Tinted with the puzzle's colour when on; otherwise the bar's own tint, which dims when disabled.
+        .tint(isOn ? tint : nil)
+        .accessibilityLabel(badge == "Ad" ? "\(title), after a short ad" : title)
+        .accessibilityIdentifier("game-tool-\(title.lowercased())")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
 struct RulesSheet: View {
     let kind: PuzzleKind
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                PlanetBadge(kind: kind, size: 40)
-                Text("How to play \(kind.displayName)").font(.title3.bold())
-            }
-            ForEach(Array(kind.rules.enumerated()), id: \.offset) { index, rule in
-                HStack(alignment: .top, spacing: 12) {
-                    Text("\(index + 1)")
-                        .font(.caption.bold())
-                        .frame(width: 22, height: 22)
-                        .background(kind.color.opacity(0.4), in: Circle())
-                    Text(rule)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 12) {
+                        PlanetBadge(kind: kind, size: 40)
+                        Text("How to play \(kind.displayName)").font(.title3.bold())
+                    }
+                    ForEach(Array(kind.rules.enumerated()), id: \.offset) { index, rule in
+                        HStack(alignment: .top, spacing: 12) {
+                            Text("\(index + 1)")
+                                .font(.caption.bold())
+                                .frame(width: 22, height: 22)
+                                .background(kind.color.opacity(0.4), in: Circle())
+                            Text(rule)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if let credit = kind.credit {
+                        Text(credit)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.6))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let credit = kind.credit {
-                Text(credit)
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.6))
-                    .fixedSize(horizontal: false, vertical: true)
+            .scrollBounceBehavior(.basedOnSize)
+            // Closing the rules is navigation: no haptic.
+            Button {
+                dismiss()
+            } label: {
+                Text("Got it")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(kind.color, in: Capsule())
             }
-            Spacer()
+            .buttonStyle(PressableStyle())
+            .accessibilityIdentifier("rules-got-it")
         }
         .padding(24)
     }

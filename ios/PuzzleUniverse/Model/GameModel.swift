@@ -46,6 +46,9 @@ final class GameModel: SaveWriter {
     private(set) var countdown: Int?
     private(set) var isNewBest = false
     private(set) var showCompletion = false
+    /// Set when a game opens on a puzzle type the player has never met, so the screen shows its
+    /// rules once. The screen clears it when it does.
+    var rulesDue = false
     /// True when this solve finished the last unsolved level of a pack.
     private(set) var finishedPack = false
     /// Achievements this solve earned, shown on the completion screen.
@@ -166,6 +169,10 @@ final class GameModel: SaveWriter {
         session = s
         conflicts = s.conflicts
         shownHint = nil
+        if isNew, ownsSave, store.isFirstMeeting(s.puzzle.kind) {
+            store.markRulesSeen(s.puzzle.kind)
+            rulesDue = true
+        }
         if isNew, ownsSave, s.dailyDay.map({ !store.dailyCompleted($0).contains(s.puzzle.kind) }) ?? true {
             store.recordStart(s.puzzle.kind)
         }

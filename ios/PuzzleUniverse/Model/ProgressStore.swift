@@ -47,6 +47,9 @@ struct SaveData: Codable {
     var keyedLevels: Set<PackLevelRef>?
     /// Achievements earned and what their rules remember. Optional so older saves still decode.
     var achievements: AchievementProgress?
+    /// Puzzle types whose rules opened by themselves the first time the player met them.
+    /// Optional so older saves still decode.
+    var rulesSeen: Set<PuzzleKind>?
 }
 
 /// Something that writes to the save on its own, such as an open game. Before dev mode switches
@@ -173,6 +176,17 @@ final class ProgressStore {
     func stats(for kind: PuzzleKind) -> KindStats { data.stats[kind] ?? KindStats() }
 
     var totalSolved: Int { data.stats.values.reduce(0) { $0 + $1.solved } }
+
+    /// The player's first meeting with a puzzle type: never started one, and its rules never shown.
+    /// Types started before this was added count as met, so nobody sees rules they already know.
+    func isFirstMeeting(_ kind: PuzzleKind) -> Bool {
+        data.rulesSeen?.contains(kind) != true && stats(for: kind).started == 0
+    }
+
+    func markRulesSeen(_ kind: PuzzleKind) {
+        guard data.rulesSeen?.contains(kind) != true else { return }
+        data.rulesSeen = (data.rulesSeen ?? []).union([kind])
+    }
 
     func recordStart(_ kind: PuzzleKind) {
         data.stats[kind, default: KindStats()].started += 1
