@@ -27,6 +27,10 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ${{ matrix.language == 'swift' && 'macos-15' || 'ubuntu-latest' }}
+    concurrency:
+      group: ${{ matrix.language == 'swift' && 'logiverse-macos' || format('codeql-linux-{0}-{1}', github.run_id, matrix.language) }}
+      queue: max
+      cancel-in-progress: false
     permissions:
       security-events: write
       packages: read
@@ -56,6 +60,17 @@ jobs:
         run: swift build --package-path PuzzleCore --disable-sandbox -c debug
 
       - name: Perform CodeQL analysis
+        id: analyze
         uses: github/codeql-action/analyze@v4
         with:
           category: "/language:${{ matrix.language }}"
+
+      # GitHub's aggregate check cannot determine PR findings without main-only Swift.
+      # Require the actual SARIF severity gate in each individual Linux analysis.
+      - name: Enforce CodeQL severity threshold
+        env:
+          SARIF_DIR: ${{ steps.analyze.outputs.sarif-output }}
+        run: |
+          python3 tools/test_codeql_sarif.py
+          test -n "$SARIF_DIR"
+          python3 tools/check_codeql_sarif.py "$SARIF_DIR"

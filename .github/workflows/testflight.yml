@@ -4,11 +4,8 @@ name: TestFlight
 # (.github/workflows/ios-testflight.yml). Nothing here uploads to the App Store or submits for
 # review: every build is TestFlight only, and production releases stay a manual human decision.
 #
-# - On each push to main: archive that exact commit while CI's post-merge checks (the iPhone and
-#   Apple Watch simulator tests) run, and upload it as an internal-testing-only build only once CI
-#   has passed on that commit; then wait up to 55 minutes for Apple and add it to the internal group
-#   "Logiverse Dev". Skipped when main has already moved on (only the newest commit ships). If CI
-#   fails, nothing is uploaded.
+# - On each push to main: wait for exact-commit CI and CodeQL on Linux, then queue
+#   the macOS archive and upload. Stale or failing commits are not shipped.
 # - Nightly at 05:37 IST: add the newest valid build from the dev group to the internal group
 #   "Logiverse Nightly" (automatic distribution off). No rebuild; no external testers.
 # - Manual: Actions › TestFlight › Run workflow on main uploads and distributes like a merge.
@@ -33,7 +30,54 @@ permissions:
   actions: read # to see whether CI passed on the commit before uploading
 
 jobs:
+  preflight:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      ship: ${{ steps.gate.outputs.ship }}
+    steps:
+      - name: Wait for exact-commit CI and CodeQL outside the Mac queue
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          echo "ship=false" >> "$GITHUB_OUTPUT"
+          while true; do
+            head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+            if [[ "$head" != "$SHA" ]]; then
+              echo "::notice::Main moved on; the newer commit will be tested."
+              exit 0
+            fi
+            ready=true
+            for workflow in ci.yml codeql.yml; do
+              runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$SHA&event=push&per_page=30")"
+              run="$(jq -c --arg sha "$SHA" '[.workflow_runs[] | select(.head_sha == $sha and .event == "push" and .head_branch == "main")] | sort_by(.run_number) | last // {}' <<< "$runs")"
+              status="$(jq -r '.status // "missing"' <<< "$run")"
+              conclusion="$(jq -r '.conclusion // "pending"' <<< "$run")"
+              if [[ "$status" == completed && "$conclusion" != success ]]; then
+                echo "::error::$workflow did not pass for $SHA ($conclusion)."
+                exit 1
+              fi
+              if [[ "$status" != completed || "$conclusion" != success ]]; then ready=false; fi
+            done
+            if [[ "$ready" == true ]]; then
+              echo "ship=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 30
+          done
   testflight:
+    needs: preflight
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || needs.preflight.outputs.ship == 'true') }}
+    concurrency:
+      group: ${{ github.event_name == 'schedule' && format('logiverse-nightly-{0}', github.run_id) || 'logiverse-macos' }}
+      queue: max
+      cancel-in-progress: false
     uses: mohanpednekar/.github/.github/workflows/ios-testflight.yml@main
     with:
       project: ios/PuzzleUniverse.xcodeproj
@@ -49,9 +93,7 @@ jobs:
       nightly-group: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Logiverse Nightly' }}
       runner: xcode-27
       internal-only: ${{ github.event_name != 'workflow_dispatch' || inputs.internal_only }}
-      # Post-merge checks that must pass before a build is published. CodeQL isn't listed yet: its
-      # Swift scan on main had been failing; add it here once it passes reliably.
-      wait-for-workflows: CI
+      # The preflight completed both exact-commit workflows before leasing a Mac.
       # Dev mode is compiled into internal-only builds alone (see ios/PuzzleUniverse/DevMode).
       internal-build-settings: LOGIVERSE_DEV_MODE=YES
     secrets: inherit

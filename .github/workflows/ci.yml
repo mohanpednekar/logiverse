@@ -20,7 +20,7 @@ concurrency:
 jobs:
   # Pull requests run only the basic checks, all on Linux: the engine tests and the script tests
   # (CodeQL scans them too, minus Swift). Everything that needs a Mac (the iPhone and Apple Watch
-  # simulator tests) runs after merge, on every push to main, alongside the TestFlight archive; the
+  # simulator tests) runs after merge, on every push to main, on the shared macOS queue; the
   # TestFlight workflow uploads a build only once this workflow has passed on that commit.
   core-tests:
     name: Puzzle engine tests
@@ -69,6 +69,10 @@ jobs:
     name: iPhone simulator tests
     if: github.event_name != 'pull_request'
     runs-on: xcode-27
+    concurrency:
+      group: logiverse-macos
+      queue: max
+      cancel-in-progress: false
     # Usually about 20 minutes; a hung simulator gives its Mac back instead of holding it.
     timeout-minutes: 50
     steps:
@@ -104,6 +108,10 @@ jobs:
     name: Apple Watch simulator tests
     if: github.event_name != 'pull_request'
     runs-on: xcode-27
+    concurrency:
+      group: logiverse-macos
+      queue: max
+      cancel-in-progress: false
     # Usually about 16 minutes; the steps below have their own limits, this is the backstop.
     timeout-minutes: 55
     steps:
