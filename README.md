@@ -81,11 +81,11 @@ swift test --package-path PuzzleCore
 
 ## TestFlight
 
-The `TestFlight` workflow (which calls the shared `ios-testflight.yml` in [mohanpednekar/.github](https://github.com/mohanpednekar/.github)) archives the app, signs it with Xcode's automatic (cloud-managed) signing and uploads it to App Store Connect. You don't need certificates or provisioning profiles in the repository.
+The `TestFlight` workflow (which calls the shared `ios-testflight.yml` in [mohanpednekar/.github](https://github.com/mohanpednekar/.github)) creates an ad-hoc archive, checks the embedded Apple Watch app, and uses Xcode's automatic cloud signing when exporting to App Store Connect. CI does not need a local development certificate or a provisioning profile in the repository.
 
 One-time setup:
 
-1. **Create the app record.** In [App Store Connect](https://appstoreconnect.apple.com) → *Apps* → *+ New App*: platform iOS, name *Logiverse: Logic Puzzles* (subtitle *A universe of logic puzzles*; the home-screen name stays *Logiverse*), bundle ID `com.mohanpednekar.logiverse` (register it under *Certificates, IDs & Profiles → Identifiers* if it isn't listed), and any SKU. To use a different bundle ID, set a repository **variable** `BUNDLE_ID`.
+1. **Create the app record.** In [App Store Connect](https://appstoreconnect.apple.com) → *Apps* → *+ New App*: platform iOS, name *Logiverse: Logic Puzzles* (subtitle *A universe of logic puzzles*; the home-screen name stays *Logiverse*), bundle ID `com.mohanpednekar.logiverse` (register it under *Certificates, IDs & Profiles → Identifiers* if it isn't listed), and any SKU. Register the companion Watch identifier `com.mohanpednekar.logiverse.watchkitapp` in the same Apple Developer team. To use another app identifier, update `LOGIVERSE_BUNDLE_ID` in `ios/project.yml`, register both identifiers, and set the repository variable `BUNDLE_ID` to match. The workflow does not override target IDs and rejects mismatched archives.
 2. **Create an API key.** Go to *Users and Access* → *Integrations* → *App Store Connect API* → *Team Keys*, and generate a key with the **Admin** role. Cloud-managed signing needs it. Download the `.p8` file.
 3. **Add repository secrets** (*Settings → Secrets and variables → Actions*):
    - `ASC_KEY_ID`: the key ID
