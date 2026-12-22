@@ -6,7 +6,7 @@ import Foundation
 enum LatinSquare {
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
-        case .easy: 5
+        case .beginner, .easy: 5
         case .medium: 6
         case .hard: 7
         case .expert: 8
@@ -23,7 +23,7 @@ enum LatinSquare {
 
         let keepFraction: Double
         switch difficulty {
-        case .easy: keepFraction = 0.5
+        case .beginner, .easy: keepFraction = 0.5
         case .medium: keepFraction = 0.36
         case .hard, .expert: keepFraction = 0
         }

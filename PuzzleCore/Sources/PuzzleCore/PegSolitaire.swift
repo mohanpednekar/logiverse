@@ -14,14 +14,14 @@ enum PegSolitaire {
     /// The board's holes for each difficulty, and how many jumps the solution takes.
     static func shape(for difficulty: Difficulty) -> (n: Int, holes: [Bool], jumps: Int) {
         switch difficulty {
-        case .easy:
+        case .beginner, .easy:
             // A 5×5 square with its corners cut: 21 holes.
             let n = 5
             let holes = (0..<(n * n)).map { i in
                 let r = i / n, c = i % n
                 return !((r == 0 || r == n - 1) && (c == 0 || c == n - 1))
             }
-            return (n, holes, 6)
+            return (n, holes, difficulty == .beginner ? 4 : 6)
         case .medium:
             return (7, crossBoard(french: false), 9)
         case .hard:

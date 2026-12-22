@@ -182,7 +182,7 @@ public struct AccessPolicy: Sendable {
         return entitlements.hasPlus ? .unlocked : .locked(.archive)
     }
 
-    /// Quick play. Easy to Hard are free; tiers above Hard are in Plus.
+    /// Quick play. Beginner to Hard are free; tiers above Hard are in Plus.
     public func access(to difficulty: Difficulty) -> Access {
         guard rules.needsPlus(difficulty) else { return .free }
         return entitlements.hasPlus ? .unlocked : .locked(.difficulty)

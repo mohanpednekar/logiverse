@@ -14,7 +14,7 @@ enum MagicSquare {
 
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
-        case .easy: 3
+        case .beginner, .easy: 3
         case .medium, .hard: 4
         case .expert: 5
         }
@@ -218,10 +218,10 @@ enum MagicSquare {
         let minGivens: Int
         let needsLogic: Bool
         switch (difficulty, n > largestSearchedSize) {
-        case (.easy, false): minGivens = 2; needsLogic = true
+        case (.beginner, false), (.easy, false): minGivens = 2; needsLogic = true
         case (.medium, false): minGivens = 6; needsLogic = true
         case (.hard, false), (.expert, false): minGivens = 0; needsLogic = false
-        case (.easy, true): minGivens = 18; needsLogic = true
+        case (.beginner, true), (.easy, true): minGivens = 18; needsLogic = true
         case (.medium, true): minGivens = 15; needsLogic = true
         case (.hard, true), (.expert, true): minGivens = 0; needsLogic = true
         }

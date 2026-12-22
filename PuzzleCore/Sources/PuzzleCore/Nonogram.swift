@@ -5,7 +5,7 @@ import Foundation
 enum Nonogram {
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
-        case .easy: 5
+        case .beginner, .easy: 5
         case .medium: 8
         case .hard: 10
         case .expert: 12

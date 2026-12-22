@@ -135,13 +135,14 @@ extension PuzzleKind {
 }
 
 extension Difficulty {
-    /// 1 to 4, easiest first: how many bars `DifficultyBadge` fills.
+    /// 1 to 5, easiest first: how many bars `DifficultyBadge` fills.
     var level: Int {
         switch self {
-        case .easy: 1
-        case .medium: 2
-        case .hard: 3
-        case .expert: 4
+        case .beginner: 1
+        case .easy: 2
+        case .medium: 3
+        case .hard: 4
+        case .expert: 5
         }
     }
 }
@@ -236,7 +237,7 @@ struct Panel<Content: View>: View {
     }
 }
 
-/// A puzzle's difficulty as a word beside a small rising meter (filled bars out of four).
+/// A puzzle's difficulty as a word beside a small rising meter (filled bars out of five).
 /// Shape and word both carry the tier, so it reads without colour, and it never uses stars:
 /// stars belong to the streak, not to ratings.
 struct DifficultyBadge: View {
@@ -249,10 +250,10 @@ struct DifficultyBadge: View {
     var body: some View {
         HStack(spacing: 5) {
             HStack(alignment: .bottom, spacing: 2) {
-                ForEach(1...4, id: \.self) { bar in
+                ForEach(1...Difficulty.allCases.count, id: \.self) { bar in
                     RoundedRectangle(cornerRadius: 1, style: .continuous)
                         .fill(bar <= difficulty.level ? color : .white.opacity(0.22))
-                        .frame(width: barHeight * 0.3, height: barHeight * (0.25 + 0.25 * CGFloat(bar)))
+                        .frame(width: barHeight * 0.3, height: barHeight * (0.2 + 0.2 * CGFloat(bar)))
                 }
             }
             if showsLabel {

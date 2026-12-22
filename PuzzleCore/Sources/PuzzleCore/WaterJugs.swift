@@ -14,6 +14,7 @@ enum WaterJugs {
 
     static func shape(for difficulty: Difficulty) -> (largest: ClosedRange<Int>, depth: Int, slack: Int) {
         switch difficulty {
+        case .beginner: (6...8, 3, 3)
         case .easy: (6...8, 3, 2)
         case .medium: (8...11, 5, 1)
         case .hard: (10...14, 7, 0)

@@ -12,6 +12,7 @@ enum LightUp {
 
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
+        case .beginner: 6
         case .easy: 7
         case .medium: 8
         case .hard: 10

@@ -74,6 +74,7 @@ public enum Seeds {
         case .medium: 2
         case .hard: 3
         case .expert: 4
+        case .beginner: 5
         }
     }
 }

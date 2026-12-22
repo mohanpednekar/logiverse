@@ -5,7 +5,7 @@ import Foundation
 enum Futoshiki {
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
-        case .easy: 4
+        case .beginner, .easy: 4
         case .medium: 5
         case .hard: 6
         case .expert: 7
@@ -174,7 +174,7 @@ enum Futoshiki {
         let fraction: Double
         let minGivens: Int
         switch difficulty {
-        case .easy: fraction = 0.5; minGivens = 3
+        case .beginner, .easy: fraction = 0.5; minGivens = 3
         case .medium: fraction = 0.4; minGivens = 2
         case .hard: fraction = 0.35; minGivens = 0
         case .expert: fraction = 0.3; minGivens = 0

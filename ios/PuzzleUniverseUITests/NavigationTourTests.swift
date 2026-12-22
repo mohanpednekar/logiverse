@@ -56,7 +56,8 @@ final class NavigationTourTests: XCTestCase {
         app.scrollToTop()
         app.buttons["explore-futoshiki"].tap()
         let hard = app.buttons["new-game-hard"]
-        XCTAssertTrue(hard.waitForExistence(timeout: 5) && hard.isHittable, "all three difficulties fit")
+        XCTAssertTrue(hard.waitForExistence(timeout: 5) && hard.isHittable, "the free tiers, Beginner to Hard, fit")
+        XCTAssertTrue(app.buttons["new-game-beginner"].isHittable, "Beginner tops the list")
         attachScreenshot(app, "06-new-game")
         app.closeSheet()
 

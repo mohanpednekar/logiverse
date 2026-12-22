@@ -35,7 +35,7 @@ struct ExploreView: View {
                 choosing = nil
                 play(.new(kind, difficulty))
             }
-            .presentationDetents([.fraction(0.62), .large])
+            .presentationDetents([.fraction(0.72), .large])
             .presentationDragIndicator(.visible)
             .presentationBackground(.ultraThinMaterial)
         }
