@@ -49,7 +49,7 @@ ios/
   PuzzleUniverse/    SwiftUI app: App, Model, Haptics, Theme, Views (Root tabs, Today, Worlds, Explore, Profile, Game, Boards), Resources
 tools/make_icon.py   Renders the app icon
 tools/haptics.test.mjs  Guards the haptics design (see HAPTICS.md)
-.github/workflows/   CI (pull requests run only the Linux checks: engine tests with coverage and script tests; main also runs the iPhone and Apple Watch UI tests, which must pass before TestFlight publishes that commit), TestFlight upload, Screenshots (on request: the tour on the smallest and largest iPhone), plus auto-merge, release notes and stale cleanup; most call shared workflows in mohanpednekar/.github. CodeQL scans pull requests, and Swift after merges and weekly
+.github/workflows/   CI (pull requests run only the Linux checks: engine tests with coverage and script tests; main also runs the iPhone and Apple Watch UI tests, which must pass before TestFlight publishes that commit), TestFlight upload, Screenshots (on request: the tour on the smallest and largest iPhone), plus auto-merge, release notes, stale cleanup and cross review (Claude and Codex review each other's PRs and set the `cross-review` status); most call shared workflows in mohanpednekar/.github. CodeQL scans pull requests, and Swift after merges and weekly
 ```
 
 ### Architecture

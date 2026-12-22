@@ -2,7 +2,7 @@
 
 Procedurally generated logic puzzles for iOS (SwiftUI app in `ios/`, platform-neutral engine in `PuzzleCore/`). The README covers architecture, building and the TestFlight flow.
 
-Rules that apply to every repo (task ownership, PR habits, model delegation) load from the shared `basics` plugin in `mohanpednekar/.github` (see `.claude/settings.json`). This file holds only what is specific to this repo, and wins where the two differ.
+Rules that apply to every repo (task ownership, PR habits, model delegation) load from the shared `basics` plugin in `mohanpednekar/.github` (see `.claude/settings.json`). This file holds only what is specific to this repo, and wins where the two differ. `AGENTS.md` points Codex here and repeats the shared adversarial review rule, which Codex can't load; keep it in step when that rule changes.
 
 ## Standing rules
 
