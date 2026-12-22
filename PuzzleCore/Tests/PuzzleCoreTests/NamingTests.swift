@@ -12,7 +12,7 @@ final class NamingTests: XCTestCase {
     }
 
     func testOtherNamesDoNotDependOnRegion() {
-        for kind in PuzzleKind.allCases where kind != .sudoku {
+        for kind in PuzzleKind.allCases where kind != .sudoku && kind != .jigsawSudoku {
             XCTAssertEqual(kind.displayName(regionCode: "JP"), kind.displayName(regionCode: "US"))
         }
         XCTAssertEqual(PuzzleKind.takuzu.displayName(regionCode: "FR"), "Binary Puzzle")

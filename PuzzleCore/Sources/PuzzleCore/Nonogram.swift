@@ -5,9 +5,10 @@ import Foundation
 enum Nonogram {
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
-        case .easy: 5
+        case .beginner, .easy: 5
         case .medium: 8
         case .hard: 10
+        case .expert: 12
         }
     }
 
@@ -135,7 +136,7 @@ enum Nonogram {
     static func generate(difficulty: Difficulty, seed: UInt64, attemptLimit: Int = 400) -> Puzzle {
         var rng = SeededRandom(seed: seed)
         let n = size(for: difficulty)
-        let needsLineLogic = difficulty != .hard
+        let needsLineLogic = difficulty < .hard
 
         for _ in 0..<max(0, attemptLimit) {
             let density = 0.5 + rng.unit() * 0.15

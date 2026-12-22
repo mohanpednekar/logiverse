@@ -4,12 +4,19 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # run Linux checks by hand
 
+# Every job only reads the repository and uploads artifacts.
+permissions:
+  contents: read
+
+# New PR pushes replace older PR runs. The post-merge TestFlight workflow owns all native jobs.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Linux engine and tooling checks are independent of the Mac queue.
   core-tests:
     name: Puzzle engine tests
     runs-on: ubuntu-latest
@@ -17,10 +24,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Test PuzzleCore
-        run: swift test --package-path PuzzleCore -c release
+        run: swift test --package-path PuzzleCore -c release --enable-code-coverage
+      - name: Report engine coverage
+        # Reporting only: the number shows in the run summary and as an lcov artifact.
+        run: |
+          set -eu
+          data=$(swift test --package-path PuzzleCore -c release --show-codecov-path)
+          profdata="$(dirname "$data")/default.profdata"
+          binary=$(find -L PuzzleCore/.build/release -maxdepth 1 -name 'PuzzleCorePackageTests.xctest' | head -n 1)
+          llvm-cov report "$binary" -instr-profile="$profdata" \
+            -ignore-filename-regex='(\.build|Tests)/' > coverage.txt
+          llvm-cov export "$binary" -instr-profile="$profdata" -format=lcov \
+            -ignore-filename-regex='(\.build|Tests)/' > coverage.lcov
+          {
+            echo '### Puzzle engine coverage'
+            echo '```'
+            cat coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          tail -n 1 coverage.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-coverage
+          path: coverage.lcov
 
   release-tools:
-    name: TestFlight script tests
+    name: Script tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,26 +57,3 @@ jobs:
         with:
           node-version: 22
       - run: node --test 'tools/*.test.mjs'
-
-  ios-build:
-    name: iOS app build
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v4
-      - name: Generate Xcode project
-        run: |
-          brew install xcodegen
-          cd ios && xcodegen generate
-      - name: Build for simulator
-        run: |
-          set -o pipefail
-          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
-            -destination 'generic/platform=iOS Simulator' -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO build | tail -n 60
-      - name: Test iOS session persistence and visible gameplay
-        run: |
-          set -o pipefail
-          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for key in sorted(d,reverse=True) for x in d[key] if x["name"].startswith("iPhone") and x["isAvailable"]))')
-          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
-            -destination "platform=iOS Simulator,id=$DEVICE_ID" -configuration Debug \
-            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tail -n 120

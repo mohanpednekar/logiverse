@@ -1,0 +1,269 @@
+import Foundation
+import Observation
+import PuzzleCore
+import StoreKit
+
+/// Something the player can buy, as the store shows it.
+struct StoreItem: Identifiable, Hashable {
+    enum Kind: Hashable {
+        case plusMonthly, plusYearly
+        case pack(String)
+    }
+
+    let id: String
+    let kind: Kind
+    let displayPrice: String
+}
+
+enum PurchaseOutcome: Equatable {
+    case purchased
+    /// Waiting on approval, such as Ask to Buy.
+    case pending
+    case cancelled
+    case failed(String)
+}
+
+/// Where purchases come from: the App Store, or the test store (free, on this device only).
+@MainActor
+protocol PurchaseBackend: AnyObject {
+    var isTestStore: Bool { get }
+    func loadItems(_ ids: [String], kinds: [String: StoreItem.Kind]) async -> [StoreItem]
+    func ownedProductIDs() async -> Set<String>
+    func purchase(_ item: StoreItem) async -> PurchaseOutcome
+    /// Returns a message for the player if restoring failed.
+    func restore() async -> String?
+    func observeUpdates(_ changed: @escaping @MainActor () async -> Void)
+}
+
+/// What the player owns, and buying more. Every lock in the app asks `policy(for:)`, so the
+/// free and paid split stays in `StoreRules`.
+@MainActor
+@Observable
+final class Purchases {
+    private(set) var rules: StoreRules
+    private(set) var items: [String: StoreItem] = [:]
+    private(set) var owned: Set<String> = []
+    private(set) var hasLoaded = false
+    @ObservationIgnored private let backend: PurchaseBackend
+
+    init(backend: PurchaseBackend, rules: StoreRules = StoreRulesSource.current()) {
+        self.backend = backend
+        self.rules = rules
+    }
+
+    /// The App Store in release builds from the App Store; the test store in TestFlight, where
+    /// no products exist yet, and whenever a UI test asks for it. Debug builds use the App Store
+    /// API, which the scheme points at `Logiverse.storekit`.
+    static func live() -> Purchases {
+        if ProcessInfo.processInfo.arguments.contains("-test-store") {
+            return Purchases(backend: TestStoreBackend())
+        }
+        #if DEBUG
+        return Purchases(backend: StoreKitBackend())
+        #else
+        let isTestFlight = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+        return Purchases(backend: isTestFlight ? TestStoreBackend() : StoreKitBackend())
+        #endif
+    }
+
+    /// Dev mode only (internal TestFlight builds): pretend Plus is on or off, whatever is owned.
+    var devPlus: Bool?
+    /// Dev mode only: pretend every pack is owned.
+    var devAllPacks = false
+
+    var isTestStore: Bool { backend.isTestStore }
+    var hasPlus: Bool { devPlus ?? owned.contains { rules.plusProductIDs.contains($0) } }
+    var ownedPacks: Set<String> {
+        if devAllPacks { return Set(PackCatalog.bundled.packs.map(\.id)) }
+        return Set(owned.compactMap { rules.packID(forProduct: $0) })
+    }
+    var plusYearly: StoreItem? { items[rules.products.plusYearly] }
+    var plusMonthly: StoreItem? { items[rules.products.plusMonthly] }
+    func item(forPack packID: String) -> StoreItem? { items[rules.productID(forPack: packID)] }
+
+    func entitlements(keyedLevels: Set<PackLevelRef>) -> Entitlements {
+        Entitlements(hasPlus: hasPlus, ownedPacks: ownedPacks, keyedLevels: keyedLevels)
+    }
+
+    /// What this player can open right now.
+    func policy(for store: ProgressStore) -> AccessPolicy {
+        AccessPolicy(rules: rules, entitlements: entitlements(keyedLevels: store.keyedLevels))
+    }
+
+    func load(packs: [PuzzlePack] = PackCatalog.bundled.packs) async {
+        var kinds: [String: StoreItem.Kind] = [rules.products.plusMonthly: .plusMonthly,
+                                               rules.products.plusYearly: .plusYearly]
+        for pack in packs { kinds[rules.productID(forPack: pack.id)] = .pack(pack.id) }
+        let loaded = await backend.loadItems(Array(kinds.keys).sorted(), kinds: kinds)
+        items = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        owned = await backend.ownedProductIDs()
+        hasLoaded = true
+        backend.observeUpdates { [weak self] in await self?.refreshOwned() }
+        await StoreRulesSource.refresh()
+    }
+
+    func refreshOwned() async {
+        owned = await backend.ownedProductIDs()
+    }
+
+    @discardableResult
+    func buy(_ item: StoreItem) async -> PurchaseOutcome {
+        let outcome = await backend.purchase(item)
+        if outcome == .purchased {
+            await refreshOwned()
+            // Something new is the player's: the reward moment (see HAPTICS.md).
+            Haptics.shared.play(.reward)
+        }
+        return outcome
+    }
+
+    func restore() async -> String? {
+        let message = await backend.restore()
+        await refreshOwned()
+        return message
+    }
+
+    /// Test store only: forget every test purchase.
+    func resetTestPurchases() async {
+        (backend as? TestStoreBackend)?.reset()
+        await refreshOwned()
+    }
+}
+
+/// The App Store, through StoreKit 2.
+@MainActor
+final class StoreKitBackend: PurchaseBackend {
+    let isTestStore = false
+    private var products: [String: Product] = [:]
+    private var updates: Task<Void, Never>?
+
+    func loadItems(_ ids: [String], kinds: [String: StoreItem.Kind]) async -> [StoreItem] {
+        guard let loaded = try? await Product.products(for: ids) else { return [] }
+        for product in loaded { products[product.id] = product }
+        return loaded.compactMap { product in
+            kinds[product.id].map { StoreItem(id: product.id, kind: $0, displayPrice: product.displayPrice) }
+        }
+    }
+
+    func ownedProductIDs() async -> Set<String> {
+        var ids = Set<String>()
+        for await result in Transaction.currentEntitlements {
+            if case .verified(let transaction) = result, transaction.revocationDate == nil {
+                ids.insert(transaction.productID)
+            }
+        }
+        return ids
+    }
+
+    func purchase(_ item: StoreItem) async -> PurchaseOutcome {
+        guard let product = products[item.id] else { return .failed("This isn't available right now. Please try again later.") }
+        do {
+            switch try await product.purchase() {
+            case .success(.verified(let transaction)):
+                await transaction.finish()
+                return .purchased
+            case .success(.unverified):
+                return .failed("The App Store couldn't confirm this purchase.")
+            case .pending:
+                return .pending
+            case .userCancelled:
+                return .cancelled
+            @unknown default:
+                return .cancelled
+            }
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    func restore() async -> String? {
+        do {
+            try await AppStore.sync()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func observeUpdates(_ changed: @escaping @MainActor () async -> Void) {
+        guard updates == nil else { return }
+        updates = Task {
+            for await result in Transaction.updates {
+                if case .verified(let transaction) = result { await transaction.finish() }
+                await changed()
+            }
+        }
+    }
+}
+
+/// A store that charges nothing, for TestFlight and UI tests until the real products exist.
+/// Purchases stay on this device and can be reset in Settings.
+@MainActor
+final class TestStoreBackend: PurchaseBackend {
+    let isTestStore = true
+    private let defaults: UserDefaults
+    private let key = "logiverse.test-purchases"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if ProcessInfo.processInfo.arguments.contains("-reset-test-store") { reset() }
+    }
+
+    func loadItems(_ ids: [String], kinds: [String: StoreItem.Kind]) async -> [StoreItem] {
+        ids.compactMap { id in
+            kinds[id].map { kind in
+                let price = switch kind {
+                case .plusMonthly: "$2.99"
+                case .plusYearly: "$19.99"
+                case .pack: "$0.99"
+                }
+                return StoreItem(id: id, kind: kind, displayPrice: price)
+            }
+        }
+    }
+
+    func ownedProductIDs() async -> Set<String> { Set(defaults.stringArray(forKey: key) ?? []) }
+
+    func purchase(_ item: StoreItem) async -> PurchaseOutcome {
+        var owned = Set(defaults.stringArray(forKey: key) ?? [])
+        owned.insert(item.id)
+        defaults.set(owned.sorted(), forKey: key)
+        return .purchased
+    }
+
+    func restore() async -> String? { nil }
+
+    func observeUpdates(_ changed: @escaping @MainActor () async -> Void) {}
+
+    func reset() { defaults.removeObject(forKey: key) }
+}
+
+/// The free and paid split: the bundled `store.json`, or a newer copy downloaded on an earlier
+/// launch. A download only takes effect on the next launch, so locks never change mid-game.
+enum StoreRulesSource {
+    /// Set `LogiverseStoreRulesURL` in Info.plist to serve the rules remotely. Unset today.
+    static var remoteURL: URL? {
+        (Bundle.main.object(forInfoDictionaryKey: "LogiverseStoreRulesURL") as? String).flatMap(URL.init(string:))
+    }
+
+    private static var cacheURL: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("store-rules.json")
+    }
+
+    static func current() -> StoreRules {
+        guard let url = cacheURL, let data = try? Data(contentsOf: url), let rules = try? StoreRules.decode(data) else {
+            return .bundled
+        }
+        return rules
+    }
+
+    static func refresh() async {
+        guard let remote = remoteURL, let cache = cacheURL,
+              let (data, _) = try? await URLSession.shared.data(from: remote),
+              (try? StoreRules.decode(data)) != nil
+        else { return }
+        try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: cache, options: .atomic)
+    }
+}

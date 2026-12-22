@@ -1,0 +1,380 @@
+import PuzzleCore
+import SwiftUI
+
+/// The five places in Logiverse. Each tab is short enough to take in at a glance on any
+/// iPhone; deeper content (a pack's levels, a planet's records, settings) opens on demand.
+enum AppTab: Hashable {
+    case today, archive, worlds, explore, profile
+}
+
+struct RootView: View {
+    @State private var tab: AppTab = .today
+    @State private var today = DayKey(date: .now)
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+    /// Achievements earned outside a game, shown briefly at the top.
+    @State private var toast: [AchievementID] = []
+
+    /// The chosen sky while the player still has it: a Plus sky ends with Plus; a streak sky,
+    /// once earned, stays.
+    private var currentSky: Sky {
+        Sky.shown(store.settings.sky, milestonesReached: store.streak(today: today).milestonesReached,
+                  policy: purchases.policy(for: store))
+    }
+
+    var body: some View {
+        // Switching tabs is navigation, so it deliberately plays no haptic (see HAPTICS.md).
+        TabView(selection: $tab) {
+            GameStack { TodayView(today: today) }
+                .tabItem { Label("Today", systemImage: "sun.horizon.fill") }
+                .tag(AppTab.today)
+            GameStack { ArchiveView(today: today) }
+                .tabItem { Label("Archive", systemImage: "calendar") }
+                .tag(AppTab.archive)
+            GameStack { WorldsView() }
+                .tabItem { Label("Worlds", systemImage: "globe.asia.australia.fill") }
+                .tag(AppTab.worlds)
+            GameStack { ExploreView(today: today) }
+                .tabItem { Label("Explore", systemImage: "sparkles") }
+                .tag(AppTab.explore)
+            GameStack { ProfileView(today: today) }
+                .tabItem { Label("Profile", systemImage: "person.crop.circle.fill") }
+                .tag(AppTab.profile)
+        }
+        // A new save (dev mode switching) starts every tab afresh, so no game from the old save
+        // stays open.
+        .id(store.saveGeneration)
+        .environment(\.sky, currentSky)
+        .onAppear { today = DayKey(date: store.now()) }
+        .environment(\.selectTab, SelectTabAction { tab = $0 })
+        .devModeButton()
+        .overlay(alignment: .top) {
+            if !toast.isEmpty {
+                AchievementToast(ids: toast)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .onTapGesture { withAnimation { toast = [] } }
+            }
+        }
+        .task { opened() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                today = DayKey(date: store.now())
+                opened()
+            }
+        }
+        // Dev mode's time skips move the store's clock.
+        .onChange(of: store.clockRevision) {
+            today = DayKey(date: store.now())
+            opened()
+        }
+        .onChange(of: store.unannouncedAchievements) { _, earned in
+            if !earned.isEmpty { showToast() }
+        }
+    }
+
+    /// Counts the visit (for Spaced Out) and shows anything it earned.
+    private func opened() {
+        store.recordAchievement(.opened(day: DayKey(date: store.now())))
+        showToast()
+    }
+
+    private func showToast() {
+        let earned = store.takeUnannouncedAchievements()
+        guard !earned.isEmpty else { return }
+        withAnimation { toast = earned }
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            withAnimation { if toast == earned { toast = [] } }
+        }
+    }
+}
+
+/// Switches tabs from inside one: `@Environment(\.selectTab) var selectTab; selectTab(.archive)`.
+struct SelectTabAction {
+    let run: (AppTab) -> Void
+    func callAsFunction(_ tab: AppTab) { run(tab) }
+}
+
+private struct SelectTabKey: EnvironmentKey {
+    static let defaultValue = SelectTabAction { _ in }
+}
+
+extension EnvironmentValues {
+    var selectTab: SelectTabAction {
+        get { self[SelectTabKey.self] }
+        set { self[SelectTabKey.self] = newValue }
+    }
+}
+
+/// Starts a game from anywhere inside a tab: `@Environment(\.playGame) var play; play(route)`.
+struct PlayGameAction {
+    let run: (GameRoute) -> Void
+    /// Opens a Galactic or Cosmic game that an ad has just unlocked, past the Plus lock.
+    var adUnlocked: (GameRoute) -> Void = { _ in }
+    func callAsFunction(_ route: GameRoute) { run(route) }
+}
+
+private struct PlayGameKey: EnvironmentKey {
+    static let defaultValue = PlayGameAction { _ in }
+}
+
+extension EnvironmentValues {
+    var playGame: PlayGameAction {
+        get { self[PlayGameKey.self] }
+        set { self[PlayGameKey.self] = newValue }
+    }
+}
+
+/// A tab's navigation stack. Games push full screen over it, with the tab bar hidden so the
+/// board has the whole screen.
+struct GameStack<Content: View>: View {
+    @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+    @State private var path: [GameRoute] = []
+    /// A route the player can't open yet, and what would open it.
+    @State private var locked: LockedRoute?
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            content
+                .navigationDestination(for: GameRoute.self) { route in
+                    GameView(route: route, store: store) { next in
+                        // "Next puzzle" from the completion screen replaces the current game.
+                        if !path.isEmpty { path.removeLast() }
+                        if let next { open(next) }
+                    }
+                    .toolbar(.hidden, for: .tabBar)
+                }
+        }
+        .environment(\.playGame, PlayGameAction(run: { route in
+            // Every way into a puzzle feels the same; a locked one opens what unlocks it instead.
+            if open(route) { Haptics.shared.play(.confirm) }
+        }, adUnlocked: { route in
+            path.append(route)
+            Haptics.shared.play(.confirm)
+        }))
+        .sheet(item: $locked) { item in
+            UnlockSheet(lock: item.lock, adUnlock: item.lock == .difficulty ? {
+                // An ad paid for this one attempt: open it past the lock.
+                locked = nil
+                path.append(item.route)
+                Haptics.shared.play(.confirm)
+            } : nil, attemptDifficulty: item.route.attemptDifficulty)
+                .presentationDragIndicator(.visible)
+                .presentationBackground(.ultraThinMaterial)
+        }
+    }
+
+    /// Every way into a game passes through here, so every lock is enforced in one place.
+    @discardableResult
+    private func open(_ route: GameRoute) -> Bool {
+        if case .locked(let lock) = access(route) {
+            locked = LockedRoute(lock: lock, route: route)
+            return false
+        }
+        path.append(route)
+        return true
+    }
+
+    private func access(_ route: GameRoute) -> Access {
+        let policy = purchases.policy(for: store)
+        switch route {
+        case .new(_, let difficulty, _): return policy.access(to: difficulty)
+        case .daily(let kind, let day, let tier):
+            let dayAccess = policy.access(toDaily: day, today: DayKey(date: store.now()))
+            guard dayAccess.isPlayable else { return dayAccess }
+            let saved = store.hasSavedDaily(kind, day: day, tier: tier)
+            // The ladder: a level opens once the one below is cleared that day, or mastered.
+            // Every way in (Today, a past day, the archive by puzzle) goes through here.
+            if !saved, !store.openDailyTiers(day).contains(tier),
+               let index = DailyChallenge.tiers.firstIndex(of: tier), index > 0 {
+                return .locked(.ladder(DailyChallenge.tiers[index - 1]))
+            }
+            let tierAccess = policy.access(to: tier)
+            // An attempt already paid for (ad, tokens or a streak attempt) carries on for free.
+            if !tierAccess.isPlayable, saved { return .free }
+            guard tierAccess.isPlayable else { return tierAccess }
+            // Types beyond the player's five are Plus extras.
+            return store.dailyKinds(day, tier: tier).contains(kind) ? tierAccess : policy.access(to: .dailyExtras)
+        case .pack(let level): return policy.access(to: level)
+        // Expedition isn't sold: a site that's on the route is gated only by its difficulty.
+        case .expedition(let ref):
+            guard let site = Expedition.level(ref), store.isExpeditionSiteOpen(ref) else { return .locked(.unavailable) }
+            return policy.access(to: site.difficulty)
+        // A saved game was open when it started.
+        case .resume: return .free
+        // League puzzles are free for everyone, so paying never helps a rank.
+        case .league: return .free
+        }
+    }
+}
+
+private extension GameRoute {
+    /// The level a locked route would be played at; packs and leagues never lock by level.
+    var attemptDifficulty: Difficulty {
+        switch self {
+        case .new(_, let difficulty, _): difficulty
+        case .daily(_, _, let tier): tier
+        case .expedition(let ref): Expedition.level(ref)?.difficulty ?? .hard
+        case .resume, .pack, .league: .hard
+        }
+    }
+}
+
+private struct LockedRoute: Identifiable {
+    let lock: Lock
+    let route: GameRoute
+    let id = UUID()
+}
+
+/// A tab's root screen: a compact header and its content. It scrolls when the content is longer
+/// than the screen (the puzzle lists grow with every type), and doesn't bounce when it fits.
+struct TabScreen<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                content
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .background { StarfieldBackground() }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+struct TabHeader<Trailing: View>: View {
+    let title: String
+    let subtitle: String
+    private let trailing: Trailing
+
+    init(title: String, subtitle: String, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.subtitle = subtitle
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                    .foregroundStyle(
+                        LinearGradient(colors: [.white, Color(red: 0.78, green: 0.70, blue: 1.0)], startPoint: .leading, endPoint: .trailing)
+                    )
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.65))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            trailing
+        }
+        .padding(.top, 8)
+    }
+}
+
+extension TabHeader where Trailing == EmptyView {
+    init(title: String, subtitle: String) {
+        self.init(title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+/// A small planet without its ring, for dense grids where the full badge won't fit.
+struct PlanetDot: View {
+    let kind: PuzzleKind
+    var size: CGFloat = 30
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(
+                    RadialGradient(colors: [kind.secondaryColor, kind.color, kind.color.opacity(0.6)],
+                                   center: UnitPoint(x: 0.3, y: 0.25), startRadius: 1, endRadius: size * 0.75)
+                )
+                .shadow(color: kind.color.opacity(0.5), radius: size * 0.15)
+            Image(systemName: kind.symbol)
+                .font(.system(size: size * 0.42, weight: .bold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+struct SectionTitle: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.title3.bold())
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// The tinted glass card used for tiles across the app.
+    func cosmicCard(_ color: Color, radius: CGFloat = 18, emphasis: Double = 1) -> some View {
+        background(
+            LinearGradient(colors: [color.opacity(0.22 * emphasis), color.opacity(0.05 * emphasis)], startPoint: .top, endPoint: .bottom),
+            in: RoundedRectangle(cornerRadius: radius, style: .continuous)
+        )
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(color.opacity(0.35 * emphasis)))
+    }
+}
+
+/// Grid columns that adapt to the width and to accessibility text sizes.
+func tileColumns(compact: Int, regular: Int, sizeClass: UserInterfaceSizeClass?, typeSize: DynamicTypeSize,
+                 spacing: CGFloat = 10) -> [GridItem] {
+    let count = typeSize.isAccessibilitySize ? 1 : (sizeClass == .regular ? regular : compact)
+    return Array(repeating: GridItem(.flexible(), spacing: spacing), count: count)
+}
+
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.white)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// The close button on sheets: a clear way out that doesn't rely on the swipe-down gesture.
+struct SheetCloseButton: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        // Closing a sheet is navigation: no haptic.
+        Button { dismiss() } label: {
+            Image(systemName: "xmark")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white.opacity(0.8))
+                .frame(width: 32, height: 32)
+                .background(Theme.panel, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.panelStroke))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close")
+        .accessibilityIdentifier("sheet-close")
+        .padding(.top, 8)
+        .padding(.trailing, 12)
+    }
+}

@@ -3,12 +3,12 @@ import PackageDescription
 
 let package = Package(
     name: "PuzzleCore",
-    platforms: [.iOS(.v17), .macOS(.v14)],
+    platforms: [.iOS(.v17), .watchOS(.v10), .macOS(.v14)],
     products: [
         .library(name: "PuzzleCore", targets: ["PuzzleCore"])
     ],
     targets: [
-        .target(name: "PuzzleCore", resources: [.copy("Resources/packs.json")]),
+        .target(name: "PuzzleCore", resources: [.copy("Resources/packs.json"), .copy("Resources/store.json")]),
         .testTarget(name: "PuzzleCoreTests", dependencies: ["PuzzleCore"])
     ]
 )

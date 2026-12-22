@@ -4,13 +4,20 @@ import SwiftUI
 struct GameView: View {
     @State private var model: GameModel
     @State private var showRules = false
+    /// Whether opening the rules paused a running clock, so closing them resumes it.
+    @State private var rulesPausedClock = false
     @State private var toast: String?
     @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showHintAd = false
+    @State private var showCheckAd = false
     private let onFinish: (GameRoute?) -> Void
 
-    init(route: GameRoute, store: ProgressStore, onFinish: @escaping (GameRoute?) -> Void) {
-        _model = State(initialValue: GameModel(route: route, store: store))
+    /// `clockStart` is `.solo` for every mode today; multiplayer modes pass `.multiplayer`.
+    init(route: GameRoute, store: ProgressStore, clockStart: ClockStart = .solo,
+         onFinish: @escaping (GameRoute?) -> Void) {
+        _model = State(initialValue: GameModel(route: route, store: store, clockStart: clockStart))
         self.onFinish = onFinish
     }
 
@@ -31,8 +38,13 @@ struct GameView: View {
             }
             if model.showCompletion, let session = model.session {
                 CompletionView(session: session, isNewBest: model.isNewBest, isDaily: model.daily != nil,
-                               pack: model.pack, finishedPack: model.finishedPack,
-                               hasNext: model.nextRoute != nil) {
+                               pack: model.pack, finishedPack: model.finishedPack, openedTier: model.openedTier,
+                               earnedStar: model.earnedStar, earnedTierReward: model.earnedTierReward,
+                               earnedFullClear: model.earnedFullClear, earnedMeteorShower: model.earnedMeteorShower,
+                               chartedSystem: model.chartedSystem,
+                               achievements: model.newAchievements,
+                               hasNext: model.nextRoute != nil,
+                               league: model.league, leagueCounted: model.leagueSolveCounted) {
                     Haptics.shared.play(.confirm)
                     let next = model.nextRoute
                     model.dismissCompletion()
@@ -49,17 +61,54 @@ struct GameView: View {
         .toolbar { toolbarContent }
         .task { await model.load() }
         .onDisappear { model.stop() }
+        .devTracksGame(model)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 model.isPaused = true
                 model.suspend()
             }
         }
-        .sheet(isPresented: $showRules) {
+        .fullScreenCover(isPresented: $showHintAd) {
+            HintAdView { earned in
+                showHintAd = false
+                // The clock waited while the ad showed, so an ad never costs time.
+                model.isPaused = false
+                // The ad's tokens land first, then the hint is paid from them like any other.
+                if earned {
+                    store.earnAdTokens()
+                    if store.spendTokens(TokenBank.perHint) { model.hint() }
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showCheckAd) {
+            HintAdView(message: "\(TokenBank.perAd) tokens are on their way, and your Check uses one. The clock is paused.",
+                       waiting: "Check in", reward: "Check now", plusPitch: "Checks without tokens with Plus",
+                       plusReason: "With Plus, checks and hints come straight away with no ad or token.") { earned in
+                showCheckAd = false
+                model.isPaused = false
+                if earned {
+                    store.earnAdTokens()
+                    if store.spendTokens(TokenBank.perCheck) { runCheck() }
+                }
+            }
+        }
+        .sheet(isPresented: $showRules, onDismiss: {
+            model.rulesClosed()
+            if rulesPausedClock {
+                rulesPausedClock = false
+                model.isPaused = false
+            }
+        }) {
             if let kind = model.puzzle?.kind ?? model.route.kind {
                 RulesSheet(kind: kind)
-                    .presentationDetents([.medium])
+                    .presentationDetents([.medium, .large])
             }
+        }
+        // The first time a player meets a puzzle type, its rules open by themselves.
+        .onChange(of: model.rulesDue, initial: true) { _, due in
+            guard due else { return }
+            model.rulesDue = false
+            openRules()
         }
         .overlay(alignment: .top) {
             if let toast {
@@ -89,9 +138,11 @@ struct GameView: View {
             }
             ZStack {
                 board(session)
-                    .blur(radius: model.isPaused ? 18 : 0)
-                    .allowsHitTesting(!model.isPaused)
-                if model.isPaused {
+                    .blur(radius: model.isLocked ? 18 : 0)
+                    .allowsHitTesting(!model.isLocked)
+                if let left = model.countdown, !model.isPaused {
+                    countdownBadge(left, color: puzzle.kind.color)
+                } else if model.isPaused {
                     Button {
                         model.togglePause()
                     } label: {
@@ -106,12 +157,76 @@ struct GameView: View {
             }
             .frame(maxWidth: 640)
             Spacer(minLength: 0)
+            if let text = model.hintText, !session.completed {
+                hintBanner(text, color: puzzle.kind.color)
+                    .frame(maxWidth: 560)
+                    .transition(.opacity)
+            }
             controls(session)
                 .frame(maxWidth: 560)
-                .disabled(model.isPaused || session.completed)
+                .disabled(model.isLocked || session.completed)
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
+        .animation(.easeInOut(duration: 0.25), value: model.hintText)
+        .onChange(of: model.hintText) { _, text in
+            if let text { AccessibilityNotification.Announcement(text).post() }
+        }
+    }
+
+    private var hintNeedsAd: Bool { purchases.policy(for: store).hintNeedsAd }
+
+    /// Hints are unlimited for everyone. A free player's new hint costs a token from the hourly
+    /// bank; with none left, a short ad brings five more first. Opening the same hint further
+    /// (from where to look to the rule) needs no second token.
+    private func requestHint() {
+        guard hintNeedsAd, !model.hintCanOpenFurther else {
+            model.hint()
+            return
+        }
+        guard model.hintAvailable else { return }
+        if store.spendTokens(TokenBank.perHint) {
+            model.hint()
+            return
+        }
+        model.isPaused = true
+        showHintAd = true
+    }
+
+    /// What the hint on show says. It points the way and never gives the answer.
+    private func hintBanner(_ text: String, color: Color) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "lightbulb.fill")
+                .foregroundStyle(Theme.hint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(text)
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("hint-text")
+                if model.hintCanOpenFurther {
+                    Text("Tap Hint again for the rule that applies.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            Spacer(minLength: 0)
+            Button {
+                model.dismissHint()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.bold())
+                    .foregroundStyle(.white.opacity(0.7))
+                    .padding(6)
+            }
+            .accessibilityLabel("Close hint")
+            .accessibilityIdentifier("hint-close")
+        }
+        .padding(12)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hint.opacity(0.5)))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("hint-banner")
     }
 
     private func header(_ session: GameSession) -> some View {
@@ -121,7 +236,14 @@ struct GameView: View {
                     .font(.headline)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                DifficultyStars(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color)
+                DifficultyBadge(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color)
+                if let attempt = model.league {
+                    // Said on the board itself, so nobody wonders where Hint and Check went.
+                    Label("League try \(attempt.number) · no Hint or Check", systemImage: "flag.checkered")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .accessibilityIdentifier("league-game-label")
+                }
             }
             Spacer()
             if session.hintsUsed > 0 {
@@ -134,9 +256,11 @@ struct GameView: View {
                 model.togglePause()
             } label: {
                 HStack(spacing: 6) {
-                    Text(session.elapsed.clockString)
+                    Text(model.shownElapsed.clockString)
                         .font(.body.monospacedDigit().weight(.semibold))
                         .contentTransition(.numericText())
+                        // Dimmed until the clock runs: solo play starts it with the first move.
+                        .opacity(model.clockRunning ? 1 : 0.55)
                     Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
                         .font(.caption)
                 }
@@ -145,9 +269,36 @@ struct GameView: View {
                 .background(Theme.panel, in: Capsule())
             }
             .buttonStyle(PressableStyle())
-            .accessibilityLabel(model.isPaused ? "Resume, \(session.elapsed.clockString)" : "Pause, \(session.elapsed.clockString)")
+            .accessibilityLabel(clockLabel(session))
         }
         .padding(.horizontal, 8)
+    }
+
+    private func clockLabel(_ session: GameSession) -> String {
+        if model.isPaused { return "Resume, \(model.shownElapsed.clockString)" }
+        if model.countdown != nil { return "Pause, the clock starts after the countdown" }
+        if !model.clockRunning { return "Pause, the clock starts with your first move" }
+        return "Pause, \(model.shownElapsed.clockString)"
+    }
+
+    /// The pre-round countdown over the hidden board (multiplayer).
+    private func countdownBadge(_ left: Int, color: Color) -> some View {
+        VStack(spacing: 4) {
+            Text("Get ready")
+                .font(.headline)
+                .foregroundStyle(.white.opacity(0.8))
+            Text("\(left)")
+                .font(.system(size: 96, weight: .heavy, design: .rounded).monospacedDigit())
+                .foregroundStyle(color)
+                .contentTransition(.numericText(countsDown: true))
+                .animation(.snappy, value: left)
+        }
+        .padding(.horizontal, 36)
+        .padding(.vertical, 20)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Starting in \(left)")
+        .accessibilityIdentifier("countdown")
     }
 
     private func title(_ session: GameSession) -> String {
@@ -161,25 +312,50 @@ struct GameView: View {
     @ViewBuilder
     private func board(_ session: GameSession) -> some View {
         let conflicts = store.settings.highlightConflicts ? model.conflicts : []
+        let hinted = model.hintCells
         switch session.puzzle.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare:
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
             NumberGridBoard(session: session, selected: model.selected, conflicts: conflicts,
                             highlightPeers: store.settings.highlightPeers,
-                            showRuleColors: store.settings.highlightConflicts) { model.tap($0) }
+                            showRuleColors: store.settings.highlightConflicts, hintCells: hinted) { model.tap($0) }
         case .takuzu:
-            TakuzuBoard(session: session, conflicts: conflicts) { model.tap($0) }
+            TakuzuBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
+        case .queens:
+            QueensBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
+        case .lightUp:
+            LightUpBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
+        case .loneNumbers:
+            LoneNumbersBoard(session: session, conflicts: conflicts, hintCells: hinted, tint: session.puzzle.kind.color) { model.tap($0) }
+        case .mapColouring:
+            MapBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
         case .nonogram:
-            NonogramBoard(session: session, conflicts: conflicts, selected: model.selected) { cell, isFirst in
+            NonogramBoard(session: session, conflicts: conflicts, selected: model.selected, hintCells: hinted) { cell, isFirst in
                 model.paint(cell, isFirst: isFirst)
             } onEnd: {
                 model.endPaint()
             }
         case .maze:
-            MazeBoard(session: session, conflicts: conflicts) { cell, isFirst in
+            MazeBoard(session: session, conflicts: conflicts, hintCells: hinted) { cell, isFirst in
                 model.paint(cell, isFirst: isFirst)
             } onEnd: {
                 model.endPaint()
             }
+        case .shapeFit:
+            ShapeFitBoard(session: session, conflicts: conflicts, hintCells: hinted) { cell, isFirst in
+                model.paint(cell, isFirst: isFirst)
+            } onEnd: {
+                model.endPaint()
+            }
+        case .pegSolitaire:
+            PegBoard(session: session, selected: model.selected, hintCells: hinted) { model.tap($0) }
+        case .sowing:
+            SowingBoard(session: session, hintCells: hinted) { model.tap($0) }
+        case .storehouseSowing:
+            StorehouseBoard(session: session, hintCells: hinted) { model.tap($0) }
+        case .towerOfHanoi:
+            HanoiBoard(session: session, selected: model.selected, hintCells: hinted) { model.tap($0) }
+        case .waterJugs:
+            JugsBoard(session: session, selected: model.selected, hintCells: hinted) { model.tap($0) }
         }
     }
 
@@ -194,13 +370,10 @@ struct GameView: View {
                     ToolButton(title: "Erase", symbol: "eraser", tint: kind.color) { model.erase() }
                     ToolButton(title: "Notes", symbol: model.noteMode ? "pencil.circle.fill" : "pencil.circle",
                                tint: kind.color, isOn: model.noteMode) { model.toggleNoteMode() }
-                } else {
-                    ToolButton(title: "Check", symbol: "checkmark.circle", tint: kind.color) { check() }
                 }
-                ToolButton(title: "Hint", symbol: "lightbulb", tint: kind.color) { model.hint() }
             }
             switch kind {
-            case .sudoku, .futoshiki, .latinSquare, .magicSquare:
+            case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
                 NumberPad(session: session, tint: kind.color, noteMode: model.noteMode) { model.enter($0) }
             case .takuzu:
                 HStack(spacing: 18) {
@@ -214,6 +387,42 @@ struct GameView: View {
                 .padding(.vertical, 12)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Tap a cell to cycle between sun, moon and empty")
+            case .queens:
+                HStack(spacing: 18) {
+                    Label("Queen", systemImage: "crown.fill").foregroundStyle(QueensBoard.queenColor)
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Label("Cross", systemImage: "xmark").foregroundStyle(.white.opacity(0.6))
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Text("Empty").foregroundStyle(.white.opacity(0.6))
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Tap a square to cycle between queen, cross and empty")
+            case .lightUp:
+                HStack(spacing: 18) {
+                    Label("Bulb", systemImage: "lightbulb.fill").foregroundStyle(LightUpBoard.bulbColor)
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Label("Cross", systemImage: "xmark").foregroundStyle(.white.opacity(0.6))
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Text("Empty").foregroundStyle(.white.opacity(0.6))
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Tap a white cell to cycle between bulb, cross and empty")
+            case .loneNumbers:
+                HStack(spacing: 18) {
+                    Label("Shade", systemImage: "square.fill").foregroundStyle(.white.opacity(0.8))
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Label("Keep", systemImage: "circle").foregroundStyle(kind.color)
+                    Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.4))
+                    Text("Empty").foregroundStyle(.white.opacity(0.6))
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Tap a cell to cycle between shaded, kept and open")
             case .nonogram:
                 Picker("Paint mode", selection: Binding(get: { model.paintMode }, set: { model.setPaintMode($0) })) {
                     Label("Fill", systemImage: "square.fill").tag(PaintMode.fill)
@@ -230,32 +439,137 @@ struct GameView: View {
                     .foregroundStyle(.white.opacity(0.6))
                     .multilineTextAlignment(.center)
                     .padding(.vertical, 12)
+            case .mapColouring:
+                ColourTray(colours: session.puzzle.symbols, selected: model.brush) { model.choosePiece($0) }
+                Text("Choose a colour, then tap a region to paint it.")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.5))
+            case .shapeFit:
+                PieceTray(pieces: session.puzzle.shapePieces, selected: model.brush,
+                          placed: session.completedGroups) { model.choosePiece($0) }
+            case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs:
+                moveStatus(session)
             }
         }
     }
 
+    private func moveNoun(_ kind: PuzzleKind) -> String {
+        switch kind {
+        case .towerOfHanoi: "Moves"
+        case .waterJugs: "Pours"
+        default: "Sowings"
+        }
+    }
+
+    /// What's left to do in a move puzzle, and a nudge when no move is possible.
+    private func moveStatus(_ session: GameSession) -> some View {
+        let stuck = session.isStuck
+        let advice: String
+        switch session.puzzle.kind {
+        case .pegSolitaire:
+            advice = stuck ? "No jumps left. Undo, or tap Check to step back."
+                : "Tap a peg, then the hole to jump into. End with one peg in the ringed hole."
+        case .towerOfHanoi:
+            advice = stuck ? "No moves left. Undo, or tap Check to step back."
+                : "Tap a peg to pick up its top disc, then the peg to put it on."
+        case .waterJugs:
+            advice = stuck ? "No pours left. Undo, or tap Check to step back."
+                : "Tap a jug, then the jug to pour it into."
+        case .storehouseSowing:
+            advice = stuck ? "No sowings left. Undo, or tap Check to step back."
+                : "Tap a pit on your row to sow. Land in an empty pit of your row to capture across."
+        default:
+            advice = stuck ? "No sowings left. Undo, or tap Check to step back."
+                : "Tap a pit to sow its seeds clockwise."
+        }
+        return VStack(spacing: 6) {
+            if let limit = session.puzzle.moveLimit {
+                Text("\(moveNoun(session.puzzle.kind)): \(session.movesMade) of \(limit)")
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(session.movesMade >= limit && !session.completed ? Theme.conflict : session.puzzle.kind.color)
+                    .contentTransition(.numericText())
+                    .accessibilityIdentifier("sowing-moves")
+            }
+            Text(advice)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(stuck ? Theme.conflict : .white.opacity(0.6))
+                .multilineTextAlignment(.center)
+        }
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Check costs a free player one token from the hourly bank, like a hint; with none left, a
+    /// short ad brings five more first. Plus players check freely.
     private func check() {
+        guard hintNeedsAd else { return runCheck() }
+        if store.spendTokens(TokenBank.perCheck) { return runCheck() }
+        model.isPaused = true
+        showCheckAd = true
+    }
+
+    private func runCheck() {
         let removed = model.clearMistakes()
-        toast = removed == 0 ? "No mistakes so far ✨" : "Removed \(removed) mistake\(removed == 1 ? "" : "s")"
+        if model.puzzle?.kind.isMoveBased == true {
+            toast = removed == 0 ? "This can still be finished ✨"
+                : "Stepped back \(removed) move\(removed == 1 ? "" : "s") to where it can still be finished"
+        } else {
+            toast = removed == 0 ? "No mistakes so far ✨" : "Removed \(removed) mistake\(removed == 1 ? "" : "s")"
+        }
         Task {
             try? await Task.sleep(for: .seconds(2))
             toast = nil
         }
     }
 
+    /// Opens How to play. Reading the rules isn't playing: a running clock (or countdown) waits
+    /// while they're open and carries on when they close. A league try's real-time clock keeps
+    /// running, except when the rules open by themselves before its board was ever shown: then it
+    /// starts once they close. Opening them plays no haptic.
+    private func openRules() {
+        if (model.clockRunning || model.countdown != nil), !model.isPaused {
+            model.isPaused = true
+            rulesPausedClock = true
+        }
+        showRules = true
+    }
+
+    /// The top bar holds the tools a player reaches for now and then: Check, Hint and How to
+    /// play, each one tap away. The bottom keeps Undo, Erase and Notes, beside the board.
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Button { showRules = true } label: { Label("How to play", systemImage: "questionmark.circle") }
-                if model.puzzle?.kind.usesNumberPad == true {
-                    Button { check() } label: { Label("Check for mistakes", systemImage: "checkmark.circle") }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if let session = model.session {
+                let kind = session.puzzle.kind
+                let idle = model.isLocked || session.completed
+                // Competitive rounds and league games offer neither Check nor Hint, so nobody gets
+                // help the others don't.
+                if model.checkAllowed && model.clockStart.allowsHints {
+                    TopBarTool(title: "Check", symbol: "checkmark.circle", tint: kind.color,
+                               badge: hintNeedsAd && store.tokensNow.stored < TokenBank.perCheck ? "Ad" : nil) { check() }
+                        .disabled(idle)
                 }
-                Button(role: .destructive) { model.restart() } label: { Label("Restart puzzle", systemImage: "arrow.counterclockwise") }
-            } label: {
-                Image(systemName: "ellipsis.circle")
+                if model.hintsAllowed {
+                    TopBarTool(title: "Hint", symbol: model.shownHint == nil ? "lightbulb" : "lightbulb.fill",
+                               tint: kind.color, isOn: model.shownHint != nil,
+                               badge: hintNeedsAd && !model.hintCanOpenFurther && store.tokensNow.stored < TokenBank.perHint ? "Ad" : nil) { requestHint() }
+                        .disabled(idle)
+                }
             }
-            .disabled(model.session == nil)
+            Button { openRules() } label: { Image(systemName: "questionmark.circle") }
+                .accessibilityLabel("How to play")
+                .accessibilityIdentifier("game-rules")
+                .disabled(model.session == nil)
+            // League tries can't restart, so they have no More menu.
+            if model.canRestart {
+                Menu {
+                    Button(role: .destructive) { model.restart() } label: { Label("Restart puzzle", systemImage: "arrow.counterclockwise") }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("More")
+                .disabled(model.session == nil)
+            }
         }
     }
 }
@@ -285,25 +599,83 @@ struct ToolButton: View {
     }
 }
 
+/// A tool in the game's top bar: an icon, tinted when on, with an optional small badge such as
+/// "Ad". Uses the same identifiers as the bottom tools did, so tests and VoiceOver find it by name.
+struct TopBarTool: View {
+    let title: String
+    let symbol: String
+    var tint: Color
+    var isOn = false
+    var badge: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .overlay(alignment: .topTrailing) {
+                    if let badge {
+                        Text(badge)
+                            .font(.system(size: 8, weight: .bold))
+                            .padding(.horizontal, 3)
+                            .background(Theme.hint.opacity(0.9), in: Capsule())
+                            .foregroundStyle(.black)
+                            .offset(x: 9, y: -6)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+        // Tinted with the puzzle's colour when on; otherwise the bar's own tint, which dims when disabled.
+        .tint(isOn ? tint : nil)
+        .accessibilityLabel(badge == "Ad" ? "\(title), after a short ad" : title)
+        .accessibilityIdentifier("game-tool-\(title.lowercased())")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
 struct RulesSheet: View {
     let kind: PuzzleKind
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                PlanetBadge(kind: kind, size: 40)
-                Text("How to play \(kind.displayName)").font(.title3.bold())
-            }
-            ForEach(Array(kind.rules.enumerated()), id: \.offset) { index, rule in
-                HStack(alignment: .top, spacing: 12) {
-                    Text("\(index + 1)")
-                        .font(.caption.bold())
-                        .frame(width: 22, height: 22)
-                        .background(kind.color.opacity(0.4), in: Circle())
-                    Text(rule)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 12) {
+                        PlanetBadge(kind: kind, size: 40)
+                        Text("How to play \(kind.displayName)").font(.title3.bold())
+                    }
+                    ForEach(Array(kind.rules.enumerated()), id: \.offset) { index, rule in
+                        HStack(alignment: .top, spacing: 12) {
+                            Text("\(index + 1)")
+                                .font(.caption.bold())
+                                .frame(width: 22, height: 22)
+                                .background(kind.color.opacity(0.4), in: Circle())
+                            Text(rule)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if let credit = kind.credit {
+                        Text(credit)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.6))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Spacer()
+            .scrollBounceBehavior(.basedOnSize)
+            // Closing the rules is navigation: no haptic.
+            Button {
+                dismiss()
+            } label: {
+                Text("Got it")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(kind.color, in: Capsule())
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityIdentifier("rules-got-it")
         }
         .padding(24)
     }

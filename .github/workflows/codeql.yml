@@ -1,0 +1,83 @@
+name: CodeQL
+
+# Pull requests scan Actions, JavaScript and Python on Linux. Swift needs macOS,
+# so the serial TestFlight pipeline calls this workflow for Swift after native tests.
+# Independent weekly and manual scans may also run Swift. The Linux push run never uses a Mac.
+# The PR merge gate must require the Linux scans, not every post-merge configuration.
+#
+# This replaces GitHub's default CodeQL setup, which has to be turned off in the repository's
+# code security settings: GitHub refuses results from this workflow while default setup is on.
+
+on:
+  workflow_call:
+    inputs:
+      swift-only:
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '41 21 * * 0' # Mondays 03:11 IST
+  workflow_dispatch: # run every scan, Swift included, on any branch by hand
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.language == 'swift' && 'macos-15' || 'ubuntu-latest' }}
+    concurrency:
+      # TestFlight already holds the Mac lock on a Swift-only call. Do not acquire it twice.
+      group: ${{ matrix.language == 'swift' && !inputs.swift-only && 'logiverse-macos' || format('codeql-{0}-{1}', github.run_id, matrix.language) }}
+      queue: single
+      cancel-in-progress: false
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # Omit the Swift leg from pull requests, not just its build step: no Mac is queued.
+        include: ${{ fromJSON(inputs.swift-only && '[{"language":"swift","build-mode":"manual"}]' || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"},{"language":"swift","build-mode":"manual"}]' || '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"}]')) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      # Swift: the PuzzleCore engine is scanned, built with SwiftPM. The iPhone and Watch apps can't be
+      # built under CodeQL's tracer with this Xcode: it can't start Xcode's own swift-plugin-server, and
+      # SwiftUI's @State and Observation's @Observable are macros that need it. --disable-sandbox
+      # avoids /usr/bin/sandbox-exec, which the tracer can't start either.
+      - name: Build the puzzle engine for CodeQL
+        if: matrix.build-mode == 'manual'
+        run: swift build --package-path PuzzleCore --disable-sandbox -c debug
+
+      - name: Perform CodeQL analysis
+        id: analyze
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
+
+      # GitHub's aggregate check cannot determine PR findings without main-only Swift.
+      # Require the actual SARIF severity gate in each individual Linux analysis.
+      - name: Enforce CodeQL severity threshold
+        env:
+          SARIF_DIR: ${{ steps.analyze.outputs.sarif-output }}
+        run: |
+          python3 tools/test_codeql_sarif.py
+          test -n "$SARIF_DIR"
+          python3 tools/check_codeql_sarif.py "$SARIF_DIR"

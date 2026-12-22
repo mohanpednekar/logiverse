@@ -18,20 +18,32 @@ public struct GameSession: Codable, Hashable, Sendable {
     /// The pack level this game belongs to, if it was opened from a puzzle pack.
     /// Optional for compatibility with saves from before packs existed.
     public private(set) var packLevel: PackLevelRef?
+    /// The league try this game is, if any. League games have no hints and no Check.
+    /// Optional for compatibility with saves from before leagues existed.
+    public private(set) var leagueAttempt: LeagueAttempt?
     public private(set) var entries: [Int?]
     public private(set) var notes: [Set<Int>]
     public private(set) var history: [Move] = []
     public private(set) var hintsUsed = 0
+    /// Checks run and mistakes made (see `mistakesMade`). Optional so older saves still decode.
+    private var checksCount: Int?
+    private var openedCount: Int?
+    private var mistakesCount: Int?
+    /// Cells changed by the latest move, settled as right or wrong when the player moves on.
+    private var pendingCells: [Int]?
+    private var batchTouched: Bool?
     public var elapsed: TimeInterval = 0
     public private(set) var completed = false
     private var nextGroup = 0
     private var batching = false
 
-    public init(puzzle: Puzzle, dailyDay: DayKey? = nil, packLevel: PackLevelRef? = nil) {
+    public init(puzzle: Puzzle, dailyDay: DayKey? = nil, packLevel: PackLevelRef? = nil,
+                leagueAttempt: LeagueAttempt? = nil) {
         self.puzzle = puzzle
         self.dailyDay = dailyDay
         self.packLevel = packLevel
-        entries = puzzle.givens
+        self.leagueAttempt = leagueAttempt
+        entries = puzzle.startEntries
         notes = Array(repeating: [], count: puzzle.cellCount)
     }
 
@@ -49,17 +61,31 @@ public struct GameSession: Codable, Hashable, Sendable {
 
     public var canUndo: Bool { !history.isEmpty && !completed }
 
-    /// Fraction of player-fillable cells that currently hold the right value.
+    /// Fraction of player-fillable cells that currently hold the right value. For move-based
+    /// kinds: the share of pegs taken, or of seeds in the store.
     public var progress: Double {
+        if puzzle.kind == .pegSolitaire {
+            let start = puzzle.startEntries.filter { $0 == 1 }.count
+            let now = entries.filter { $0 == 1 }.count
+            return start > 1 ? Double(start - now) / Double(start - 1) : 1
+        }
+        if puzzle.kind == .storehouseSowing, let store = StorehouseSowing.path(puzzle.size).first {
+            let total = puzzle.solution[store]
+            return total > 0 ? Double(entries[store] ?? 0) / Double(total) : 1
+        }
+        if puzzle.kind == .sowing, let store = Sowing.ring(puzzle.size).first {
+            let total = puzzle.solution[store]
+            return total > 0 ? Double(entries[store] ?? 0) / Double(total) : 1
+        }
         let open = (0..<puzzle.cellCount).filter { !isGiven($0) }
         guard !open.isEmpty else { return 1 }
         let right = open.filter { cellIsCorrect($0) }.count
         return Double(right) / Double(open.count)
     }
 
-    private func cellIsCorrect(_ cell: Int) -> Bool {
-        if puzzle.kind == .nonogram || puzzle.kind == .maze {
-            // Crossed (nonogram), blank and off-path all mean "empty".
+    func cellIsCorrect(_ cell: Int) -> Bool {
+        if [.nonogram, .maze, .queens, .lightUp, .loneNumbers].contains(puzzle.kind) {
+            // Crossed (nonogram, queens, light up), kept (lone numbers), blank and off-path all mean "empty".
             return (entries[cell] == 1) == (puzzle.solution[cell] == 1)
         }
         return entries[cell] == puzzle.solution[cell]
@@ -67,10 +93,50 @@ public struct GameSession: Codable, Hashable, Sendable {
 
     // MARK: Editing
 
+    // MARK: Moves (peg solitaire, sowing)
+
+    /// Moves made so far: each one is a single undo step.
+    public var movesMade: Int {
+        guard puzzle.kind.isMoveBased else { return 0 }
+        return Set(history.map(\.group)).count
+    }
+
+    /// Moves still allowed, for kinds with a limit.
+    public var movesLeft: Int? { puzzle.moveLimit.map { max(0, $0 - movesMade) } }
+
+    public var legalMoves: [PuzzleMove] {
+        guard !completed, movesLeft != 0 else { return [] }
+        return MoveRules.legalMoves(in: puzzle, entries: entries)
+    }
+
+    /// Not solved and no move can be made: the player has to undo.
+    public var isStuck: Bool { puzzle.kind.isMoveBased && !completed && legalMoves.isEmpty }
+
+    /// Makes a move (a jump or a sowing) as one undo step. Returns true if it was allowed.
+    @discardableResult
+    public mutating func make(_ move: PuzzleMove) -> Bool {
+        guard !completed, movesLeft != 0,
+              let next = MoveRules.result(of: move, in: puzzle, entries: entries) else { return false }
+        nextGroup += 1
+        for cell in 0..<puzzle.cellCount where next[cell] != entries[cell] {
+            history.append(Move(cell: cell, oldValue: entries[cell], oldNotes: notes[cell], group: nextGroup))
+            entries[cell] = next[cell]
+        }
+        checkCompletion()
+        if isStuck { mistakesCount = mistakesMade + 1 } // A move with nothing left after it.
+        return true
+    }
+
+    /// Whether the position can still be finished (within the moves left).
+    public var canStillFinish: Bool {
+        completed || MoveRules.nextMove(in: puzzle, entries: entries, movesMade: movesMade) != nil
+    }
+
     /// Starts grouping subsequent edits into a single undo step.
     public mutating func beginBatch() {
         nextGroup += 1
         batching = true
+        batchTouched = false
     }
 
     public mutating func endBatch() {
@@ -86,6 +152,7 @@ public struct GameSession: Codable, Hashable, Sendable {
     @discardableResult
     public mutating func set(_ cell: Int, to value: Int?) -> Bool {
         guard !completed, !isGiven(cell), entries[cell] != value else { return false }
+        trackEdit(cell)
         record(cell)
         entries[cell] = value
         if value != nil { notes[cell] = [] }
@@ -93,6 +160,19 @@ public struct GameSession: Codable, Hashable, Sendable {
             clearNotes(v, peersOf: cell)
         }
         checkCompletion()
+        return true
+    }
+
+    /// Map colouring: colours (or clears, with nil) every cell of `cell`'s region as one move.
+    @discardableResult
+    public mutating func setRegion(of cell: Int, to value: Int?) -> Bool {
+        let regions = puzzle.regions
+        guard regions.indices.contains(cell), !completed, !isGiven(cell) else { return false }
+        let cells = (0..<puzzle.cellCount).filter { regions[$0] == regions[cell] && entries[$0] != value }
+        guard !cells.isEmpty else { return false }
+        beginBatch()
+        for c in cells { set(c, to: value) }
+        endBatch()
         return true
     }
 
@@ -125,24 +205,47 @@ public struct GameSession: Codable, Hashable, Sendable {
         return cell
     }
 
-    /// Reveals one cell: prefers the selected cell if it's wrong or empty, else the
-    /// first wrong cell, else the first empty one. Returns the revealed cell.
-    @discardableResult
-    public mutating func hint(preferring selected: Int? = nil) -> Int? {
-        guard !completed else { return nil }
-        let candidates = (0..<puzzle.cellCount).filter { !isGiven($0) && !cellIsCorrect($0) }
-        let wrong = candidates.filter { entries[$0] != nil }
-        let target: Int?
-        if let selected, candidates.contains(selected) { target = selected } else { target = wrong.first ?? candidates.first }
-        guard let cell = target else { return nil }
+    /// The easiest next step from here, as a hint that points at it without taking it: where
+    /// to look, then which rule applies. It never changes the board (see `Hints`).
+    public var nextHint: Hint? { leagueAttempt == nil ? Hints.next(for: self) : nil }
+
+    /// Counts a hint the player opened. Each tap counts: the first shows where to look, the
+    /// second names the rule. `deepening` marks the second tap on the same hint, so
+    /// `hintsOpened` counts each hint once.
+    public mutating func recordHint(deepening: Bool = false) {
+        guard !completed, leagueAttempt == nil else { return }
+        let opened = hintsOpened
         hintsUsed += 1
-        // A maze cell off the path is shown by taking the mark away.
-        set(cell, to: puzzle.kind == .maze && puzzle.solution[cell] == 0 ? nil : puzzle.solution[cell])
-        return cell
+        openedCount = deepening ? opened : opened + 1
     }
 
-    /// Removes every wrong entry (a gentle "check" for stuck players).
+    /// Different hints the player opened, however far (older saves: every tap).
+    public var hintsOpened: Int { openedCount ?? hintsUsed }
+
+    /// Removes every wrong entry (a gentle "check" for stuck players). For move-based kinds,
+    /// takes back moves until the position can be finished again, and returns how many.
     public mutating func clearMistakes() -> Int {
+        guard leagueAttempt == nil else { return 0 } // League games have no Check.
+        settlePending()
+        checksCount = checksUsed + 1
+        if puzzle.kind.isMoveBased {
+            var undone = 0
+            while !canStillFinish, undo() != nil { undone += 1 }
+            return undone
+        }
+        if puzzle.kind == .mapColouring {
+            // A wrong region is one mistake, however many cells it covers.
+            var wrongRegions = Set<Int>()
+            for cell in 0..<puzzle.cellCount where !isGiven(cell) && entries[cell] != nil && !cellIsCorrect(cell) {
+                wrongRegions.insert(puzzle.regions[cell])
+            }
+            beginBatch()
+            for cell in 0..<puzzle.cellCount where wrongRegions.contains(puzzle.regions[cell]) && !isGiven(cell) {
+                set(cell, to: nil)
+            }
+            endBatch()
+            return wrongRegions.count
+        }
         var removed = 0
         for cell in 0..<puzzle.cellCount where !isGiven(cell) && entries[cell] != nil && !cellIsCorrect(cell) {
             if puzzle.kind == .nonogram && entries[cell] == 0 && puzzle.solution[cell] == 0 { continue }
@@ -154,8 +257,8 @@ public struct GameSession: Codable, Hashable, Sendable {
 
     private mutating func clearNotes(_ value: Int, peersOf cell: Int) {
         let n = puzzle.size
-        if puzzle.kind == .magicSquare {
-            // Every number appears once in the whole square.
+        if puzzle.kind == .magicSquare || puzzle.kind == .knightsTour {
+            // Every number appears once on the whole board.
             for other in 0..<puzzle.cellCount { clearPeerNote(value, at: other) }
             return
         }
@@ -168,6 +271,16 @@ public struct GameSession: Codable, Hashable, Sendable {
             let r0 = (r / 3) * 3, c0 = (c / 3) * 3
             for dr in 0..<3 { for dc in 0..<3 { clearPeerNote(value, at: (r0 + dr) * n + c0 + dc) } }
         }
+        // Jigsaw regions, sum-cage boxes and sum cages also hold each number once.
+        var groups: [[Int]] = []
+        switch puzzle.kind {
+        case .jigsawSudoku: groups = Regions.groups(puzzle.layout ?? [])
+        case .sumCages: groups = SumCages.boxes(n) + (puzzle.cages ?? []).map(\.cells)
+        default: break
+        }
+        for group in groups where group.contains(cell) {
+            for other in group { clearPeerNote(value, at: other) }
+        }
     }
 
     private mutating func clearPeerNote(_ value: Int, at cell: Int) {
@@ -177,7 +290,55 @@ public struct GameSession: Codable, Hashable, Sendable {
         notes[cell].remove(value)
     }
 
+    // MARK: Mistakes
+
+    /// Checks the player has run on this puzzle.
+    public var checksUsed: Int { checksCount ?? 0 }
+
+    /// Wrong entries the player moved on from. A wrong value only counts once the player leaves
+    /// it standing and touches another cell (or runs a check), so cycling a cell through its
+    /// values, or fixing a slip straight away, is never a mistake. For move puzzles, each move
+    /// that leaves nothing left to do counts.
+    public var mistakesMade: Int { mistakesCount ?? 0 }
+
+    private mutating func trackEdit(_ cell: Int) {
+        let pending = pendingCells ?? []
+        // Every cell of one batch (a drag stroke, a region colour) belongs to the same move.
+        let sameMove = pending.contains(cell) || (batching && batchTouched == true)
+        if !sameMove {
+            settlePending()
+        }
+        if batching { batchTouched = true }
+        if !(pendingCells ?? []).contains(cell) { pendingCells = (pendingCells ?? []) + [cell] }
+    }
+
+    private mutating func settlePending() {
+        let wrong = (pendingCells ?? []).contains { entries[$0] != nil && !cellIsCorrect($0) }
+        if wrong { mistakesCount = mistakesMade + 1 }
+        pendingCells = nil
+    }
+
     private mutating func checkCompletion() {
         completed = (0..<puzzle.cellCount).allSatisfy { isGiven($0) || cellIsCorrect($0) }
+            && (puzzle.moveLimit.map { movesMade <= $0 } ?? true)
+    }
+}
+
+extension GameSession {
+    /// A session played to the finish: grids filled in from the answer, move puzzles replayed
+    /// one hinted move at a time (`MoveRules.nextMove`). For tests and previews.
+    public static func finished(_ puzzle: Puzzle, dailyDay: DayKey? = nil, packLevel: PackLevelRef? = nil) -> GameSession {
+        var session = GameSession(puzzle: puzzle, dailyDay: dailyDay, packLevel: packLevel)
+        if puzzle.kind.isMoveBased {
+            while !session.completed,
+                  let move = MoveRules.nextMove(in: puzzle, entries: session.entries, movesMade: session.movesMade) {
+                session.make(move)
+            }
+        } else {
+            for cell in 0..<puzzle.cellCount where puzzle.givens[cell] == nil {
+                session.set(cell, to: puzzle.solution[cell])
+            }
+        }
+        return session
     }
 }

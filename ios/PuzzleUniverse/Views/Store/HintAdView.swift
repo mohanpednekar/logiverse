@@ -1,0 +1,98 @@
+import PuzzleCore
+import SwiftUI
+
+/// The short ad a free player watches when they're out of tokens: it brings `TokenBank.perAd`
+/// tokens, which then pay for what they asked for. Hints stay unlimited, and the game clock is
+/// paused while the ad shows, so it never costs time.
+///
+/// This is a stand-in until an ad network is chosen: it shows where the ad goes and runs the
+/// same flow (wait, then reward). A network's rewarded ad replaces `AdSlot` and calls `finish`
+/// when the player has earned the reward.
+struct HintAdView: View {
+    /// What the ad pays for, in the words on screen. Hints by default; an ad-unlocked Galactic or
+    /// Cosmic attempt uses the same flow.
+    var message = "\(TokenBank.perAd) tokens are on their way, and your hint uses one. The clock is paused."
+    var waiting = "Hint in"
+    var reward = "See your hint"
+    var plusPitch = "Hints without tokens with Plus"
+    var plusReason = "With Plus, hints come straight away with no ad or token. They're unlimited either way."
+    /// Called with true when the player sat through the ad and earned the reward.
+    let finish: (Bool) -> Void
+    @State private var secondsLeft = 5
+    @State private var showPlus = false
+
+    var body: some View {
+        ZStack {
+            StarfieldBackground(accent: Theme.hint)
+            VStack(spacing: 20) {
+                HStack {
+                    Text("Ad")
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.white.opacity(0.15), in: Capsule())
+                    Spacer()
+                    Button("Not now") { finish(false) }
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityIdentifier("hint-ad-cancel")
+                }
+
+                Spacer()
+                AdSlot()
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .multilineTextAlignment(.center)
+                Spacer()
+
+                Button { finish(true) } label: {
+                    Text(secondsLeft > 0 ? "\(waiting) \(secondsLeft)…" : reward)
+                        .font(.headline.monospacedDigit())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Theme.hint.opacity(secondsLeft > 0 ? 0.25 : 0.9),
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .foregroundStyle(secondsLeft > 0 ? .white : .black)
+                }
+                .buttonStyle(.plain)
+                .disabled(secondsLeft > 0)
+                .accessibilityIdentifier("hint-ad-done")
+
+                Button { showPlus = true } label: {
+                    Label(plusPitch, systemImage: "sparkles")
+                        .font(.footnote.weight(.semibold))
+                }
+                .accessibilityIdentifier("hint-ad-plus")
+            }
+            .padding(24)
+        }
+        .task {
+            while secondsLeft > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                secondsLeft -= 1
+            }
+        }
+        .sheet(isPresented: $showPlus) {
+            PlusView(reason: plusReason)
+                .presentationBackground(.ultraThinMaterial)
+        }
+    }
+}
+
+/// Where the ad network's view goes.
+private struct AdSlot: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(Theme.panel)
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.panelStroke))
+            .overlay {
+                VStack(spacing: 8) {
+                    Image(systemName: "play.rectangle.fill").font(.largeTitle).foregroundStyle(.white.opacity(0.5))
+                    Text("Ad placeholder").font(.footnote).foregroundStyle(.white.opacity(0.5))
+                }
+            }
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .accessibilityLabel("Advertisement")
+    }
+}

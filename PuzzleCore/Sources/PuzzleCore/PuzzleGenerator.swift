@@ -6,7 +6,14 @@ public enum PuzzleGenerator {
     ///
     /// `size` overrides the difficulty's usual grid size where the type allows it
     /// (see `supportedSizes(_:)`); packs use it for 5×5 magic squares.
-    public static func generate(kind: PuzzleKind, difficulty: Difficulty, seed: UInt64, size: Int? = nil) -> Puzzle {
+    /// The generator version new puzzles are built with. Puzzles that players can come back to
+    /// (dailies, pack levels) must never change once shipped: see `DailyChallenge.generatorHistory`.
+    public static let currentVersion = 1
+
+    public static func generate(kind: PuzzleKind, difficulty: Difficulty, seed: UInt64, size: Int? = nil,
+                                version: Int = currentVersion) -> Puzzle {
+        // Only version 1 exists so far. A later version keeps this path for older puzzles.
+        precondition(version == 1, "unknown generator version \(version)")
         var attemptSeed = seed
         while true {
             let puzzle = generateUnchecked(kind: kind, difficulty: difficulty, seed: attemptSeed, size: size)
@@ -31,7 +38,31 @@ public enum PuzzleGenerator {
         }
     }
 
+    /// Number grids whose Beginner puzzle is the Easy one with squares filled in. The rest
+    /// get their own smaller boards or spare moves in their generators.
+    static let beginnerFillsKinds: Set<PuzzleKind> = [
+        .sudoku, .futoshiki, .takuzu, .latinSquare, .magicSquare, .knightsTour, .skyscrapers,
+        .kropki, .jigsawSudoku, .sumCages, .cageMath,
+    ]
+
+    /// The Easy puzzle from the same seed with a third of its empty squares (at least one)
+    /// filled in from the solution. More numbers never take away an answer or a deduction, so
+    /// it stays unique and solvable by the same logic.
+    static func beginner(from easy: Puzzle) -> Puzzle {
+        var rng = SeededRandom(seed: Seeds.combine(easy.seed, Seeds.code(for: "beginner")))
+        let empty = easy.givens.indices.filter { easy.givens[$0] == nil }
+        var givens = easy.givens
+        for i in rng.shuffled(empty).prefix((empty.count + 2) / 3) { givens[i] = easy.solution[i] }
+        return Puzzle(kind: easy.kind, difficulty: .beginner, seed: easy.seed, size: easy.size,
+                      givens: givens, solution: easy.solution, inequalities: easy.inequalities,
+                      rowClues: easy.rowClues, columnClues: easy.columnClues, layout: easy.layout,
+                      cages: easy.cages)
+    }
+
     static func generateUnchecked(kind: PuzzleKind, difficulty: Difficulty, seed: UInt64, size: Int? = nil) -> Puzzle {
+        if difficulty == .beginner && beginnerFillsKinds.contains(kind) {
+            return beginner(from: generateUnchecked(kind: kind, difficulty: .easy, seed: seed, size: size))
+        }
         if let size, supportedSizes(kind).contains(size) {
             switch kind {
             case .magicSquare: return MagicSquare.generate(difficulty: difficulty, seed: seed, size: size)
@@ -46,6 +77,22 @@ public enum PuzzleGenerator {
         case .latinSquare: return LatinSquare.generate(difficulty: difficulty, seed: seed)
         case .magicSquare: return MagicSquare.generate(difficulty: difficulty, seed: seed)
         case .maze: return Maze.generate(difficulty: difficulty, seed: seed)
+        case .pegSolitaire: return PegSolitaire.generate(difficulty: difficulty, seed: seed)
+        case .shapeFit: return ShapeFit.generate(difficulty: difficulty, seed: seed)
+        case .sowing: return Sowing.generate(difficulty: difficulty, seed: seed)
+        case .queens: return Queens.generate(difficulty: difficulty, seed: seed)
+        case .mapColouring: return MapColouring.generate(difficulty: difficulty, seed: seed)
+        case .knightsTour: return KnightsTour.generate(difficulty: difficulty, seed: seed)
+        case .storehouseSowing: return StorehouseSowing.generate(difficulty: difficulty, seed: seed)
+        case .towerOfHanoi: return TowerOfHanoi.generate(difficulty: difficulty, seed: seed)
+        case .waterJugs: return WaterJugs.generate(difficulty: difficulty, seed: seed)
+        case .skyscrapers: return Skyscrapers.generate(difficulty: difficulty, seed: seed)
+        case .kropki: return Kropki.generate(difficulty: difficulty, seed: seed)
+        case .jigsawSudoku: return JigsawSudoku.generate(difficulty: difficulty, seed: seed)
+        case .sumCages: return SumCages.generate(difficulty: difficulty, seed: seed)
+        case .cageMath: return CageMath.generate(difficulty: difficulty, seed: seed)
+        case .lightUp: return LightUp.generate(difficulty: difficulty, seed: seed)
+        case .loneNumbers: return LoneNumbers.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
@@ -85,6 +132,30 @@ public enum PuzzleValidator {
         case .latinSquare: rulesOK = Futoshiki.isValidSolution(n: n, p.solution, inequalities: [])
         case .magicSquare: rulesOK = MagicSquare.isValidSolution(n: n, p.solution)
         case .maze: rulesOK = Maze.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
+        case .pegSolitaire: rulesOK = PegSolitaire.isWellFormed(p)
+        case .shapeFit: rulesOK = ShapeFit.isValidSolution(n: n, p.solution, givens: p.givens)
+        case .sowing: rulesOK = Sowing.isWellFormed(p)
+        case .queens: rulesOK = Queens.isValidSolution(n: n, p.solution) && p.givens.allSatisfy { $0 == nil || $0 == 1 }
+        case .mapColouring:
+            rulesOK = MapColouring.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
+                && MapColouring.givensColourWholeRegions(p)
+        case .knightsTour: rulesOK = KnightsTour.isValidSolution(n: n, p.solution)
+        case .storehouseSowing: rulesOK = StorehouseSowing.isWellFormed(p)
+        case .towerOfHanoi: rulesOK = TowerOfHanoi.isWellFormed(p)
+        case .waterJugs: rulesOK = WaterJugs.isWellFormed(p)
+        case .skyscrapers:
+            rulesOK = p.rowClues.count == n && p.columnClues.count == n
+                && Skyscrapers.isValidSolution(n: n, p.solution, rows: p.rowClues, cols: p.columnClues)
+        case .kropki: rulesOK = Kropki.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
+        case .jigsawSudoku: rulesOK = JigsawSudoku.isValidSolution(n: n, p.solution, layout: p.layout ?? [])
+        case .sumCages: rulesOK = SumCages.isValidSolution(n: n, p.solution, cages: p.cages ?? [])
+        case .cageMath: rulesOK = CageMath.isValidSolution(n: n, p.solution, cages: p.cages ?? [])
+        case .lightUp:
+            let layout = p.layout ?? []
+            rulesOK = LightUp.isValidSolution(n: n, p.solution, layout: layout)
+                && p.givens.indices.allSatisfy { (p.givens[$0] != nil) == (layout[$0] != LightUp.white) && (p.givens[$0] ?? 0) == 0 }
+        case .loneNumbers:
+            rulesOK = LoneNumbers.isValidSolution(n: n, p.solution, numbers: p.layout ?? []) && p.givens.allSatisfy { $0 == nil }
         }
         if !rulesOK { issues.append(.solutionBreaksRules) }
 
@@ -114,12 +185,39 @@ public enum PuzzleValidator {
         case .latinSquare: count = Futoshiki.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, inequalities: [])
         case .magicSquare: count = MagicSquare.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 })
         case .maze: count = Maze.countRoutes(n: n, layout: p.layout ?? [])
+        case .shapeFit: count = ShapeFit.countSolutions(p)
+        // Move-based puzzles have one finish but many ways to reach it. Proving solvable means
+        // finding a way to reach that finish (within the move limit, for sowing).
+        case .pegSolitaire: count = rulesOK && PegSolitaire.solve(p, entries: p.startEntries) != nil ? 1 : 0
+        case .sowing: count = rulesOK && Sowing.isSolvable(p) ? 1 : 0
+        case .queens: count = Queens.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 })
+        case .mapColouring:
+            let layout = p.layout ?? []
+            count = rulesOK ? MapColouring.countSolutions(
+                borders: MapColouring.borders(n: n, layout: layout),
+                colour: MapColouring.regionColours(p.givens.map { $0 ?? 0 }, layout: layout)) : 0
+        case .knightsTour: count = KnightsTour.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 })
+        case .storehouseSowing: count = rulesOK && StorehouseSowing.isSolvable(p) ? 1 : 0
+        case .towerOfHanoi: count = rulesOK && TowerOfHanoi.isSolvable(p) ? 1 : 0
+        case .waterJugs: count = rulesOK && WaterJugs.isSolvable(p) ? 1 : 0
+        case .skyscrapers:
+            count = Skyscrapers.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, rows: p.rowClues, cols: p.columnClues)
+        case .kropki: count = Kropki.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, layout: p.layout ?? [])
+        case .jigsawSudoku:
+            count = rulesOK ? JigsawSudoku.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, layout: p.layout ?? []) : 0
+        case .sumCages:
+            // Every level is generated to be solved by deductions alone, which also proves it has
+            // one answer; a forced solve is much cheaper than searching a 9×9 cage grid.
+            count = rulesOK && SumCages.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, cages: p.cages ?? []) ? 1 : 0
+        case .cageMath: count = CageMath.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, cages: p.cages ?? [])
+        case .lightUp: count = rulesOK ? LightUp.countSolutions(LightUp.board(p)) : 0
+        case .loneNumbers: count = rulesOK ? LoneNumbers.countSolutions(n: n, numbers: p.layout ?? []) : 0
         }
         if count == 0 { issues.append(.noSolution) }
         if count > 1 { issues.append(.multipleSolutions) }
 
-        // A unique answer is necessary, but isn't enough for easy/medium.
-        if issues.isEmpty && p.difficulty != .hard {
+        // A unique answer is necessary, but isn't enough for easy/medium; hard and expert may need deep deduction.
+        if issues.isEmpty && p.difficulty < .hard {
             let logicOK: Bool
             switch p.kind {
             case .sudoku:
@@ -134,8 +232,34 @@ public enum PuzzleValidator {
                 logicOK = Futoshiki.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, inequalities: [])
             case .magicSquare:
                 logicOK = MagicSquare.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
+            case .queens:
+                logicOK = Queens.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
+            case .mapColouring:
+                let layout = p.layout ?? []
+                logicOK = MapColouring.solvableByLogic(
+                    borders: MapColouring.borders(n: n, layout: layout),
+                    colour: MapColouring.regionColours(p.givens.map { $0 ?? 0 }, layout: layout))
+            case .skyscrapers:
+                logicOK = Skyscrapers.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, rows: p.rowClues, cols: p.columnClues)
+            case .kropki:
+                logicOK = Kropki.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, layout: p.layout ?? [])
+            case .jigsawSudoku:
+                logicOK = JigsawSudoku.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, layout: p.layout ?? [])
+            case .sumCages:
+                logicOK = true // checked above: the count is a forced solve
+            case .cageMath:
+                logicOK = CageMath.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 }, cages: p.cages ?? [])
+            case .lightUp:
+                logicOK = LightUp.solvableByLogic(LightUp.board(p))
+            case .loneNumbers:
+                logicOK = LoneNumbers.solvableByLogic(n: n, numbers: p.layout ?? [])
+            case .knightsTour:
+                logicOK = KnightsTour.solvableByLogic(n: n, grid: p.givens.map { $0 ?? 0 })
             case .maze:
                 // Filling in dead ends always solves a perfect maze; no guessing is needed.
+                logicOK = true
+            case .pegSolitaire, .shapeFit, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs:
+                // Planning puzzles: difficulty comes from board size, pieces and move limits.
                 logicOK = true
             }
             if !logicOK { issues.append(.requiresGuessing) }
@@ -155,6 +279,11 @@ public enum Rules {
         Nonogram.solveLine(clue, line.map { $0 ?? -1 }) == nil
     }
 
+    /// Light up only: white cells lit by a bulb on the board.
+    public static func litCells(in p: Puzzle, entries: [Int?]) -> Set<Int> {
+        p.kind == .lightUp ? LightUp.litCells(in: p, entries: entries) : []
+    }
+
     /// Cells that currently break a rule, for highlighting in the UI.
     public static func conflicts(in p: Puzzle, entries: [Int?]) -> Set<Int> {
         switch p.kind {
@@ -165,15 +294,33 @@ public enum Rules {
         case .latinSquare: Futoshiki.conflicts(n: p.size, entries, inequalities: [])
         case .magicSquare: MagicSquare.conflicts(n: p.size, entries)
         case .maze: Maze.conflicts(n: p.size, entries, layout: p.layout ?? [])
+        case .shapeFit: ShapeFit.conflicts(in: p, entries: entries)
+        case .queens: Queens.conflicts(n: p.size, entries)
+        case .mapColouring: MapColouring.conflicts(in: p, entries: entries)
+        case .knightsTour: KnightsTour.conflicts(n: p.size, entries)
+        case .skyscrapers: Skyscrapers.conflicts(in: p, entries: entries)
+        case .kropki: Kropki.conflicts(in: p, entries: entries)
+        case .jigsawSudoku: JigsawSudoku.conflicts(in: p, entries: entries)
+        case .sumCages: SumCages.conflicts(in: p, entries: entries)
+        case .cageMath: CageMath.conflicts(in: p, entries: entries)
+        case .lightUp: LightUp.conflicts(in: p, entries: entries)
+        case .loneNumbers: LoneNumbers.conflicts(in: p, entries: entries)
+        // Every move the board accepts is legal, so a move-based position never breaks a rule.
+        case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: []
         }
     }
 
     /// The rule groups of a puzzle, as cell lists: rows, then columns, then (Sudoku only) boxes,
-    /// or (magic squares only) the two long diagonals.
+    /// (jigsaw sudoku) regions, (sum cages) boxes and then cages, or (magic squares only) the two
+    /// long diagonals.
     public static func groups(of p: Puzzle) -> [[Int]] {
         let n = p.size
-        // A maze has no lines to complete: only the whole path counts.
-        if p.kind == .maze { return [] }
+        // Mazes, move puzzles, shape fitting, maps, tours, light up and lone numbers have no lines to complete.
+        switch p.kind {
+        case .maze, .pegSolitaire, .shapeFit, .sowing, .mapColouring, .knightsTour, .storehouseSowing, .towerOfHanoi, .waterJugs,
+             .lightUp, .loneNumbers: return []
+        default: break
+        }
         var groups = (0..<n).map { r in (0..<n).map { r * n + $0 } }
         groups += (0..<n).map { c in (0..<n).map { $0 * n + c } }
         if p.kind == .sudoku {
@@ -182,6 +329,8 @@ public enum Rules {
                 groups.append((0..<9).map { (r0 + $0 / 3) * n + c0 + $0 % 3 })
             }
         }
+        if p.kind == .jigsawSudoku { groups += Regions.groups(p.layout ?? []) }
+        if p.kind == .sumCages { groups += SumCages.boxes(n) + (p.cages ?? []).map(\.cells) }
         if p.kind == .magicSquare {
             groups.append((0..<n).map { $0 * n + $0 })
             groups.append((0..<n).map { $0 * n + (n - 1 - $0) })
@@ -194,6 +343,10 @@ public enum Rules {
     /// This never compares against the solution, so it reveals nothing that conflict
     /// highlighting doesn't already show.
     public static func completedGroups(in p: Puzzle, entries: [Int?]) -> Set<Int> {
+        // Shape fitting completes pieces rather than lines: index k is piece k + 1.
+        if p.kind == .shapeFit { return ShapeFit.placedPieces(in: p, entries: entries) }
+        // Queens complete a row or column by holding one queen that nothing attacks.
+        if p.kind == .queens { return Queens.completedLines(n: p.size, entries) }
         let all = groups(of: p)
         var done = Set<Int>()
         if p.kind == .nonogram {

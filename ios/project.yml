@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.mohanpednekar
   deploymentTarget:
     iOS: "17.0"
+    watchOS: "10.0"
   createIntermediateGroups: true
   developmentLanguage: en
 
@@ -15,6 +16,10 @@ settings:
     MARKETING_VERSION: 0.1.0
     CURRENT_PROJECT_VERSION: 1
     SWIFT_VERSION: "5.0"
+    LOGIVERSE_BUNDLE_ID: com.mohanpednekar.logiverse
+    # Dev mode (see ios/PuzzleUniverse/DevMode/DevMode.swift). The TestFlight workflow passes
+    # LOGIVERSE_DEV_MODE=YES to internal-only archives alone; every other build leaves it NO.
+    LOGIVERSE_DEV_MODE: "NO"
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 
@@ -26,10 +31,12 @@ targets:
       - path: PuzzleUniverse
     dependencies:
       - package: PuzzleCore
+      - target: LogiverseWatch
+        embed: true
     info:
       path: PuzzleUniverse/Info.plist
       properties:
-        CFBundleDisplayName: Puzzle Universe
+        CFBundleDisplayName: Logiverse
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.puzzle-games
@@ -47,13 +54,48 @@ targets:
           - UIInterfaceOrientationLandscapeRight
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mohanpednekar.puzzleuniverse
+        PRODUCT_BUNDLE_IDENTIFIER: $(LOGIVERSE_BUNDLE_ID)
         PRODUCT_NAME: PuzzleUniverse
+        # Compiles in dev mode when LOGIVERSE_DEV_MODE is YES (internal TestFlight builds only).
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(LOGIVERSE_DEV_MODE_CONDITION_$(LOGIVERSE_DEV_MODE))
+        LOGIVERSE_DEV_MODE_CONDITION_YES: LOGIVERSE_DEV_MODE
+        LOGIVERSE_DEV_MODE_CONDITION_NO: ""
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: YES
         SUPPORTS_MACCATALYST: NO
+  LogiverseWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: LogiverseWatch
+    dependencies:
+      - package: PuzzleCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LOGIVERSE_BUNDLE_ID).watchkitapp
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Logiverse
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: $(LOGIVERSE_BUNDLE_ID)
+        INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: YES
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: YES
+  LogiverseWatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    sources:
+      - path: LogiverseWatchUITests
+    dependencies:
+      - target: LogiverseWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LOGIVERSE_BUNDLE_ID).watchkitapp.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: LogiverseWatch
   PuzzleUniverseTests:
     type: bundle.unit-test
     platform: iOS
@@ -64,7 +106,7 @@ targets:
       - package: PuzzleCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mohanpednekar.puzzleuniverse.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.mohanpednekar.logiverse.tests
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/PuzzleUniverse.app/PuzzleUniverse
         BUNDLE_LOADER: $(TEST_HOST)
@@ -78,15 +120,26 @@ targets:
       - target: PuzzleUniverse
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mohanpednekar.puzzleuniverse.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.mohanpednekar.logiverse.uitests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: PuzzleUniverse
 
 schemes:
+  LogiverseWatch:
+    build:
+      targets:
+        LogiverseWatch: all
+    test:
+      targets:
+        - LogiverseWatchUITests
   PuzzleUniverse:
     build:
       targets:
         PuzzleUniverse: all
+    run:
+      # Local App Store products for running from Xcode. Nothing here exists in App Store
+      # Connect yet; TestFlight builds use the in-app test store instead (see Purchases.live()).
+      storeKitConfiguration: Logiverse.storekit
     test:
       targets:
         - PuzzleUniverseTests

@@ -6,14 +6,8 @@ final class WorldPacksGameplayTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        // Scroll down to the packs the way a player would.
-        let pack = app.buttons["pack-lo-shu"]
-        for _ in 0..<6 where !(pack.exists && pack.isHittable) {
-            app.swipeUp()
-        }
-        XCTAssertTrue(pack.waitForExistence(timeout: 10))
-        XCTAssertTrue(pack.isHittable)
-        pack.tap()
+        // Open the pack the way a player does: Worlds tab, scroll to the pack.
+        app.openPack("lo-shu")
 
         // The sheet tells the puzzle's story and opens level 1; later levels stay locked.
         XCTAssertTrue(app.staticTexts["The Lo Shu Turtle"].waitForExistence(timeout: 5))
@@ -28,6 +22,7 @@ final class WorldPacksGameplayTests: XCTestCase {
         let cells = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "number-grid-cell-"))
         XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 5))
+        app.dismissFirstRules()
         XCTAssertEqual(cells.count, 9, "the first Lo Shu level is a 3×3 square")
         XCTAssertTrue(app.buttons["number-pad-9"].exists)
         XCTAssertFalse(app.buttons["number-pad-10"].exists)
@@ -44,12 +39,8 @@ final class WorldPacksGameplayTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        let pack = app.buttons["pack-baghdad-squares"]
-        for _ in 0..<8 where !(pack.exists && pack.isHittable) {
-            app.swipeUp()
-        }
-        XCTAssertTrue(pack.waitForExistence(timeout: 10))
-        pack.tap()
+        // Open the pack the way a player does: Worlds tab, scroll to the pack.
+        app.openPack("baghdad-squares")
         let play = app.buttons["pack-play-next"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         play.tap()
@@ -57,6 +48,7 @@ final class WorldPacksGameplayTests: XCTestCase {
         let cells = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "number-grid-cell-"))
         XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 30))
+        app.dismissFirstRules()
         XCTAssertEqual(cells.count, 25, "Baghdad squares are 5×5")
         XCTAssertTrue(app.buttons["number-pad-25"].exists)
         assertBoardFits(app, cells: 25)
@@ -75,31 +67,28 @@ final class WorldPacksGameplayTests: XCTestCase {
     func testLatinSquareBoardFitsTheScreen() throws {
         let app = XCUIApplication()
         app.launch()
-        let pack = app.buttons["pack-choi-squares"]
-        for _ in 0..<6 where !(pack.exists && pack.isHittable) {
-            app.swipeUp()
-        }
-        XCTAssertTrue(pack.waitForExistence(timeout: 10))
-        pack.tap()
+        // Open the pack the way a player does: Worlds tab, scroll to the pack.
+        app.openPack("choi-squares")
         let play = app.buttons["pack-play-next"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         play.tap()
         let cells = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "number-grid-cell-"))
         XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 30))
+        app.dismissFirstRules()
         assertBoardFits(app, cells: 25)
     }
 
-    /// Every cell sits within the width of the tool bar (which spans the screen less its
-    /// margins), above it, and centred on it.
+    /// Every cell sits within the width of the bottom tools, Undo to Notes (which span the
+    /// screen less its margins), above them, and centred on them.
     @MainActor
     private func assertBoardFits(_ app: XCUIApplication, cells count: Int,
                                  file: StaticString = #filePath, line: UInt = #line) {
-        let undo = app.buttons["game-tool-undo"], hint = app.buttons["game-tool-hint"]
+        let undo = app.buttons["game-tool-undo"], notes = app.buttons["game-tool-notes"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5), file: file, line: line)
         // The simulator's window frame can be larger than the app's content, so measure
         // against the tool bar, which lays out with the board.
-        let tools = undo.frame.union(hint.frame)
+        let tools = undo.frame.union(notes.frame)
         let frames = (0..<count).map { app.descendants(matching: .any)["number-grid-cell-\($0)"].frame }
         let grid = frames.dropFirst().reduce(frames[0]) { $0.union($1) }
         let margin: CGFloat = 13

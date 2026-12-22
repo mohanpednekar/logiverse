@@ -1,0 +1,490 @@
+import Foundation
+import Observation
+import PuzzleCore
+
+/// Dev mode: test streaks, daily rewards, unlocks and Plus in minutes instead of days, like Tens.
+///
+/// - Only internal TestFlight builds have it. The TestFlight workflow passes
+///   `LOGIVERSE_DEV_MODE=YES` to internal-only archives alone, which compiles in
+///   `LOGIVERSE_DEV_MODE`; builds that can reach external testers or the App Store never get it.
+///   A Debug build from Xcode shows it when launched with `-dev-mode`.
+/// - It plays on its own save (`ProgressStore.devSaveKey`), so the player's progress is never
+///   touched. Turning it off goes straight back to the real save, clock and purchases.
+/// - Controls press the real game where the game has a control: Solve finishes the open puzzle
+///   through the normal completion path (celebration, streak, rewards, haptics). Only the
+///   shortcuts with no in-game equivalent (time skips, streak presets, pretend purchases) write
+///   state directly.
+///
+/// New progression features (daily ladder, leagues, rewards, expedition) add their controls to
+/// `DevPanelView` in the same change. See CLAUDE.md, "Dev mode".
+enum DevMode {
+    #if LOGIVERSE_DEV_MODE
+    static let isCompiledIn = true
+    #else
+    static let isCompiledIn = false
+    #endif
+
+    /// Whether this build offers dev mode at all.
+    static var isAvailable: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-dev-mode") { return true }
+        #endif
+        return isCompiledIn
+    }
+}
+
+@MainActor
+@Observable
+final class DevModeController {
+    /// Whether the dev save is in use.
+    private(set) var isActive = false
+    /// Whole days the dev clock runs ahead of the real one.
+    private(set) var dayOffset = 0
+    /// Pretend Plus: nil follows what's owned.
+    private(set) var plus: Bool?
+    private(set) var allPacks = false
+    /// The game on screen, for Solve.
+    @ObservationIgnored weak var activeGame: GameModel? {
+        didSet { gameOnScreen = activeGame != nil }
+    }
+    /// Whether a game is on screen (the Dev button moves out of the board's way).
+    private(set) var gameOnScreen = false
+    /// Short feedback under the controls.
+    var status = ""
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private weak var store: ProgressStore?
+    @ObservationIgnored private weak var purchases: Purchases?
+    @ObservationIgnored private let realNow: () -> Date
+    /// Whether this build has dev mode (tests turn it on).
+    @ObservationIgnored private let available: Bool
+
+    private enum Key {
+        static let active = "logiverse.dev.active"
+        static let dayOffset = "logiverse.dev.day-offset"
+        static let plus = "logiverse.dev.plus"
+        static let allPacks = "logiverse.dev.all-packs"
+    }
+
+    init(defaults: UserDefaults = .standard, realNow: @escaping () -> Date = Date.init,
+         available: Bool = DevMode.isAvailable) {
+        self.defaults = defaults
+        self.realNow = realNow
+        self.available = available
+        isActive = defaults.bool(forKey: Key.active)
+        dayOffset = defaults.integer(forKey: Key.dayOffset)
+        plus = defaults.object(forKey: Key.plus) as? Bool
+        allPacks = defaults.bool(forKey: Key.allPacks)
+    }
+
+    /// Connects to the app's store and purchases, and resumes the dev save if it was on.
+    func attach(store: ProgressStore, purchases: Purchases) {
+        self.store = store
+        self.purchases = purchases
+        guard available else {
+            isActive = false
+            return
+        }
+        apply()
+    }
+
+    // MARK: The dev save
+
+    func setActive(_ on: Bool) {
+        guard available else { return }
+        isActive = on
+        defaults.set(on, forKey: Key.active)
+        apply()
+        status = on ? "Playing on the dev save. Your own progress is untouched." : "Back on your own save."
+    }
+
+    /// Starts the dev save from a copy of the player's progress.
+    func copyPlayerSave() {
+        guard isActive, let store else { return }
+        store.copySave(from: ProgressStore.playerSaveKey)
+        status = "Copied your progress into the dev save."
+    }
+
+    /// Empties the dev save (settings stay) and puts the clock back.
+    func resetDevSave() {
+        guard isActive, let store else { return }
+        store.replaceSave(with: SaveData())
+        setDayOffset(0)
+        status = "The dev save is empty again."
+    }
+
+    private func apply() {
+        guard let store else { return }
+        let on = isActive && available
+        store.switchSave(to: on ? ProgressStore.devSaveKey : ProgressStore.playerSaveKey)
+        // Whole calendar days in the local time zone, so a skip always lands on the next
+        // `DayKey`, daylight saving or not.
+        let days = on ? dayOffset : 0
+        let realNow = realNow
+        store.setClock {
+            let now = realNow()
+            return Calendar.current.date(byAdding: .day, value: days, to: now) ?? now
+        }
+        purchases?.devPlus = on ? plus : nil
+        purchases?.devAllPacks = on && allPacks
+    }
+
+    // MARK: Time
+
+    /// The day the game thinks it is.
+    var today: DayKey { DayKey(date: store?.now() ?? realNow()) }
+
+    func skip(days: Int) {
+        guard isActive else { return }
+        setDayOffset(dayOffset + days)
+        status = "Skipped ahead \(days == 1 ? "a day" : "\(days) days")."
+    }
+
+    func backToRealDate() {
+        guard isActive else { return }
+        setDayOffset(0)
+        status = "Back to the real date."
+    }
+
+    private func setDayOffset(_ days: Int) {
+        dayOffset = days
+        defaults.set(days, forKey: Key.dayOffset)
+        apply()
+    }
+
+    // MARK: Dailies and streaks
+
+    /// Today's daily ladder for this save's player: each level's five, Lunar first.
+    var dailyLadder: [(tier: Difficulty, kinds: [PuzzleKind])] {
+        guard let store else { return [] }
+        let day = today
+        return DailyChallenge.tiers.map { ($0, store.dailyKinds(day, tier: $0)) }
+    }
+
+    /// Puzzles solved across today's ladder, and how many it holds.
+    var dailyProgress: (solved: Int, total: Int) {
+        guard let store else { return (0, 0) }
+        let ladder = dailyLadder
+        return (store.dailySolvedCount(today, tiers: ladder.map(\.tier)), ladder.reduce(0) { $0 + $1.kinds.count })
+    }
+
+    /// Plays one daily through the real game, off screen, so completion, streak stars,
+    /// rewards, the sky and stats all run as they would for a player. Returns false, playing
+    /// nothing, once dev mode is off or the save has changed since `generation`, so a batch never
+    /// carries on into the player's own save.
+    private func play(_ kind: PuzzleKind, tier: Difficulty, day: DayKey, in store: ProgressStore,
+                      generation: Int) async -> Bool {
+        guard isActive, store.saveGeneration == generation else { return false }
+        let game = GameModel(route: .daily(kind, day, tier: tier), store: store)
+        await game.load()
+        guard isActive, store.saveGeneration == generation else {
+            game.stop()
+            return false
+        }
+        game.solveForDev()
+        game.stop()
+        return true
+    }
+
+    private static let stopped = "Stopped: the save changed."
+
+    /// Solves the next unsolved puzzle on today's ladder through the real game.
+    func solveNextDaily() async {
+        guard isActive, let store else { return }
+        let day = today, generation = store.saveGeneration
+        for level in dailyLadder {
+            if let kind = level.kinds.first(where: { !store.dailyCompleted(day, tier: level.tier).contains($0) }) {
+                guard await play(kind, tier: level.tier, day: day, in: store, generation: generation) else {
+                    status = Self.stopped
+                    return
+                }
+                status = "Solved today's \(level.tier.displayName) \(kind.displayName)."
+                return
+            }
+        }
+        status = "Today's ladder is all solved."
+    }
+
+    /// Solves the rest of the lowest level on today's ladder that isn't cleared, through the real
+    /// game, which earns the day's star the first time.
+    func clearNextLevel() async {
+        guard isActive, let store else { return }
+        let day = today, generation = store.saveGeneration
+        guard let level = dailyLadder.first(where: { !store.dailyCleared(day, tier: $0.tier) }) else {
+            status = "Today's ladder is all solved."
+            return
+        }
+        for kind in level.kinds where !store.dailyCompleted(day, tier: level.tier).contains(kind) {
+            guard await play(kind, tier: level.tier, day: day, in: store, generation: generation) else {
+                status = Self.stopped
+                return
+            }
+        }
+        status = "Cleared today's \(level.tier.displayName)."
+    }
+
+    func solveAllDailies() async {
+        guard isActive, let store else { return }
+        let day = today, generation = store.saveGeneration
+        for level in dailyLadder {
+            for kind in level.kinds where !store.dailyCompleted(day, tier: level.tier).contains(kind) {
+                guard await play(kind, tier: level.tier, day: day, in: store, generation: generation) else {
+                    status = Self.stopped
+                    return
+                }
+            }
+        }
+        status = "Solved all of today's ladder."
+    }
+
+    func clearToday() {
+        guard isActive, let store else { return }
+        let day = today
+        store.editSave { Self.unsolve(day, in: &$0) }
+        status = "Today's dailies are unsolved."
+    }
+
+    /// A streak one day short of `length`, ending yesterday, so clearing today's first level
+    /// reaches it (milestones, freezes and keys fire on the real clear).
+    func streakOneShort(of length: Int) {
+        guard isActive, let store, length > 1 else { return }
+        let today = today, seed = store.playerSeed, tier = DailyChallenge.tiers[0]
+        store.editSave { save in
+            save.dailyCompleted = [:]
+            save.dailySolvedOn = [:]
+            save.dailyStarOn = [:]
+            for back in 1..<length {
+                let day = today.offset(by: -back)
+                for kind in DailyChallenge.kinds(on: day, tier: tier, player: seed) {
+                    Self.markSolved(kind, tier: tier, day: day, in: &save)
+                }
+            }
+        }
+        status = "Streak set to \(length - 1). Clear today's first level to reach \(length)."
+    }
+
+    /// Unsolves yesterday, to try freezes and repairs.
+    func missYesterday() {
+        guard isActive, let store else { return }
+        let day = today.offset(by: -1)
+        store.editSave { Self.unsolve(day, in: &$0) }
+        status = "Yesterday is now missed."
+    }
+
+    func clearStreak() {
+        guard isActive, let store else { return }
+        store.editSave {
+            $0.dailyCompleted = [:]
+            $0.dailySolvedOn = [:]
+            $0.dailyStarOn = [:]
+            $0.keyedLevels = []
+        }
+        status = "No dailies solved, no streak."
+    }
+
+    // MARK: Tokens
+
+    /// Sets the token bank to `count` (0 to 10), to try an empty bank, the ad top-up and the
+    /// hourly refill without waiting. The game has no button for this.
+    func setTokens(_ count: Int) {
+        guard isActive, let store else { return }
+        let now = store.now()
+        store.editSave { $0.tokens = TokenBank(stored: count, since: now) }
+        status = "Tokens set to \(min(max(count, 0), TokenBank.capacity))."
+    }
+
+    /// Records a daily solved on its own day, and the day's star once a whole level is cleared.
+    /// Only the streak presets use this: the game has no button for days already gone.
+    private static func markSolved(_ kind: PuzzleKind, tier: Difficulty, day: DayKey, in save: inout SaveData) {
+        let key = ProgressStore.dailyKey(day, tier: tier)
+        save.dailyCompleted[key, default: []].insert(kind)
+        var solvedOn = save.dailySolvedOn ?? [:]
+        if solvedOn[day.description] == nil { solvedOn[day.description] = day }
+        save.dailySolvedOn = solvedOn
+        let set = DailyChallenge.kinds(on: day, tier: tier, player: save.playerSeed ?? 0)
+        if Set(set).isSubset(of: save.dailyCompleted[key] ?? []), save.dailyStarOn?[day.description] == nil {
+            var starOn = save.dailyStarOn ?? [:]
+            starOn[day.description] = day
+            save.dailyStarOn = starOn
+        }
+    }
+
+    private static func unsolve(_ day: DayKey, in save: inout SaveData) {
+        for tier in DailyChallenge.tiers { save.dailyCompleted[ProgressStore.dailyKey(day, tier: tier)] = nil }
+        save.dailySolvedOn?[day.description] = nil
+        save.dailyStarOn?[day.description] = nil
+    }
+
+    // MARK: Puzzles
+
+    /// Finishes the open puzzle through the real completion path.
+    @discardableResult
+    func solveOpenPuzzle() -> Bool {
+        guard isActive, let game = activeGame else { return false }
+        let solved = game.solveForDev()
+        status = solved ? "Solved." : "This puzzle couldn't be solved from here. Try Restart, then Solve."
+        return solved
+    }
+
+    var canSolveOpenPuzzle: Bool { isActive && activeGame?.session?.completed == false }
+
+    // MARK: Plus and packs
+
+    func setPlus(_ value: Bool?) {
+        guard isActive else { return }
+        plus = value
+        if let value { defaults.set(value, forKey: Key.plus) } else { defaults.removeObject(forKey: Key.plus) }
+        apply()
+    }
+
+    func setAllPacks(_ on: Bool) {
+        guard isActive else { return }
+        allPacks = on
+        defaults.set(on, forKey: Key.allPacks)
+        apply()
+    }
+
+    func completeAllPacks() {
+        guard isActive, let store else { return }
+        store.editSave { save in
+            var solved = save.packsSolved ?? [:]
+            for pack in PackCatalog.bundled.packs { solved[pack.id] = Set(pack.levels.map(\.ref.index)) }
+            save.packsSolved = solved
+        }
+        status = "Every pack level is solved."
+    }
+
+    func clearPacks() {
+        guard isActive, let store else { return }
+        // Expedition sites share the solved-levels store: leave them to their own controls.
+        store.editSave { save in save.packsSolved = save.packsSolved?.filter { Expedition.isExpedition($0.key) } }
+        status = "No pack levels solved."
+    }
+
+    // MARK: Achievements
+
+    func earnAllAchievements() {
+        guard isActive, let store else { return }
+        store.earnAllAchievements()
+        status = "Every achievement is earned."
+    }
+
+    /// Clears them all; later solves earn them afresh.
+    func clearAchievements() {
+        guard isActive, let store else { return }
+        store.editSave { $0.achievements = nil }
+        status = "No achievements earned."
+    }
+
+    // MARK: League
+
+    /// The league as the dev save has it.
+    var league: LeagueState { store?.league ?? LeagueState() }
+
+    /// Up or down a league straight away (the League screen joins the player first if needed).
+    func moveLeague(by step: Int) {
+        guard isActive, let store else { return }
+        var state = store.league
+        state.join(today: today)
+        guard let next = League(rawValue: state.league.rawValue + step) else { return }
+        state.devSetLeague(next)
+        store.editSave { $0.league = state }
+        status = "Now in \(next.displayName)."
+    }
+
+    /// Today's league best, as if a try had been solved in that time.
+    func setLeagueBest(seconds: Double?) {
+        guard isActive, let store else { return }
+        var state = store.league
+        state.join(today: today)
+        state.devSetBest(seconds, on: today)
+        store.editSave { $0.league = state }
+        status = seconds.map { "Today's league best is \($0.clockString)." } ?? "Today's league best is cleared."
+    }
+
+    /// Skips to next Monday, which ends the league week; the League screen settles it.
+    func skipToNextLeagueWeek() {
+        guard isActive else { return }
+        skip(days: 8 - today.isoWeekday)
+        status = "Skipped to Monday. Open League in Explore to see last week's result."
+    }
+
+    func showLastLeagueResult() {
+        guard isActive, let store else { return }
+        var state = store.league
+        state.devShowLastResult()
+        store.editSave { $0.league = state }
+        status = state.unseenResult == nil ? "No week has been settled yet." : "Last week's result shows in League again."
+    }
+
+    func leaveLeague() {
+        guard isActive, let store else { return }
+        store.editSave { $0.league = nil }
+        status = "Left the league. Opening League joins Asteroid afresh."
+    }
+
+    // MARK: Expedition
+
+    /// Lands on just enough sites in the last charted system to chart the next one.
+    func chartNextSystem() {
+        guard isActive, let store else { return }
+        let open = store.expeditionOpenSystems
+        guard open < Expedition.systems.count else {
+            status = "Every star system is charted."
+            return
+        }
+        store.editSave { save in
+            var solved = save.packsSolved ?? [:]
+            let lookup: (String) -> Set<Int> = { solved[$0] ?? [] }
+            for kind in Expedition.systems[open - 1].kinds {
+                for site in Expedition.siteDifficulties.indices
+                where Expedition.sitesSolved(inSystem: open - 1, solved: lookup) < Expedition.sitesToChartNextSystem {
+                    solved[Expedition.packID(for: kind), default: []].insert(site)
+                }
+            }
+            save.packsSolved = solved
+        }
+        status = "Charted the route to \(Expedition.systems[open].name)."
+    }
+
+    func exploreEverySite() {
+        guard isActive, let store else { return }
+        store.editSave { save in
+            var solved = save.packsSolved ?? [:]
+            for kind in Expedition.kinds {
+                solved[Expedition.packID(for: kind)] = Set(Expedition.siteDifficulties.indices)
+            }
+            save.packsSolved = solved
+        }
+        status = "Every Expedition site is explored."
+    }
+
+    func resetExpedition() {
+        guard isActive, let store else { return }
+        store.editSave { save in
+            save.packsSolved = save.packsSolved?.filter { !Expedition.isExpedition($0.key) }
+            save.expeditionLocation = nil
+        }
+        status = "Expedition is back at the start."
+    }
+
+    // MARK: Raw save (last resort)
+
+    var saveJSON: String {
+        guard let store else { return "" }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return (try? encoder.encode(store.saveSnapshot)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+    }
+
+    @discardableResult
+    func applySaveJSON(_ text: String) -> Bool {
+        guard isActive, let store, let decoded = try? JSONDecoder().decode(SaveData.self, from: Data(text.utf8)) else {
+            status = "That isn't a valid save."
+            return false
+        }
+        store.replaceSave(with: decoded)
+        status = "Raw save applied."
+        return true
+    }
+}

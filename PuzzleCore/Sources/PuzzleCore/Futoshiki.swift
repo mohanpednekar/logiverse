@@ -5,9 +5,10 @@ import Foundation
 enum Futoshiki {
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
-        case .easy: 4
+        case .beginner, .easy: 4
         case .medium: 5
         case .hard: 6
+        case .expert: 7
         }
     }
 
@@ -61,7 +62,7 @@ enum Futoshiki {
         return g
     }
 
-    private static func candidates(_ i: Int, _ n: Int, _ cons: Constraints, _ g: [Int], _ rows: [UInt16], _ cols: [UInt16]) -> UInt16 {
+    static func candidates(_ i: Int, _ n: Int, _ cons: Constraints, _ g: [Int], _ rows: [UInt16], _ cols: [UInt16]) -> UInt16 {
         let full = UInt16((1 << (n + 1)) - 2)
         var mask = full & ~(rows[i / n] | cols[i % n])
         // Values must be below every assigned greater neighbour and above every assigned smaller one.
@@ -173,9 +174,10 @@ enum Futoshiki {
         let fraction: Double
         let minGivens: Int
         switch difficulty {
-        case .easy: fraction = 0.5; minGivens = 3
+        case .beginner, .easy: fraction = 0.5; minGivens = 3
         case .medium: fraction = 0.4; minGivens = 2
         case .hard: fraction = 0.35; minGivens = 0
+        case .expert: fraction = 0.3; minGivens = 0
         }
         rng.shuffle(&all)
         var inequalities = Array(all.prefix(max(1, Int(Double(all.count) * fraction))))
@@ -186,7 +188,7 @@ enum Futoshiki {
             if givens <= minGivens { break }
             let saved = grid[i]
             grid[i] = 0
-            let acceptable = difficulty == .hard
+            let acceptable = difficulty >= .hard
                 ? countSolutions(n: n, grid: grid, inequalities: inequalities) == 1
                 : solvableByLogic(n: n, grid: grid, inequalities: inequalities)
             if acceptable {
@@ -197,7 +199,7 @@ enum Futoshiki {
         }
 
         // On hard, also strip any redundant signs to make every clue count.
-        if difficulty == .hard {
+        if difficulty >= .hard {
             for q in rng.shuffled(inequalities) where inequalities.count > 1 {
                 let trial = inequalities.filter { $0 != q }
                 if countSolutions(n: n, grid: grid, inequalities: trial) == 1 { inequalities = trial }

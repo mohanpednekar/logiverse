@@ -24,7 +24,7 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     case paint
     /// A move was taken back.
     case undo
-    /// A hint revealed a cell.
+    /// A hint pointed at the next step: where to look, then (second tap) which rule applies.
     case hint
 
     // Rule feedback (only when the player keeps conflict highlighting on)
@@ -58,6 +58,26 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     case unlock
     /// The player earns something: stars, coins, a badge, a purchase that went through.
     case reward
+
+    // Move puzzles (added with peg solitaire and sowing)
+    /// A piece moved: a peg jumped and took another, or a pit's seeds were sown.
+    case move
+    /// A move left nothing more to do and the puzzle isn't solved: no jump, or no sowing, left.
+    case stuck
+
+    // Starting a round (added with the multiplayer countdown)
+    /// One second of the pre-round countdown passed: a gentle tick the player can count by.
+    case countdownTick
+    /// The countdown finished: the clock runs and the board opens.
+    case countdownGo
+    /// One second of a multiplayer round's clock passed. Fainter still than the countdown.
+    case clockTick
+
+    // Weekly leagues
+    /// A settled week moved the player up a league (played when they acknowledge the result).
+    case promoted
+    /// A settled week dropped the player a league (played when they acknowledge the result).
+    case relegated
 
     public var spec: HapticSpec { HapticSpec.of(self) }
 
@@ -216,6 +236,53 @@ public struct HapticSpec: Hashable, Sendable {
                                          HapticPulse(at: 0.1, intensity: 0.8, sharpness: 1)],
                                         fallback: .impact(.light, intensity: 1)),
                        reducedPattern: .impact(.light, intensity: 1), minimumInterval: 0.1, hold: 0.15)
+        case .move:
+            // Lift and land: a firm tap, then a softer one as the piece settles.
+            HapticSpec(tier: .feedback,
+                       pattern: .custom([HapticPulse(at: 0, intensity: 0.7, sharpness: 0.7),
+                                         HapticPulse(at: 0.08, intensity: 0.45, sharpness: 0.3)],
+                                        fallback: .impact(.rigid, intensity: 0.7)),
+                       minimumInterval: 0.08)
+        case .stuck:
+            // Two soft taps falling away: the opposite of a line completing.
+            HapticSpec(tier: .signal,
+                       pattern: .custom([HapticPulse(at: 0, intensity: 0.75, sharpness: 0.35),
+                                         HapticPulse(at: 0.12, intensity: 0.4, sharpness: 0.15)],
+                                        fallback: .impact(.soft, intensity: 0.9)),
+                       minimumInterval: 0.3, hold: 0.2)
+        case .countdownTick:
+            // Gentle and even, like a clock, and softer than any gameplay touch: the player
+            // counts along without it competing with the board.
+            HapticSpec(tier: .ambient, pattern: .impact(.soft, intensity: 0.25), minimumInterval: 0.5)
+        case .countdownGo:
+            // A starting gun: one sharp, full tap with a short tail, unlike any tick before it.
+            HapticSpec(tier: .signal,
+                       pattern: .custom([HapticPulse(at: 0, intensity: 1, sharpness: 0.9),
+                                         HapticPulse(at: 0.03, intensity: 0.6, sharpness: 0.4, duration: 0.15)],
+                                        fallback: .impact(.rigid, intensity: 1)),
+                       reducedPattern: .impact(.rigid, intensity: 1), minimumInterval: 1, hold: 0.3)
+        case .clockTick:
+            // Plays under the player's own moves all round long, so it is the faintest event
+            // there is and never shields anything.
+            HapticSpec(tier: .ambient, pattern: .impact(.soft, intensity: 0.2), minimumInterval: 0.5)
+        case .promoted:
+            // A climb: four taps rising in strength and brightness, then a warm swell. Once a
+            // week at most, so it may be the fullest pattern there is.
+            HapticSpec(tier: .celebration,
+                       pattern: .custom([HapticPulse(at: 0, intensity: 0.4, sharpness: 0.3),
+                                         HapticPulse(at: 0.08, intensity: 0.55, sharpness: 0.5),
+                                         HapticPulse(at: 0.16, intensity: 0.75, sharpness: 0.7),
+                                         HapticPulse(at: 0.24, intensity: 1, sharpness: 0.95),
+                                         HapticPulse(at: 0.34, intensity: 0.6, sharpness: 0.2, duration: 0.3)],
+                                        fallback: .notification(.success)),
+                       reducedPattern: .notification(.success), minimumInterval: 1, hold: 1)
+        case .relegated:
+            // A drop: two soft taps sinking away, gentler than a warning. It's news, not a mistake.
+            HapticSpec(tier: .signal,
+                       pattern: .custom([HapticPulse(at: 0, intensity: 0.6, sharpness: 0.3),
+                                         HapticPulse(at: 0.16, intensity: 0.35, sharpness: 0.1, duration: 0.15)],
+                                        fallback: .impact(.soft, intensity: 0.8)),
+                       minimumInterval: 1, hold: 0.3)
         }
     }
 

@@ -1,6 +1,8 @@
-# Puzzle Universe: notes for contributors and coding agents
+# Logiverse: notes for contributors and coding agents
 
 Procedurally generated logic puzzles for iOS (SwiftUI app in `ios/`, platform-neutral engine in `PuzzleCore/`). The README covers architecture, building and the TestFlight flow.
+
+Rules that apply to every repo (task ownership, PR habits, model delegation) load from the shared `basics` plugin in `mohanpednekar/.github` (see `.claude/settings.json`). This file holds only what is specific to this repo, and wins where the two differ. `AGENTS.md` points Codex here and repeats the shared adversarial review rule, which Codex can't load; keep it in step when that rule changes.
 
 ## Standing rules
 
@@ -20,8 +22,50 @@ New puzzle types and packs are legal decisions as much as design ones. Read [doc
 
 - **No new puzzle type or pack merges without a row in `docs/puzzle-clearance.md`**: name status in the main markets (India, US, EU, UK, Japan), mechanics, content origin, sources checked and the decision. Add it in the same PR as the puzzle, next to its haptic decision.
 - **Player-facing names are generic or original.** Never show a registered puzzle brand (for example Takuzu, Binairo, Picross, KenKen, Kakuro) as a puzzle's name. Internal identifiers and save-data raw values can keep older names.
+- **A type best known by a brand sits in the branded group and credits the brand.** Set `PuzzleKind.brand` (which puts it under *Named puzzles* on Explore) and `PuzzleKind.credit` with the creator, the trademark owner and "Logiverse is not affiliated with or endorsed by …". The brand name appears only in that plain-text credit line: no logo, colours or styling, and not in the name, rules or pack blurb. `BrandCreditTests` checks this.
 - **Write everything ourselves.** Rules text, pack histories and art are original; levels are generated from seeds, never copied from books, sites or apps. Histories may name inventors and other puzzle names as facts.
 - **Flag, don't decide, risky household names** (such as Sudoku in Japan): record the risk and options in the doc and leave the call to the owner.
+
+### Paying never buys an edge
+
+The free and paid split lives in `PuzzleCore/Sources/PuzzleCore/Resources/store.json` (`StoreRules`, `AccessPolicy` in `Monetisation.swift`); read it before adding anything players can buy or unlock.
+
+- **Paid means more puzzles, looks and stats, never an advantage.** Hints, timers, scores, streaks and anything competitive work the same with or without Plus. Hints are unlimited for everyone; free players see an ad first.
+- **Gate through `AccessPolicy`, not ad hoc checks**, so the split stays in one file that can change without a release.
+- **Streak rewards are earned, never sold** (freezes, keys, milestones: see `Streak.swift`).
+- **Leagues stay level:** league puzzles (`LeagueRound` in `League.swift`) are free for everyone and have no Hint and no Check (enforced in `GameSession`) and no restart (`GameModel`). A try's time is the longer of the real time since its board first showed and the time played (`LeagueState.recordSolve`), so pausing or leaving never shortens it. Scores are on-device, so a device-clock change combined with leaving the game can't be fully stopped without a server. Change league balance only through `LeagueRules`.
+
+### Achievements are earned, never bought, and keep up with the game
+
+Achievements live in `PuzzleCore/Sources/PuzzleCore/Achievements.swift` (`AchievementProgress`), and every mode reports to them through one seam, `ProgressStore.recordAchievement(_:)`.
+
+- **Every achievement can be earned for free.** Plus-only play (the top daily levels, Expert quick play) never counts toward one; the rules skip those levels in the engine, not in the UI.
+- **New modes report their moments.** A new mode, reward or ladder sends the matching `AchievementEvent` (the open hooks are listed on `recordAchievement`). Solves are reported for you by `recordSolve`.
+- **Skill stays meaningful.** Skill achievements skip the easiest level, and timed ones compare against `Achievements.typicalSeconds(for:)` for the puzzle's type and size, never a flat number. Revisit the weights there when a new puzzle type lands.
+- **Ids never change.** They are in save data and mirror Game Center (`AchievementGameCenter`). Add new achievements at the end, with a test in `AchievementTests`.
+- An earned achievement plays `unlock` (see HAPTICS.md); one earned without a touch plays nothing.
+
+### Old puzzles never change
+
+Dailies and pack levels are rebuilt from their seeds on every device, so players can come back to them. `DailyPinTests` pins their fingerprints. If a generator change breaks a pin, don't edit the pin: keep the old path under its generator version (`DailyChallenge.generatorHistory`, `PuzzleGenerator.currentVersion`) and start the new one on a day nobody has played yet. New packs only ever add pins. Each player's daily sets (five types per ladder tier, drawn by `DailyChallenge.kinds(on:tier:player:)` from the day's pool) are pinned too, by `DailySetTests`: a new puzzle type joins the dailies through a new `DailyChallenge.poolHistory` entry that starts on an unplayed day, never by editing the current pool.
+
+### Game controls: fair play at the bottom, help at the top
+
+The owner's rule: "anything that is allowed in competition should be at the bottom and penalising actions go at the top".
+
+- **Bottom bar (`GameView.controls`):** plain play tools that every mode allows, competitive ones included, such as Undo, Erase, Notes and paint or mode toggles. They cost nothing.
+- **Top bar (`GameView.toolbarContent`):** anything that helps, costs a token or an ad, or is barred in competitive rounds or leagues, such as Hint and Check (and Reveal, if it is ever added). Gate them the way Hint is gated, so they disappear where they aren't allowed.
+- **How to play is a top-bar button**, one tap away on every puzzle, and opens by itself the first time a player meets a puzzle type (`ProgressStore.isFirstMeeting`). Restart stays in the ⋯ menu.
+- **Every new control picks its side by this rule** in the same PR that adds it. Keep tool identifiers (`game-tool-…`) stable when a control moves, so UI tests and VoiceOver still find it.
+
+### Dev mode keeps up with the game
+
+Internal TestFlight builds have a dev mode (`ios/PuzzleUniverse/DevMode/`), compiled in only when the TestFlight workflow passes `LOGIVERSE_DEV_MODE=YES` to an internal-only archive. It plays on its own save (`ProgressStore.devSaveKey`) and clock.
+
+- **New progression features add their dev controls in the same PR**: daily ladder tiers, leagues, rewards (stars, Nebula, Supernova, meteor showers), expedition, anything a tester would otherwise wait days for. Add a section to `DevPanelView` with methods on `DevModeController`.
+- **Press the real game where it has a control.** Solve goes through `GameModel.solveForDev()`, so completion, streaks, rewards and haptics run for real. Only shortcuts the game has no button for (time skips, streak presets, pretend purchases) write the save directly, through `ProgressStore.editSave`. Raw JSON editing is the last resort.
+- **Read today's date from `store.now()`, never `Date()`/`.now`**, so dev mode's time skips reach it. Screens that hold a `today` refresh on `store.clockRevision`.
+- **Never gate player-facing behaviour on dev mode**, and never compile it into a build that can reach external testers or the App Store. Dev controls play no haptic of their own.
 
 ### Shipping
 

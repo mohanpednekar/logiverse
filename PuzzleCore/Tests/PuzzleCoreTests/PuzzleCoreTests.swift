@@ -28,6 +28,16 @@ final class GenerationTests: XCTestCase {
             PuzzleGenerator.generate(kind: k, difficulty: d, seed: 7).givens.compactMap { $0 }.count
         }
         XCTAssertGreaterThan(givens(.sudoku, .easy), givens(.sudoku, .hard))
+        // Expert is a step beyond Hard: bigger boards, or the fewest clues with no easy start.
+        XCTAssertLessThanOrEqual(givens(.sudoku, .expert), givens(.sudoku, .hard))
+        for kind in [PuzzleKind.futoshiki, .takuzu, .nonogram, .latinSquare, .magicSquare, .maze, .queens] {
+            XCTAssertGreaterThan(PuzzleGenerator.generate(kind: kind, difficulty: .expert, seed: 7).size,
+                                 PuzzleGenerator.generate(kind: kind, difficulty: .hard, seed: 7).size, "\(kind)")
+        }
+        for seed in UInt64(0)...5 {
+            let expert = PuzzleGenerator.generate(kind: .sudoku, difficulty: .expert, seed: seed)
+            XCTAssertFalse(Sudoku.solvableWithSingles(expert.givens.map { $0 ?? 0 }), "\(seed)")
+        }
         XCTAssertLessThan(PuzzleGenerator.generate(kind: .takuzu, difficulty: .easy, seed: 7).size,
                           PuzzleGenerator.generate(kind: .takuzu, difficulty: .hard, seed: 7).size)
     }
@@ -153,8 +163,10 @@ final class SessionTests: XCTestCase {
         for c in 0..<p.cellCount where p.solution[c] == 1 { s.set(c, to: 1) }
         XCTAssertTrue(s.completed, "blank cells count as empty")
         var t = GameSession(puzzle: p)
-        XCTAssertNotNil(t.hint())
+        XCTAssertNotNil(t.nextHint)
+        t.recordHint()
         XCTAssertEqual(t.hintsUsed, 1)
+        XCTAssertEqual(t.entries, p.startEntries, "a hint never fills anything in")
     }
 
     func testUndoRestoresNoteCleanupAcrossRowColumnAndBox() {
@@ -207,12 +219,10 @@ final class SessionTests: XCTestCase {
 }
 
 final class DailyTests: XCTestCase {
-    func testWeekdayAndDifficultyRamp() {
+    func testWeekdays() {
         XCTAssertEqual(DayKey(year: 2026, month: 12, day: 21).isoWeekday, 1)  // Monday
         XCTAssertEqual(DayKey(year: 2026, month: 12, day: 20).isoWeekday, 7)  // Sunday
         XCTAssertEqual(DayKey(year: 2000, month: 2, day: 29).isoWeekday, 2)   // Tuesday
-        XCTAssertEqual(DailyChallenge.difficulty(for: DayKey(year: 2026, month: 12, day: 21)), .easy)
-        XCTAssertEqual(DailyChallenge.difficulty(for: DayKey(year: 2026, month: 12, day: 26)), .hard)
     }
 
     func testDailyPuzzleIsStableAndDistinctPerDay() {

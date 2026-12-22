@@ -1,0 +1,17 @@
+name: Release notes
+
+# Keeps a draft release up to date with merged PRs, using the shared Release Drafter workflow and
+# config in mohanpednekar/.github. It only drafts; nothing is published.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    uses: mohanpednekar/.github/.github/workflows/release-drafter.yml@main
+    permissions:
+      contents: write
+      pull-requests: read

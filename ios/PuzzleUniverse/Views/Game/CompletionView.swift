@@ -7,9 +7,29 @@ struct CompletionView: View {
     let isDaily: Bool
     var pack: PuzzlePack? = nil
     var finishedPack = false
+    /// The daily tier this solve opened, if it finished the tier before.
+    var openedTier: Difficulty? = nil
+    var earnedStar = false
+    var earnedTierReward = false
+    var earnedFullClear = false
+    var earnedMeteorShower = false
+    /// Expedition: the star system this solve opened the route to.
+    var chartedSystem: Expedition.StarSystem? = nil
+    /// Achievements this solve earned.
+    var achievements: [AchievementID] = []
     var hasNext = true
+    var league: LeagueAttempt? = nil
+    /// Whether a league solve counted toward the week.
+    var leagueCounted = false
     let onNext: () -> Void
     let onHome: () -> Void
+
+    private var isExpedition: Bool { pack.map { Expedition.isExpedition($0.id) } ?? false }
+
+    private var headline: String {
+        if finishedPack { return isExpedition ? "Planet explored!" : "Pack complete!" }
+        return isDaily ? "Daily complete!" : "Solved!"
+    }
 
     var body: some View {
         ZStack {
@@ -17,31 +37,94 @@ struct CompletionView: View {
             ConfettiView(colors: [session.puzzle.kind.color, session.puzzle.kind.secondaryColor, .white, .yellow])
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
+            if earnedMeteorShower { MeteorShowerView().ignoresSafeArea() }
             VStack(spacing: 18) {
                 PlanetBadge(kind: session.puzzle.kind, size: 72)
                     .padding(.top, 8)
-                Text(finishedPack ? "Pack complete!" : isDaily ? "Daily complete!" : "Solved!")
+                Text(headline)
                     .font(.system(.largeTitle, design: .rounded, weight: .heavy))
                 if finishedPack, let pack {
-                    Label("Every level of \(pack.name)", systemImage: "rosette")
+                    Label(isExpedition ? "Every site on \(session.puzzle.kind.planetName)" : "Every level of \(pack.name)",
+                          systemImage: "rosette")
                         .font(.headline)
                         .foregroundStyle(session.puzzle.kind.color)
                         .multilineTextAlignment(.center)
+                }
+                if league != nil {
+                    Text(leagueCounted ? "Your time counts for this week's league."
+                         : "League tries count only on their own day, so this one is practice.")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("league-solve-note")
+                }
+                if let chartedSystem {
+                    Label("Route charted to the \(chartedSystem.name) system", systemImage: "location.north.line.fill")
+                        .font(.headline)
+                        .foregroundStyle(Theme.hint)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("charted-system")
+                }
+                if earnedMeteorShower {
+                    Label("Meteor shower: a week of stars makes a constellation", systemImage: "sparkles")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("completion-meteor-shower")
+                }
+                if earnedFullClear {
+                    Label("\(DailyRewards.fullClearReward): all \(DailyChallenge.tiers.count * DailyChallenge.setSize) today", systemImage: "circle.circle.fill")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                        .accessibilityIdentifier("completion-full-clear")
+                } else if earnedTierReward {
+                    Label("\(DailyRewards.tierReward) earned", systemImage: "sparkles")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                        .accessibilityIdentifier("completion-tier-reward")
+                } else if earnedStar {
+                    Label("A star for your streak", systemImage: "star.fill")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                        .accessibilityIdentifier("completion-star")
+                }
+                if let openedTier {
+                    Label("\(openedTier.displayName) dailies unlocked", systemImage: "lock.open.fill")
+                        .font(.headline)
+                        .foregroundStyle(Theme.difficultyTint)
+                        .accessibilityIdentifier("completion-opened-tier")
                 }
                 if isNewBest {
                     Label("New best time", systemImage: "trophy.fill")
                         .font(.headline)
                         .foregroundStyle(.yellow)
                 }
+                if !achievements.isEmpty {
+                    VStack(spacing: 6) {
+                        ForEach(achievements.prefix(3)) { id in
+                            AchievementEarnedRow(achievement: Achievements.info(id))
+                        }
+                        if achievements.count > 3 {
+                            Text("and \(achievements.count - 3) more in Profile")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.7))
+                        }
+                    }
+                    .accessibilityIdentifier("completion-achievements")
+                }
                 HStack(spacing: 28) {
                     stat("Time", session.elapsed.clockString)
-                    stat("Hints", "\(session.hintsUsed)")
+                    if let league {
+                        stat("Try", "\(league.number)")
+                    } else {
+                        stat("Hints", "\(session.hintsUsed)")
+                    }
                     stat("Level", session.puzzle.difficulty.displayName)
                 }
                 VStack(spacing: 10) {
                     if hasNext && !isDaily {
                         Button(action: onNext) {
-                            Text(pack != nil ? "Next level" : "Next puzzle")
+                            Text(isExpedition ? "Next site" : pack != nil ? "Next level" : "Next puzzle")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)

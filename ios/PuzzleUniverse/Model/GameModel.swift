@@ -5,14 +5,21 @@ import PuzzleCore
 enum GameRoute: Hashable {
     /// The nonce makes every "new puzzle" route distinct, so "Next puzzle" always pushes a fresh game.
     case new(PuzzleKind, Difficulty, nonce: UUID = UUID())
-    case daily(PuzzleKind, DayKey)
+    /// One puzzle of a day's daily ladder, in the tier it belongs to.
+    case daily(PuzzleKind, DayKey, tier: Difficulty = DailyChallenge.tiers[0])
     case resume(String)
     case pack(PackLevelRef)
+    /// A try at a day's league puzzle: no hints, no Check, the time is the score.
+    case league(LeagueAttempt)
+    /// A landing site on an Expedition planet (see `Expedition` in PuzzleCore).
+    case expedition(PackLevelRef)
 
     var kind: PuzzleKind? {
         switch self {
-        case .new(let k, _, _), .daily(let k, _): k
+        case .new(let k, _, _), .daily(let k, _, _): k
         case .pack(let ref): PackCatalog.bundled.level(ref)?.kind
+        case .league(let attempt): LeagueRound.kind(on: attempt.day)
+        case .expedition(let ref): Expedition.level(ref)?.kind
         case .resume: nil
         }
     }
@@ -25,7 +32,7 @@ enum PaintMode: String, CaseIterable {
 
 @MainActor
 @Observable
-final class GameModel {
+final class GameModel: SaveWriter {
     let route: GameRoute
     private let store: ProgressStore
 
@@ -34,45 +41,141 @@ final class GameModel {
     var selected: Int?
     var noteMode = false
     var paintMode: PaintMode = .fill
+    /// Shape fit: the piece the player is placing (pieces are numbered from 1). Map colouring:
+    /// the colour the player is painting with.
+    private(set) var brush = 1
     var isPaused = false
+    /// When the clock starts: solo games wait for the first move, multiplayer counts down.
+    let clockStart: ClockStart
+    /// Whether the clock is counting. Solo games start it with their first move.
+    private(set) var clockRunning = false
+    /// Seconds left in the pre-round countdown, while it runs. The board is locked meanwhile.
+    private(set) var countdown: Int?
     private(set) var isNewBest = false
     private(set) var showCompletion = false
-    /// True when this solve finished the last unsolved level of a pack.
+    /// Set when a game opens on a puzzle type the player has never met, so the screen shows its
+    /// rules once. The screen clears it when it does.
+    var rulesDue = false
+    /// True when this solve finished the last unsolved level of a pack (or every site of an
+    /// Expedition planet).
     private(set) var finishedPack = false
+    /// The daily tier this solve opened, by finishing every puzzle of the tier before it.
+    private(set) var openedTier: Difficulty?
+    /// Whether this solve earned the day's streak star (the first whole tier cleared that day).
+    private(set) var earnedStar = false
+    /// Whether this solve earned the day's tier reward (its third tier cleared, 15 puzzles).
+    private(set) var earnedTierReward = false
+    /// Whether this solve cleared the day's last tier: all 25 puzzles.
+    private(set) var earnedFullClear = false
+    /// Whether this solve joined a week of streak stars into a constellation: a meteor shower.
+    private(set) var earnedMeteorShower = false
+    /// Where the player's sky goes when it gains something (on this device only, for now).
+    @ObservationIgnored var skyPublisher: SkyPublishing = LocalOnlySkyPublisher()
+    /// Achievements this solve earned, shown on the completion screen.
+    private(set) var newAchievements: [AchievementID] = []
+    /// For a league try: whether its solve counted toward the week (it must finish on its day).
+    private(set) var leagueSolveCounted = false
+    /// For a league try: the real time since its board showed, which keeps running while paused.
+    private(set) var leagueWallSeconds: TimeInterval = 0
+
+    /// The time the clock shows. A league try shows the longer of the real time since its board
+    /// showed and the time played, the same time that will count.
+    var shownElapsed: TimeInterval {
+        let played = session?.elapsed ?? 0
+        return league != nil ? max(played, leagueWallSeconds) : played
+    }
+
+    /// Expedition: the star system this solve charted the jump to, if it opened one.
+    private(set) var chartedSystem: Expedition.StarSystem?
+
+    /// A hint on show: what it points at, how far it's been opened, and the board it was for.
+    struct ShownHint: Equatable {
+        let hint: Hint
+        var depth: HintDepth
+        let entries: [Int?]
+    }
+
+    /// The hint on show. It goes away as soon as the board changes.
+    private(set) var shownHint: ShownHint?
+    /// Cells the hint on show points at.
+    var hintCells: Set<Int> { shownHint.map { Set($0.hint.cells(at: $0.depth)) } ?? [] }
+    /// What the hint on show says.
+    var hintText: String? { shownHint.map { $0.hint.text(at: $0.depth) } }
+    /// Whether tapping Hint again would open the hint further (from where to look to the rule).
+    var hintCanOpenFurther: Bool { shownHint?.depth == .look }
+    /// Competitive rounds and league games have no hints.
+    var hintsAllowed: Bool { clockStart.allowsHints && league == nil }
+    /// League games have no Check: the time is the score, and nobody gets help the others don't.
+    var checkAllowed: Bool { league == nil }
+    /// Whether a hint can be shown right now (so a free player never sits through an ad for nothing).
+    var hintAvailable: Bool {
+        guard hintsAllowed, let s = session, !s.completed, !isLocked else { return false }
+        return s.nextHint != nil
+    }
 
     @ObservationIgnored private let haptics: Haptics
+    /// The save this game belongs to. If dev mode switches or replaces the save while the game
+    /// is still alive, it saves first and then stops writing, so dev progress never lands in the
+    /// player's save (or the reverse) and an emptied save stays empty.
+    @ObservationIgnored private let saveGeneration: Int
+    private var ownsSave: Bool { store.saveGeneration == saveGeneration }
     @ObservationIgnored private var timerTask: Task<Void, Never>?
+    @ObservationIgnored private var secondsSinceSave = 0
+    /// The running countdown, if any (tests await it).
+    @ObservationIgnored private(set) var countdownTask: Task<Void, Never>?
+    @ObservationIgnored private let sleep: @MainActor (Duration) async -> Void
     @ObservationIgnored private var paintValue: Int??
 
-    init(route: GameRoute, store: ProgressStore, haptics: Haptics? = nil) {
+    init(route: GameRoute, store: ProgressStore, haptics: Haptics? = nil, clockStart: ClockStart = .solo,
+         sleep: @escaping @MainActor (Duration) async -> Void = { duration in _ = try? await Task.sleep(for: duration) }) {
         self.route = route
         self.store = store
         self.haptics = haptics ?? .shared
+        saveGeneration = store.saveGeneration
+        self.clockStart = clockStart
+        self.sleep = sleep
+        store.register(self)
     }
+
+    /// Input is ignored while paused or while the countdown runs.
+    var isLocked: Bool { isPaused || countdown != nil }
 
     var daily: DayKey? {
         if let day = session?.dailyDay { return day }
-        if case .daily(_, let day) = route { return day }
+        if case .daily(_, let day, _) = route { return day }
         return nil
     }
 
     var packLevel: PackLevelRef? {
         if let level = session?.packLevel { return level }
         if case .pack(let ref) = route { return ref }
+        if case .expedition(let ref) = route { return ref }
         return nil
     }
 
-    var pack: PuzzlePack? { packLevel.flatMap { PackCatalog.bundled.pack(id: $0.packID) } }
+    /// The league try this game is, if any.
+    var league: LeagueAttempt? {
+        if let attempt = session?.leagueAttempt { return attempt }
+        if case .league(let attempt) = route { return attempt }
+        return nil
+    }
+
+    /// The pack (or Expedition planet) this level belongs to.
+    var pack: PuzzlePack? {
+        packLevel.flatMap { PackCatalog.bundled.pack(id: $0.packID) ?? Expedition.pack(id: $0.packID) }
+    }
+
+    var isExpedition: Bool { packLevel.map { Expedition.isExpedition($0.packID) } ?? false }
 
     var puzzle: Puzzle? { session?.puzzle }
 
     /// Where "Next" goes from the completion screen: the next level of a pack, another
     /// puzzle of the same kind, or nowhere for a daily (there is only one per day).
     var nextRoute: GameRoute? {
-        guard let s = session, daily == nil else { return nil }
+        guard let s = session, daily == nil, league == nil else { return nil }
         if let level = packLevel {
             guard let next = pack?.level(level.index + 1) else { return nil }
-            return .pack(next.ref)
+            return isExpedition ? .expedition(next.ref) : .pack(next.ref)
         }
         return .new(s.puzzle.kind, s.puzzle.difficulty)
     }
@@ -89,9 +192,9 @@ final class GameModel {
                 PuzzleGenerator.random(kind: kind, difficulty: difficulty)
             }.value
             begin(GameSession(puzzle: puzzle), isNew: true)
-        case .daily(let kind, let day):
+        case .daily(let kind, let day, let tier):
             let puzzle = await Task.detached(priority: .userInitiated) {
-                DailyChallenge.puzzle(for: kind, day: day)
+                DailyChallenge.puzzle(for: kind, day: day, tier: tier)
             }.value
             if var saved = store.savedSession(id: puzzle.id) {
                 saved.identifyDaily(day)
@@ -99,8 +202,17 @@ final class GameModel {
             } else {
                 begin(GameSession(puzzle: puzzle, dailyDay: day), isNew: true)
             }
-        case .pack(let ref):
-            guard let level = PackCatalog.bundled.level(ref) else { return }
+        case .league(let attempt):
+            let puzzle = await Task.detached(priority: .userInitiated) {
+                LeagueRound.puzzle(for: attempt)
+            }.value
+            if let saved = store.savedSession(id: puzzle.id), saved.leagueAttempt == attempt {
+                begin(saved, isNew: false)
+            } else {
+                begin(GameSession(puzzle: puzzle, leagueAttempt: attempt), isNew: true)
+            }
+        case .pack(let ref), .expedition(let ref):
+            guard let level = PackCatalog.bundled.level(ref) ?? Expedition.level(ref) else { return }
             let puzzle = await Task.detached(priority: .userInitiated) { level.puzzle() }.value
             if let saved = store.savedSession(id: puzzle.id), saved.packLevel == ref {
                 begin(saved, isNew: false)
@@ -114,45 +226,112 @@ final class GameModel {
         haptics.prepare()
         session = s
         conflicts = s.conflicts
-        if isNew, s.dailyDay.map({ !store.dailyCompleted($0).contains(s.puzzle.kind) }) ?? true {
+        shownHint = nil
+        if isNew, ownsSave, store.isFirstMeeting(s.puzzle.kind) {
+            store.markRulesSeen(s.puzzle.kind)
+            rulesDue = true
+        }
+        // A league try's real-time clock starts the first time its board shows, never again. When
+        // How to play opens by itself first, it starts once that closes (`rulesClosed`), so
+        // meeting a new puzzle type in the league costs no time.
+        if !rulesDue { startLeagueClock() }
+        if isNew, ownsSave, s.dailyDay.map({ !store.dailyCompleted($0, tier: s.puzzle.difficulty).contains(s.puzzle.kind) }) ?? true {
             store.recordStart(s.puzzle.kind)
         }
+        timerTask?.cancel()
+        countdownTask?.cancel()
+        countdown = nil
+        clockRunning = false
+        if ClockStart.isRunning(s) || s.leagueAttempt != nil {
+            // A game already under way (resumed) carries on at once. A league try's clock runs
+            // from the moment its board shows, since the time is the score.
+            startClock()
+        } else if clockStart.countdownSeconds > 0 {
+            startCountdown(clockStart.countdownSeconds)
+        }
+        // Otherwise the clock waits for the first move (see `commit`).
+    }
+
+    private func startClock() {
+        clockRunning = true
         startTimer()
+    }
+
+    /// Multiplayer: a gentle tick each second, then a "go" and the clock runs. Pausing holds
+    /// the count where it is.
+    private func startCountdown(_ seconds: Int) {
+        countdown = seconds
+        countdownTask = Task { [weak self] in
+            var left = seconds
+            while left > 0 {
+                guard let self, !Task.isCancelled else { return }
+                let sleep = self.sleep
+                if self.isPaused {
+                    await sleep(.seconds(1))
+                    continue
+                }
+                self.countdown = left
+                self.haptics.play(.countdownTick)
+                await sleep(.seconds(1))
+                // A pause during the second holds the count: that second runs again on resume.
+                guard !Task.isCancelled, !self.isPaused else { continue }
+                left -= 1
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.countdown = nil
+            self.haptics.play(.countdownGo)
+            self.startClock()
+        }
     }
 
     private func startTimer() {
         timerTask?.cancel()
         timerTask = Task { [weak self] in
-            var ticks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                guard let self, var s = self.session, !s.completed else { return }
-                if !self.isPaused {
-                    s.elapsed += 1
-                    self.session = s
-                    ticks += 1
-                    if ticks % 5 == 0 { self.store.save(s) }
-                }
+                // A cancelled timer (restart, stop) must not tick into the next game.
+                guard !Task.isCancelled, let self, let s = self.session, !s.completed else { return }
+                self.secondPassed()
             }
         }
     }
 
+    /// One second of play: adds it to the clock (unless paused) and, in multiplayer, plays
+    /// the faint clock tick. Solo play stays silent.
+    func secondPassed() {
+        // A league try's real-time clock keeps running while paused.
+        if let attempt = league, clockRunning { leagueWallSeconds = store.leagueElapsed(attempt) ?? leagueWallSeconds }
+        guard clockRunning, !isPaused, var s = session, !s.completed else { return }
+        s.elapsed += 1
+        session = s
+        secondsSinceSave += 1
+        if secondsSinceSave >= 5 {
+            secondsSinceSave = 0
+            if ownsSave { store.save(s) }
+        }
+        if clockStart.ticksDuringPlay { haptics.play(.clockTick) }
+    }
+
     func suspend() {
+        guard ownsSave else { return }
         if let s = session, !s.completed { store.save(s) }
         store.flush()
     }
 
     func stop() {
         timerTask?.cancel()
+        countdownTask?.cancel()
         suspend()
     }
+
+    func saveBeforeSaveChange() { stop() }
 
     // MARK: Input
 
     func tap(_ cell: Int) {
-        guard var s = session, !s.completed, !isPaused else { return }
+        guard var s = session, !s.completed, !isLocked else { return }
         switch s.puzzle.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare:
+        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
             selected = cell
             haptics.play(.select)
         case .takuzu:
@@ -168,18 +347,87 @@ final class GameModel {
             selected = cell
             let value: Int? = s.entries[cell] == 1 ? nil : 1
             apply(&s, cell: cell) { $0.set(cell, to: value) }
+        case .shapeFit:
+            selected = cell
+            let value: Int? = s.entries[cell] == brush ? nil : brush
+            apply(&s, cell: cell) { $0.set(cell, to: value) }
+        case .mapColouring:
+            selected = cell
+            let value: Int? = s.entries[cell] == brush ? nil : brush
+            apply(&s, cell: cell) { $0.setRegion(of: cell, to: value) }
+        case .queens, .lightUp, .loneNumbers:
+            selected = cell
+            // Empty → queen, bulb or shade → cross or circle → empty.
+            apply(&s, cell: cell) { $0.cycle(cell, order: [nil, 1, 0]) }
+        case .pegSolitaire:
+            tapPeg(cell, in: &s)
+        case .sowing, .storehouseSowing:
+            selected = nil
+            makeMove(&s, PuzzleMove(from: cell, to: cell))
+        case .towerOfHanoi, .waterJugs:
+            tapPair(cell, in: &s)
         }
+    }
+
+    /// Peg solitaire: tapping a peg picks it up; tapping an empty hole jumps the chosen peg
+    /// there, or the only peg that can reach it.
+    private func tapPeg(_ cell: Int, in s: inout GameSession) {
+        if s.entries[cell] == 1 {
+            selected = cell
+            haptics.play(.select)
+            return
+        }
+        guard !s.isGiven(cell) else { return }
+        let into = s.legalMoves.filter { $0.to == cell }
+        guard let move = into.first(where: { $0.from == selected }) ?? (into.count == 1 ? into[0] : nil) else { return }
+        makeMove(&s, move)
+    }
+
+    /// Tower of Hanoi and water jugs (`spot` is a peg or a jug): the first tap picks where from,
+    /// the second where to. Tapping the picked one again puts it back.
+    private func tapPair(_ spot: Int, in s: inout GameSession) {
+        let legal = s.legalMoves
+        if let from = selected, from != spot, legal.contains(PuzzleMove(from: from, to: spot)) {
+            makeMove(&s, PuzzleMove(from: from, to: spot))
+            return
+        }
+        if selected == spot || !legal.contains(where: { $0.from == spot }) {
+            selected = nil
+            return
+        }
+        selected = spot
+        haptics.play(.select)
+    }
+
+    /// Makes a jump or a sowing, then plays one haptic: the move itself, or a warning when it
+    /// leaves no move to make.
+    private func makeMove(_ s: inout GameSession, _ move: PuzzleMove) {
+        guard s.make(move) else { return }
+        selected = s.puzzle.kind == .pegSolitaire ? move.to : nil
+        commit(s)
+        if s.completed { return } // The celebration already played.
+        haptics.play(strongestOf: s.isStuck ? [.move, .stuck] : [.move])
+    }
+
+    /// Shape fit: choose the piece to place.
+    func choosePiece(_ piece: Int) {
+        guard piece != brush else { return }
+        brush = piece
+        haptics.play(.toggle)
     }
 
     /// The value a drag stroke paints: nonograms follow the paint mode, mazes mark the path.
     private var strokeTarget: Int {
-        guard session?.puzzle.kind != .maze else { return 1 }
-        return paintMode == .fill ? 1 : 0
+        switch session?.puzzle.kind {
+        case .maze: return 1
+        case .shapeFit: return brush
+        default: return paintMode == .fill ? 1 : 0
+        }
     }
 
-    /// Nonogram and maze drag-painting: the first cell decides whether the stroke paints or erases.
+    /// Nonogram, maze and shape-fit drag-painting: the first cell decides whether the stroke paints or erases.
     func paint(_ cell: Int, isFirst: Bool) {
-        guard var s = session, !s.completed, !isPaused, s.puzzle.kind == .nonogram || s.puzzle.kind == .maze else { return }
+        guard var s = session, !s.completed, !isLocked, [.nonogram, .maze, .shapeFit].contains(s.puzzle.kind) else { return }
         let target = strokeTarget
         if isFirst {
             s.beginBatch()
@@ -202,9 +450,9 @@ final class GameModel {
     }
 
     func enter(_ value: Int) {
-        guard var s = session, let cell = selected, !s.completed, !isPaused, !s.isGiven(cell) else { return }
+        guard var s = session, let cell = selected, !s.completed, !isLocked, !s.isGiven(cell) else { return }
         if noteMode {
-            if s.toggleNote(value, at: cell) { session = s; haptics.play(.mark) }
+            if s.toggleNote(value, at: cell) { session = s; startClockOnFirstMove(s); haptics.play(.mark) }
             return
         }
         let newValue: Int? = s.entries[cell] == value ? nil : value
@@ -212,31 +460,50 @@ final class GameModel {
     }
 
     func erase() {
-        guard var s = session, let cell = selected, !isPaused else { return }
+        guard var s = session, let cell = selected, !isLocked else { return }
         apply(&s, cell: cell) { $0.set(cell, to: nil) }
     }
 
     func undo() {
-        guard var s = session, !isPaused else { return }
+        guard var s = session, !isLocked else { return }
         if let cell = s.undo() {
-            selected = cell
+            // Hanoi and jug taps select a peg or jug, but undo returns the disc or amount it
+            // restored, so there the selection is cleared rather than pointed at the wrong spot.
+            selected = [.towerOfHanoi, .waterJugs].contains(s.puzzle.kind) ? nil : cell
             commit(s)
             haptics.play(.undo)
         }
     }
 
+    /// Hints point the way without solving: the first tap shows where to look, the second names
+    /// the rule that applies there. Neither fills a cell or makes a move. Each tap counts as a hint.
     func hint() {
-        guard var s = session, !isPaused else { return }
-        if let cell = s.hint(preferring: selected) {
-            selected = cell
-            commit(s)
-            if !s.completed { haptics.play(.hint) }
+        guard hintsAllowed, var s = session, !s.completed, !isLocked else { return }
+        let next: ShownHint
+        let deepening: Bool
+        if var shown = shownHint, shown.entries == s.entries {
+            guard shown.depth == .look else { return } // Already fully open.
+            shown.depth = .rule
+            next = shown
+            deepening = true
+        } else {
+            guard let found = s.nextHint else { return }
+            next = ShownHint(hint: found, depth: .look, entries: s.entries)
+            deepening = false
         }
+        s.recordHint(deepening: deepening)
+        commit(s)
+        shownHint = next
+        haptics.play(.hint)
+    }
+
+    func dismissHint() {
+        shownHint = nil
     }
 
     @discardableResult
     func clearMistakes() -> Int {
-        guard var s = session else { return 0 }
+        guard checkAllowed, var s = session, countdown == nil else { return 0 }
         let removed = s.clearMistakes()
         commit(s)
         haptics.play(removed > 0 ? .mistakesRemoved : .checkClean)
@@ -259,10 +526,13 @@ final class GameModel {
         haptics.play(.toggle)
     }
 
+    /// League tries can't restart: a fresh clock on a board already seen would be a free retry.
+    var canRestart: Bool { league == nil }
+
     func restart() {
-        guard let p = session?.puzzle else { return }
+        guard canRestart, let p = session?.puzzle else { return }
         haptics.play(.destructive)
-        store.clearSession(id: p.id)
+        if ownsSave { store.clearSession(id: p.id) }
         selected = nil
         begin(GameSession(puzzle: p, dailyDay: daily, packLevel: packLevel), isNew: false)
     }
@@ -287,8 +557,8 @@ final class GameModel {
             events = [touch]
         } else if value == nil {
             events = [.clear]
-        } else if after.puzzle.kind == .nonogram && value == 0 {
-            events = [.mark] // A cross is an annotation, not a fill.
+        } else if [.nonogram, .queens, .lightUp, .loneNumbers].contains(after.puzzle.kind) && value == 0 {
+            events = [.mark] // A cross or a circle is an annotation, not a fill.
         } else {
             events = [.place]
         }
@@ -302,28 +572,91 @@ final class GameModel {
         return events
     }
 
+    /// Solo games start the clock with the first move, whatever kind of move it is.
+    private func startClockOnFirstMove(_ s: GameSession) {
+        if !clockRunning, countdown == nil, ClockStart.isRunning(s) { startClock() }
+    }
+
     private func commit(_ s: GameSession) {
+        var s = s
+        if s.completed, let attempt = s.leagueAttempt {
+            // A league solve counts the longer of the real time and the time played.
+            s.elapsed = max(s.elapsed, (store.leagueElapsed(attempt) ?? 0).rounded(.down))
+        }
         session = s
         conflicts = s.conflicts
-        if s.completed && !showCompletion {
+        if let shown = shownHint, shown.entries != s.entries { shownHint = nil }
+        startClockOnFirstMove(s)
+        if s.completed && !showCompletion && ownsSave {
             timerTask?.cancel()
-            let streakBefore = s.dailyDay.map { store.dailyStreak(today: $0) } ?? 0
+            // Archive dailies can extend today's streak too (a repair), so measure it as of today.
+            let today = DayKey(date: store.now())
+            let before = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let packWasComplete = pack.map { store.isComplete($0) } ?? true
+            let systemsBefore = store.expeditionOpenSystems
+            let tiersBefore = s.dailyDay.map { store.openDailyTiers($0) } ?? []
+            let clearedBefore = s.dailyDay.map { store.dailyTiersCleared($0) } ?? 0
             isNewBest = store.recordSolve(s)
-            let streakAfter = s.dailyDay.map { store.dailyStreak(today: $0) } ?? 0
+            if s.leagueAttempt != nil { leagueSolveCounted = store.recordLeagueSolve(s) }
+            // Landing on enough sites in a system charts the jump to the next one.
+            let systemsAfter = store.expeditionOpenSystems
+            chartedSystem = isExpedition && systemsAfter > systemsBefore ? Expedition.systems[systemsAfter - 1] : nil
+            let tiersAfter = s.dailyDay.map { store.openDailyTiers($0) } ?? []
+            openedTier = tiersAfter.count > tiersBefore.count ? tiersAfter.last : nil
+            let clearedAfter = s.dailyDay.map { store.dailyTiersCleared($0) } ?? 0
+            earnedTierReward = clearedBefore < ProgressStore.tierRewardTiers
+                && clearedAfter >= ProgressStore.tierRewardTiers
+            earnedFullClear = clearedBefore < DailyChallenge.tiers.count && clearedAfter == DailyChallenge.tiers.count
+            let after = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
+            // Only a star the streak accepts counts: a tier cleared after the repair window earns none.
+            earnedStar = s.dailyDay.map { !before.stars.contains($0) && after.stars.contains($0) } ?? false
+            let streakBefore = before.current, streakAfter = after.current
+            earnedMeteorShower = DailyRewards.constellations(stars: after.stars) > DailyRewards.constellations(stars: before.stars)
+            // A streak milestone earns a badge, a freeze slot and a sky.
+            let reachedMilestone = after.milestonesReached.count > before.milestonesReached.count
             finishedPack = !packWasComplete && pack.map { store.isComplete($0) } == true
+            newAchievements = store.takeUnannouncedAchievements()
             store.flush()
-            // Finishing a whole pack is the rarest moment, so it leads.
+            // Finishing a whole pack, a milestone or an achievement is the rarest moment, so it leads.
             let celebrations: [HapticEvent?] = [
-                finishedPack ? .unlock : nil,
+                finishedPack || reachedMilestone || openedTier != nil || earnedTierReward || earnedFullClear || earnedMeteorShower || chartedSystem != nil || !newAchievements.isEmpty ? .unlock : nil,
                 isNewBest ? .personalBest : nil,
                 streakAfter > streakBefore && streakAfter >= 2 ? .streakExtended : nil,
                 .solved,
             ]
             haptics.play(strongestOf: celebrations.compactMap { $0 })
+            if earnedStar || earnedTierReward || earnedFullClear || earnedMeteorShower {
+                let sky = store.publicSky(today: today)
+                let publisher = skyPublisher
+                Task { await publisher.publish(sky) }
+            }
             showCompletion = true
         }
     }
 
     func dismissCompletion() { showCompletion = false }
+
+    /// How to play closed. Starts a league try's clock if it waited for the rules.
+    func rulesClosed() { startLeagueClock() }
+
+    private func startLeagueClock() {
+        guard let attempt = session?.leagueAttempt else { return }
+        if ownsSave { store.markLeagueBoardOpened(attempt) }
+        leagueWallSeconds = store.leagueElapsed(attempt) ?? 0
+    }
+
+    /// Dev mode only: finishes the puzzle as if the player had, so completion, streaks, rewards
+    /// and their haptics all run for real. It counts as hinted, so it never sets a best time,
+    /// except in a league try, which has no hints to mark: there a dev solve counts as a real
+    /// time on the dev save.
+    /// Returns false when the puzzle couldn't be finished.
+    @discardableResult
+    func solveForDev() -> Bool {
+        guard var s = session, !s.completed, countdown == nil else { return false }
+        isPaused = false
+        startLeagueClock()
+        guard s.solveForDev() else { return false }
+        commit(s)
+        return true
+    }
 }

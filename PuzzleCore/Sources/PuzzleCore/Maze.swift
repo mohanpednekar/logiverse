@@ -15,9 +15,11 @@ enum Maze {
 
     static func size(for difficulty: Difficulty) -> Int {
         switch difficulty {
+        case .beginner: 5
         case .easy: 7
         case .medium: 10
         case .hard: 13
+        case .expert: 16
         }
     }
 
@@ -25,9 +27,11 @@ enum Maze {
     /// spot: high values give long winding corridors, low values many short dead ends.
     static func newestBias(for difficulty: Difficulty) -> Double {
         switch difficulty {
+        case .beginner: 0.9
         case .easy: 0.85
         case .medium: 0.6
         case .hard: 0.35
+        case .expert: 0.2
         }
     }
 
