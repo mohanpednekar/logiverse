@@ -66,9 +66,17 @@ final class Purchases {
         #endif
     }
 
+    /// Dev mode only (internal TestFlight builds): pretend Plus is on or off, whatever is owned.
+    var devPlus: Bool?
+    /// Dev mode only: pretend every pack is owned.
+    var devAllPacks = false
+
     var isTestStore: Bool { backend.isTestStore }
-    var hasPlus: Bool { owned.contains { rules.plusProductIDs.contains($0) } }
-    var ownedPacks: Set<String> { Set(owned.compactMap { rules.packID(forProduct: $0) }) }
+    var hasPlus: Bool { devPlus ?? owned.contains { rules.plusProductIDs.contains($0) } }
+    var ownedPacks: Set<String> {
+        if devAllPacks { return Set(PackCatalog.bundled.packs.map(\.id)) }
+        return Set(owned.compactMap { rules.packID(forProduct: $0) })
+    }
     var plusYearly: StoreItem? { items[rules.products.plusYearly] }
     var plusMonthly: StoreItem? { items[rules.products.plusMonthly] }
     func item(forPack packID: String) -> StoreItem? { items[rules.productID(forPack: packID)] }

@@ -38,21 +38,13 @@ extension XCUIApplication {
         back.tap()
     }
 
-    /// Opens a pack's sheet the way a player does: the Worlds tab, the region chip, the pack.
+    /// Opens a pack's sheet the way a player does: the Worlds tab, scroll down the list to the pack, tap it.
     @MainActor
-    func openPack(_ id: String, region: String, file: StaticString = #filePath, line: UInt = #line) {
+    func openPack(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
         openTab("Worlds", file: file, line: line)
-        let chip = buttons["region-\(region)"]
-        XCTAssertTrue(chip.waitForExistence(timeout: 10), "region \(region)", file: file, line: line)
-        // The chip row scrolls sideways on narrow phones.
-        for _ in 0..<6 where !chip.isHittable {
-            let chips = buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "region-")).allElementsBoundByIndex
-            chips.first(where: \.isHittable)?.swipeLeft()
-        }
-        chip.tap()
+        scrollToTop()
         let pack = buttons["pack-\(id)"]
-        XCTAssertTrue(pack.waitForExistence(timeout: 10), "pack \(id)", file: file, line: line)
-        XCTAssertTrue(pack.isHittable, "pack \(id) is on screen without scrolling", file: file, line: line)
+        assertReachable(pack, "pack \(id)", file: file, line: line)
         pack.tap()
     }
 
@@ -73,7 +65,8 @@ extension XCUIApplication {
     func assertReachable(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         // Lazy grids only create a tile once it scrolls near the screen, so scroll before waiting.
         let tabBar = tabBars.firstMatch
-        for _ in 0..<12 {
+        // Worlds lists every pack, so its last one can be twenty-odd slow swipes away on a small phone.
+        for _ in 0..<24 {
             if element.exists && element.isHittable && (!tabBar.exists || element.frame.maxY <= tabBar.frame.minY + 1) { break }
             swipeUp(velocity: .slow)
         }
