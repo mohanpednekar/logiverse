@@ -11,8 +11,8 @@ name: TestFlight
 #   "Logiverse Nightly" (automatic distribution off). No rebuild; no external testers.
 # - Manual: Actions › TestFlight › Run workflow on main uploads and distributes like a merge.
 #   Untick "internal_only" to upload a build that can later go to external testers by hand.
-# Group names and bundle ID can be changed with the repository variables TESTFLIGHT_DEV_GROUP,
-# TESTFLIGHT_NIGHTLY_GROUP and BUNDLE_ID. Automatic runs are skipped (not failed) until the secrets exist.
+# TESTFLIGHT_DEV_GROUP and TESTFLIGHT_NIGHTLY_GROUP select the internal groups. If set, BUNDLE_ID
+# must match LOGIVERSE_BUNDLE_ID in ios/project.yml. Automatic runs skip until secrets exist.
 on:
   workflow_dispatch:
     inputs:
@@ -39,6 +39,10 @@ jobs:
       xcodegen-dir: ios
       version-file: ios/project.yml
       bundle-id: ${{ vars.BUNDLE_ID || 'com.mohanpednekar.logiverse' }}
+      # Keep the distinct Watch identifier; do not override every target with the phone ID.
+      override-bundle-id: false
+      ad-hoc-archive: true
+      verify-watch-companion: true
       dev-group: ${{ vars.TESTFLIGHT_DEV_GROUP || 'Logiverse Dev' }}
       nightly-group: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Logiverse Nightly' }}
       runner: xcode-27
