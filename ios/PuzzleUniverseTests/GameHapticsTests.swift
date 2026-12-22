@@ -496,8 +496,9 @@ final class GameHapticsTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
         let store = ProgressStore(defaults: defaults)
-        store.now = { day.date().addingTimeInterval(3600 * 12) }
-        store.settleLeague(today: day)
+        let clock = TestClock(day.date().addingTimeInterval(3600 * 12))
+        store.now = { clock.now }
+        await store.settleLeague(today: day)
         let attempt = try XCTUnwrap(store.startLeagueAttempt(today: day))
         let recorder = RecordingHapticPlayer()
         let haptics = Haptics(player: recorder, isEnabled: { true }, reduceMotion: { false }, clock: { recorder.tick() })
@@ -522,14 +523,20 @@ final class GameHapticsTests: XCTestCase {
         for (i, c) in open.enumerated() {
             model.tap(c)
             model.enter(puzzle.solution[c])
-            if i == 0 { for _ in 0..<42 { model.secondPassed() } }
+            if i == 0 {
+                // Pausing doesn't stop a league clock: the real time since the board opened counts.
+                model.togglePause()
+                clock.now += 300
+                model.secondPassed()
+                XCTAssertEqual(model.session?.elapsed, 300)
+                model.togglePause()
+            }
         }
         XCTAssertEqual(model.session?.completed, true)
         XCTAssertTrue(model.leagueSolveCounted)
         XCTAssertEqual(recorder.events.last.map { [.solved, .personalBest].contains($0) }, true)
-        let elapsed = try XCTUnwrap(model.session?.elapsed)
-        XCTAssertGreaterThanOrEqual(elapsed, 42)
-        XCTAssertEqual(store.league.day(day).bestSeconds, elapsed)
+        XCTAssertEqual(model.session?.elapsed, 300)
+        XCTAssertEqual(store.league.day(day).bestSeconds, 300)
         XCTAssertNil(store.league.openAttempt(today: day))
         XCTAssertEqual(store.league.triesLeft(today: day), League.asteroid.triesPerDay - 1)
         XCTAssertNil(store.lastSession, "league tries never appear under Continue")
@@ -543,7 +550,7 @@ final class GameHapticsTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         let store = ProgressStore(defaults: defaults)
         store.now = { day.date().addingTimeInterval(3600 * 12) }
-        store.settleLeague(today: day)
+        await store.settleLeague(today: day)
         let first = try XCTUnwrap(store.startLeagueAttempt(today: day))
         let model = GameModel(route: .league(first), store: store, haptics: Haptics(player: RecordingHapticPlayer(),
                               isEnabled: { false }, reduceMotion: { false }, clock: { 0 }))
@@ -561,4 +568,17 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertNil(store.savedSession(id: puzzle.id), "the abandoned board is dropped")
         XCTAssertNotEqual(LeagueRound.puzzle(for: second).id, puzzle.id, "each try is a new board")
     }
+
+    @MainActor
+    func testOnwardFeelsTheWeeksOutcome() {
+        XCTAssertEqual(LeagueView.haptic(for: .up), .promoted)
+        XCTAssertEqual(LeagueView.haptic(for: .down), .relegated)
+        XCTAssertNil(LeagueView.haptic(for: .stay), "staying is navigation")
+    }
+}
+
+/// A clock tests can move forward.
+private final class TestClock {
+    var now: Date
+    init(_ now: Date) { self.now = now }
 }

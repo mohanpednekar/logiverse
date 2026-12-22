@@ -6,7 +6,9 @@ import GameKit
 /// Off until the leaderboard exists in App Store Connect. Until then the league runs entirely on
 /// the device against seeded rivals, and nothing here asks the player to sign in. To turn it on:
 /// create the leaderboard below (recurring, weekly, starting on a Monday; score format "Elapsed
-/// time", sort "Low to high"), add the Game Center capability, then set `isEnabled`.
+/// time", sort "Low to high"), add the Game Center capability, then set `isEnabled`. The League
+/// tab signs in when it opens. Game Center's weeks reset at one moment worldwide while league
+/// weeks follow the player's own midnight, so a score near the boundary can land a week off.
 enum LeagueGameCenter {
     static let isEnabled = false
     static let weeklyLeaderboardID = "logiverse.league.weekly"

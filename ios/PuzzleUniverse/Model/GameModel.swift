@@ -177,6 +177,8 @@ final class GameModel {
 
     private func begin(_ s: GameSession, isNew: Bool) {
         haptics.prepare()
+        var s = s
+        if let attempt = s.leagueAttempt, let wall = store.leagueElapsed(attempt) { s.elapsed = wall }
         session = s
         conflicts = s.conflicts
         shownHint = nil
@@ -244,6 +246,13 @@ final class GameModel {
     /// One second of play: adds it to the clock (unless paused) and, in multiplayer, plays
     /// the faint clock tick. Solo play stays silent.
     func secondPassed() {
+        // A league try's clock is the real clock: it shows the time since its board opened,
+        // paused or not.
+        if let attempt = league, clockRunning, var s = session, !s.completed {
+            if let wall = store.leagueElapsed(attempt) { s.elapsed = wall }
+            session = s
+            return
+        }
         guard clockRunning, !isPaused, var s = session, !s.completed else { return }
         s.elapsed += 1
         session = s
@@ -515,6 +524,8 @@ final class GameModel {
     }
 
     private func commit(_ s: GameSession) {
+        var s = s
+        if s.completed, let attempt = s.leagueAttempt, let wall = store.leagueElapsed(attempt) { s.elapsed = wall }
         session = s
         conflicts = s.conflicts
         if let shown = shownHint, shown.entries != s.entries { shownHint = nil }

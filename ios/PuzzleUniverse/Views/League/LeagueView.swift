@@ -58,7 +58,8 @@ struct LeagueView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .task(id: today) {
-            store.settleLeague(today: today)
+            LeagueGameCenter.authenticate()
+            await store.settleLeague(today: today)
         }
         .task(id: key(week, state.league)) {
             let league = state.league
@@ -78,20 +79,32 @@ struct LeagueView: View {
         return "Week of \(week.monday.date().formatted(.dateTime.month(.abbreviated).day())) · \(ends)"
     }
 
-    /// A new try: any try under way is given up (the button says so first).
+    /// A new try: any try under way is given up (the button says so first). If the app stayed
+    /// open past midnight, the screen's day is stale, so the try goes to the real day after
+    /// settling.
     private func start() {
-        guard let attempt = store.startLeagueAttempt(today: today) else { return }
-        play(.league(attempt))
+        let now = DayKey(date: store.now())
+        Task {
+            if now != today { await store.settleLeague(today: now) }
+            guard let attempt = store.startLeagueAttempt(today: now) else { return }
+            play(.league(attempt))
+        }
+    }
+
+    /// What tapping Onward on a week's result feels like: a climb or a drop. Staying is
+    /// navigation and plays nothing.
+    nonisolated static func haptic(for outcome: LeagueResult.Outcome) -> HapticEvent? {
+        switch outcome {
+        case .up: .promoted
+        case .down: .relegated
+        case .stay: nil
+        }
     }
 
     /// Feeling the week's outcome is the player's own tap, never a surprise on opening the tab.
     private func acknowledge(_ result: LeagueResult) {
         store.acknowledgeLeagueResult()
-        switch result.outcome {
-        case .up: Haptics.shared.play(.promoted)
-        case .down: Haptics.shared.play(.relegated)
-        case .stay: break // Closing the card is navigation: no haptic.
-        }
+        if let event = Self.haptic(for: result.outcome) { Haptics.shared.play(event) }
     }
 }
 
@@ -223,12 +236,12 @@ private struct RoundCard: View {
 
     private func status(day: LeagueDay, left: Int, open: LeagueAttempt?) -> String {
         let tries = "\(left) of \(state.league.triesPerDay) \(state.league.triesPerDay == 1 ? "try" : "tries") left"
-        if open != nil { return "A try is under way. The clock only runs while you play. \(tries)." }
+        if open != nil { return "A try is under way, and its clock keeps running until you finish it. \(tries)." }
         if left == 0 {
             return day.bestSeconds == nil ? "No tries left today. A new league puzzle comes at midnight."
                 : "That's all your tries for today. A new league puzzle comes at midnight."
         }
-        return "No Hint or Check. The clock starts as soon as the board opens, and your best try counts. \(tries)."
+        return "No Hint or Check. The clock starts as soon as the board opens and keeps running until you finish, even if you pause or leave. Finish before midnight for it to count. Your best try counts. \(tries)."
     }
 
     private func primary(_ title: String, color: Color, id: String, action: @escaping () -> Void) -> some View {

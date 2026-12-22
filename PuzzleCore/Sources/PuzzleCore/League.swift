@@ -180,6 +180,11 @@ public enum LeagueRound {
                                  version: DailyChallenge.generatorVersion(on: attempt.day))
     }
 
+    /// The board's id without building it (the same as `puzzle(for:).id`).
+    public static func puzzleID(for attempt: LeagueAttempt) -> String {
+        "\(kind(on: attempt.day).rawValue)-\(difficulty.rawValue)-\(seed(for: attempt))"
+    }
+
     /// A typical solve time for a board (see `LeagueRules.secondsPerOpenCell`).
     public static func referenceSeconds(for puzzle: Puzzle) -> Double {
         let open = puzzle.givens.filter { $0 == nil }.count
@@ -244,8 +249,22 @@ public struct LeagueDay: Codable, Hashable, Sendable {
     public var bestSeconds: Double?
     /// The try under way (started and not solved), if any.
     public var openTry: Int?
+    /// When the open try's board opened (seconds since 1970). Its time runs from here on the
+    /// real clock, so pausing, leaving the game or losing the saved board never stops it.
+    public var openedAt: Double?
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey { case triesUsed, bestSeconds, openTry, openedAt }
+
+    /// Lenient, so a field added later never makes an older save unreadable.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        triesUsed = try c.decodeIfPresent(Int.self, forKey: .triesUsed) ?? 0
+        bestSeconds = try c.decodeIfPresent(Double.self, forKey: .bestSeconds)
+        openTry = try c.decodeIfPresent(Int.self, forKey: .openTry)
+        openedAt = try c.decodeIfPresent(Double.self, forKey: .openedAt)
+    }
 }
 
 /// How a settled week ended.
@@ -273,8 +292,35 @@ public struct LeagueState: Codable, Hashable, Sendable {
     public private(set) var results: [LeagueResult] = []
     /// The newest result the player has acknowledged.
     public private(set) var seenResult: LeagueWeek?
+    /// The latest day the league has seen. Tries and solves on any earlier day are refused, so
+    /// setting the date back never reopens a missed day.
+    public private(set) var latestDay: DayKey?
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey { case league, week, days, results, seenResult, latestDay }
+
+    /// Lenient, so a field added later never makes an older save unreadable.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        league = try c.decodeIfPresent(League.self, forKey: .league) ?? .asteroid
+        week = try c.decodeIfPresent(LeagueWeek.self, forKey: .week)
+        days = try c.decodeIfPresent([String: LeagueDay].self, forKey: .days) ?? [:]
+        results = try c.decodeIfPresent([LeagueResult].self, forKey: .results) ?? []
+        seenResult = try c.decodeIfPresent(LeagueWeek.self, forKey: .seenResult)
+        latestDay = try c.decodeIfPresent(DayKey.self, forKey: .latestDay)
+    }
+
+    /// Whether `today` is a day the league can still be played on: in the week being played and
+    /// not before the latest day seen.
+    private func isPlayable(_ today: DayKey) -> Bool {
+        guard let week, week.contains(today) else { return false }
+        return latestDay.map { today >= $0 } ?? true
+    }
+
+    private mutating func see(_ today: DayKey) {
+        if latestDay.map({ today > $0 }) ?? true { latestDay = today }
+    }
 
     public var hasJoined: Bool { week != nil }
 
@@ -282,6 +328,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
     public mutating func join(today: DayKey) {
         guard week == nil else { return }
         week = LeagueWeek(containing: today)
+        see(today)
     }
 
     /// Settles every finished week before `today`'s, in order, and returns the new results.
@@ -291,7 +338,10 @@ public struct LeagueState: Codable, Hashable, Sendable {
                                 rivals: (LeagueWeek, League) -> [LeagueRival] = { LeagueField.rivals(week: $0, league: $1) }) -> [LeagueResult] {
         guard var playing = week else { return [] }
         let current = LeagueWeek(containing: today)
-        guard playing < current else { return [] }
+        guard playing < current else {
+            if playing == current { see(today) }
+            return []
+        }
         var added: [LeagueResult] = []
         while playing < current {
             let played = playing.days.contains { day($0).bestSeconds != nil }
@@ -309,6 +359,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
             if !played && league == .asteroid { break }
         }
         week = current
+        see(today)
         days = days.filter { key, _ in DayKey(leagueKey: key).map(current.contains) ?? false }
         results = Array((results + added).suffix(LeagueRules.resultHistory))
         return added
@@ -318,35 +369,46 @@ public struct LeagueState: Codable, Hashable, Sendable {
 
     /// Tries left on `today`'s puzzle (none while a past week is unsettled or before joining).
     public func triesLeft(today: DayKey) -> Int {
-        guard let week, week.contains(today) else { return 0 }
+        guard isPlayable(today) else { return 0 }
         return max(0, league.triesPerDay - day(today).triesUsed)
     }
 
     /// The try under way today, if any.
     public func openAttempt(today: DayKey) -> LeagueAttempt? {
-        guard let week, week.contains(today), let n = day(today).openTry else { return nil }
+        guard isPlayable(today), let n = day(today).openTry else { return nil }
         return LeagueAttempt(day: today, number: n)
     }
 
-    /// Spends a try on today's puzzle and returns it, or nil when none are left. A try under way
-    /// is abandoned (it never scores).
-    public mutating func startAttempt(today: DayKey) -> LeagueAttempt? {
+    /// Spends a try on today's puzzle, its board opening at `time` (seconds since 1970), and
+    /// returns it, or nil when none are left. A try under way is abandoned (it never scores).
+    public mutating func startAttempt(today: DayKey, at time: Double) -> LeagueAttempt? {
         guard triesLeft(today: today) > 0 else { return nil }
         var record = day(today)
         record.triesUsed += 1
         record.openTry = record.triesUsed
+        record.openedAt = time
         days[today.description] = record
+        see(today)
         return LeagueAttempt(day: today, number: record.triesUsed)
     }
 
-    /// Records a solve. It counts only for the open try, on its own day (`today`), and only an
-    /// unaided one; a faster time replaces the day's best. Returns true when it counted.
+    /// Seconds the open try has run at `time`, on the real clock (0 before it opened).
+    public func elapsed(_ attempt: LeagueAttempt, at time: Double) -> Double? {
+        let record = day(attempt.day)
+        guard record.openTry == attempt.number, let opened = record.openedAt else { return nil }
+        return max(0, (time - opened).rounded(.down))
+    }
+
+    /// Records a solve finished at `time`. It counts only for the open try, finished on its own
+    /// day (`today`), and only unaided; its time is the real time since the board opened, and a
+    /// faster one replaces the day's best. Returns true when it counted.
     @discardableResult
-    public mutating func recordSolve(_ attempt: LeagueAttempt, seconds: Double, aided: Bool, today: DayKey) -> Bool {
-        guard attempt.day == today, let week, week.contains(today), !aided, seconds.isFinite, seconds > 0 else { return false }
+    public mutating func recordSolve(_ attempt: LeagueAttempt, at time: Double, aided: Bool, today: DayKey) -> Bool {
+        guard attempt.day == today, isPlayable(today), !aided,
+              let seconds = elapsed(attempt, at: time).map({ max($0, 1) }) else { return false }
         var record = day(today)
-        guard record.openTry == attempt.number else { return false }
         record.openTry = nil
+        record.openedAt = nil
         if record.bestSeconds.map({ seconds < $0 }) ?? true { record.bestSeconds = seconds }
         days[today.description] = record
         return true

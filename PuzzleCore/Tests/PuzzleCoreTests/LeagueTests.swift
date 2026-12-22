@@ -1,6 +1,18 @@
 import XCTest
 @testable import PuzzleCore
 
+/// Most tests open every board at the same instant and finish `seconds` later.
+private let opened = 1_000_000.0
+
+private extension LeagueState {
+    mutating func startAttempt(today: DayKey) -> LeagueAttempt? { startAttempt(today: today, at: opened) }
+
+    @discardableResult
+    mutating func recordSolve(_ attempt: LeagueAttempt, seconds: Double, aided: Bool, today: DayKey) -> Bool {
+        recordSolve(attempt, at: opened + seconds, aided: aided, today: today)
+    }
+}
+
 final class LeagueTests: XCTestCase {
     private func day(_ y: Int, _ m: Int, _ d: Int) -> DayKey { DayKey(year: y, month: m, day: d) }
 
@@ -227,6 +239,43 @@ final class LeagueTests: XCTestCase {
         XCTAssertEqual(decoded, state)
     }
 
+    func testATryRunsOnTheRealClock() {
+        let today = day(2026, 12, 22)
+        var state = LeagueState()
+        state.join(today: today)
+        let attempt = state.startAttempt(today: today, at: 5_000)!
+        XCTAssertEqual(state.elapsed(attempt, at: 5_090.7), 90)
+        // However long the player paused or left the game, the time since the board opened counts.
+        XCTAssertTrue(state.recordSolve(attempt, at: 5_600, aided: false, today: today))
+        XCTAssertEqual(state.day(today).bestSeconds, 600)
+        XCTAssertNil(state.day(today).openedAt)
+        XCTAssertNil(state.elapsed(attempt, at: 6_000), "a solved try has no clock")
+    }
+
+    func testSettingTheDateBackNeverReopensAMissedDay() {
+        let monday = day(2026, 12, 21)
+        var state = LeagueState()
+        state.join(today: monday.offset(by: 2))
+        XCTAssertEqual(state.triesLeft(today: monday), 0)
+        XCTAssertNil(state.startAttempt(today: monday))
+        XCTAssertEqual(state.triesLeft(today: monday.offset(by: 2)), 8)
+        state.settle(today: monday.offset(by: 3), rivals: rivals(at: 300))
+        XCTAssertEqual(state.triesLeft(today: monday.offset(by: 2)), 0, "a later day was seen")
+    }
+
+    func testThePuzzleIdNeedsNoBoard() {
+        let attempt = LeagueAttempt(day: day(2026, 12, 23), number: 3)
+        XCTAssertEqual(LeagueRound.puzzleID(for: attempt), LeagueRound.puzzle(for: attempt).id)
+    }
+
+    func testSavesWithMissingFieldsStillLoad() throws {
+        let state = try JSONDecoder().decode(LeagueState.self, from: Data("{}".utf8))
+        XCTAssertEqual(state, LeagueState())
+        let record = try JSONDecoder().decode(LeagueDay.self, from: Data(#"{"triesUsed":2,"later":true}"#.utf8))
+        XCTAssertEqual(record.triesUsed, 2)
+        XCTAssertNil(record.openedAt)
+    }
+
     // MARK: Games
 
     func testLeagueGamesHaveNoHintsAndNoCheck() {
@@ -242,7 +291,7 @@ final class LeagueTests: XCTestCase {
         XCTAssertEqual(session.clearMistakes(), 0)
         XCTAssertEqual(session.entries[open], wrong, "Check never runs in a league game")
 
-        // Old saves without the field still load, as ordinary games.
+        // An ordinary game keeps its hints.
         var plain = GameSession(puzzle: session.puzzle)
         plain.recordHint()
         XCTAssertEqual(plain.hintsUsed, 1)
