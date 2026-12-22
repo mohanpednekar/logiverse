@@ -50,6 +50,8 @@ private struct SaveData: Codable {
     var dailyStarOn: [String: DayKey]?
     /// Ad unlocks left for Galactic and Cosmic attempts. Optional: nil means a full bank.
     var adCharges: AdCharges?
+    /// Streak-perk attempts used, by day (only today's matters).
+    var freeAttemptsUsed: [String: Int]?
     /// This player's own seed for picking their daily sets (see `DailyChallenge.kinds`).
     /// Optional so older saves still decode; one is made on first launch.
     var playerSeed: UInt64?
@@ -219,6 +221,26 @@ final class ProgressStore {
     func spendAdCharge() -> Bool {
         guard let after = (data.adCharges ?? AdCharges(since: now())).spending(at: now()) else { return false }
         data.adCharges = after
+        return true
+    }
+
+    /// Days in a row, through today or yesterday, that earned a Nebula.
+    func nebulaStreak(today: DayKey) -> Int {
+        DailyRewards.currentRun(of: Set(dailyDays.filter { dailyTiersCleared($0) >= Self.tierRewardTiers }), through: today)
+    }
+
+    /// Ad-free Galactic or Cosmic attempts left today from the streak perk.
+    func freeAttemptsLeft(today: DayKey) -> Int {
+        let perk = DailyRewards.freeAttempts(starStreak: streak(today: today).current, nebulaStreak: nebulaStreak(today: today))
+        return max(0, perk - (data.freeAttemptsUsed?[today.description] ?? 0))
+    }
+
+    /// Uses one of today's streak-perk attempts. Returns false if none is left.
+    @discardableResult
+    func spendFreeAttempt(today: DayKey) -> Bool {
+        guard freeAttemptsLeft(today: today) > 0 else { return false }
+        // Only today's count matters, so older days are dropped.
+        data.freeAttemptsUsed = [today.description: (data.freeAttemptsUsed?[today.description] ?? 0) + 1]
         return true
     }
 

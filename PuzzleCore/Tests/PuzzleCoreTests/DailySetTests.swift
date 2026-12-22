@@ -169,3 +169,16 @@ final class PublicSkyTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(PublicSky.self, from: JSONEncoder().encode(sky)), sky)
     }
 }
+
+final class StreakPerkTests: XCTestCase {
+    func testFreeAttemptsGrowWithTheStreakAndDoubleForNebulae() {
+        XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 6, nebulaStreak: 0), 0)
+        XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 7, nebulaStreak: 0), 1)
+        XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 30, nebulaStreak: 0), 2)
+        XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 100, nebulaStreak: 0), 3)
+        XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 365, nebulaStreak: 0), 5)
+        XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 30, nebulaStreak: 7), 2, "the better one applies, not both")
+        XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 40, nebulaStreak: 30), 4)
+        XCTAssertEqual(DailyRewards.freeAttempts(starStreak: 400, nebulaStreak: 365), 10)
+    }
+}

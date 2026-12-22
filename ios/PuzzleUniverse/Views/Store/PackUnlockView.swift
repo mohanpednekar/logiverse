@@ -165,6 +165,8 @@ struct AdUnlockView: View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
             let bank = store.adChargesNow
             let left = bank.stored
+            let today = DayKey(date: store.now())
+            let free = store.freeAttemptsLeft(today: today)
             VStack(alignment: .leading, spacing: 16) {
                 Text("Galactic and Cosmic are in Plus")
                     .font(.title2.bold())
@@ -173,6 +175,26 @@ struct AdUnlockView: View {
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.75))
                     .fixedSize(horizontal: false, vertical: true)
+                if free > 0 {
+                    // A streak perk: no ad. Starting is navigation; the game plays `confirm`.
+                    Button {
+                        if store.spendFreeAttempt(today: today) { onUnlock() }
+                    } label: {
+                        Text("Play free: \(free) streak \(free == 1 ? "attempt" : "attempts") left today")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color.orange.opacity(0.9), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .foregroundStyle(.black)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("ad-unlock-free")
+                } else {
+                    Text("A 7-day streak brings an ad-free attempt every day, and more as it grows. A Nebula streak counts double.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Label("\(left) of \(AdCharges.capacity) ad unlocks left", systemImage: "play.rectangle.fill")
                     .font(.headline.monospacedDigit())
                     .accessibilityIdentifier("ad-unlock-charges")
