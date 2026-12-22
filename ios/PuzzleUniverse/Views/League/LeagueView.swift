@@ -34,12 +34,14 @@ extension League {
 /// Check). Everything shown comes from `LeagueState` and the seeded field in PuzzleCore.
 struct LeagueView: View {
     let today: DayKey
+    /// Back to Explore's planets.
+    var onClose: () -> Void = {}
     @Environment(ProgressStore.self) private var store
     @Environment(\.playGame) private var play
     /// This week's rivals, built off the main thread (each day's reference needs its puzzle).
     @State private var field: [LeagueRival] = []
     @State private var fieldKey = ""
-    /// Bumped at local midnight so an open League tab moves on to the new day by itself.
+    /// Bumped at local midnight so an open League screen moves on to the new day by itself.
     @State private var midnightTick = 0
     /// True while a new try is being started, so a second tap can't spend another try.
     @State private var starting = false
@@ -55,6 +57,17 @@ struct LeagueView: View {
         let today = day
         let week = state.week ?? LeagueWeek(containing: today)
         TabScreen {
+            // Leaving the league is navigation: no haptic.
+            Button(action: onClose) {
+                Label("Planets", systemImage: "chevron.left")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 36)
+                    .background(Theme.panel, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Theme.panelStroke))
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityIdentifier("league-close")
             TabHeader(title: "League", subtitle: subtitle(week))
             if let result = state.unseenResult {
                 ResultCard(result: result) { acknowledge(result) }

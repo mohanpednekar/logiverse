@@ -4,7 +4,7 @@ import SwiftUI
 /// The five places in Logiverse. Each tab is short enough to take in at a glance on any
 /// iPhone; deeper content (a pack's levels, a planet's records, settings) opens on demand.
 enum AppTab: Hashable {
-    case today, worlds, league, explore, profile
+    case today, archive, worlds, explore, profile
 }
 
 struct RootView: View {
@@ -27,13 +27,13 @@ struct RootView: View {
             GameStack { TodayView(today: today) }
                 .tabItem { Label("Today", systemImage: "sun.horizon.fill") }
                 .tag(AppTab.today)
+            GameStack { ArchiveView(today: today) }
+                .tabItem { Label("Archive", systemImage: "calendar") }
+                .tag(AppTab.archive)
             GameStack { WorldsView() }
                 .tabItem { Label("Worlds", systemImage: "globe.asia.australia.fill") }
                 .tag(AppTab.worlds)
-            GameStack { LeagueView(today: today) }
-                .tabItem { Label("League", systemImage: "flag.checkered") }
-                .tag(AppTab.league)
-            GameStack { ExploreView() }
+            GameStack { ExploreView(today: today) }
                 .tabItem { Label("Explore", systemImage: "sparkles") }
                 .tag(AppTab.explore)
             GameStack { ProfileView(today: today) }
@@ -44,12 +44,30 @@ struct RootView: View {
         // stays open.
         .id(store.saveGeneration)
         .environment(\.sky, currentSky)
+        .environment(\.selectTab, SelectTabAction { tab = $0 })
         .devModeButton()
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { today = DayKey(date: store.now()) }
         }
         // Dev mode's time skips move the store's clock.
         .onChange(of: store.clockRevision) { today = DayKey(date: store.now()) }
+    }
+}
+
+/// Switches tabs from inside one: `@Environment(\.selectTab) var selectTab; selectTab(.archive)`.
+struct SelectTabAction {
+    let run: (AppTab) -> Void
+    func callAsFunction(_ tab: AppTab) { run(tab) }
+}
+
+private struct SelectTabKey: EnvironmentKey {
+    static let defaultValue = SelectTabAction { _ in }
+}
+
+extension EnvironmentValues {
+    var selectTab: SelectTabAction {
+        get { self[SelectTabKey.self] }
+        set { self[SelectTabKey.self] = newValue }
     }
 }
 

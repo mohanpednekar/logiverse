@@ -73,19 +73,56 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(app.switches["Haptic feedback"].waitForExistence(timeout: 5))
         attachScreenshot(app, "09-settings")
 
-        // League: today's league puzzle opens with no Hint and no Check.
-        app.openTab("League")
+        // League, from the top of Explore: today's league puzzle opens with no Hint and no Check.
+        app.openTab("Explore")
+        app.scrollToTop()
+        app.assertReachable(app.buttons["explore-league"], "league entry")
+        app.buttons["explore-league"].tap()
         app.assertReachable(app.buttons["league-play"], "league play")
         app.scrollToTop()
-        attachScreenshot(app, "10-league")
+        attachScreenshot(app, "12-league")
         app.assertReachable(app.buttons["league-play"], "league play")
         app.buttons["league-play"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["league-game-label"].waitForExistence(timeout: 30))
         app.dismissFirstRules()
         XCTAssertFalse(app.buttons["game-tool-hint"].exists, "league games have no Hint")
         XCTAssertFalse(app.buttons["game-tool-check"].exists, "league games have no Check")
-        attachScreenshot(app, "11-league-game")
+        attachScreenshot(app, "13-league-game")
         app.goBack()
         app.assertReachable(app.buttons["league-continue"], "continue the league try")
+        app.scrollToTop()
+        app.buttons["league-close"].tap()
+        XCTAssertTrue(app.buttons["explore-league"].waitForExistence(timeout: 5), "back to Explore's planets")
+
+        // Archive: by date opens a day's dailies; by puzzle lists every day of one type.
+        app.openTab("Archive")
+        // The chosen view is remembered between launches, so pick By date rather than assume it.
+        let byDate = app.segmentedControls["archive-browse"].buttons["By date"]
+        XCTAssertTrue(byDate.waitForExistence(timeout: 5))
+        byDate.tap()
+        let todayKey = Self.dayKey(.now)
+        let todayRow = app.buttons["archive-\(todayKey)"]
+        XCTAssertTrue(todayRow.waitForExistence(timeout: 5), "today is the newest day in the archive")
+        attachScreenshot(app, "10-archive-by-date")
+        todayRow.tap()
+        XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 5), "a day lists its dailies")
+        app.goBack()
+        app.segmentedControls["archive-browse"].buttons["By puzzle"].tap()
+        for kind in allKinds { app.assertReachable(app.buttons["archive-kind-\(kind)"], "archive \(kind)") }
+        app.scrollToTop()
+        app.buttons["archive-kind-futoshiki"].tap()
+        XCTAssertTrue(app.buttons["archive-futoshiki-\(todayKey)"].waitForExistence(timeout: 5),
+                      "a puzzle lists every archive day")
+        attachScreenshot(app, "11-archive-by-puzzle")
+    }
+
+    /// The day as the app keys it: the device's calendar day, written yyyy-MM-dd.
+    private static func dayKey(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
     }
 }

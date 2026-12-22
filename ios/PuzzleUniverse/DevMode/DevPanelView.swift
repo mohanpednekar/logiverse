@@ -173,7 +173,7 @@ struct DevPanelView: View {
             Button("Show last week's result again") { dev.showLastLeagueResult() }
             Button("Leave the league", role: .destructive) { dev.leaveLeague() }
         } header: { Text("League") } footer: {
-            Text("A league try plays for real: open one from the League tab and use Solve it. Its time is the real time since the board opened.")
+            Text("A league try plays for real: open one from League in Explore and use Solve it. Its time is the real time since the board opened.")
         }
     }
 

@@ -14,6 +14,10 @@ jobs:
   ios-screenshots:
     name: iOS screenshots on the smallest and largest iPhone
     runs-on: xcode-27
+    concurrency:
+      group: logiverse-macos
+      queue: max
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - name: Generate Xcode project

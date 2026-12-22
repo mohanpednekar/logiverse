@@ -280,7 +280,7 @@ final class DevModeController {
     /// The league as the dev save has it.
     var league: LeagueState { store?.league ?? LeagueState() }
 
-    /// Up or down a league straight away (the League tab joins the player first if needed).
+    /// Up or down a league straight away (the League screen joins the player first if needed).
     func moveLeague(by step: Int) {
         guard isActive, let store else { return }
         var state = store.league
@@ -301,11 +301,11 @@ final class DevModeController {
         status = seconds.map { "Today's league best is \($0.clockString)." } ?? "Today's league best is cleared."
     }
 
-    /// Skips to next Monday, which ends the league week; the League tab settles it.
+    /// Skips to next Monday, which ends the league week; the League screen settles it.
     func skipToNextLeagueWeek() {
         guard isActive else { return }
         skip(days: 8 - today.isoWeekday)
-        status = "Skipped to Monday. Open the League tab to see last week's result."
+        status = "Skipped to Monday. Open League in Explore to see last week's result."
     }
 
     func showLastLeagueResult() {
@@ -313,13 +313,13 @@ final class DevModeController {
         var state = store.league
         state.devShowLastResult()
         store.editSave { $0.league = state }
-        status = state.unseenResult == nil ? "No week has been settled yet." : "Last week's result shows on the League tab again."
+        status = state.unseenResult == nil ? "No week has been settled yet." : "Last week's result shows in League again."
     }
 
     func leaveLeague() {
         guard isActive, let store else { return }
         store.editSave { $0.league = nil }
-        status = "Left the league. Opening the League tab joins Asteroid afresh."
+        status = "Left the league. Opening League joins Asteroid afresh."
     }
 
     // MARK: Expedition

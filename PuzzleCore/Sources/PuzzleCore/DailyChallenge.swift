@@ -76,6 +76,12 @@ public struct DayKey: Codable, Hashable, Comparable, Sendable, CustomStringConve
 }
 
 public enum DailyChallenge {
+    /// The puzzle types in a day's daily set. Every type today; the archive reads a day's set
+    /// only through here, so a smaller daily set changes this one place.
+    public static func kinds(on day: DayKey) -> [PuzzleKind] {
+        PuzzleKind.allCases
+    }
+
     /// Difficulty ramps through the week: easy early, hard at the weekend.
     public static func difficulty(for day: DayKey) -> Difficulty {
         switch day.isoWeekday {
