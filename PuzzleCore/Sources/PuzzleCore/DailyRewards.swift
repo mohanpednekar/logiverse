@@ -20,8 +20,9 @@ public enum DailyRewards {
 
     /// Ad-free Galactic or Cosmic attempts a free player gets each day for their streak: one at
     /// 7 days, two at 30, three at 100, five at 365. A Nebula streak (days in a row earning a
-    /// Nebula) counts double. The better of the two applies; they don't add up. They reset at
-    /// local midnight, don't carry over, and are separate from the ad bank (`AdCharges`).
+    /// Nebula) adds its own amount from the same table on top, and drops off on the first day
+    /// without a Nebula. They reset at local midnight, don't carry over, and are separate from
+    /// the ad bank (`AdCharges`).
     public static func freeAttempts(starStreak: Int, nebulaStreak: Int) -> Int {
         func perk(_ days: Int) -> Int {
             switch days {
@@ -32,7 +33,7 @@ public enum DailyRewards {
             default: 0
             }
         }
-        return max(perk(starStreak), 2 * perk(nebulaStreak))
+        return perk(starStreak) + perk(nebulaStreak)
     }
 
     /// The longest run of consecutive days in `days`, ending on `last` or the day before it

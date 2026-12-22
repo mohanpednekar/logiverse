@@ -190,7 +190,7 @@ struct AdUnlockView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("ad-unlock-free")
                 } else {
-                    Text("A 7-day streak brings an ad-free attempt every day, and more as it grows. A Nebula streak counts double.")
+                    Text("A 7-day streak brings an ad-free attempt every day, and more as it grows. A Nebula streak adds more on top.")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.6))
                         .fixedSize(horizontal: false, vertical: true)
