@@ -1,13 +1,8 @@
 name: CodeQL
 
-# Code scanning, set up the way Tens does it. Actions, JavaScript and Python are scanned on Linux
-# in a minute or two. Swift (the PuzzleCore engine, see its build step) needs a Mac: CodeQL refuses
-# Swift on Linux. It runs on pull requests too, because the ruleset's code scanning rule blocks a
-# merge until every CodeQL configuration that main has (Swift included) reports for the pull
-# request. The engine builds with SwiftPM in a few minutes, so it costs one short Mac job per PR.
-# That job uses GitHub's standard macos-15 runner, not the xcode-27 Mac pool the app builds need:
-# the engine only needs Swift 5.9 and macOS 14, and when the xcode-27 pool was busy GitHub gave up
-# on queued scans after 15 minutes ("not acquired by Runner"), which blocked every merge.
+# Pull requests scan Actions, JavaScript and Python on Linux. Swift needs macOS,
+# so scan the PuzzleCore engine on main, scheduled runs and manual dispatches only.
+# The PR merge gate must require the Linux scans, not every post-merge configuration.
 #
 # This replaces GitHub's default CodeQL setup, which has to be turned off in the repository's
 # code security settings: GitHub refuses results from this workflow while default setup is on.
@@ -32,6 +27,10 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ${{ matrix.language == 'swift' && 'macos-15' || 'ubuntu-latest' }}
+    concurrency:
+      group: ${{ matrix.language == 'swift' && 'logiverse-macos' || format('codeql-linux-{0}-{1}', github.run_id, matrix.language) }}
+      queue: max
+      cancel-in-progress: false
     permissions:
       security-events: write
       packages: read
@@ -40,15 +39,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - language: actions
-            build-mode: none
-          - language: javascript-typescript
-            build-mode: none
-          - language: python
-            build-mode: none
-          - language: swift
-            build-mode: manual
+        # Omit the Swift leg from pull requests, not just its build step: no Mac is queued.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"}]' || '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"},{"language":"swift","build-mode":"manual"}]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -68,6 +60,17 @@ jobs:
         run: swift build --package-path PuzzleCore --disable-sandbox -c debug
 
       - name: Perform CodeQL analysis
+        id: analyze
         uses: github/codeql-action/analyze@v4
         with:
           category: "/language:${{ matrix.language }}"
+
+      # GitHub's aggregate check cannot determine PR findings without main-only Swift.
+      # Require the actual SARIF severity gate in each individual Linux analysis.
+      - name: Enforce CodeQL severity threshold
+        env:
+          SARIF_DIR: ${{ steps.analyze.outputs.sarif-output }}
+        run: |
+          python3 tools/test_codeql_sarif.py
+          test -n "$SARIF_DIR"
+          python3 tools/check_codeql_sarif.py "$SARIF_DIR"
