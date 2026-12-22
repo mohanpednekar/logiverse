@@ -257,8 +257,8 @@ final class ProgressStore {
 
     /// Days with any daily solved. Keys are the day, or the day and a tier ("2026-12-23 medium").
     private var dailyDays: Set<DayKey> {
-        Set(data.dailyCompleted.compactMap { key, kinds in
-            kinds.isEmpty ? nil : DayKey(String(key.prefix { $0 != " " }))
+        Set(data.dailyCompleted.compactMap { entry -> DayKey? in
+            entry.value.isEmpty ? nil : DayKey(String(entry.key.prefix { $0 != " " }))
         })
     }
 
