@@ -6,6 +6,8 @@ final class TinyPuzzleUITests: XCTestCase {
         app.launch()
         let latin = app.buttons["Latin Square"]
         XCTAssertTrue(latin.waitForExistence(timeout: 12))
+        // The menu starts right under the title row, not halfway down an empty screen.
+        XCTAssertLessThanOrEqual(latin.frame.minY / app.frame.height, 0.4, "menu frame \(latin.frame) in \(app.frame)")
         capture(app, named: "01-watch-menu")
         latin.tap()
         let startNew = app.buttons["Start new"]
@@ -106,7 +108,9 @@ final class TinyPuzzleUITests: XCTestCase {
         XCTAssertTrue(cells.allSatisfy { $0.exists && app.frame.contains($0.frame) })
         let board = cells.reduce(CGRect.null) { $0.union($1.frame) }
         XCTAssertGreaterThanOrEqual(board.width / app.frame.width, 0.75)
-        XCTAssertGreaterThanOrEqual(board.height / app.frame.height, 0.48)
+        XCTAssertGreaterThanOrEqual(board.height / app.frame.height, 0.55, "board \(board) in \(app.frame)")
+        // Controls live in the row beside the clock, so the board starts just under it.
+        XCTAssertLessThanOrEqual(board.minY / app.frame.height, 0.25, "board \(board) in \(app.frame)")
     }
 
     private func assertRulesFit(_ app: XCUIApplication) {
