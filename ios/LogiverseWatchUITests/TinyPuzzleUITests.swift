@@ -17,16 +17,16 @@ final class TinyPuzzleUITests: XCTestCase {
         assertBoardDominates(cells, in: app)
         capture(app, named: "02-tiny-latin-square")
         app.buttons["Puzzle rules"].tap()
-        XCTAssertTrue(app.buttons["OK"].waitForExistence(timeout: 5))
+        XCTAssertTrue(bar(app, "OK").waitForExistence(timeout: 5))
         assertRulesFit(app)
         capture(app, named: "06-latin-rules")
-        app.buttons["OK"].tap()
+        bar(app, "OK").tap()
         guard let editable = cells.first(where: { $0.isEnabled && $0.isHittable && ($0.value as? String) == "Empty" }) else {
             XCTFail("No visible editable cell"); return
         }
         editable.tap()
         XCTAssertTrue((editable.value as? String)?.hasPrefix("1") == true)
-        app.buttons["Undo"].tap()
+        bar(app, "Undo").tap()
         XCTAssertEqual(editable.value as? String, "Empty")
         editable.tap()
         app.swipeLeft()
@@ -42,7 +42,7 @@ final class TinyPuzzleUITests: XCTestCase {
         XCTAssertEqual(otherCells.map { ($0.value as? String)?.components(separatedBy: ",").first }, beforeCrown)
         capture(app, named: "05-watch-crown-selection")
         for _ in 0..<20 where editable.value as? String != "Empty" {
-            app.buttons["Undo"].tap()
+            bar(app, "Undo").tap()
         }
         XCTAssertEqual(editable.value as? String, "Empty")
         editable.tap()
@@ -58,7 +58,7 @@ final class TinyPuzzleUITests: XCTestCase {
         app.launch()
         app.buttons["Resume"].tap()
         XCTAssertTrue((editable.value as? String)?.hasPrefix("1") == true)
-        app.buttons["Puzzle menu"].tap()
+        bar(app, "Puzzle menu").tap()
         let binary = app.buttons["Binary Puzzle"]
         XCTAssertTrue(binary.waitForExistence(timeout: 10))
         binary.tap()
@@ -70,12 +70,12 @@ final class TinyPuzzleUITests: XCTestCase {
         assertBoardDominates(binaryCells, in: app)
         capture(app, named: "03-tiny-binary-puzzle")
         app.buttons["Puzzle rules"].tap()
-        XCTAssertTrue(app.buttons["OK"].waitForExistence(timeout: 5))
+        XCTAssertTrue(bar(app, "OK").waitForExistence(timeout: 5))
         assertRulesFit(app)
         capture(app, named: "08-binary-rules")
-        app.buttons["OK"].tap()
+        bar(app, "OK").tap()
 
-        app.buttons["Puzzle menu"].tap()
+        bar(app, "Puzzle menu").tap()
         app.buttons["Latin Square"].tap()
         XCTAssertTrue(startNew.waitForExistence(timeout: 5))
         startNew.tap()
@@ -89,8 +89,17 @@ final class TinyPuzzleUITests: XCTestCase {
         for (index,cell) in board.enumerated() where cell.isEnabled {
             for _ in 0..<grid[index] { cell.tap() }
         }
-        XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 8))
+        XCTAssertTrue(bar(app, "Next").waitForExistence(timeout: 8))
         capture(app, named: "09-solved")
+    }
+
+    /// watchOS can list a toolbar button more than once; use the copy on screen.
+    private func bar(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        let matches = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", label, label))
+        for index in 0..<matches.count where matches.element(boundBy: index).isHittable {
+            return matches.element(boundBy: index)
+        }
+        return matches.firstMatch
     }
 
     private func solveLatin(_ grid: inout [Int]) -> Bool {
@@ -119,7 +128,7 @@ final class TinyPuzzleUITests: XCTestCase {
             XCTAssertTrue(element.exists, id)
             XCTAssertTrue(app.frame.contains(element.frame), id + " must fit without scrolling")
         }
-        XCTAssertTrue(app.buttons["OK"].isHittable)
+        XCTAssertTrue(bar(app, "OK").isHittable)
     }
 
     private func capture(_ app: XCUIApplication, named name: String) {
