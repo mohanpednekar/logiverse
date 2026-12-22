@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # run the full suites, simulators included, on any branch by hand
 
 # Every job only reads the repository and uploads artifacts.
 permissions:
@@ -160,26 +161,57 @@ jobs:
     name: Apple Watch simulator tests
     if: github.event_name != 'pull_request'
     runs-on: xcode-27
-    # Usually about 16 minutes; a hung simulator gives its Mac back instead of holding it.
-    timeout-minutes: 35
+    # Usually about 16 minutes; the steps below have their own limits, this is the backstop.
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - name: Generate Xcode project
         run: |
           brew install xcodegen
           cd ios && xcodegen generate
-      - name: Build and test tiny puzzles on Apple Watch
-        # A step limit, unlike the job limit, keeps the log and still exports the screenshots.
-        timeout-minutes: 25
+      # Build, boot and test are separate steps so the step times show which one stalls, and each
+      # command is killed by its own clock: the job has hung past its step limit before, with no log.
+      - name: Build tiny puzzles for Apple Watch testing
+        timeout-minutes: 15
         run: |
           set -o pipefail
+          perl -e 'alarm shift; exec @ARGV' 840 \
+            xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
+            -destination 'generic/platform=watchOS Simulator' -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/watch-dd" CODE_SIGNING_ALLOWED=NO build-for-testing | tail -n 40
+      - name: Boot an Apple Watch simulator
+        timeout-minutes: 6
+        run: |
           WATCH_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; watches=[x for k,v in d.items() if "watchOS" in k for x in v if x["isAvailable"] and x["name"].startswith("Apple Watch")]; print(min(watches,key=lambda x: 0 if "40mm" in x["name"] or "40 mm" in x["name"] else 1)["udid"])')
+          echo "WATCH_ID=$WATCH_ID" >> "$GITHUB_ENV"
+          xcrun simctl shutdown all || true
           xcrun simctl boot "$WATCH_ID" || true
-          xcrun simctl bootstatus "$WATCH_ID" -b
-          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
-            -destination "platform=watchOS Simulator,id=$WATCH_ID" -configuration Debug \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
-            CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/watch-ui.xcresult" test | tee "$RUNNER_TEMP/watch-test.log" | tail -n 100
+          perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl bootstatus "$WATCH_ID" -b
+      - name: Test tiny puzzles on Apple Watch
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          # Each try is killed after 12 minutes (a full run takes about 5). A try that hangs is
+          # retried once on a freshly booted simulator; a test that fails is not.
+          watch_tests() {
+            rm -rf "$RUNNER_TEMP/watch-ui.xcresult"
+            perl -e 'alarm shift; exec @ARGV' 720 \
+              xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
+              -destination "platform=watchOS Simulator,id=$WATCH_ID" -configuration Debug \
+              -derivedDataPath "$RUNNER_TEMP/watch-dd" \
+              -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
+              CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/watch-ui.xcresult" test-without-building \
+              2>&1 | tee -a "$RUNNER_TEMP/watch-test.log" | { grep --line-buffered -E '^(Test Case|Test Suite|\*\*)|error:' || true; }
+          }
+          watch_tests && exit 0
+          status=$?
+          # perl's alarm ends xcodebuild with SIGALRM, exit status 142: that is a hang, not a failure.
+          if [ "$status" -ne 142 ]; then exit "$status"; fi
+          echo "::warning::Apple Watch tests hung for 12 minutes; rebooting the simulator and trying once more"
+          xcrun simctl shutdown all || true
+          xcrun simctl boot "$WATCH_ID" || true
+          perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl bootstatus "$WATCH_ID" -b
+          watch_tests
       - name: Show Watch test output
         if: failure()
         run: tail -n 150 "$RUNNER_TEMP/watch-test.log" || true
