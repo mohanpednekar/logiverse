@@ -10,47 +10,17 @@ permissions:
   contents: read
 
 # A new push to a pull request replaces its older run. Runs on main always finish: TestFlight
-# uploads only after a green run on main, so cancelling them on every merge meant a busy day
-# of merges never shipped a build.
+# publishes a build only after a green run on its commit, so cancelling them on every merge meant
+# a busy day of merges never shipped a build.
 concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Mac machines are scarce (a handful at a time across every open pull request), so a pull
-  # request that only touches the puzzle engine, docs or the release tools runs the Linux jobs
-  # alone, as Tens does with its mobile build. Main always runs everything, so every merge is
-  # still built and UI-tested on a Mac before TestFlight uploads it.
-  changes:
-    name: What changed
-    runs-on: ubuntu-latest
-    outputs:
-      app: ${{ steps.diff.outputs.app }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: diff
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -eu
-          if [ "$EVENT" != "pull_request" ]; then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # --no-renames lists both sides of a move, so moving app code into the engine still counts.
-          changed=$(git diff --name-only --no-renames "$BASE_SHA" HEAD)
-          echo "$changed"
-          # Anything outside the engine package, docs, Markdown and the release tools needs a Mac.
-          if echo "$changed" | grep -qvE '^(PuzzleCore/|docs/|tools/)|\.md$'; then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "app=false" >> "$GITHUB_OUTPUT"
-            echo "Engine, docs or tools only: skipping the iOS build and UI tests." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
+  # Pull requests run only the basic checks, all on Linux: the engine tests and the script tests
+  # (CodeQL scans them too, minus Swift). Everything that needs a Mac (the iPhone and Apple Watch
+  # simulator tests) runs after merge, on every push to main, alongside the TestFlight archive; the
+  # TestFlight workflow uploads a build only once this workflow has passed on that commit.
   core-tests:
     name: Puzzle engine tests
     runs-on: ubuntu-latest
@@ -95,30 +65,6 @@ jobs:
   # Pull requests that touch the app only compile it, as Tens does: both apps and their test
   # targets build on one Mac in a few minutes. The simulator suites below run after merge, on
   # main, before TestFlight uploads the build.
-  app-build:
-    name: App build (iPhone and Apple Watch)
-    needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.app == 'true'
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v4
-      - name: Generate Xcode project
-        run: |
-          brew install xcodegen
-          cd ios && xcodegen generate
-      - name: Build iPhone app and its tests
-        run: |
-          set -o pipefail
-          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
-            -destination 'generic/platform=iOS Simulator' -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO build-for-testing | tail -n 60
-      - name: Build Apple Watch app and its tests
-        run: |
-          set -o pipefail
-          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
-            -destination 'generic/platform=watchOS Simulator' -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO build-for-testing | tail -n 60
-
   ios-simulator:
     name: iPhone simulator tests
     if: github.event_name != 'pull_request'
@@ -186,27 +132,17 @@ jobs:
             ${{ runner.temp }}/watch-attachments/manifest.json
           if-no-files-found: warn
 
-  # Keeps the "iOS app build" check name: on a pull request it needs the app build (or nothing,
-  # when only engine files changed); on main it needs both simulator suites.
+  # Keeps the "iOS app build" check name for main: both native suites must pass.
   ios-build:
     name: iOS app build
-    needs: [changes, app-build, ios-simulator, watch-simulator]
-    if: ${{ !cancelled() }}
+    needs: [ios-simulator, watch-simulator]
+    if: ${{ github.event_name != 'pull_request' && !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require the Mac jobs for this event
+      - name: Require both native suites
         env:
-          EVENT: ${{ github.event_name }}
-          APP_CHANGED: ${{ needs.changes.outputs.app }}
-          BUILD_RESULT: ${{ needs.app-build.result }}
           IOS_RESULT: ${{ needs.ios-simulator.result }}
           WATCH_RESULT: ${{ needs.watch-simulator.result }}
         run: |
-          echo "Event: $EVENT; app files changed: $APP_CHANGED; build: $BUILD_RESULT; iPhone: $IOS_RESULT; Apple Watch: $WATCH_RESULT"
-          if [ "$EVENT" = pull_request ]; then
-            # Engine-only pull requests skip the Mac entirely.
-            if [ "$APP_CHANGED" = false ]; then exit 0; fi
-            test "$BUILD_RESULT" = success
-          else
-            test "$IOS_RESULT" = success && test "$WATCH_RESULT" = success
-          fi
+          echo "iPhone: $IOS_RESULT; Apple Watch: $WATCH_RESULT"
+          test "$IOS_RESULT" = success && test "$WATCH_RESULT" = success

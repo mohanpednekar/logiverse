@@ -4,9 +4,11 @@ name: TestFlight
 # (.github/workflows/ios-testflight.yml). Nothing here uploads to the App Store or submits for
 # review: every build is TestFlight only, and production releases stay a manual human decision.
 #
-# - After each green CI run on a push to main: archive that exact commit, upload it as an
-#   internal-testing-only build, wait up to 55 minutes for Apple and add it to the internal group
-#   "Logiverse Dev". Skipped when main has already moved on (only the newest commit ships).
+# - On each push to main: archive that exact commit while CI's post-merge checks (the iPhone and
+#   Apple Watch simulator tests) run, and upload it as an internal-testing-only build only once CI
+#   has passed on that commit; then wait up to 55 minutes for Apple and add it to the internal group
+#   "Logiverse Dev". Skipped when main has already moved on (only the newest commit ships). If CI
+#   fails, nothing is uploaded.
 # - Nightly at 05:37 IST: add the newest valid build from the dev group to the internal group
 #   "Logiverse Nightly" (automatic distribution off). No rebuild; no external testers.
 # - Manual: Actions › TestFlight › Run workflow on main uploads and distributes like a merge.
@@ -20,15 +22,14 @@ on:
         description: Internal testing only (untick for a build that may later go to external testers)
         type: boolean
         default: true
-  workflow_run:
-    workflows: [CI]
+  push:
     branches: [main]
-    types: [completed]
   schedule:
     - cron: '7 0 * * *' # 05:37 IST
 
 permissions:
   contents: read
+  actions: read # to see whether CI passed on the commit before uploading
 
 jobs:
   testflight:
@@ -47,4 +48,7 @@ jobs:
       nightly-group: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Logiverse Nightly' }}
       runner: xcode-27
       internal-only: ${{ github.event_name != 'workflow_dispatch' || inputs.internal_only }}
+      # Post-merge checks that must pass before a build is published. CodeQL isn't listed: its Swift
+      # scan can't run on the Xcode 27 runner yet (CodeQL traced analysis needs macOS 26 or older).
+      wait-for-workflows: CI
     secrets: inherit
