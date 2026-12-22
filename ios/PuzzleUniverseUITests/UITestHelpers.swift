@@ -91,7 +91,9 @@ extension XCUIApplication {
         XCTAssertTrue(close.waitForExistence(timeout: 5), "sheet has a close button", file: file, line: line)
         close.tap()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "sheet closed", file: file, line: line)
+        // A sheet at a partial height (the difficulty sheet sits at 72%) takes longer to animate away on the
+        // iOS 26 simulator of a busy hosted Mac: there it took over 5 seconds, then closed. It must still close.
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 15), .completed, "sheet closed", file: file, line: line)
     }
 
     /// Asserts an element is fully on screen: visible, and not under the tab bar.
