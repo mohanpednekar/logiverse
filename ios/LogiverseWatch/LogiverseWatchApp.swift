@@ -16,6 +16,8 @@ private struct TinySave: Codable {
 struct TinyPuzzleView: View {
     @AppStorage("tiny-puzzle-v1") private var saved = Data()
     @AppStorage("tiny-haptics") private var hapticsEnabled = true
+    /// Boards solved per type, kept on the Watch only (raw value -> count).
+    @AppStorage("tiny-solved-v1") private var solvedData = Data()
     @State private var type: TinyPuzzle = .latin
     @State private var game: GameSession?
     @State private var onBoard = false
@@ -111,7 +113,7 @@ struct TinyPuzzleView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Puzzle rules")
                     Spacer(minLength: 1)
-                    Text(game.completed ? "Solved!" : "\(filled(game))/\(game.puzzle.cellCount)")
+                    Text(game.completed ? "Solved!" : progressText(game))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(game.completed ? Color.green : Color.secondary)
                         .accessibilityIdentifier("tiny-progress")
@@ -154,17 +156,20 @@ struct TinyPuzzleView: View {
                         if let game, !game.completed { pendingType = option }
                         else { start(option) }
                     } label: {
-                        HStack(spacing: 4) {
+                        VStack(alignment: .leading, spacing: 0) {
                             Text(option.title)
                                 .font(.caption2.weight(.semibold))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
-                                .layoutPriority(1)
-                            Spacer(minLength: 0)
-                            Text("\(option.size)×\(option.size)").font(.caption2).foregroundStyle(.secondary)
+                            Text(menuDetail(option))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                         .background(Color.secondary.opacity(0.28), in: Capsule())
                         .contentShape(Capsule())
                     }
@@ -187,8 +192,25 @@ struct TinyPuzzleView: View {
         .navigationTitle("Tiny puzzles")
     }
 
-    private func filled(_ session: GameSession) -> Int {
-        session.entries.compactMap { $0 }.count
+    private func progressText(_ session: GameSession) -> String {
+        let progress = type.progress(session)
+        return type == .queens ? "\(progress.done)/\(progress.total) queens" : "\(progress.done)/\(progress.total)"
+    }
+
+    private var solvedCounts: [String: Int] {
+        (try? JSONDecoder().decode([String: Int].self, from: solvedData)) ?? [:]
+    }
+
+    private func menuDetail(_ option: TinyPuzzle) -> String {
+        let size = "\(option.size)×\(option.size)"
+        let solved = solvedCounts[option.rawValue] ?? 0
+        return solved > 0 ? "\(size) · \(solved) solved" : size
+    }
+
+    private func recordSolve(_ solvedType: TinyPuzzle) {
+        var counts = solvedCounts
+        counts[solvedType.rawValue, default: 0] += 1
+        if let data = try? JSONEncoder().encode(counts) { solvedData = data }
     }
 
     private func start(_ next: TinyPuzzle, replacing: Bool = false) {
@@ -200,9 +222,7 @@ struct TinyPuzzleView: View {
         play(replacing ? .destructive : .confirm)
     }
 
-    private var symbols: [Int?] {
-        type == .latin ? [nil, 1, 2, 3] : [nil, 1, 0]
-    }
+    private var symbols: [Int?] { type.symbols }
 
     private var crownValue: Binding<Double> {
         Binding {
@@ -229,12 +249,16 @@ struct TinyPuzzleView: View {
     }
 
     private func commitCell(_ current: GameSession, cell: Int, previousGroups: Set<Int>) {
+        let justSolved = current.completed && game?.completed == false
         game = current
         persist()
+        if justSolved { recordSolve(type) }
+        // A queens cross is a note, not a fill, as on the phone.
         let event: HapticEvent = current.completed ? .solved :
             current.conflicts.contains(cell) ? .conflict :
             !current.completedGroups.subtracting(previousGroups).isEmpty ? .lineComplete :
-            current.entries[cell] == nil ? .clear : .place
+            current.entries[cell] == nil ? .clear :
+            type == .queens && current.entries[cell] == 0 ? .mark : .place
         play(event)
     }
 
@@ -268,29 +292,10 @@ private struct TinyRulesView: View {
                 .font(.headline)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            if type == .latin {
-                HStack(spacing: 6) {
-                    ForEach(1...3, id: \.self) { value in
-                        Text("\(value)").font(.caption.weight(.bold))
-                            .frame(width: 20, height: 20)
-                            .background(Color.secondary.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
-                    }
-                }
+            TinyRulesPicture(type: type)
                 .frame(maxWidth: .infinity)
                 .accessibilityHidden(true)
-            } else {
-                HStack(spacing: 7) {
-                    Image(systemName: "sun.max.fill").foregroundStyle(.yellow)
-                    Image(systemName: "moon.fill").foregroundStyle(.cyan)
-                    Image(systemName: "sun.max.fill").foregroundStyle(.yellow)
-                    Image(systemName: "moon.fill").foregroundStyle(.cyan)
-                }
-                .font(.caption)
-                .frame(maxWidth: .infinity)
-                .accessibilityHidden(true)
-            }
-            Text(type == .latin ? "Use 1–3 once per row and column." :
-                    "2 suns + 2 moons per row/column. No duplicate lines.")
+            Text(Self.rule(for: type))
                 .font(.caption2)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("tiny-rules-description")
@@ -312,6 +317,51 @@ private struct TinyRulesView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.horizontal, 2)
+    }
+
+    static func rule(for type: TinyPuzzle) -> String {
+        switch type {
+        case .latin: "Use 1–3 once per row and column."
+        case .binary: "2 suns + 2 moons per row/column. No duplicate lines."
+        case .magic: "Use 1–9 once. Rows, columns and diagonals sum to 15."
+        case .queens: "5 queens: one per row and column, none on a shared diagonal."
+        }
+    }
+}
+
+private struct TinyRulesPicture: View {
+    let type: TinyPuzzle
+
+    var body: some View {
+        switch type {
+        case .latin, .magic:
+            HStack(spacing: 6) {
+                ForEach(type == .latin ? [1, 2, 3] : [2, 7, 6], id: \.self) { value in
+                    Text("\(value)").font(.caption.weight(.bold))
+                        .frame(width: 20, height: 20)
+                        .background(Color.secondary.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
+                }
+                if type == .magic {
+                    Text("= 15").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }
+            }
+        case .binary:
+            HStack(spacing: 7) {
+                Image(systemName: "sun.max.fill").foregroundStyle(.yellow)
+                Image(systemName: "moon.fill").foregroundStyle(.cyan)
+                Image(systemName: "sun.max.fill").foregroundStyle(.yellow)
+                Image(systemName: "moon.fill").foregroundStyle(.cyan)
+            }
+            .font(.caption)
+        case .queens:
+            HStack(spacing: 7) {
+                Image(systemName: "crown.fill").foregroundStyle(.yellow)
+                Image(systemName: "xmark").foregroundStyle(.secondary)
+                Image(systemName: "xmark").foregroundStyle(.secondary)
+                Image(systemName: "crown.fill").foregroundStyle(.yellow)
+            }
+            .font(.caption)
+        }
     }
 }
 
@@ -345,7 +395,11 @@ private struct TinyBoard: View {
                                 RoundedRectangle(cornerRadius: 5)
                                     .strokeBorder(conflict ? Color.orange : selected ? Color.cyan : Color.accentColor.opacity(given ? 0.1 : 0.45), lineWidth: conflict || selected ? 2 : 1)
                                 if let value {
-                                    if game.puzzle.kind == .takuzu {
+                                    if game.puzzle.kind == .queens {
+                                        Image(systemName: value == 1 ? "crown.fill" : "xmark")
+                                            .foregroundStyle(value == 1 ? Color.yellow : Color.secondary)
+                                            .font(.system(size: cell * (value == 1 ? 0.46 : 0.32), weight: .semibold))
+                                    } else if game.puzzle.kind == .takuzu {
                                         Image(systemName: value == 1 ? "sun.max.fill" : "moon.fill")
                                             .foregroundStyle(value == 1 ? Color.yellow : Color.cyan)
                                             .font(.system(size: cell * 0.43, weight: .semibold))
@@ -371,11 +425,24 @@ private struct TinyBoard: View {
         }
         .frame(width: width, height: height)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(game.puzzle.kind == .takuzu ? "Two suns and two moons per line; no identical lines" : "Each row and column contains 1, 2, 3")
+        .accessibilityLabel(boardLabel)
+    }
+
+    private var boardLabel: String {
+        switch game.puzzle.kind {
+        case .takuzu: "Two suns and two moons per line; no identical lines"
+        case .magicSquare: "Each number from 1 to 9 once; every row, column and diagonal adds up to 15"
+        case .queens: "Five queens, one in each row and column, none sharing a diagonal"
+        default: "Each row and column contains 1, 2, 3"
+        }
     }
 
     private func symbol(_ value: Int?) -> String {
         guard let value else { return "Empty" }
-        return game.puzzle.kind == .takuzu ? (value == 1 ? "Sun" : "Moon") : String(value)
+        switch game.puzzle.kind {
+        case .takuzu: return value == 1 ? "Sun" : "Moon"
+        case .queens: return value == 1 ? "Queen" : "Cross"
+        default: return String(value)
+        }
     }
 }
