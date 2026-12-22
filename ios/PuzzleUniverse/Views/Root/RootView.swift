@@ -39,7 +39,7 @@ struct RootView: View {
         }
         // A new save (dev mode switching) starts every tab afresh, so no game from the old save
         // stays open.
-        .id(store.saveKey)
+        .id(store.saveGeneration)
         .environment(\.sky, currentSky)
         .devModeButton()
         .onChange(of: scenePhase) { _, phase in

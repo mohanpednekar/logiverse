@@ -119,6 +119,36 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
+    func testEmptyingTheDevSaveDropsTheOpenGame() async throws {
+        let (dev, store, _) = makeDev()
+        dev.setActive(true)
+        let game = GameModel(route: .daily(.sudoku, realToday), store: store)
+        await game.load()
+        let puzzle = try XCTUnwrap(game.puzzle)
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+        game.tap(cell)
+        game.enter(puzzle.solution[cell])
+        dev.resetDevSave()
+        game.stop()
+        XCTAssertNil(store.lastSession, "An emptied dev save stays empty")
+    }
+
+    @MainActor
+    func testTurningDevModeOnKeepsThePlayersUnsavedMoves() async throws {
+        let (dev, store, _) = makeDev()
+        let game = GameModel(route: .daily(.sudoku, realToday), store: store)
+        await game.load()
+        let puzzle = try XCTUnwrap(game.puzzle)
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+        game.tap(cell)
+        game.enter(puzzle.solution[cell])
+        dev.setActive(true)
+        game.stop()
+        dev.setActive(false)
+        XCTAssertEqual(store.lastSession?.entries[cell], puzzle.solution[cell])
+    }
+
+    @MainActor
     func testSolveFinishesTheOpenGameThroughTheRealCompletion() async throws {
         let (dev, store, _) = makeDev()
         dev.setActive(true)

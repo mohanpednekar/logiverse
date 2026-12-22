@@ -25,7 +25,7 @@ enum PaintMode: String, CaseIterable {
 
 @MainActor
 @Observable
-final class GameModel {
+final class GameModel: SaveWriter {
     let route: GameRoute
     private let store: ProgressStore
 
@@ -73,10 +73,11 @@ final class GameModel {
     }
 
     @ObservationIgnored private let haptics: Haptics
-    /// The save this game belongs to. If dev mode switches saves while the game is still alive,
-    /// it stops writing, so dev progress never lands in the player's save (or the reverse).
-    @ObservationIgnored private let saveKey: String
-    private var ownsSave: Bool { store.saveKey == saveKey }
+    /// The save this game belongs to. If dev mode switches or replaces the save while the game
+    /// is still alive, it saves first and then stops writing, so dev progress never lands in the
+    /// player's save (or the reverse) and an emptied save stays empty.
+    @ObservationIgnored private let saveGeneration: Int
+    private var ownsSave: Bool { store.saveGeneration == saveGeneration }
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     @ObservationIgnored private var secondsSinceSave = 0
     /// The running countdown, if any (tests await it).
@@ -89,9 +90,10 @@ final class GameModel {
         self.route = route
         self.store = store
         self.haptics = haptics ?? .shared
-        saveKey = store.saveKey
+        saveGeneration = store.saveGeneration
         self.clockStart = clockStart
         self.sleep = sleep
+        store.register(self)
     }
 
     /// Input is ignored while paused or while the countdown runs.
@@ -247,6 +249,8 @@ final class GameModel {
         countdownTask?.cancel()
         suspend()
     }
+
+    func saveBeforeSaveChange() { stop() }
 
     // MARK: Input
 

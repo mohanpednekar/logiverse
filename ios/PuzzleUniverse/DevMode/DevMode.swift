@@ -101,7 +101,6 @@ final class DevModeController {
     /// Starts the dev save from a copy of the player's progress.
     func copyPlayerSave() {
         guard isActive, let store else { return }
-        store.flush()
         store.copySave(from: ProgressStore.playerSaveKey)
         status = "Copied your progress into the dev save."
     }
@@ -109,7 +108,7 @@ final class DevModeController {
     /// Empties the dev save (settings stay) and puts the clock back.
     func resetDevSave() {
         guard isActive, let store else { return }
-        store.resetAll()
+        store.replaceSave(with: SaveData())
         setDayOffset(0)
         status = "The dev save is empty again."
     }
@@ -290,7 +289,7 @@ final class DevModeController {
             status = "That isn't a valid save."
             return false
         }
-        store.editSave { $0 = decoded }
+        store.replaceSave(with: decoded)
         status = "Raw save applied."
         return true
     }

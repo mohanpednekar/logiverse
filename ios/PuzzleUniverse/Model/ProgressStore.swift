@@ -47,6 +47,13 @@ struct SaveData: Codable {
     var keyedLevels: Set<PackLevelRef>?
 }
 
+/// Something that writes to the save on its own, such as an open game. Before dev mode switches
+/// or replaces the save, each one gets a last chance to write to the save it belongs to.
+@MainActor
+protocol SaveWriter: AnyObject {
+    func saveBeforeSaveChange()
+}
+
 @MainActor
 @Observable
 final class ProgressStore {
@@ -66,6 +73,11 @@ final class ProgressStore {
     @ObservationIgnored var now: () -> Date = Date.init
     /// Changes whenever `setClock` moves the clock, so screens can refresh their idea of today.
     private(set) var clockRevision = 0
+    /// Changes whenever the save is switched or replaced wholesale (dev mode). Open games from
+    /// an earlier generation stop writing, and the tabs start afresh.
+    private(set) var saveGeneration = 0
+    @ObservationIgnored private var writers: [WeakWriter] = []
+    private struct WeakWriter { weak var writer: (any SaveWriter)? }
     @ObservationIgnored private var saveTask: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard, key: String = ProgressStore.playerSaveKey) {
@@ -81,20 +93,45 @@ final class ProgressStore {
         return decoded
     }
 
+    /// Lets `writer` save its work before the save is switched or replaced.
+    func register(_ writer: any SaveWriter) {
+        writers.removeAll { $0.writer == nil }
+        writers.append(WeakWriter(writer: writer))
+    }
+
+    /// Everything open writes to the save it belongs to, one last time.
+    private func willChangeSave() {
+        for box in writers { box.writer?.saveBeforeSaveChange() }
+        writers.removeAll()
+        flush()
+        saveTask?.cancel()
+    }
+
     /// Saves the current save, then carries on with the one under `key`.
     func switchSave(to key: String) {
         guard key != saveKey else { return }
-        flush()
-        saveTask?.cancel()
+        willChangeSave()
         saveKey = key
         data = Self.load(key, from: defaults)
+        saveGeneration += 1
     }
 
     /// Replaces the current save with a copy of the one under `key` (dev mode: start from the
     /// player's progress).
     func copySave(from key: String) {
         guard key != saveKey else { return }
+        willChangeSave()
         data = Self.load(key, from: defaults)
+        saveGeneration += 1
+    }
+
+    /// Replaces the current save wholesale (dev mode), keeping the settings.
+    func replaceSave(with save: SaveData) {
+        willChangeSave()
+        let settings = data.settings
+        data = save
+        data.settings = settings
+        saveGeneration += 1
     }
 
     /// Moves the clock (dev mode's time skips) and tells the screens.
