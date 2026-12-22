@@ -311,15 +311,12 @@ final class ProgressStore {
         return isBest
     }
 
-    /// A solved Expedition site is a landing on its planet; it may also chart the next system.
+    /// A solved Expedition site is a landing on its planet and one more site explored.
     private func recordExpeditionLanding(_ kind: PuzzleKind, on day: DayKey) {
         guard let system = Expedition.system(of: kind) else { return }
         recordAchievement(.expeditionLanding(systemID: system.id, planet: kind.rawValue,
                                              planetsInSystem: Set(system.kinds.map(\.rawValue)), day: day))
-        let all = Expedition.systems.map(\.id)
-        for reached in Expedition.systems.prefix(expeditionOpenSystems) {
-            recordAchievement(.expeditionSystemReached(systemID: reached.id, allSystems: all))
-        }
+        recordAchievement(.expeditionSitesExplored(count: Expedition.freeLevelSitesSolved(solved: expeditionSolved)))
     }
 
     // MARK: Packs
@@ -366,11 +363,18 @@ final class ProgressStore {
 
     func isExpeditionSiteOpen(_ ref: PackLevelRef) -> Bool { Expedition.isOpen(ref, solved: expeditionSolved) }
 
-    /// Where the ship is: the last planet travelled to while it is still reachable, otherwise
-    /// the planet the route suggests.
-    var expeditionLocation: PuzzleKind {
-        if let kind = data.expeditionLocation, isExpeditionOpen(kind) { return kind }
-        return Expedition.suggestedPlanet(solved: expeditionSolved)
+    /// Whether the player has explored this site or has a game under way on it.
+    func hasStartedExpeditionSite(_ ref: PackLevelRef) -> Bool {
+        solvedLevels(in: ref.packID).contains(ref.index) || data.inProgress.values.contains { $0.packLevel == ref }
+    }
+
+    /// Where the ship is: the last planet travelled to while the player can still go there,
+    /// otherwise the planet the route suggests in the systems `policy` lets them enter.
+    func expeditionLocation(policy: AccessPolicy) -> PuzzleKind {
+        let canEnter: (Expedition.StarSystem) -> Bool = { policy.access(to: $0).isPlayable }
+        if let kind = data.expeditionLocation, isExpeditionOpen(kind),
+           Expedition.system(of: kind).map(canEnter) == true { return kind }
+        return Expedition.suggestedPlanet(solved: expeditionSolved, canEnter: canEnter)
     }
 
     func travel(to kind: PuzzleKind) {
@@ -572,7 +576,7 @@ final class ProgressStore {
     /// The one seam every mode reports through: solves (from `recordSolve`), daily levels,
     /// Expedition, leagues and app opens. Returns what the event just earned.
     ///
-    /// Expedition landings and charted systems are reported from `recordSolve`, settled league
+    /// Expedition landings and explored sites are reported from `recordSolve`, settled league
     /// weeks from `settleLeague`.
     ///
     /// Daily levels report `.dailyLevelCleared(level:assisted:)` from `recordSolve` when a whole

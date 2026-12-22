@@ -206,6 +206,19 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(model.nextRoute, .expedition(PackLevelRef(packID: latin, index: 1)))
         XCTAssertNil(PackCatalog.bundled.pack(id: latin), "an expedition planet is not a pack")
 
+        // Without Odyssey the route is still charted, but nothing opens, so it's an ordinary solve.
+        let (locked, lockedStore, lockedHaptics) = try await makeGame(.expedition(third),
+                                                                      suite: "GameHaptics-expedition-locked") { store in
+            store.markPackLevelSolved(PackLevelRef(packID: sudoku, index: 0))
+            store.markPackLevelSolved(PackLevelRef(packID: sudoku, index: 1))
+        }
+        defer { locked.stop() }
+        locked.canEnterSystem = { $0.id == "lumen" }
+        try solve(locked)
+        XCTAssertEqual(lockedStore.expeditionOpenSystems, 2)
+        XCTAssertEqual(locked.chartedSystem?.id, "vesper")
+        XCTAssertFalse(lockedHaptics.events.contains(.unlock), "\(lockedHaptics.events)")
+
         // The next site is an ordinary solve: no new system, no unlock.
         let (next, _, nextHaptics) = try await makeGame(.expedition(PackLevelRef(packID: latin, index: 1)),
                                                         suite: "GameHaptics-expedition-next") { store in

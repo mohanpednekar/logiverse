@@ -5,10 +5,13 @@ import SwiftUI
 /// pans and pinches; the ship travels to any planet in a charted system, and each planet has a
 /// short run of landing sites (seeded puzzles that open in order). Landing on enough sites in
 /// a system charts the jump to the next. The route rules live in `Expedition` (PuzzleCore).
+/// The first system is free and the rest are in Logiverse Odyssey (`AccessPolicy.access(to:)`):
+/// they stay on the map, and choosing one of their planets offers the Odyssey page.
 ///
-/// Haptics: panning, zooming, choosing a planet and travelling to it are navigation and play
-/// nothing. Landing on a site starts a game (`confirm`, through `playGame`), and a solve that
-/// charts a new system is an `unlock` (in `GameModel.commit`).
+/// Haptics: panning, zooming, choosing a planet, travelling to it and opening the Odyssey page
+/// are navigation and play nothing. Buying Odyssey is a `reward` (in `Purchases.buy`). Landing on a
+/// site starts a game (`confirm`, through `playGame`), and a solve that charts a system the player
+/// can enter is an `unlock` (in `GameModel.commit`).
 struct ExpeditionView: View {
     let onClose: () -> Void
 
@@ -17,6 +20,7 @@ struct ExpeditionView: View {
     @Environment(\.playGame) private var play
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selected: PuzzleKind?
+    @State private var showOdyssey = false
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
 
@@ -29,13 +33,14 @@ struct ExpeditionView: View {
     }
 
     var body: some View {
-        let location = store.expeditionLocation
+        let policy = purchases.policy(for: store)
+        let location = store.expeditionLocation(policy: policy)
         ScrollViewReader { proxy in
             ScrollView([.horizontal, .vertical]) {
                 CosmosMap(scale: scale, ship: location, selected: selected,
-                          openSystems: store.expeditionOpenSystems,
-                          progress: { store.solvedLevels(in: Expedition.packID(for: $0)).count },
-                          isOpen: { store.isExpeditionOpen($0) }) { kind in
+                          chartedSystems: store.expeditionOpenSystems,
+                          gates: Expedition.systems.map { gate($0, policy: policy) },
+                          progress: { store.solvedLevels(in: Expedition.packID(for: $0)).count }) { kind in
                     choose(kind, proxy: proxy)
                 }
             }
@@ -61,6 +66,23 @@ struct ExpeditionView: View {
         }
         .animation(reduceMotion ? nil : .snappy, value: selected)
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showOdyssey) {
+            OdysseyView()
+                .presentationDragIndicator(.visible)
+                .presentationBackground(.ultraThinMaterial)
+        }
+    }
+
+    /// What stands between the player and a system. Odyssey comes first: without it, charting the
+    /// route isn't enough.
+    private func gate(_ system: Expedition.StarSystem, policy: AccessPolicy) -> SystemGate {
+        guard policy.access(to: system).isPlayable else { return .needsOdyssey }
+        guard let first = system.kinds.first, store.isExpeditionOpen(first) else { return .uncharted }
+        return .open
+    }
+
+    private func gate(_ kind: PuzzleKind, policy: AccessPolicy) -> SystemGate {
+        Expedition.system(of: kind).map { gate($0, policy: policy) } ?? .uncharted
     }
 
     // MARK: Pieces
@@ -120,11 +142,18 @@ struct ExpeditionView: View {
         let policy = purchases.policy(for: store)
         return PlanetPanel(
             kind: kind,
-            isOpen: store.isExpeditionOpen(kind),
+            gate: gate(kind, policy: policy),
             solved: store.solvedLevels(in: packID),
             sitesNeeded: sitesNeeded(to: kind),
-            siteOpen: { store.isExpeditionSiteOpen(PackLevelRef(packID: packID, index: $0)) },
+            siteOpen: { index in
+                guard let site = Expedition.level(PackLevelRef(packID: packID, index: index)),
+                      store.isExpeditionSiteOpen(site.ref) else { return false }
+                // A site behind its difficulty can still be pressed (it shows what opens it); one
+                // in a system the player can't enter only if they have started it.
+                return policy.access(toSite: site, started: store.hasStartedExpeditionSite(site.ref)) != .locked(.odyssey)
+            },
             needsUnlock: { !policy.access(to: Expedition.siteDifficulties[$0]).isPlayable },
+            onOdyssey: { showOdyssey = true },
             onLand: { index in play(.expedition(PackLevelRef(packID: packID, index: index))) },
             onClose: { selected = nil }
         )
@@ -138,11 +167,11 @@ struct ExpeditionView: View {
         return (max(1, Expedition.sitesToChartNextSystem - solved), Expedition.systems[previous])
     }
 
-    /// Choosing a planet shows its sites; a charted one is also where the ship travels.
+    /// Choosing a planet shows its sites; an open one is also where the ship travels.
     /// Both are navigation: no haptic.
     private func choose(_ kind: PuzzleKind, proxy: ScrollViewProxy) {
         selected = kind
-        store.travel(to: kind)
+        if gate(kind, policy: purchases.policy(for: store)) == .open { store.travel(to: kind) }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { proxy.scrollTo(kind, anchor: .center) }
     }
 }
@@ -153,6 +182,15 @@ private struct CosmosBackdropColor: View {
         LinearGradient(colors: [Theme.spaceTop.opacity(0.7), Theme.space], startPoint: .top, endPoint: .bottom)
             .ignoresSafeArea()
     }
+}
+
+/// Whether the player can travel in a star system, and if not, why.
+private enum SystemGate {
+    case open
+    /// The route hasn't reached it yet.
+    case uncharted
+    /// It's in Logiverse Odyssey, which the player doesn't have (nor Infinity).
+    case needsOdyssey
 }
 
 // MARK: - The map
@@ -166,9 +204,11 @@ private struct CosmosMap: View {
     let scale: CGFloat
     let ship: PuzzleKind
     let selected: PuzzleKind?
-    let openSystems: Int
+    /// How many systems the route has reached.
+    let chartedSystems: Int
+    /// One per system, in route order.
+    let gates: [SystemGate]
     let progress: (PuzzleKind) -> Int
-    let isOpen: (PuzzleKind) -> Bool
     let onTap: (PuzzleKind) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -177,18 +217,22 @@ private struct CosmosMap: View {
         CGPoint(x: p.x * scale, y: p.y * scale)
     }
 
+    private func gate(_ kind: PuzzleKind) -> SystemGate {
+        Expedition.systemIndex(of: kind).map { gates[$0] } ?? .uncharted
+    }
+
     private var planetSize: CGFloat { min(max(48 * scale, 30), 72) }
 
     var body: some View {
         ZStack {
-            CosmosCanvas(scale: scale, openSystems: openSystems)
+            CosmosCanvas(scale: scale, chartedSystems: chartedSystems, isOpen: gates.map { $0 == .open })
                 .accessibilityHidden(true)
             ForEach(Array(Expedition.systems.enumerated()), id: \.element.id) { index, system in
-                StarLabel(system: system, isOpen: index < openSystems)
+                StarLabel(system: system, gate: gates[index])
                     .position(x: system.center.x * scale, y: system.center.y * scale + 34 * max(scale, 0.7))
             }
             ForEach(Expedition.kinds) { kind in
-                PlanetMarker(kind: kind, solved: progress(kind), isOpen: isOpen(kind),
+                PlanetMarker(kind: kind, solved: progress(kind), gate: gate(kind),
                              isSelected: selected == kind, size: planetSize) { onTap(kind) }
                     .id(kind)
                     .position(point(Expedition.position(of: kind)))
@@ -213,7 +257,10 @@ private struct CosmosMap: View {
 /// zoom level, with no animation, so it stays cheap on any iPhone.
 private struct CosmosCanvas: View {
     let scale: CGFloat
-    let openSystems: Int
+    /// How many systems the route has reached.
+    let chartedSystems: Int
+    /// Whether the player can travel in each system.
+    let isOpen: [Bool]
 
     private struct Star {
         let x: Double, y: Double, r: Double, alpha: Double
@@ -231,11 +278,11 @@ private struct CosmosCanvas: View {
             let systems = Expedition.systems
             func at(_ p: Expedition.MapPoint) -> CGPoint { CGPoint(x: p.x * scale, y: p.y * scale) }
 
-            // Nebulae: a soft glow of each system's colour, dimmer until it is charted.
+            // Nebulae: a soft glow of each system's colour, dimmer until it is open.
             for (index, system) in systems.enumerated() {
                 let c = at(system.center)
                 let radius = 340 * scale
-                let strength = index < openSystems ? 0.30 : 0.12
+                let strength = isOpen[index] ? 0.30 : 0.12
                 ctx.fill(Path(ellipseIn: CGRect(x: c.x - radius, y: c.y - radius, width: radius * 2, height: radius * 2)),
                          with: .radialGradient(Gradient(colors: [system.color.opacity(strength), .clear]),
                                                center: c, startRadius: 0, endRadius: radius))
@@ -254,7 +301,7 @@ private struct CosmosCanvas: View {
                 let mid = CGPoint(x: (a.x + b.x) / 2 + (index.isMultiple(of: 2) ? -60 : 60) * scale, y: (a.y + b.y) / 2)
                 path.move(to: a)
                 path.addQuadCurve(to: b, control: mid)
-                if index + 1 < openSystems {
+                if index + 1 < chartedSystems {
                     ctx.stroke(path, with: .color(Theme.hint.opacity(0.25)), style: StrokeStyle(lineWidth: 8 * scale, lineCap: .round))
                     ctx.stroke(path, with: .color(Theme.hint.opacity(0.85)), style: StrokeStyle(lineWidth: 2.2 * scale, lineCap: .round))
                 } else {
@@ -266,7 +313,7 @@ private struct CosmosCanvas: View {
             // Orbits and suns.
             for (index, system) in systems.enumerated() {
                 let c = at(system.center)
-                let open = index < openSystems
+                let open = isOpen[index]
                 for ring in [Expedition.orbitRadius, Expedition.orbitRadius + 28] {
                     let r = ring * scale
                     ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
@@ -287,33 +334,59 @@ private struct CosmosCanvas: View {
 
 private struct StarLabel: View {
     let system: Expedition.StarSystem
-    let isOpen: Bool
+    let gate: SystemGate
+
+    private var isOpen: Bool { gate == .open }
 
     var body: some View {
-        HStack(spacing: 4) {
-            if !isOpen { Image(systemName: "lock.fill").font(.caption2) }
-            Text(system.name.uppercased())
-                .font(.caption2.weight(.heavy))
-                .tracking(1.5)
+        VStack(spacing: 1) {
+            HStack(spacing: 4) {
+                if !isOpen { Image(systemName: "lock.fill").font(.caption2) }
+                Text(system.name.uppercased())
+                    .font(.caption2.weight(.heavy))
+                    .tracking(1.5)
+            }
+            if gate == .needsOdyssey {
+                Text("Odyssey")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(odysseyTint)
+            }
         }
         .foregroundStyle(.white.opacity(isOpen ? 0.85 : 0.45))
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(.black.opacity(0.35), in: Capsule())
+        .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(system.name) system\(isOpen ? "" : ", not charted yet")")
+        .accessibilityLabel("\(system.name) system\(status)")
+    }
+
+    private var status: String {
+        switch gate {
+        case .open: ""
+        case .uncharted: ", not charted yet"
+        case .needsOdyssey: ", in Odyssey"
+        }
     }
 }
 
 private struct PlanetMarker: View {
     let kind: PuzzleKind
     let solved: Int
-    let isOpen: Bool
+    let gate: SystemGate
     let isSelected: Bool
     let size: CGFloat
     let action: () -> Void
 
     private var total: Int { Expedition.siteDifficulties.count }
+    private var isOpen: Bool { gate == .open }
+
+    private var status: String {
+        switch gate {
+        case .open: "\(solved) of \(total) sites explored"
+        case .uncharted: "Not charted yet"
+        case .needsOdyssey: solved > 0 ? "In Odyssey, \(solved) of \(total) sites explored" : "In Odyssey"
+        }
+    }
 
     var body: some View {
         Button(action: action) {
@@ -358,7 +431,7 @@ private struct PlanetMarker: View {
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel("\(kind.planetName), \(kind.displayName)")
-        .accessibilityValue(isOpen ? "\(solved) of \(total) sites explored" : "Not charted yet")
+        .accessibilityValue(status)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("expedition-planet-\(kind.rawValue)")
     }
@@ -380,16 +453,20 @@ private struct ShipMarker: View {
 
 private struct PlanetPanel: View {
     let kind: PuzzleKind
-    let isOpen: Bool
+    let gate: SystemGate
     let solved: Set<Int>
     let sitesNeeded: (count: Int, system: Expedition.StarSystem)?
     let siteOpen: (Int) -> Bool
     /// Whether a site's difficulty needs Plus (landing then shows what unlocks it).
     let needsUnlock: (Int) -> Bool
+    let onOdyssey: () -> Void
     let onLand: (Int) -> Void
     let onClose: () -> Void
 
     private var sites: Range<Int> { Expedition.siteDifficulties.indices }
+
+    /// Whether the player has any site here to open though the system is locked.
+    private var hasOwnSites: Bool { sites.contains(where: siteOpen) }
 
     /// The first open site not landed on yet: the one the big button lands on.
     private var nextSite: Int? { sites.first { !solved.contains($0) && siteOpen($0) } }
@@ -423,16 +500,16 @@ private struct PlanetPanel: View {
                 }
                 .buttonStyle(PressableStyle())
                 .accessibilityLabel("Close")
+                .accessibilityIdentifier("expedition-panel-close")
             }
 
-            if isOpen {
+            switch gate {
+            case .open:
                 Text(kind.tagline)
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.75))
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    ForEach(sites, id: \.self) { index in site(index) }
-                }
+                siteRow
                 if let next = nextSite {
                     Button { onLand(next) } label: {
                         Label("Land on site \(next + 1)", systemImage: "arrow.down.circle.fill")
@@ -448,12 +525,23 @@ private struct PlanetPanel: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(kind.color)
                 }
-            } else if let needed = sitesNeeded {
-                Label("Land on \(needed.count) more \(needed.count == 1 ? "site" : "sites") in the \(needed.system.name) system to chart a route here.",
-                      systemImage: "location.north.line")
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.75))
-                    .fixedSize(horizontal: false, vertical: true)
+            case .uncharted:
+                if let sitesToGo {
+                    note("Land on \(sitesToGo) to chart a route here.", symbol: "location.north.line")
+                }
+            case .needsOdyssey:
+                if hasOwnSites { siteRow }
+                note(odysseyNote, symbol: "lock.fill")
+                // Opening the Odyssey page is navigation: no haptic.
+                Button(action: onOdyssey) {
+                    Label("See Logiverse Odyssey", systemImage: "location.north.circle.fill")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(odysseyTint.opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("expedition-odyssey")
             }
 
             if let credit = kind.credit {
@@ -470,7 +558,38 @@ private struct PlanetPanel: View {
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.panelStroke))
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
+        // Contained, so the panel's identifier doesn't replace its buttons' own.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("expedition-panel")
+    }
+
+    /// "2 more sites in the Lumen system", while the route here isn't charted.
+    private var sitesToGo: String? {
+        sitesNeeded.map { "\($0.count) more \($0.count == 1 ? "site" : "sites") in the \($0.system.name) system" }
+    }
+
+    /// Says what Odyssey opens here and what the route still needs, so nobody buys it expecting to
+    /// skip the way.
+    private var odysseyNote: String {
+        let name = Expedition.system(of: kind)?.name ?? "This"
+        let kept = hasOwnSites ? " The sites you've started stay yours." : ""
+        if let sitesToGo {
+            return "The \(name) system is in Odyssey. To chart a route here you'll also need \(sitesToGo).\(kept)"
+        }
+        return "You've charted the route here. The \(name) system is in Odyssey.\(kept)"
+    }
+
+    private func note(_ text: String, symbol: String) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.footnote)
+            .foregroundStyle(.white.opacity(0.75))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var siteRow: some View {
+        HStack(spacing: 8) {
+            ForEach(sites, id: \.self) { index in site(index) }
+        }
     }
 
     private func site(_ index: Int) -> some View {

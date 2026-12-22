@@ -148,6 +148,8 @@ struct UnlockSheet: View {
             }
         case .feature:
             PlusView(reason: "Logiverse Infinity adds skies, deeper stats and extra daily puzzles for fun. Nothing in it changes how puzzles play.")
+        case .odyssey:
+            OdysseyView(reason: "This star system is in Logiverse Odyssey. Your route and everything you've explored are kept.")
         case .unavailable:
             Text("There's no puzzle for that day.")
                 .padding(40)

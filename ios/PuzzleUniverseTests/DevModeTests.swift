@@ -142,10 +142,13 @@ final class DevModeTests: XCTestCase {
         dev.setActive(true)
         dev.setPlus(true)
         dev.setAllPacks(true)
+        dev.setOdyssey(true)
         XCTAssertTrue(purchases.hasPlus)
+        XCTAssertTrue(purchases.ownsOdyssey)
         XCTAssertEqual(purchases.ownedPacks.count, PackCatalog.bundled.packs.count)
         dev.setActive(false)
         XCTAssertFalse(purchases.hasPlus)
+        XCTAssertFalse(purchases.ownsOdyssey)
         XCTAssertTrue(purchases.ownedPacks.isEmpty)
     }
 
