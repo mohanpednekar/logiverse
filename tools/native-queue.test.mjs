@@ -18,3 +18,15 @@ test('TestFlight owns one latest-pending native build and does not run on PRs', 
   assert.match(tf, /testflight:\n    needs: \[preflight, native-tests, swift-codeql\]/);
   assert.match(tf, /needs\.native-tests\.result == 'success' && needs\.swift-codeql\.result == 'success'/);
 });
+test('Dropped Mac jobs are retried from Linux, only for the newest main commit', () => {
+  const retry = workflow('mac-retry');
+  assert.match(retry, /workflow_run:\n    workflows: \[TestFlight\]/);
+  assert.doesNotMatch(retry, /runs-on:.*(?:macos|xcode)/);
+  assert.match(retry, /run_attempt == 1/);
+  assert.match(retry, /rerun-failed-jobs/);
+  assert.doesNotMatch(retry, /runs\/\$RUN_ID\/rerun"/);
+  assert.match(retry, /not acquired by Runner/);
+  assert.match(retry, /commits\/main/);
+  assert.match(retry, /conclusion == "failure"/);
+  assert.match(retry, /MAX_RETRIES: \d+/);
+});
