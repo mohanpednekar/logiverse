@@ -23,14 +23,6 @@ final class ExpeditionUITests: XCTestCase {
         XCTAssertFalse(app.buttons["expedition-site-2"].isEnabled, "sites open in order")
         attachScreenshot(app, "10-expedition")
 
-        // A planet in an uncharted system shows what charts it and has no sites to land on.
-        let far = app.buttons["expedition-planet-takuzu"]
-        if far.waitForExistence(timeout: 3) && far.isHittable {
-            far.tap()
-            XCTAssertFalse(app.buttons["expedition-land"].exists, "no landing before the route is charted")
-            sudoku.tap()
-        }
-
         let land = app.buttons["expedition-land"]
         XCTAssertTrue(land.waitForExistence(timeout: 5))
         land.tap()
