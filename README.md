@@ -52,7 +52,7 @@ ios/
   PuzzleUniverse/    SwiftUI app: App, Model, Haptics, Theme, Views (Root tabs, Today, Archive, Worlds, Explore, Expedition, League, Profile, Game, Boards), Resources
 tools/make_icon.py   Renders the app icon
 tools/haptics.test.mjs  Guards the haptics design (see HAPTICS.md)
-.github/workflows/   CI (pull requests run only the Linux checks: engine tests with coverage and script tests; main also runs the iPhone and Apple Watch UI tests, which must pass before TestFlight publishes that commit), TestFlight upload, Screenshots (on request: the tour on the smallest and largest iPhone), plus auto-merge, release notes, stale cleanup and cross review (Claude and Codex review each other's PRs and set the `cross-review` status); most call shared workflows in mohanpednekar/.github. CodeQL scans Actions, JavaScript and Python on PRs; Swift after merges, weekly or manually. Each scan fails on high/critical security findings or errors.
+.github/workflows/   CI (pull requests run only the Linux checks: engine tests with coverage and script tests; main also runs the iPhone and Apple Watch UI tests, which must pass before TestFlight publishes that commit), TestFlight upload, Screenshots (on request: the tour on the smallest and largest iPhone), plus auto-merge, release notes, stale cleanup and cross review (Claude and Codex review each other's PRs and set the `cross-review` status); most call shared workflows in mohanpednekar/.github. CodeQL scans Actions, JavaScript and Python on PRs; Swift runs within the serial TestFlight workflow after merge, weekly or manually. Each scan fails on high/critical security findings or errors.
 ```
 
 ### Architecture
@@ -110,7 +110,7 @@ One-time setup:
 
 How builds ship (the same flow as Tens, TestFlight only, never the App Store):
 
-- **Every merge to main:** a Linux preflight waits for CI and CodeQL to pass on that exact commit before joining the shared macOS queue for TestFlight. Native iPhone/Watch tests, Swift CodeQL, manual screenshots and TestFlight share one queue. No failed or stale commit is uploaded. Nightly remains Linux-only. After a flaky failure, rerun CI/CodeQL, then rerun TestFlight.
+- **Every merge to main:** Linux CI/CodeQL runs independently. Only the newest pending TestFlight workflow is retained behind one native pipeline; it waits for exact-commit Linux checks, runs iPhone and Watch simulator tests on one runner, then Swift CodeQL on a separate runner, then archive/upload. All three stages are sequential; stale or failing commits never upload. Nightly remains Linux-only. Re-run failed jobs to recover from a transient runner failure.
 - **Nightly at 05:37 IST:** the newest valid build in `Logiverse Dev` is added to `Logiverse Nightly`. Nothing is rebuilt.
 - **By hand:** *Actions* → *TestFlight* → *Run workflow* on `main`. Untick *internal_only* for a build that can later go to external testers, which you add in App Store Connect.
 

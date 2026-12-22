@@ -1,13 +1,19 @@
 name: CodeQL
 
 # Pull requests scan Actions, JavaScript and Python on Linux. Swift needs macOS,
-# so scan the PuzzleCore engine on main, scheduled runs and manual dispatches only.
+# so the serial TestFlight pipeline calls this workflow for Swift after native tests.
+# Independent weekly and manual scans may also run Swift. The Linux push run never uses a Mac.
 # The PR merge gate must require the Linux scans, not every post-merge configuration.
 #
 # This replaces GitHub's default CodeQL setup, which has to be turned off in the repository's
 # code security settings: GitHub refuses results from this workflow while default setup is on.
 
 on:
+  workflow_call:
+    inputs:
+      swift-only:
+        type: boolean
+        default: false
   push:
     branches: [main]
   pull_request:
@@ -28,8 +34,9 @@ jobs:
     name: Analyze (${{ matrix.language }})
     runs-on: ${{ matrix.language == 'swift' && 'macos-15' || 'ubuntu-latest' }}
     concurrency:
-      group: ${{ matrix.language == 'swift' && 'logiverse-macos' || format('codeql-linux-{0}-{1}', github.run_id, matrix.language) }}
-      queue: max
+      # TestFlight already holds the Mac lock on a Swift-only call. Do not acquire it twice.
+      group: ${{ matrix.language == 'swift' && !inputs.swift-only && 'logiverse-macos' || format('codeql-{0}-{1}', github.run_id, matrix.language) }}
+      queue: single
       cancel-in-progress: false
     permissions:
       security-events: write
@@ -40,7 +47,7 @@ jobs:
       fail-fast: false
       matrix:
         # Omit the Swift leg from pull requests, not just its build step: no Mac is queued.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"}]' || '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"},{"language":"swift","build-mode":"manual"}]') }}
+        include: ${{ fromJSON(inputs.swift-only && '[{"language":"swift","build-mode":"manual"}]' || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"},{"language":"swift","build-mode":"manual"}]' || '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"}]')) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
