@@ -7,6 +7,8 @@ struct CompletionView: View {
     let isDaily: Bool
     var pack: PuzzlePack? = nil
     var finishedPack = false
+    /// Achievements this solve earned.
+    var achievements: [AchievementID] = []
     var hasNext = true
     let onNext: () -> Void
     let onHome: () -> Void
@@ -32,6 +34,19 @@ struct CompletionView: View {
                     Label("New best time", systemImage: "trophy.fill")
                         .font(.headline)
                         .foregroundStyle(.yellow)
+                }
+                if !achievements.isEmpty {
+                    VStack(spacing: 6) {
+                        ForEach(achievements.prefix(3)) { id in
+                            AchievementEarnedRow(achievement: Achievements.info(id))
+                        }
+                        if achievements.count > 3 {
+                            Text("and \(achievements.count - 3) more in Profile")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.7))
+                        }
+                    }
+                    .accessibilityIdentifier("completion-achievements")
                 }
                 HStack(spacing: 28) {
                     stat("Time", session.elapsed.clockString)

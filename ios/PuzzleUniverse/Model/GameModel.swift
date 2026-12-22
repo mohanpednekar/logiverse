@@ -48,6 +48,8 @@ final class GameModel {
     private(set) var showCompletion = false
     /// True when this solve finished the last unsolved level of a pack.
     private(set) var finishedPack = false
+    /// Achievements this solve earned, shown on the completion screen.
+    private(set) var newAchievements: [AchievementID] = []
 
     /// A hint on show: what it points at, how far it's been opened, and the board it was for.
     struct ShownHint: Equatable {
@@ -504,10 +506,11 @@ final class GameModel {
             // A streak milestone earns a badge, a freeze slot and a sky.
             let reachedMilestone = after.milestonesReached.count > before.milestonesReached.count
             finishedPack = !packWasComplete && pack.map { store.isComplete($0) } == true
+            newAchievements = store.takeUnannouncedAchievements()
             store.flush()
-            // Finishing a whole pack is the rarest moment, so it leads.
+            // Finishing a whole pack, a milestone or an achievement is the rarest moment, so it leads.
             let celebrations: [HapticEvent?] = [
-                finishedPack || reachedMilestone ? .unlock : nil,
+                finishedPack || reachedMilestone || !newAchievements.isEmpty ? .unlock : nil,
                 isNewBest ? .personalBest : nil,
                 streakAfter > streakBefore && streakAfter >= 2 ? .streakExtended : nil,
                 .solved,

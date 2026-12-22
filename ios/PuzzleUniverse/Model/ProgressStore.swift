@@ -45,6 +45,8 @@ private struct SaveData: Codable {
     var dailySolvedOn: [String: DayKey]?
     /// Pack levels opened with streak keys.
     var keyedLevels: Set<PackLevelRef>?
+    /// Achievements earned and what their rules remember. Optional so older saves still decode.
+    var achievements: AchievementProgress?
 }
 
 @MainActor
@@ -67,6 +69,7 @@ final class ProgressStore {
         } else {
             data = SaveData()
         }
+        catchUpAchievements()
     }
 
     // MARK: Settings
@@ -127,6 +130,11 @@ final class ProgressStore {
             markPackLevelSolved(level)
         }
         clearSession(id: session.puzzle.id)
+        let solvedAt = now()
+        recordAchievement(.solved(AchievementSolve(session: session, at: solvedAt)))
+        if daily != nil {
+            recordAchievement(.streak(streak(today: DayKey(date: solvedAt))))
+        }
         return isBest
     }
 
@@ -191,6 +199,63 @@ final class ProgressStore {
         levels.insert(level)
         data.keyedLevels = levels
         return true
+    }
+
+    // MARK: Achievements
+
+    var achievements: AchievementProgress { data.achievements ?? AchievementProgress() }
+
+    /// Achievements earned since the game or screen that shows them last took them.
+    private(set) var unannouncedAchievements: [AchievementID] = []
+
+    /// The one seam every mode reports through: solves (from `recordSolve`), daily levels,
+    /// Expedition, leagues and app opens. Returns what the event just earned.
+    ///
+    /// Hooks still to wire as those features land on main:
+    /// - Daily ladder: `.dailyLevelCleared(level:assisted:)` when a whole level is cleared
+    ///   (0 = Lunar), with `assisted` true if any of its puzzles used a hint or a check.
+    /// - Expedition: `.expeditionSystemReached` when a system opens (the first one too) and
+    ///   `.expeditionLanding` for each solved site, with that system's planets.
+    /// - Leagues: `.leagueWeekSettled` for each settled week, with the move and the new tier.
+    @discardableResult
+    func recordAchievement(_ event: AchievementEvent) -> [AchievementID] {
+        var progress = achievements
+        let earned = progress.record(event, at: now())
+        if progress != data.achievements { data.achievements = progress }
+        announce(earned)
+        return earned
+    }
+
+    /// Takes the achievements waiting to be shown, so they're announced once.
+    func takeUnannouncedAchievements() -> [AchievementID] {
+        defer { unannouncedAchievements = [] }
+        return unannouncedAchievements
+    }
+
+    /// Marks every achievement earned: for Dev Mode and for tests that measure other moments.
+    func earnAllAchievements() {
+        var progress = achievements
+        progress.earnAll(at: now())
+        data.achievements = progress
+        unannouncedAchievements = []
+    }
+
+    private func announce(_ earned: [AchievementID]) {
+        guard !earned.isEmpty else { return }
+        unannouncedAchievements.append(contentsOf: earned.filter { !unannouncedAchievements.contains($0) })
+        AchievementGameCenter.report(earned)
+    }
+
+    /// Solves from before achievements existed still count, quietly (nothing is announced).
+    private func catchUpAchievements() {
+        var progress = achievements
+        let kinds = Set(data.stats.filter { $0.value.solved > 0 }.keys)
+        let firstLevels = Set((data.packsSolved ?? [:]).filter { $0.value.contains(0) }.keys)
+        let hasDailies = data.dailyCompleted.values.contains { !$0.isEmpty }
+        let earned = progress.catchUp(kindsSolved: kinds, firstLevelsSolved: firstLevels,
+                                      streak: hasDailies ? streak(today: DayKey(date: now())) : nil, at: now())
+        if progress != achievements { data.achievements = progress }
+        AchievementGameCenter.report(earned)
     }
 
     // MARK: In-progress games

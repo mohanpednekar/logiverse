@@ -60,6 +60,16 @@ struct ProfileView: View {
                             tint: Color(red: 0.78, green: 0.70, blue: 1.0))
             }
 
+            SectionTitle(text: "Achievements")
+            // Opening the achievements is navigation: no haptic.
+            NavigationLink {
+                AchievementsView()
+            } label: {
+                AchievementsTile(progress: store.achievements)
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityIdentifier("profile-achievements")
+
             SectionTitle(text: "Planets")
             LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
                 ForEach(PuzzleKind.allCases) { kind in
