@@ -55,6 +55,7 @@ final class NavigationTourTests: XCTestCase {
 
         // Explore: every planet can be reached, and the difficulty sheet fits its first size.
         app.openTab("Explore")
+        app.leaveExploreModes()
         attachScreenshot(app, "05-explore")
         for kind in allKinds { app.assertReachable(app.buttons["explore-\(kind)"], "explore \(kind)") }
         app.scrollToTop()
@@ -77,6 +78,27 @@ final class NavigationTourTests: XCTestCase {
         app.buttons["profile-settings"].tap()
         XCTAssertTrue(app.switches["Haptic feedback"].waitForExistence(timeout: 5))
         attachScreenshot(app, "09-settings")
+
+        // League, from the top of Explore: today's league puzzle opens with no Hint and no Check.
+        app.openTab("Explore")
+        app.scrollToTop()
+        app.assertReachable(app.buttons["explore-league"], "league entry")
+        app.buttons["explore-league"].tap()
+        app.assertReachable(app.buttons["league-play"], "league play")
+        app.scrollToTop()
+        attachScreenshot(app, "12-league")
+        app.assertReachable(app.buttons["league-play"], "league play")
+        app.buttons["league-play"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["league-game-label"].waitForExistence(timeout: 30))
+        app.dismissFirstRules()
+        XCTAssertFalse(app.buttons["game-tool-hint"].exists, "league games have no Hint")
+        XCTAssertFalse(app.buttons["game-tool-check"].exists, "league games have no Check")
+        attachScreenshot(app, "13-league-game")
+        app.goBack()
+        app.assertReachable(app.buttons["league-continue"], "continue the league try")
+        app.scrollToTop()
+        app.buttons["league-close"].tap()
+        XCTAssertTrue(app.buttons["explore-league"].waitForExistence(timeout: 5), "back to Explore's planets")
 
         // Archive: by date opens a day's dailies; by puzzle lists every day of one type.
         app.openTab("Archive")

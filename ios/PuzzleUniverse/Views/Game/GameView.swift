@@ -41,7 +41,8 @@ struct GameView: View {
                                earnedStar: model.earnedStar, earnedTierReward: model.earnedTierReward,
                                earnedFullClear: model.earnedFullClear, earnedMeteorShower: model.earnedMeteorShower,
                                chartedSystem: model.chartedSystem,
-                               hasNext: model.nextRoute != nil) {
+                               hasNext: model.nextRoute != nil,
+                               league: model.league, leagueCounted: model.leagueSolveCounted) {
                     Haptics.shared.play(.confirm)
                     let next = model.nextRoute
                     model.dismissCompletion()
@@ -74,6 +75,7 @@ struct GameView: View {
             }
         }
         .sheet(isPresented: $showRules, onDismiss: {
+            model.rulesClosed()
             if rulesPausedClock {
                 rulesPausedClock = false
                 model.isPaused = false
@@ -212,6 +214,13 @@ struct GameView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 DifficultyBadge(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color)
+                if let attempt = model.league {
+                    // Said on the board itself, so nobody wonders where Hint and Check went.
+                    Label("League try \(attempt.number) · no Hint or Check", systemImage: "flag.checkered")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .accessibilityIdentifier("league-game-label")
+                }
             }
             Spacer()
             if session.hintsUsed > 0 {
@@ -224,7 +233,7 @@ struct GameView: View {
                 model.togglePause()
             } label: {
                 HStack(spacing: 6) {
-                    Text(session.elapsed.clockString)
+                    Text(model.shownElapsed.clockString)
                         .font(.body.monospacedDigit().weight(.semibold))
                         .contentTransition(.numericText())
                         // Dimmed until the clock runs: solo play starts it with the first move.
@@ -243,10 +252,10 @@ struct GameView: View {
     }
 
     private func clockLabel(_ session: GameSession) -> String {
-        if model.isPaused { return "Resume, \(session.elapsed.clockString)" }
+        if model.isPaused { return "Resume, \(model.shownElapsed.clockString)" }
         if model.countdown != nil { return "Pause, the clock starts after the countdown" }
         if !model.clockRunning { return "Pause, the clock starts with your first move" }
-        return "Pause, \(session.elapsed.clockString)"
+        return "Pause, \(model.shownElapsed.clockString)"
     }
 
     /// The pre-round countdown over the hidden board (multiplayer).
@@ -482,7 +491,9 @@ struct GameView: View {
     }
 
     /// Opens How to play. Reading the rules isn't playing: a running clock (or countdown) waits
-    /// while they're open and carries on when they close. Opening them plays no haptic.
+    /// while they're open and carries on when they close. A league try's real-time clock keeps
+    /// running, except when the rules open by themselves before its board was ever shown: then it
+    /// starts once they close. Opening them plays no haptic.
     private func openRules() {
         if (model.clockRunning || model.countdown != nil), !model.isPaused {
             model.isPaused = true
@@ -499,10 +510,13 @@ struct GameView: View {
             if let session = model.session {
                 let kind = session.puzzle.kind
                 let idle = model.isLocked || session.completed
-                // Competitive rounds offer neither Check nor Hint, so nobody gets help the others don't.
-                if model.hintsAllowed {
+                // Competitive rounds and league games offer neither Check nor Hint, so nobody gets
+                // help the others don't.
+                if model.checkAllowed && model.clockStart.allowsHints {
                     TopBarTool(title: "Check", symbol: "checkmark.circle", tint: kind.color) { check() }
                         .disabled(idle)
+                }
+                if model.hintsAllowed {
                     TopBarTool(title: "Hint", symbol: model.shownHint == nil ? "lightbulb" : "lightbulb.fill",
                                tint: kind.color, isOn: model.shownHint != nil,
                                badge: hintNeedsAd && !model.hintCanOpenFurther ? "Ad" : nil) { requestHint() }
@@ -513,13 +527,16 @@ struct GameView: View {
                 .accessibilityLabel("How to play")
                 .accessibilityIdentifier("game-rules")
                 .disabled(model.session == nil)
-            Menu {
-                Button(role: .destructive) { model.restart() } label: { Label("Restart puzzle", systemImage: "arrow.counterclockwise") }
-            } label: {
-                Image(systemName: "ellipsis.circle")
+            // League tries can't restart, so they have no More menu.
+            if model.canRestart {
+                Menu {
+                    Button(role: .destructive) { model.restart() } label: { Label("Restart puzzle", systemImage: "arrow.counterclockwise") }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("More")
+                .disabled(model.session == nil)
             }
-            .accessibilityLabel("More")
-            .disabled(model.session == nil)
         }
     }
 }

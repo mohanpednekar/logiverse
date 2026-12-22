@@ -8,6 +8,7 @@ final class ExpeditionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         app.openTab("Explore")
+        app.leaveExploreModes(keepMap: true)
 
         // A previous run may have left the map open; the Explore grid has the way in.
         let entry = app.buttons["explore-expedition"]

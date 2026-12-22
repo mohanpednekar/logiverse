@@ -63,6 +63,16 @@ extension XCUIApplication {
         pack.tap()
     }
 
+    /// Explore remembers whether League or the Expedition map was open across launches. Closes
+    /// League, and the map too unless `keepMap`, so Explore shows its planets (or the map).
+    @MainActor
+    func leaveExploreModes(keepMap: Bool = false) {
+        let league = buttons["league-close"]
+        if league.waitForExistence(timeout: 2) { league.tap() }
+        let map = buttons["expedition-close"]
+        if !keepMap, map.waitForExistence(timeout: 1) { map.tap() }
+    }
+
     /// Closes How to play if it opened by itself, as it does the first time a player meets a
     /// puzzle type. Call it once the board has loaded.
     @MainActor

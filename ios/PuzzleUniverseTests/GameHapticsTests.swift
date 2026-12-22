@@ -578,4 +578,112 @@ final class GameHapticsTests: XCTestCase {
         model.togglePause()
         XCTAssertEqual(haptics.events, [])
     }
+
+    // MARK: Leagues
+
+    /// A day soon whose league puzzle uses the number pad, so the test can solve it by tapping.
+    private func numberPadLeagueDay() throws -> DayKey {
+        let start = DayKey(year: 2027, month: 1, day: 4)
+        return try XCTUnwrap((0..<60).lazy.map { start.offset(by: $0) }.first { LeagueRound.kind(on: $0).usesNumberPad })
+    }
+
+    @MainActor
+    func testLeagueGamesHaveNoHintCheckOrRestartAndTheirTimeCounts() async throws {
+        let day = try numberPadLeagueDay()
+        let suite = "GameHaptics-league"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        let store = ProgressStore(defaults: defaults)
+        let clock = TestClock(day.date().addingTimeInterval(3600 * 12))
+        store.now = { clock.now }
+        await store.settleLeague(today: day)
+        let attempt = try XCTUnwrap(store.startLeagueAttempt(today: day))
+        let recorder = RecordingHapticPlayer()
+        let haptics = Haptics(player: recorder, isEnabled: { true }, reduceMotion: { false }, clock: { recorder.tick() })
+        let model = GameModel(route: .league(attempt), store: store, haptics: haptics)
+        await model.load()
+        defer { model.stop() }
+
+        XCTAssertEqual(model.league, attempt)
+        // Meeting this puzzle type for the first time opens How to play, which costs no league time:
+        // the clock starts once the rules close.
+        XCTAssertTrue(model.rulesDue)
+        clock.now += 60
+        XCTAssertNil(store.leagueElapsed(attempt), "reading the first-meeting rules costs no league time")
+        model.rulesClosed()
+        XCTAssertEqual(store.leagueElapsed(attempt), 0)
+        XCTAssertTrue(model.clockRunning, "a league try's clock runs from the moment the board shows")
+        XCTAssertFalse(model.hintsAllowed)
+        XCTAssertFalse(model.checkAllowed)
+        XCTAssertFalse(model.canRestart)
+        XCTAssertFalse(model.hintAvailable)
+        XCTAssertNil(model.nextRoute)
+        model.hint()
+        XCTAssertEqual(model.clearMistakes(), 0)
+        model.restart()
+        XCTAssertEqual(recorder.events, [], "Hint, Check and Restart do nothing in a league game")
+
+        let puzzle = try XCTUnwrap(model.puzzle)
+        let open = (0..<puzzle.cellCount).filter { puzzle.givens[$0] == nil }
+        for (i, c) in open.enumerated() {
+            model.tap(c)
+            model.enter(puzzle.solution[c])
+            if i == 0 {
+                // Pausing doesn't stop a league clock: the real time since the board opened counts.
+                model.togglePause()
+                clock.now += 300
+                model.secondPassed()
+                XCTAssertEqual(model.shownElapsed, 300)
+                model.togglePause()
+            }
+        }
+        XCTAssertEqual(model.session?.completed, true)
+        XCTAssertTrue(model.leagueSolveCounted)
+        XCTAssertEqual(recorder.events.last.map { [.solved, .personalBest].contains($0) }, true)
+        XCTAssertEqual(model.session?.elapsed, 300)
+        XCTAssertEqual(store.league.day(day).bestSeconds, 300)
+        XCTAssertNil(store.league.openAttempt(today: day))
+        XCTAssertEqual(store.league.triesLeft(today: day), League.asteroid.triesPerDay - 1)
+        XCTAssertNil(store.lastSession, "league tries never appear under Continue")
+    }
+
+    @MainActor
+    func testANewLeagueTryGivesUpTheOneUnderWay() async throws {
+        let day = try numberPadLeagueDay()
+        let suite = "GameHaptics-league-new-try"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        let store = ProgressStore(defaults: defaults)
+        store.now = { day.date().addingTimeInterval(3600 * 12) }
+        await store.settleLeague(today: day)
+        let first = try XCTUnwrap(store.startLeagueAttempt(today: day))
+        let model = GameModel(route: .league(first), store: store, haptics: Haptics(player: RecordingHapticPlayer(),
+                              isEnabled: { false }, reduceMotion: { false }, clock: { 0 }))
+        await model.load()
+        let puzzle = try XCTUnwrap(model.puzzle)
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+        model.tap(cell)
+        model.enter(puzzle.solution[cell])
+        model.stop()
+        XCTAssertNotNil(store.savedSession(id: puzzle.id))
+        XCTAssertEqual(store.league.openAttempt(today: day), first)
+
+        let second = try XCTUnwrap(store.startLeagueAttempt(today: day))
+        XCTAssertEqual(second.number, 2)
+        XCTAssertNil(store.savedSession(id: puzzle.id), "the abandoned board is dropped")
+        XCTAssertNotEqual(LeagueRound.puzzle(for: second).id, puzzle.id, "each try is a new board")
+    }
+
+    @MainActor
+    func testOnwardFeelsTheWeeksOutcome() {
+        XCTAssertEqual(LeagueView.haptic(for: .up), .promoted)
+        XCTAssertEqual(LeagueView.haptic(for: .down), .relegated)
+        XCTAssertNil(LeagueView.haptic(for: .stay), "staying is navigation")
+    }
+}
+
+/// A clock tests can move forward.
+private final class TestClock {
+    var now: Date
+    init(_ now: Date) { self.now = now }
 }

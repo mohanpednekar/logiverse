@@ -66,6 +66,25 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
+    func testLeagueControlsMoveTheLadderAndEndTheWeek() async {
+        let (dev, store, _) = makeDev()
+        dev.setActive(true)
+        dev.moveLeague(by: 1)
+        XCTAssertEqual(store.league.league, .comet)
+        dev.setLeagueBest(seconds: 120)
+        XCTAssertEqual(store.league.day(realToday).bestSeconds, 120)
+        dev.skipToNextLeagueWeek()
+        let monday = DayKey(date: store.now())
+        XCTAssertEqual(monday.isoWeekday, 1)
+        await store.settleLeague(today: monday)
+        XCTAssertEqual(store.league.unseenResult?.league, .comet, "the week ended and was settled")
+        dev.leaveLeague()
+        XCTAssertFalse(store.league.hasJoined)
+        dev.setActive(false)
+        XCTAssertFalse(store.league.hasJoined, "the player's own save never joined")
+    }
+
+    @MainActor
     func testTimeSkipMovesTheGameDateAndBack() {
         let (dev, store, _) = makeDev()
         dev.setActive(true)
