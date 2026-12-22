@@ -9,6 +9,8 @@ struct CompletionView: View {
     var finishedPack = false
     /// Expedition: the star system this solve opened the route to.
     var chartedSystem: Expedition.StarSystem? = nil
+    /// Achievements this solve earned.
+    var achievements: [AchievementID] = []
     var hasNext = true
     var league: LeagueAttempt? = nil
     /// Whether a league solve counted toward the week.
@@ -60,6 +62,19 @@ struct CompletionView: View {
                     Label("New best time", systemImage: "trophy.fill")
                         .font(.headline)
                         .foregroundStyle(.yellow)
+                }
+                if !achievements.isEmpty {
+                    VStack(spacing: 6) {
+                        ForEach(achievements.prefix(3)) { id in
+                            AchievementEarnedRow(achievement: Achievements.info(id))
+                        }
+                        if achievements.count > 3 {
+                            Text("and \(achievements.count - 3) more in Profile")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.7))
+                        }
+                    }
+                    .accessibilityIdentifier("completion-achievements")
                 }
                 HStack(spacing: 28) {
                     stat("Time", session.elapsed.clockString)

@@ -275,6 +275,21 @@ final class DevModeController {
         status = "No pack levels solved."
     }
 
+    // MARK: Achievements
+
+    func earnAllAchievements() {
+        guard isActive, let store else { return }
+        store.earnAllAchievements()
+        status = "Every achievement is earned."
+    }
+
+    /// Clears them all; later solves earn them afresh.
+    func clearAchievements() {
+        guard isActive, let store else { return }
+        store.editSave { $0.achievements = nil }
+        status = "No achievements earned."
+    }
+
     // MARK: League
 
     /// The league as the dev save has it.

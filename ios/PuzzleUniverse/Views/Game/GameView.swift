@@ -38,6 +38,7 @@ struct GameView: View {
             if model.showCompletion, let session = model.session {
                 CompletionView(session: session, isNewBest: model.isNewBest, isDaily: model.daily != nil,
                                pack: model.pack, finishedPack: model.finishedPack, chartedSystem: model.chartedSystem,
+                               achievements: model.newAchievements,
                                hasNext: model.nextRoute != nil,
                                league: model.league, leagueCounted: model.leagueSolveCounted) {
                     Haptics.shared.play(.confirm)

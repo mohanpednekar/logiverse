@@ -54,6 +54,7 @@ struct DevPanelView: View {
                     streakSection
                     plusSection
                     packSection
+                    achievementSection
                     leagueSection
                     expeditionSection
                     rawSection
@@ -146,6 +147,13 @@ struct DevPanelView: View {
             Toggle("Own every pack (pretend)", isOn: Binding(get: { dev.allPacks }, set: { dev.setAllPacks($0) }))
             Button("Solve every pack level") { dev.completeAllPacks() }
             Button("Unsolve every pack level", role: .destructive) { dev.clearPacks() }
+        }
+    }
+
+    private var achievementSection: some View {
+        Section("Achievements (\(store.achievements.earnedCount)/\(Achievements.all.count) earned)") {
+            Button("Earn every achievement") { dev.earnAllAchievements() }
+            Button("Clear achievements", role: .destructive) { dev.clearAchievements() }
         }
     }
 

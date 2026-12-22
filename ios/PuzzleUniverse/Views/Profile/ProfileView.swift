@@ -59,6 +59,16 @@ struct ProfileView: View {
                             tint: Color(red: 0.78, green: 0.70, blue: 1.0))
             }
 
+            SectionTitle(text: "Achievements")
+            // Opening the achievements is navigation: no haptic.
+            NavigationLink {
+                AchievementsView()
+            } label: {
+                AchievementsTile(progress: store.achievements)
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityIdentifier("profile-achievements")
+
             SectionTitle(text: "Planets")
             // Records read as a table, one row per planet, so they don't look like Explore's planets.
             LazyVStack(spacing: 0) {

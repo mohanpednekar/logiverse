@@ -25,6 +25,13 @@ public struct GameSession: Codable, Hashable, Sendable {
     public private(set) var notes: [Set<Int>]
     public private(set) var history: [Move] = []
     public private(set) var hintsUsed = 0
+    /// Checks run and mistakes made (see `mistakesMade`). Optional so older saves still decode.
+    private var checksCount: Int?
+    private var openedCount: Int?
+    private var mistakesCount: Int?
+    /// Cells changed by the latest move, settled as right or wrong when the player moves on.
+    private var pendingCells: [Int]?
+    private var batchTouched: Bool?
     public var elapsed: TimeInterval = 0
     public private(set) var completed = false
     private var nextGroup = 0
@@ -116,6 +123,7 @@ public struct GameSession: Codable, Hashable, Sendable {
             entries[cell] = next[cell]
         }
         checkCompletion()
+        if isStuck { mistakesCount = mistakesMade + 1 } // A move with nothing left after it.
         return true
     }
 
@@ -128,6 +136,7 @@ public struct GameSession: Codable, Hashable, Sendable {
     public mutating func beginBatch() {
         nextGroup += 1
         batching = true
+        batchTouched = false
     }
 
     public mutating func endBatch() {
@@ -143,6 +152,7 @@ public struct GameSession: Codable, Hashable, Sendable {
     @discardableResult
     public mutating func set(_ cell: Int, to value: Int?) -> Bool {
         guard !completed, !isGiven(cell), entries[cell] != value else { return false }
+        trackEdit(cell)
         record(cell)
         entries[cell] = value
         if value != nil { notes[cell] = [] }
@@ -200,16 +210,24 @@ public struct GameSession: Codable, Hashable, Sendable {
     public var nextHint: Hint? { leagueAttempt == nil ? Hints.next(for: self) : nil }
 
     /// Counts a hint the player opened. Each tap counts: the first shows where to look, the
-    /// second names the rule.
-    public mutating func recordHint() {
+    /// second names the rule. `deepening` marks the second tap on the same hint, so
+    /// `hintsOpened` counts each hint once.
+    public mutating func recordHint(deepening: Bool = false) {
         guard !completed, leagueAttempt == nil else { return }
+        let opened = hintsOpened
         hintsUsed += 1
+        openedCount = deepening ? opened : opened + 1
     }
+
+    /// Different hints the player opened, however far (older saves: every tap).
+    public var hintsOpened: Int { openedCount ?? hintsUsed }
 
     /// Removes every wrong entry (a gentle "check" for stuck players). For move-based kinds,
     /// takes back moves until the position can be finished again, and returns how many.
     public mutating func clearMistakes() -> Int {
         guard leagueAttempt == nil else { return 0 } // League games have no Check.
+        settlePending()
+        checksCount = checksUsed + 1
         if puzzle.kind.isMoveBased {
             var undone = 0
             while !canStillFinish, undo() != nil { undone += 1 }
@@ -270,6 +288,34 @@ public struct GameSession: Codable, Hashable, Sendable {
         // The automatic note cleanup belongs to the same move as the entry.
         record(cell, sameGroup: true)
         notes[cell].remove(value)
+    }
+
+    // MARK: Mistakes
+
+    /// Checks the player has run on this puzzle.
+    public var checksUsed: Int { checksCount ?? 0 }
+
+    /// Wrong entries the player moved on from. A wrong value only counts once the player leaves
+    /// it standing and touches another cell (or runs a check), so cycling a cell through its
+    /// values, or fixing a slip straight away, is never a mistake. For move puzzles, each move
+    /// that leaves nothing left to do counts.
+    public var mistakesMade: Int { mistakesCount ?? 0 }
+
+    private mutating func trackEdit(_ cell: Int) {
+        let pending = pendingCells ?? []
+        // Every cell of one batch (a drag stroke, a region colour) belongs to the same move.
+        let sameMove = pending.contains(cell) || (batching && batchTouched == true)
+        if !sameMove {
+            settlePending()
+        }
+        if batching { batchTouched = true }
+        if !(pendingCells ?? []).contains(cell) { pendingCells = (pendingCells ?? []) + [cell] }
+    }
+
+    private mutating func settlePending() {
+        let wrong = (pendingCells ?? []).contains { entries[$0] != nil && !cellIsCorrect($0) }
+        if wrong { mistakesCount = mistakesMade + 1 }
+        pendingCells = nil
     }
 
     private mutating func checkCompletion() {

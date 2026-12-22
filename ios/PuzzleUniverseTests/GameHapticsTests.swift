@@ -23,11 +23,14 @@ final class RecordingHapticPlayer: HapticPlaying {
 
 final class GameHapticsTests: XCTestCase {
     @MainActor
-    private func makeGame(_ route: GameRoute, suite: String,
+    /// Achievements start earned, so each test measures its own moment; pass
+    /// `achievementsEarned: false` to see the first solve earn one.
+    private func makeGame(_ route: GameRoute, suite: String, achievementsEarned: Bool = true,
                           prepare: (ProgressStore) -> Void = { _ in }) async throws -> (GameModel, ProgressStore, RecordingHapticPlayer) {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
         let store = ProgressStore(defaults: defaults)
+        if achievementsEarned { store.earnAllAchievements() }
         prepare(store)
         let recorder = RecordingHapticPlayer()
         let haptics = Haptics(player: recorder, isEnabled: { store.settings.haptics },
@@ -101,6 +104,24 @@ final class GameHapticsTests: XCTestCase {
             model.enter(puzzle.solution[c])
         }
         XCTAssertEqual(haptics.events.last, .personalBest)
+    }
+
+    @MainActor
+    func testFirstSolveEarnsAnAchievementAndUnlocksOnce() async throws {
+        let (model, store, haptics) = try await makeGame(.new(.futoshiki, .easy), suite: "GameHaptics-achievement",
+                                                         achievementsEarned: false)
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        for c in 0..<puzzle.cellCount where puzzle.givens[c] == nil {
+            model.tap(c)
+            model.enter(puzzle.solution[c])
+        }
+        XCTAssertEqual(haptics.events.last, .unlock)
+        XCTAssertEqual(haptics.events.filter { $0.spec.tier == .celebration }.count, 1)
+        XCTAssertTrue(model.newAchievements.contains(.firstLight))
+        XCTAssertTrue(store.achievements.isEarned(.firstLight))
+        // Announced once, on the completion screen.
+        XCTAssertEqual(store.takeUnannouncedAchievements(), [])
     }
 
     @MainActor
