@@ -82,9 +82,12 @@ struct SkyPicker: View {
 
     var body: some View {
         let reached = store.streak(today: today).milestonesReached
+        // A chosen Plus sky falls back to Cosmos once Plus ends, so tick the sky actually shown.
+        let picked = Sky.named(store.settings.sky)
+        let shown = picked.isAvailable(milestonesReached: reached, hasPlus: purchases.hasPlus) ? picked : .cosmos
         ForEach(Sky.all) { sky in
             let available = sky.isAvailable(milestonesReached: reached, hasPlus: purchases.hasPlus)
-            let chosen = Sky.named(store.settings.sky).id == sky.id
+            let chosen = shown.id == sky.id
             Button {
                 if available {
                     store.settings.sky = sky.id
