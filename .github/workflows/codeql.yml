@@ -1,13 +1,8 @@
 name: CodeQL
 
-# Code scanning, set up the way Tens does it. Actions, JavaScript and Python are scanned on Linux
-# in a minute or two. Swift (the PuzzleCore engine, see its build step) needs a Mac: CodeQL refuses
-# Swift on Linux. It runs on pull requests too, because the ruleset's code scanning rule blocks a
-# merge until every CodeQL configuration that main has (Swift included) reports for the pull
-# request. The engine builds with SwiftPM in a few minutes, so it costs one short Mac job per PR.
-# That job uses GitHub's standard macos-15 runner, not the xcode-27 Mac pool the app builds need:
-# the engine only needs Swift 5.9 and macOS 14, and when the xcode-27 pool was busy GitHub gave up
-# on queued scans after 15 minutes ("not acquired by Runner"), which blocked every merge.
+# Pull requests scan Actions, JavaScript and Python on Linux. Swift needs macOS,
+# so scan the PuzzleCore engine on main, scheduled runs and manual dispatches only.
+# The PR merge gate must require the Linux scans, not every post-merge configuration.
 #
 # This replaces GitHub's default CodeQL setup, which has to be turned off in the repository's
 # code security settings: GitHub refuses results from this workflow while default setup is on.
@@ -40,15 +35,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - language: actions
-            build-mode: none
-          - language: javascript-typescript
-            build-mode: none
-          - language: python
-            build-mode: none
-          - language: swift
-            build-mode: manual
+        # Omit the Swift leg from pull requests, not just its build step: no Mac is queued.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"}]' || '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"},{"language":"swift","build-mode":"manual"}]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
