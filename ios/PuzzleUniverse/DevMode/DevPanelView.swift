@@ -144,14 +144,14 @@ struct DevPanelView: View {
 
     private var plusSection: some View {
         Section {
-            Picker("Plus", selection: Binding(get: { dev.plus }, set: { dev.setPlus($0) })) {
+            Picker("Infinity", selection: Binding(get: { dev.plus }, set: { dev.setPlus($0) })) {
                 Text("As bought").tag(Bool?.none)
                 Text("On").tag(Bool?.some(true))
                 Text("Off").tag(Bool?.some(false))
             }
             .pickerStyle(.segmented)
-            LabeledContent("Plus right now", value: purchases.hasPlus ? "On" : "Off")
-        } header: { Text("Logiverse Plus") } footer: {
+            LabeledContent("Infinity right now", value: purchases.hasPlus ? "On" : "Off")
+        } header: { Text("Logiverse Infinity") } footer: {
             Text("Pretend only, on this device; nothing is bought.")
         }
     }

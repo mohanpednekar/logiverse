@@ -82,8 +82,8 @@ struct GameView: View {
         }
         .fullScreenCover(isPresented: $showCheckAd) {
             HintAdView(message: "\(TokenBank.perAd) tokens are on their way, and your Check uses one. The clock is paused.",
-                       waiting: "Check in", reward: "Check now", plusPitch: "Checks without tokens with Plus",
-                       plusReason: "With Plus, checks and hints come straight away with no ad or token.") { earned in
+                       waiting: "Check in", reward: "Check now", plusPitch: "No tokens for checks with Logiverse Infinity",
+                       plusReason: "With Logiverse Infinity, checks and hints come straight away with no ad or token.") { earned in
                 showCheckAd = false
                 model.isPaused = false
                 if earned {

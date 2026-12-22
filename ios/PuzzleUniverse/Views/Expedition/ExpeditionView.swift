@@ -495,7 +495,7 @@ private struct PlanetPanel: View {
                     }
                 }
                 .frame(width: 36, height: 36)
-                Text(plus ? "Plus" : difficulty.displayName)
+                Text(plus ? "Infinity" : difficulty.displayName)
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(open ? 0.8 : 0.45))
                     .lineLimit(1)
@@ -507,7 +507,7 @@ private struct PlanetPanel: View {
         // A site later on the route can't be pressed yet; one behind Plus opens what unlocks it.
         .disabled(!open)
         .accessibilityLabel("Site \(index + 1), \(difficulty.displayName)")
-        .accessibilityValue(done ? "Explored" : !open ? "Locked" : plus ? "In Logiverse Plus" : "Open")
+        .accessibilityValue(done ? "Explored" : !open ? "Locked" : plus ? "Needs Infinity" : "Open")
         .accessibilityIdentifier("expedition-site-\(index + 1)")
     }
 }

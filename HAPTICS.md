@@ -54,7 +54,7 @@ A higher tier wins when several fire together and shields lower tiers for its *h
 | `clockTick` | ambient | soft impact, 0.2: the faintest event | Each second of a multiplayer round's running clock (not while paused). Solo play has no clock tick | Used: `GameModel.secondPassed` |
 | `promoted` | celebration | four taps rising in strength and brightness, then a warm swell (Reduce Motion: success) | A settled league week moved the player up a league. Plays when they tap *Onward* on last week's result, never by itself on opening League. At most once a week | Used: `LeagueView.acknowledge` |
 | `relegated` | signal | two soft taps sinking away (fallback: soft impact) | A settled league week dropped the player a league, on the same *Onward* tap. Gentler than a warning: it's news, not a mistake. Staying in a league plays nothing | Used: `LeagueView.acknowledge` |
-| `reward` | signal | three quick sparkles (fallback and Reduce Motion: light impact) | The player earns something: stars, coins, a badge, a purchase. Today: a pack or Logiverse Plus is bought (a cancelled, pending or failed purchase plays nothing; opening the Plus page, the archive or an unlock sheet is navigation) | Used: `Purchases.buy` |
+| `reward` | signal | three quick sparkles (fallback and Reduce Motion: light impact) | The player earns something: stars, coins, a badge, a purchase. Today: a pack or Logiverse Infinity is bought (a cancelled, pending or failed purchase plays nothing; opening the Infinity page, the archive or an unlock sheet is navigation) | Used: `Purchases.buy` |
 
 Exact intensities, timings, repeat limits and holds are in `HapticSpec.of(_:)`.
 

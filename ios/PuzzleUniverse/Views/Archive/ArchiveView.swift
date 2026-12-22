@@ -61,14 +61,14 @@ struct ArchiveView: View {
             }
         }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Dailies older than a week are in Plus. The last 7 days are free.")
+            PlusView(reason: "Dailies older than a week come with Logiverse Infinity. The last 7 days are free.")
                 .presentationBackground(.ultraThinMaterial)
         }
     }
 
     private var subtitle: String {
         purchases.hasPlus ? "Every daily since launch, by date or by puzzle."
-            : "The last \(purchases.rules.freeArchiveDays) days are free. Older days are in Plus."
+            : "The last \(purchases.rules.freeArchiveDays) days are free. Older days come with Infinity."
     }
 
     private func byDate(_ months: [ArchiveMonth], policy: AccessPolicy) -> some View {
@@ -170,7 +170,7 @@ private struct ArchiveRow: View {
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.panelStroke))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), \(locked ? "in Plus" : "\(done) of \(total) solved")")
+        .accessibilityLabel("\(title), \(locked ? "needs Infinity" : "\(done) of \(total) solved")")
     }
 }
 

@@ -14,8 +14,8 @@ struct HintAdView: View {
     var message = "\(TokenBank.perAd) tokens are on their way, and your hint uses one. The clock is paused."
     var waiting = "Hint in"
     var reward = "See your hint"
-    var plusPitch = "Hints without tokens with Plus"
-    var plusReason = "With Plus, hints come straight away with no ad or token. They're unlimited either way."
+    var plusPitch = "No tokens for hints with Logiverse Infinity"
+    var plusReason = "With Logiverse Infinity, hints come straight away with no ad or token. They're unlimited either way."
     /// Called with true when the player sat through the ad and earned the reward.
     let finish: (Bool) -> Void
     @State private var secondsLeft = 5

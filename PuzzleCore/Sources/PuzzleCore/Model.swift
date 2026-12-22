@@ -304,9 +304,9 @@ public enum Difficulty: String, Codable, CaseIterable, Sendable, Identifiable, C
     case easy
     /// Stellar.
     case medium
-    /// Galactic, in Logiverse Plus.
+    /// Galactic, in Logiverse Infinity.
     case hard
-    /// Cosmic, in Logiverse Plus.
+    /// Cosmic, in Logiverse Infinity.
     case expert
 
     public var id: String { rawValue }
