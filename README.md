@@ -48,9 +48,8 @@ ios/
   project.yml        XcodeGen spec (the .xcodeproj is generated, not committed)
   PuzzleUniverse/    SwiftUI app: App, Model, Haptics, Theme, Views (Root tabs, Today, Worlds, Explore, Profile, Game, Boards), Resources
 tools/make_icon.py   Renders the app icon
-tools/testflight.mjs Adds uploaded builds to the TestFlight dev and nightly groups
 tools/haptics.test.mjs  Guards the haptics design (see HAPTICS.md)
-.github/workflows/   CI (engine tests with coverage + simulator build and UI tests), TestFlight upload, and Screenshots (on request: the tour on the smallest and largest iPhone); CodeQL runs as GitHub default setup
+.github/workflows/   CI (engine tests with coverage + simulator build and UI tests), TestFlight upload, Screenshots (on request: the tour on the smallest and largest iPhone), plus auto-merge, release notes and stale cleanup; most call shared workflows in mohanpednekar/.github. CodeQL runs as GitHub default setup
 ```
 
 ### Architecture
@@ -82,7 +81,7 @@ swift test --package-path PuzzleCore
 
 ## TestFlight
 
-The `TestFlight` workflow archives the app, signs it with Xcode's automatic (cloud-managed) signing and uploads it to App Store Connect. You don't need certificates or provisioning profiles in the repository.
+The `TestFlight` workflow (which calls the shared `ios-testflight.yml` in [mohanpednekar/.github](https://github.com/mohanpednekar/.github)) archives the app, signs it with Xcode's automatic (cloud-managed) signing and uploads it to App Store Connect. You don't need certificates or provisioning profiles in the repository.
 
 One-time setup:
 
@@ -102,5 +101,12 @@ How builds ship (the same flow as Tens, TestFlight only, never the App Store):
 - **By hand:** *Actions* → *TestFlight* → *Run workflow* on `main`. Untick *internal_only* for a build that can later go to external testers, which you add in App Store Connect.
 
 Until the secrets above exist, the automatic runs are skipped, not failed. The build number is the workflow run number.
+
+## Repository automation
+
+- **Auto-merge:** once CI passes on the latest commit of one of the owner's PRs, it gets auto-merge (squash), so it merges and ships to internal TestFlight as soon as the branch rules allow. A new push or a CI failure turns it off until CI passes again; add the `hold` label to keep a PR open. It needs a repository secret `AUTO_MERGE_TOKEN`: a fine-grained personal access token for this repository with *Contents* and *Pull requests* read and write, and *Actions* read (to see whether CI passed). GitHub's own token can't be used, because its merges don't start CI and nothing would ship.
+- **Dependencies:** `renovate.json` uses the shared Renovate preset (one weekly PR for minor and patch updates, one per major). It needs the [Renovate GitHub app](https://github.com/apps/renovate) installed on the repository.
+- **Release notes:** each merge updates a draft release from the merged PR titles and labels. Publishing stays manual.
+- **Stale cleanup:** every Monday, issues untouched for 120 days and PRs for 60 days are marked stale and closed 30 days later. Community, pinned and security items, drafts, assigned and milestoned ones are skipped.
 
 The app declares `ITSAppUsesNonExemptEncryption = NO`, so builds don't wait for an export-compliance answer.
