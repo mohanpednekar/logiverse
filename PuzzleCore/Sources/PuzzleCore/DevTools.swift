@@ -13,6 +13,8 @@ extension GameSession {
         guard !completed else { return true }
         recordHint()
         if puzzle.kind.isMoveBased {
+            // Take moves back until the position can be finished again, as Check does.
+            _ = clearMistakes()
             while !completed, let move = MoveRules.nextMove(in: puzzle, entries: entries, movesMade: movesMade) {
                 guard make(move) else { break }
             }

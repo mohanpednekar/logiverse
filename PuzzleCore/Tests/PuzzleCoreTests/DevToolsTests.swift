@@ -13,6 +13,20 @@ final class DevToolsTests: XCTestCase {
         }
     }
 
+    func testSolveForDevRecoversAStuckMovePuzzle() {
+        for kind in PuzzleKind.allCases where kind.isMoveBased {
+            var session = GameSession(puzzle: PuzzleGenerator.generate(kind: kind, difficulty: .hard, seed: 2))
+            // Play the first legal move until stuck or out of moves.
+            var guardrail = 0
+            while !session.completed, guardrail < 500, let move = session.legalMoves.first {
+                guard session.make(move) else { break }
+                guardrail += 1
+            }
+            if session.completed { continue }
+            XCTAssertTrue(session.solveForDev(), "\(kind) was not recovered and solved")
+        }
+    }
+
     func testSolveForDevFinishesAGameAlreadyUnderWay() {
         let day = DayKey(year: 2026, month: 12, day: 26)
         var session = GameSession(puzzle: DailyChallenge.puzzle(for: .sudoku, day: day), dailyDay: day)

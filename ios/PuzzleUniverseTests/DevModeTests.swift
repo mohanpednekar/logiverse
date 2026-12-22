@@ -106,6 +106,19 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
+    func testAGameLeftOpenAcrossASaveSwitchNeverWritesToTheOtherSave() async throws {
+        let (dev, store, _) = makeDev()
+        dev.setActive(true)
+        let game = GameModel(route: .daily(.sudoku, realToday), store: store)
+        await game.load()
+        dev.setActive(false)
+        game.stop()
+        game.solveForDev()
+        XCTAssertNil(store.lastSession, "The dev game must not be saved into the player's save")
+        XCTAssertTrue(store.dailyCompleted(realToday).isEmpty)
+    }
+
+    @MainActor
     func testSolveFinishesTheOpenGameThroughTheRealCompletion() async throws {
         let (dev, store, _) = makeDev()
         dev.setActive(true)

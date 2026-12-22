@@ -118,9 +118,14 @@ final class DevModeController {
         guard let store else { return }
         let on = isActive && available
         store.switchSave(to: on ? ProgressStore.devSaveKey : ProgressStore.playerSaveKey)
-        let offset = on ? TimeInterval(dayOffset) * 86_400 : 0
+        // Whole calendar days in the local time zone, so a skip always lands on the next
+        // `DayKey`, daylight saving or not.
+        let days = on ? dayOffset : 0
         let realNow = realNow
-        store.setClock { realNow().addingTimeInterval(offset) }
+        store.setClock {
+            let now = realNow()
+            return Calendar.current.date(byAdding: .day, value: days, to: now) ?? now
+        }
         purchases?.devPlus = on ? plus : nil
         purchases?.devAllPacks = on && allPacks
     }
@@ -228,10 +233,12 @@ final class DevModeController {
     // MARK: Puzzles
 
     /// Finishes the open puzzle through the real completion path.
-    func solveOpenPuzzle() {
-        guard isActive, let game = activeGame else { return }
-        game.solveForDev()
-        status = "Solved."
+    @discardableResult
+    func solveOpenPuzzle() -> Bool {
+        guard isActive, let game = activeGame else { return false }
+        let solved = game.solveForDev()
+        status = solved ? "Solved." : "This puzzle couldn't be solved from here. Try Restart, then Solve."
+        return solved
     }
 
     var canSolveOpenPuzzle: Bool { isActive && activeGame?.session?.completed == false }

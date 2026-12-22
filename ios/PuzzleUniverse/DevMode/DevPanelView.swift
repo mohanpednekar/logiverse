@@ -45,8 +45,7 @@ struct DevPanelView: View {
                     if dev.canSolveOpenPuzzle {
                         Section("Open puzzle") {
                             Button("Solve it") {
-                                dev.solveOpenPuzzle()
-                                dismiss()
+                                if dev.solveOpenPuzzle() { dismiss() }
                             }
                         }
                     }

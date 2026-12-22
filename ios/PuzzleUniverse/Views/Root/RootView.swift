@@ -37,6 +37,9 @@ struct RootView: View {
                 .tabItem { Label("Profile", systemImage: "person.crop.circle.fill") }
                 .tag(AppTab.profile)
         }
+        // A new save (dev mode switching) starts every tab afresh, so no game from the old save
+        // stays open.
+        .id(store.saveKey)
         .environment(\.sky, currentSky)
         .devModeButton()
         .onChange(of: scenePhase) { _, phase in
