@@ -19,6 +19,7 @@ struct HintAdView: View {
     /// Called with true when the player sat through the ad and earned the reward.
     let finish: (Bool) -> Void
     @State private var secondsLeft = 5
+    @State private var musicSuppression = UUID()
     @State private var showPlus = false
 
     var body: some View {
@@ -66,6 +67,8 @@ struct HintAdView: View {
             }
             .padding(24)
         }
+        .onAppear { GameMusic.shared.suppress(musicSuppression, true) }
+        .onDisappear { GameMusic.shared.suppress(musicSuppression, false) }
         .task {
             while secondsLeft > 0 {
                 try? await Task.sleep(for: .seconds(1))

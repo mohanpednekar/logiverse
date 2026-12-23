@@ -304,6 +304,15 @@ struct SettingsView: View {
                         if enabled { GameSounds.shared.play(.toggle) }
                         else { GameSounds.shared.stopAll() }
                     }
+                Toggle("Music", isOn: $store.settings.music)
+                    .accessibilityIdentifier("settings-music")
+                HStack {
+                    Text("Music volume")
+                    Slider(value: $store.settings.ambientVolume, in: 0...1)
+                        .accessibilityLabel("Music volume")
+                        .accessibilityIdentifier("settings-music-volume")
+                }
+                .foregroundStyle(store.settings.music ? Color.primary : Color.secondary)
             }
             Section {
                 SkyPicker(today: DayKey(date: store.now()))
