@@ -255,7 +255,7 @@ public struct LeagueDay: Codable, Hashable, Sendable {
     public var bestSeconds: Double?
     /// The try under way (started and not solved), if any.
     public var openTry: Int?
-    /// When the open try's board first showed (seconds since 1970). Its time runs from here on
+    /// When the player tapped Start on the open try (seconds since 1970). Its time runs from here on
     /// the real clock, so pausing, leaving the game or losing the saved board never stops it.
     public var openedAt: Double?
 
@@ -391,8 +391,15 @@ public struct LeagueState: Codable, Hashable, Sendable {
         return LeagueAttempt(day: today, number: n)
     }
 
+    /// The try that starting a new one would spend (its board can be shown before it's spent),
+    /// or nil when none are left. Changes nothing.
+    public func nextAttempt(today: DayKey) -> LeagueAttempt? {
+        guard triesLeft(today: today) > 0 else { return nil }
+        return LeagueAttempt(day: today, number: day(today).triesUsed + 1)
+    }
+
     /// Spends a try on today's puzzle and returns it, or nil when none are left. A try under way
-    /// is abandoned (it never scores). Its clock starts when its board first shows (`markOpened`).
+    /// is abandoned (it never scores). Its clock starts when the player taps Start (`markOpened`).
     public mutating func startAttempt(today: DayKey) -> LeagueAttempt? {
         guard triesLeft(today: today) > 0 else { return nil }
         var record = day(today)
@@ -404,7 +411,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
         return LeagueAttempt(day: today, number: record.triesUsed)
     }
 
-    /// Starts the open try's clock at `time` (seconds since 1970) the first time its board shows.
+    /// Starts the open try's clock at `time` (seconds since 1970), when the player taps Start.
     /// Later calls change nothing, so reopening the board never restarts the clock.
     public mutating func markOpened(_ attempt: LeagueAttempt, at time: Double) {
         var record = day(attempt.day)
@@ -422,9 +429,9 @@ public struct LeagueState: Codable, Hashable, Sendable {
 
     /// Records a solve finished at `time` after `played` seconds of play counted by the game
     /// itself. It counts only for the open try, finished on its own day (`today`), and only
-    /// unaided. Its time is the longer of the real time since the board showed and the time
+    /// unaided. Its time is the longer of the real time since Start and the time
     /// played, so pausing doesn't shorten it and neither does setting the clock back during
-    /// play; a clock set back past the board's opening doesn't count at all. (Leaving the game,
+    /// play; a clock set back past Start doesn't count at all. (Leaving the game,
     /// solving elsewhere and then setting the clock back can't be caught on the device alone.) A faster time replaces the day's best. Returns
     /// true when it counted.
     @discardableResult

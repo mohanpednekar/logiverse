@@ -107,8 +107,9 @@ struct LeagueView: View {
         return "Week of \(week.monday.date().formatted(.dateTime.month(.abbreviated).day())) · \(ends)"
     }
 
-    /// A new try: any try under way is given up (the button says so first). Settles first in
-    /// case midnight passed since the screen was drawn.
+    /// Opens the next try's board, hidden behind Start. Nothing is spent until the player taps
+    /// Start there, which also gives up any try under way. Settles first in case midnight passed
+    /// since the screen was drawn.
     private func start() {
         guard !starting else { return }
         starting = true
@@ -117,7 +118,7 @@ struct LeagueView: View {
             defer { starting = false }
             // A save switch meanwhile (dev mode on or off) ends this tap: its day was the old save's.
             guard await store.settleLeague(today: now) else { return }
-            guard let attempt = store.startLeagueAttempt(today: now) else { return }
+            guard let attempt = store.nextLeagueAttempt(today: now) else { return }
             play(.league(attempt))
         }
     }
@@ -266,7 +267,7 @@ private struct RoundCard: View {
                     primary("Continue try \(open.number)", color: kind.color, id: "league-continue") { resume(open) }
                         .disabled(starting)
                     if left > 0 {
-                        secondary("Give it up and start a new try", id: "league-new-try", action: start)
+                        secondary("Start a new try instead", id: "league-new-try", action: start)
                             .disabled(starting)
                     }
                 } else if left > 0 {
@@ -280,12 +281,12 @@ private struct RoundCard: View {
 
     private func status(day: LeagueDay, left: Int, open: LeagueAttempt?) -> String {
         let tries = "\(left) of \(state.league.triesPerDay) \(state.league.triesPerDay == 1 ? "try" : "tries") left"
-        if open != nil { return "A try is under way, and its clock keeps running until you finish it. \(tries)." }
+        if open != nil { return "A try is under way. Once started, its clock keeps running until you finish it. \(tries)." }
         if left == 0 {
             return day.bestSeconds == nil ? "No tries left today. A new league puzzle comes at midnight."
                 : "That's all your tries for today. A new league puzzle comes at midnight."
         }
-        return "No Hint or Check. The clock starts as soon as the board opens and keeps running until you finish, even if you pause or leave. Finish before midnight for it to count. Your best try counts. \(tries)."
+        return "No Hint or Check. The clock starts when you tap Start and keeps running until you finish, even if you pause or leave. Finish before midnight for it to count. Your best try counts. \(tries)."
     }
 
     private func primary(_ title: String, color: Color, id: String, action: @escaping () -> Void) -> some View {

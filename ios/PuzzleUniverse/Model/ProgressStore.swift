@@ -681,24 +681,41 @@ final class ProgressStore {
         }
     }
 
-    /// Spends a try on today's league puzzle. A try under way is abandoned and its board dropped.
-    func startLeagueAttempt(today: DayKey) -> LeagueAttempt? {
+    /// The try that tapping Start would spend on today's league puzzle, or nil when none are
+    /// left. Opening its board spends nothing.
+    func nextLeagueAttempt(today: DayKey) -> LeagueAttempt? {
         var state = league
         state.join(today: today)
+        return state.nextAttempt(today: today)
+    }
+
+    /// The player tapped Start: spends `attempt` (today's next try) and starts its clock now. A
+    /// try under way is abandoned and its board dropped. False, spending nothing, when `attempt`
+    /// is no longer the next try (midnight passed, or another try was started meanwhile).
+    func startLeagueAttempt(_ attempt: LeagueAttempt) -> Bool {
+        let today = DayKey(date: now())
+        guard attempt.day == today else { return false }
+        var state = league
+        state.join(today: today)
+        // A try spent by an older version before its board showed has no clock yet: Start starts
+        // it without spending another.
+        if state.openAttempt(today: today) == attempt, state.elapsed(attempt, at: 0) == nil {
+            state.markOpened(attempt, at: now().timeIntervalSince1970)
+            data.league = state
+            return true
+        }
+        guard state.nextAttempt(today: today) == attempt else { return false }
         if let open = state.openAttempt(today: today) {
             clearSession(id: LeagueRound.puzzleID(for: open))
         }
-        guard let attempt = state.startAttempt(today: today) else { return nil }
+        guard state.startAttempt(today: today) == attempt else { return false }
+        state.markOpened(attempt, at: now().timeIntervalSince1970)
         data.league = state
-        return attempt
+        return true
     }
 
-    /// Starts a league try's clock the first time its board shows.
-    func markLeagueBoardOpened(_ attempt: LeagueAttempt) {
-        var state = league
-        state.markOpened(attempt, at: now().timeIntervalSince1970)
-        if state != data.league { data.league = state }
-    }
+    /// Whether `attempt` is the try under way, with its clock running.
+    func leagueTryStarted(_ attempt: LeagueAttempt) -> Bool { leagueElapsed(attempt) != nil }
 
     /// Seconds a league try has run, on the real clock: pausing or leaving the game never stops it.
     func leagueElapsed(_ attempt: LeagueAttempt) -> TimeInterval? {
