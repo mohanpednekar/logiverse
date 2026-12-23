@@ -65,4 +65,25 @@ final class ExpeditionUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "the offer goes once Odyssey is owned")
         XCTAssertFalse(app.buttons["expedition-land"].exists, "Odyssey doesn't skip the route")
     }
+    @MainActor
+    func testCompletedCosmosOpensNextAndKeepsOriginal() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-sample-expedition-complete", "-today", "2026-12-23"]
+        app.launch()
+        app.openTab("Expedition")
+        let next = app.buttons["expedition-next-cosmos"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        next.tap()
+        XCTAssertTrue(app.staticTexts["expedition-cosmos-name"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["0 of 115 sites explored"].exists)
+        XCTAssertFalse(next.exists)
+        let history = app.buttons["expedition-cosmos-history"]
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        history.tap()
+        let original = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Original Cosmos")).firstMatch
+        XCTAssertTrue(original.waitForExistence(timeout: 5))
+        original.tap()
+        XCTAssertTrue(app.staticTexts["115 of 115 sites explored"].waitForExistence(timeout: 5))
+        XCTAssertFalse(next.exists, "a completed historic Cosmos cannot generate another")
+    }
 }
