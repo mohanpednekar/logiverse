@@ -26,6 +26,33 @@ public struct DailyOrbit: Hashable, Sendable {
     public let width: Double
     public let height: Double
 
+    /// How big things are drawn for the screen at hand.
+    public struct Fit: Hashable, Sendable {
+        /// A planet's diameter.
+        public let planet: Double
+        /// The diameter of the body in the middle, or nil to go by text size (see `DailyLadder`).
+        public let body: Double?
+        /// How tall the orbit should be, or nil to stay as low as its names allow.
+        public let height: Double?
+
+        /// Short screens keep the orbit low so everything fits. Tall ones give it more of the
+        /// height, with bigger planets and a body that fills the space between the names.
+        /// - Parameters:
+        ///   - width: the orbit's width.
+        ///   - room: the height of the page it's on.
+        public init(width: Double, room: Double) {
+            guard room >= 720, width > 0 else {
+                planet = 60
+                body = nil
+                height = nil
+                return
+            }
+            planet = width >= 380 ? 72 : 64
+            body = min(max(width - 2 * DailyOrbit.nameWidth(in: width) - 12, 80), 150)
+            height = room * 0.43
+        }
+    }
+
     /// Clear space between neighbours.
     static let gap = 8.0
     /// How far below the ring's centre the sun hangs, in vertical radii.
@@ -43,7 +70,8 @@ public struct DailyOrbit: Hashable, Sendable {
     ///   - planet: a planet's diameter.
     ///   - sun: the sun's diameter.
     ///   - cells: each planet's height with its name, clockwise from the top.
-    public init(width: Double, planet: Double, sun: Double, cells: [Double]) {
+    ///   - height: how tall to be, if names and shape allow (see `Fit`).
+    public init(width: Double, planet: Double, sun: Double, cells: [Double], height target: Double? = nil) {
         precondition(cells.count == DailyChallenge.setSize, "an orbit holds one level's set")
         // From a planet's centre down to the end of its name.
         let below = cells.map { $0 - planet / 2 }
@@ -53,8 +81,12 @@ public struct DailyOrbit: Hashable, Sendable {
         // The top name clears the sun, and each side name clears the planet below it.
         let topAndSun = (below[0] + Self.gap + sun / 2) / (1 + Self.sunDrop)
         let sides = (max(below[1], below[4]) + Self.gap + planet / 2) / (sin(points[2]) - sin(points[1]))
-        // Narrow phones are short too, so their orbit is flatter.
-        let preferred = radiusX * (width < 345 ? 0.7 : 0.95)
+        // Without a height to fill: narrow phones are short too, so their orbit is flatter.
+        var preferred = radiusX * (width < 345 ? 0.7 : 0.95)
+        if let target {
+            // A little taller than round at most: past that it stops reading as a ring.
+            preferred = min((target - planet / 2 - max(below[2], below[3])) / (1 + sin(points[2])), radiusX * 1.15)
+        }
         let radiusY = max(topAndSun, sides, preferred)
 
         let center = Point(x: width / 2, y: radiusY + planet / 2)

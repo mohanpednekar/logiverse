@@ -249,9 +249,9 @@ private struct LevelOrbit: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .title3) private var scaledBody: CGFloat = 80
     /// Grows with the text, up to what the narrowest phone has room for.
-    private var bodySize: CGFloat { isRoomy ? min(scaledBody * 1.35, 110) : min(scaledBody, 100) }
-    /// On all but the narrowest phones the ring is wide enough for a bigger body.
-    @State private var isRoomy = false
+    private var bodySize: CGFloat { fit.body.map { CGFloat($0) } ?? min(scaledBody, 100) }
+    /// Bigger on tall screens, which have the room.
+    @State private var fit = DailyOrbit.Fit(width: 0, room: 0)
 
     var body: some View {
         let level = state.level
@@ -263,7 +263,7 @@ private struct LevelOrbit: View {
         } else {
             // Each place in the orbit is a fixed `ZStack`, so a change of level swaps what's in it
             // while the orbit itself stays put.
-            OrbitLayout(sun: bodySize) {
+            OrbitLayout(sun: bodySize, fit: fit) {
                 OrbitRing(colors: state.kinds.map { state.isOpen && state.solved.contains($0) ? $0.color : nil })
                     .accessibilityHidden(true)
                 ZStack {
@@ -280,7 +280,7 @@ private struct LevelOrbit: View {
                 ForEach(Array(state.kinds.enumerated()), id: \.offset) { index, kind in
                     ZStack(alignment: .top) {
                         if state.isOpen {
-                            DailyPlanet(kind: kind, level: level, done: state.solved.contains(kind)) {
+                            DailyPlanet(kind: kind, level: level, done: state.solved.contains(kind), size: fit.planet) {
                                 play(.daily(kind, day, tier: level))
                             }
                             // Clockwise from the top, after the middle.
@@ -289,7 +289,7 @@ private struct LevelOrbit: View {
                             .transition(.opacity)
                         } else {
                             // What's waiting stays a surprise; the footer says what opens it.
-                            UnlitPlanet().accessibilityHidden(true)
+                            UnlitPlanet(size: fit.planet).accessibilityHidden(true)
                                 .transition(.opacity)
                         }
                     }
@@ -300,7 +300,9 @@ private struct LevelOrbit: View {
                 }
             }
             .frame(maxWidth: OrbitLayout.maxWidth)
-            .onGeometryChange(for: Bool.self) { $0.size.width >= 345 } action: { isRoomy = $0 }
+            .onGeometryChange(for: DailyOrbit.Fit.self) { geo in
+                DailyOrbit.Fit(width: geo.size.width, room: geo.bounds(of: .scrollView)?.height ?? 0)
+            } action: { fit = $0 }
             .accessibilityElement(children: .contain)
         }
     }
@@ -332,16 +334,15 @@ private extension AnyTransition {
 /// Places a ring, the level's body and five planets, in that order, as `DailyOrbit` says.
 private struct OrbitLayout: Layout {
     let sun: CGFloat
+    let fit: DailyOrbit.Fit
     static let maxWidth: CGFloat = 420
 
-    /// A planet's diameter.
-    static let planet: CGFloat = 60
     /// The ring, the body in the middle and the planets.
     private static let pieces = 2 + DailyChallenge.setSize
 
     private func orbit(_ width: CGFloat, _ subviews: Subviews) -> DailyOrbit {
         let cells = subviews.dropFirst(2).map { Double($0.sizeThatFits(cell(width)).height) }
-        return DailyOrbit(width: width, planet: Self.planet, sun: sun, cells: cells)
+        return DailyOrbit(width: width, planet: fit.planet, sun: sun, cells: cells, height: fit.height)
     }
 
     private func cell(_ width: CGFloat) -> ProposedViewSize {
@@ -364,7 +365,7 @@ private struct OrbitLayout: Layout {
         subviews[1].place(at: at(orbit.sun), anchor: .center, proposal: .unspecified)
         for (subview, point) in zip(subviews.dropFirst(2), orbit.planets) {
             let center = at(point)
-            subview.place(at: CGPoint(x: center.x, y: center.y - Self.planet / 2), anchor: .top, proposal: cell(bounds.width))
+            subview.place(at: CGPoint(x: center.x, y: center.y - fit.planet / 2), anchor: .top, proposal: cell(bounds.width))
         }
     }
 }
@@ -439,11 +440,13 @@ private struct DailyPlanet: View {
     let done: Bool
     /// A Plus extra beyond the player's five: played for fun, with no reward.
     var isExtra = false
+    /// The planet's diameter.
+    let size: CGFloat
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            PlanetCell(kind: kind, done: done, isExtra: isExtra)
+            PlanetCell(kind: kind, done: done, isExtra: isExtra, size: size)
         }
         .buttonStyle(PressableStyle())
         .dailyAccessibility(kind, level: level, done: done, isExtra: isExtra)
@@ -454,9 +457,12 @@ private struct PlanetCell: View {
     let kind: PuzzleKind
     let done: Bool
     let isExtra: Bool
+    let size: CGFloat
+
+    /// Names grow with their planets.
+    private var font: Font { size < 60 ? .caption2 : size < 70 ? .caption : .footnote }
 
     var body: some View {
-        let size: CGFloat = isExtra ? 42 : OrbitLayout.planet
         VStack(spacing: 4) {
             PlanetDot(kind: kind, size: size)
                 // Planets shade off at the rim; the ring must not show through them.
@@ -465,7 +471,7 @@ private struct PlanetCell: View {
                     if done { SolvedMark().font(.system(size: size * 0.34, weight: .bold)).offset(x: 3, y: 2) }
                 }
             Text(kind.displayName)
-                .font((isExtra ? Font.caption2 : .caption).weight(.semibold))
+                .font(font.weight(.semibold))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
@@ -480,11 +486,13 @@ private struct PlanetCell: View {
 }
 
 private struct UnlitPlanet: View {
+    let size: CGFloat
+
     var body: some View {
         Circle()
             .fill(Theme.space.opacity(0.6))
             .overlay(Circle().strokeBorder(.white.opacity(0.28), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])))
-            .frame(width: OrbitLayout.planet, height: OrbitLayout.planet)
+            .frame(width: size, height: size)
             .padding(.bottom, 20)
     }
 }
@@ -673,7 +681,7 @@ private struct DailyExtras: View {
     private func row(_ extras: [PuzzleKind]) -> some View {
         HStack(alignment: .top, spacing: 4) {
             ForEach(extras) { kind in
-                DailyPlanet(kind: kind, level: level, done: isDone(kind), isExtra: true) { start(kind) }
+                DailyPlanet(kind: kind, level: level, done: isDone(kind), isExtra: true, size: 42) { start(kind) }
                     .frame(width: 80)
             }
         }
