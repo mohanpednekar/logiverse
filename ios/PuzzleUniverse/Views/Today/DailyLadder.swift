@@ -20,6 +20,7 @@ struct DailyLadder: View {
     @State private var showPlus = false
     @Environment(FlightDeck.self) private var deck
     @State private var isOnScreen = false
+    @State private var pendingFlight: Task<Void, Never>?
     /// The day on show as it is now: a flight outlives the view value that started it, and midnight
     /// can pass meanwhile.
     @State private var shownDay: DayKey?
@@ -49,9 +50,10 @@ struct DailyLadder: View {
             if chosen == nil { chosen = store.currentDailyTier(day) }
             flyIfCleared()
         }
-        .onDisappear { isOnScreen = false }
+        .onDisappear { isOnScreen = false; stopFlight() }
         .onChange(of: store.levelClearCue) { flyIfCleared() }
         .onChange(of: day) {
+            stopFlight()
             shownDay = day
             chosen = store.currentDailyTier(day)
         }
@@ -71,15 +73,26 @@ struct DailyLadder: View {
     private func flyIfCleared() {
         guard isOnScreen, let clear = store.levelClear, clear.day == day else { return }
         chosen = clear.level
-        Task {
+        pendingFlight?.cancel()
+        pendingFlight = Task {
             // The game is still sliding away, and the last planet lighting up is worth a look.
             try? await Task.sleep(for: .seconds(0.7))
-            guard isOnScreen, shownDay == clear.day, store.takeLevelClear(clear) else { return }
+            guard !Task.isCancelled, isOnScreen, shownDay == clear.day, store.takeLevelClear(clear) else { return }
+            pendingFlight = nil
             fly(clear)
         }
     }
 
+    private func stopFlight() {
+        pendingFlight?.cancel()
+        pendingFlight = nil
+        if isFlying { deck.cancel() }
+        isFlying = false
+        settled = true
+    }
+
     private func fly(_ clear: ProgressStore.LevelClear) {
+        if isFlying { deck.cancel() }
         isFlying = true
         let land = {
             isFlying = false
@@ -101,9 +114,9 @@ struct DailyLadder: View {
                              subtitle: locked ? "Infinity or tokens" : "\(DailyChallenge.setSize) new puzzles",
                              departure: .launch, arrival: .arrive,
                              onHidden: {
+                                 guard shownDay == clear.day, isOnScreen else { return }
                                  settled = false
-                                 // A new day that began on the way keeps its own level.
-                                 if shownDay == clear.day { chosen = next }
+                                 chosen = next
                              }, onFinish: land), from: middle)
     }
 

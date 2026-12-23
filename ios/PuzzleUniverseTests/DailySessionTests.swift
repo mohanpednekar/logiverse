@@ -250,5 +250,14 @@ final class FlightDeckTests: XCTestCase {
         deck.finish()
         XCTAssertEqual(log, ["one hidden", "one finished", "two hidden", "two finished"])
         XCTAssertNil(deck.flight)
+        log.removeAll()
+        deck.fly(flight("cancelled"))
+        deck.cancel()
+        deck.cancel()
+        XCTAssertEqual(log, ["cancelled finished"], "an obsolete flight must not switch the screen")
+        XCTAssertNil(deck.flight)
+        deck.fly(flight("new"))
+        deck.finish()
+        XCTAssertEqual(log, ["cancelled finished", "new hidden", "new finished"])
     }
 }
