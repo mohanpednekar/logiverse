@@ -276,6 +276,7 @@ struct ArchiveDayView: View {
         }
         .background { StarfieldBackground() }
         .clearsTabBar()
+        .measuresPageRoom()
         .navigationTitle(day.archiveDateTitle(template: "MMM d yyyy"))
         .navigationBarTitleDisplayMode(.inline)
     }

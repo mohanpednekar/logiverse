@@ -268,12 +268,16 @@ private struct LockedRoute: Identifiable {
 /// A tab's root screen: a compact header and its content. It scrolls when the content is longer
 /// than the screen (the puzzle lists grow with every type), and doesn't bounce when it fits.
 /// With a `title` it is a page opened from a tab: the navigation bar shows it and the way back.
-struct TabScreen<Content: View>: View {
+///
+/// A `bar` stays put just above the tab bar while the content scrolls behind it.
+struct TabScreen<Bar: View, Content: View>: View {
     private let title: String?
+    private let bar: Bar?
     private let content: Content
 
-    init(title: String? = nil, @ViewBuilder content: () -> Content) {
+    init(title: String? = nil, bar: Bar?, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.bar = bar
         self.content = content()
     }
 
@@ -283,19 +287,79 @@ struct TabScreen<Content: View>: View {
                 content
             }
             .padding(.horizontal, 20)
-            // The last row scrolls clear of Today, which rises out of the tab bar.
-            .padding(.bottom, CosmicTabBar.rise + 4)
+            // The last row scrolls clear of Today, which rises out of the tab bar, or of the bar.
+            .padding(.bottom, bar == nil ? CosmicTabBar.rise + 4 : 8)
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .background { StarfieldBackground() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let bar { DockedBar(bar: bar).transition(.opacity) }
+        }
         .clearsTabBar()
+        .measuresPageRoom()
         .toolbar(title == nil ? .hidden : .automatic, for: .navigationBar)
         .navigationTitle(title ?? "")
         .navigationBarTitleDisplayMode(.inline)
     }
+}
+
+extension TabScreen where Bar == Never {
+    init(title: String? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title: title, bar: nil, content: content)
+    }
+}
+
+/// Places a page's bar above the tab bar, clear of Today, over a fade that quiets whatever
+/// scrolls behind it.
+private struct DockedBar<Bar: View>: View {
+    let bar: Bar
+
+    var body: some View {
+        bar
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, CosmicTabBar.rise + 6)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+            .background {
+                LinearGradient(stops: [.init(color: Theme.space.opacity(0), location: 0),
+                                       .init(color: Theme.space.opacity(0.85), location: 0.35)],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .horizontal)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+private struct PageRoomKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// The height a page has between the top of the screen and the tab bar, whatever is docked
+    /// there; 0 until it's measured, or where nothing measures it.
+    var pageRoom: CGFloat {
+        get { self[PageRoomKey.self] }
+        set { self[PageRoomKey.self] = newValue }
+    }
+}
+
+private struct PageRoomReader: ViewModifier {
+    @State private var room: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.pageRoom, room)
+            .onGeometryChange(for: CGFloat.self) { max($0.size.height - CosmicTabBar.height, 0) } action: { room = $0 }
+    }
+}
+
+extension View {
+    /// Tells a page's content how tall the page is (`pageRoom`). Goes after `clearsTabBar`.
+    func measuresPageRoom() -> some View { modifier(PageRoomReader()) }
 }
 
 struct TabHeader<Trailing: View>: View {

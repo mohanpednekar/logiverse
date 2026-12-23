@@ -4,6 +4,8 @@ import SwiftUI
 struct NewGameSheet: View {
     let kind: PuzzleKind
     let start: (Difficulty) -> Void
+    /// Carries on with an unfinished game, by its puzzle's id.
+    var resume: (String) -> Void = { _ in }
     /// Starts a Galactic or Cosmic game that an ad has just unlocked.
     var startAdUnlocked: (Difficulty) -> Void = { _ in }
     @Environment(ProgressStore.self) private var store
@@ -29,6 +31,8 @@ struct NewGameSheet: View {
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.75))
                     .fixedSize(horizontal: false, vertical: true)
+
+                UnfinishedGames(games: store.unfinishedGames(of: kind), resume: resume)
 
                 VStack(spacing: 10) {
                     ForEach(Difficulty.allCases) { difficulty in
@@ -251,5 +255,60 @@ struct NewGameSheet: View {
         default: n = 9
         }
         return "\(n)×\(n)"
+    }
+}
+
+/// Games of this type with time on the clock, wherever they were started, so one put away from
+/// Today's Continue is always here (free play makes a new puzzle each time, so it's the only way
+/// back to those). Nothing shows when there are none.
+private struct UnfinishedGames: View {
+    let games: [GameSession]
+    let resume: (String) -> Void
+
+    var body: some View {
+        if !games.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Continue").font(.headline).accessibilityAddTraits(.isHeader)
+                ForEach(Array(games.enumerated()), id: \.element.puzzle.id) { index, game in
+                    Button { resume(game.puzzle.id) } label: { row(game) }
+                        .buttonStyle(PressableStyle())
+                        .accessibilityLabel("Continue \(place(game)), \(game.puzzle.difficulty.displayName), \(game.elapsed.clockString)")
+                        .accessibilityIdentifier("unfinished-\(index)")
+                }
+                Text("New game").font(.headline).accessibilityAddTraits(.isHeader).padding(.top, 8)
+            }
+        }
+    }
+
+    private func row(_ game: GameSession) -> some View {
+        let color = game.puzzle.kind.color
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(place(game)) · \(game.puzzle.difficulty.displayName)")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                ProgressView(value: game.progress).tint(color)
+            }
+            Text(game.elapsed.clockString)
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.7))
+            Image(systemName: "play.fill").foregroundStyle(color)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(minHeight: 44)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.panelStroke))
+    }
+
+    /// Where the game was started.
+    private func place(_ game: GameSession) -> String {
+        if let day = game.dailyDay {
+            return "Daily, \(day.date().formatted(.dateTime.day().month(.abbreviated)))"
+        }
+        guard let level = game.packLevel else { return "Free play" }
+        if let pack = PackCatalog.bundled.pack(id: level.packID) { return "\(pack.name) \(level.index + 1)" }
+        return "Expedition site \(level.index + 1)"
     }
 }
