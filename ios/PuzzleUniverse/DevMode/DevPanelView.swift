@@ -52,6 +52,7 @@ struct DevPanelView: View {
                     timeSection
                     dailySection
                     streakSection
+                    skySection
                     tokenSection
                     plusSection
                     packSection
@@ -127,6 +128,26 @@ struct DevPanelView: View {
             Button("Clear the streak", role: .destructive) { dev.clearStreak() }
         } header: { Text("Streak") } footer: {
             Text("Then clear today's first level to cross the milestone for real.")
+        }
+    }
+
+    private var skySection: some View {
+        let sky = store.publicSky(today: dev.today)
+        return Section {
+            LabeledContent("Stars", value: "\(sky.stars.count)")
+            LabeledContent("Constellations", value: "\(sky.constellations.count)")
+            LabeledContent(DailyRewards.tierRewardPlural, value: "\(sky.nebulae.count)")
+            LabeledContent(DailyRewards.fullClearRewardPlural, value: "\(sky.supernovae.count)")
+            HStack {
+                Button("A week") { dev.fillSky(days: 7) }
+                Spacer()
+                Button("A month") { dev.fillSky(days: 31) }
+                Spacer()
+                Button("A year") { dev.fillSky(days: 365) }
+            }
+            .buttonStyle(.bordered)
+        } header: { Text("Sky") } footer: {
+            Text("Fills the sky with sample rewards up to yesterday, replacing the dailies solved so far. Clear the streak above for an empty sky.")
         }
     }
 

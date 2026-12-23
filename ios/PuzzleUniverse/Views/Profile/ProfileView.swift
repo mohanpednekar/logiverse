@@ -387,16 +387,16 @@ private struct StreakDetailView: View {
     let fullClearRun: Int
     let sky: PublicSky
     let today: DayKey
+    @State private var showSky = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 StreakCard(streak: streak, keys: keys, milestones: milestones, tierRewards: tierRewards,
                            fullClears: fullClears, fullClearRun: fullClearRun)
-                // The sky opens on its own page: navigation, no haptic.
-                NavigationLink {
-                    SkyView(sky: sky, today: today)
-                } label: {
+                // The sky takes the whole screen, with nothing to swipe back from while looking
+                // around: navigation, no haptic.
+                Button { showSky = true } label: {
                     HStack {
                         Label("Your sky", systemImage: "sparkles")
                             .font(.subheadline.weight(.semibold))
@@ -419,6 +419,7 @@ private struct StreakDetailView: View {
             }
             .padding(20)
         }
+        .fullScreenCover(isPresented: $showSky) { SkyView(sky: sky, today: today) }
         .background { StarfieldBackground(accent: .orange) }
         .navigationTitle("Day streak")
         .navigationBarTitleDisplayMode(.inline)

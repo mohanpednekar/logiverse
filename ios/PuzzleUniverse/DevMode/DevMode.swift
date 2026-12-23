@@ -268,6 +268,29 @@ final class DevModeController {
         status = "Streak set to \(length - 1). Clear today's first level to reach \(length)."
     }
 
+    /// Fills the sky with `days` days of rewards ending yesterday (`PublicSky.sample`): a star
+    /// each day, with Nebulae and Supernovae among them. Clearing today's first level adds the next.
+    func fillSky(days: Int) {
+        guard isActive, let store, days > 0 else { return }
+        let sample = PublicSky.sample(days: days, endingOn: today.offset(by: -1)), seed = store.playerSeed
+        let nebulae = Set(sample.nebulae), supernovae = Set(sample.supernovae)
+        store.editSave { save in
+            save.dailyCompleted = [:]
+            save.dailySolvedOn = [:]
+            save.dailyStarOn = [:]
+            for day in sample.stars {
+                let cleared = supernovae.contains(day) ? DailyChallenge.tiers.count
+                    : nebulae.contains(day) ? ProgressStore.tierRewardTiers : 1
+                for tier in DailyChallenge.tiers.prefix(cleared) {
+                    for kind in DailyChallenge.kinds(on: day, tier: tier, player: seed) {
+                        Self.markSolved(kind, tier: tier, day: day, in: &save)
+                    }
+                }
+            }
+        }
+        status = "The sky has \(days) days of rewards. See it in Profile, Day streak, Your sky."
+    }
+
     /// Unsolves yesterday, to try freezes and repairs.
     func missYesterday() {
         guard isActive, let store else { return }

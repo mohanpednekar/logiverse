@@ -73,6 +73,22 @@ extension XCUIApplication {
         if !keepMap, map.waitForExistence(timeout: 1) { map.tap() }
     }
 
+    /// Opens the sky the way a player does: Profile, Day streak, Your sky. Returns its canvas.
+    @MainActor
+    @discardableResult
+    func openSky(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        openTab("Profile", file: file, line: line)
+        let streak = buttons["profile-streak"]
+        XCTAssertTrue(streak.waitForExistence(timeout: 10), "day streak tile", file: file, line: line)
+        streak.tap()
+        let entry = buttons["streak-sky"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "sky entry", file: file, line: line)
+        entry.tap()
+        let canvas = descendants(matching: .any)["sky-canvas"]
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5), "the sky", file: file, line: line)
+        return canvas
+    }
+
     /// Closes How to play if it opened by itself, as it does the first time a player meets a
     /// puzzle type. Call it once the board has loaded.
     @MainActor

@@ -212,6 +212,14 @@ final class ProgressStore {
         return nil
     }
 
+    /// A made-up sky of N days in debug builds launched with `-sample-sky N` (UI tests).
+    nonisolated static func launchSampleSky(arguments: [String] = ProcessInfo.processInfo.arguments) -> Int? {
+        #if DEBUG
+        if let i = arguments.firstIndex(of: "-sample-sky"), i + 1 < arguments.count { return Int(arguments[i + 1]) }
+        #endif
+        return nil
+    }
+
     // MARK: Settings
 
     var settings: Settings {
@@ -516,6 +524,7 @@ final class ProgressStore {
 
     /// The player's sky: every streak star, Nebula and Supernova they have earned.
     func publicSky(today: DayKey) -> PublicSky {
+        if let days = Self.launchSampleSky() { return .sample(days: days, endingOn: today) }
         let days = dailyDays
         return PublicSky(stars: streak(today: today).stars,
                          nebulae: days.filter { dailyTiersCleared($0) >= Self.tierRewardTiers }.sorted(),
