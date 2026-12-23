@@ -50,7 +50,7 @@ struct TodayView: View {
                 ContinueCard(session: last) { play(.resume(last.puzzle.id)) }
             }
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 SectionTitle(text: "Daily Challenge")
                 DailyLadder(day: today)
             }
