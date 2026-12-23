@@ -89,7 +89,7 @@ struct ArchiveView: View {
         let cleared = store.dailyTiersCleared(day)
         var status = ArchiveDayStatus()
         status.locked = !policy.access(toDaily: day, today: today).isPlayable && !store.hasSavedDaily(on: day)
-        status.solved = store.dailySolvedCount(day, tiers: tiers)
+        status.solved = store.dailyStardustCount(day, tiers: tiers)
         status.total = tiers.count * DailyChallenge.setSize
         status.applyRewards(day: day, clearedTiers: cleared, streak: streak)
         return status

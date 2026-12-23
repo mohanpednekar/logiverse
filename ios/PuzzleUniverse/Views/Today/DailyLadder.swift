@@ -112,7 +112,7 @@ struct DailyLadder: View {
             let all = DailyChallenge.tiers.allSatisfy { store.dailyProgressionCleared(day, tier: $0) }
             deck.fly(SpaceFlight(route: .gather(Self.flightBody(clear.level), with: others),
                                  title: all ? "Every level cleared" : "\(clear.level.displayName) cleared",
-                                 subtitle: "\(store.dailySolvedCount(day)) Stardust earned",
+                                 subtitle: "\(store.dailyStardustCount(day)) Stardust earned",
                                  departure: .gather, arrival: .arrive, onFinish: land), from: middle)
             return
         }
@@ -148,6 +148,7 @@ private struct LevelState: Identifiable {
     let kinds: [PuzzleKind]
     let solved: Set<PuzzleKind>
     let precleared: Bool
+    let preclearEarned: Bool
     let isOpen: Bool
     /// Its extras can be played, so they show once it's cleared.
     let hasExtras: Bool
@@ -158,6 +159,7 @@ private struct LevelState: Identifiable {
         kinds = store.dailyKinds(day, tier: level)
         solved = store.dailyCompleted(day, tier: level).intersection(kinds)
         precleared = store.dailyPreclearedTiers(day).contains(level)
+        preclearEarned = store.dailyPreclearEarned(day, tier: level)
         isOpen = open.contains(level)
         let policy = purchases.policy(for: store)
         hasExtras = policy.access(to: .dailyExtras).isPlayable
@@ -172,7 +174,7 @@ private struct LevelState: Identifiable {
 
     var spoken: String {
         if !isOpen { return "locked" }
-        if hasUntimed { return "pre-cleared, \(solved.count) of \(kinds.count) solved for records" }
+        if hasUntimed { return "pre-cleared, \(preclearEarned ? "Stardust earned" : "solve one to earn Stardust"), \(solved.count) of \(kinds.count) solved for records" }
         if isCleared { return "cleared" }
         return "\(solved.count) of \(kinds.count) solved"
     }
@@ -659,7 +661,7 @@ private struct LevelFooter: View {
                     .accessibilityIdentifier("daily-locked-\(level.rawValue)")
             } else if state.isCleared {
                 if state.hasUntimed {
-                    Text("Pre-cleared · Play for time records").note()
+                    Text(state.preclearEarned ? "Pre-cleared · Play for time records" : "Solve one \(level.displayName) or higher Daily for Stardust").note()
                         .accessibilityIdentifier("daily-precleared-\(level.rawValue)")
                 }
                 if let next {

@@ -5,7 +5,7 @@ import XCTest
 
 final class DailySessionTests: XCTestCase {
     @MainActor
-    func testPaidDailyHeadStartRetainsProgressWithoutFabricatingTimeOrRewards() throws {
+    func testPaidDailyHeadStartRequiresQualifyingSolveAndNeverFabricatesTime() throws {
         let suite = "DailyHeadStart-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -23,6 +23,7 @@ final class DailySessionTests: XCTestCase {
         XCTAssertTrue(store.dailyProgressionCleared(day, tier: .beginner))
         XCTAssertFalse(store.dailyCleared(day, tier: .beginner))
         XCTAssertEqual(store.dailySolvedCount(day), 0)
+        XCTAssertEqual(store.dailyStardustCount(day), 0)
         XCTAssertFalse(store.hasDailyStar(day))
         XCTAssertEqual(store.stats(for: .sudoku).bestTimes, [:])
         store.applyDailyHeadStart(infinity, on: day)
@@ -30,11 +31,13 @@ final class DailySessionTests: XCTestCase {
         XCTAssertEqual(store.dailyPreclearedTiers(day), [.beginner, .easy])
         XCTAssertEqual(store.openDailyTiers(day), [.beginner, .easy, .medium])
         // A skipped puzzle remains genuinely playable and records its first actual solve.
-        for seed in UInt64(0)..<100 {
+        for seed in UInt64(0)..<500 {
             store.playerSeed = seed
-            if store.dailyKinds(day, tier: .beginner).contains(.sudoku) { break }
+            if store.dailyKinds(day, tier: .beginner).contains(.sudoku) &&
+                store.dailyKinds(day, tier: .medium).contains(.sudoku) { break }
         }
         XCTAssertTrue(store.dailyKinds(day, tier: .beginner).contains(.sudoku))
+        XCTAssertTrue(store.dailyKinds(day, tier: .medium).contains(.sudoku))
         let puzzle = DailyChallenge.puzzle(for: .sudoku, day: day, tier: .beginner)
         var session = GameSession(puzzle: puzzle, dailyDay: day)
         for cell in 0..<puzzle.cellCount where puzzle.givens[cell] == nil {
@@ -43,18 +46,40 @@ final class DailySessionTests: XCTestCase {
         session.elapsed = 23
         XCTAssertTrue(store.recordSolve(session))
         XCTAssertEqual(store.dailySolvedCount(day), 1)
+        XCTAssertEqual(store.dailyStardustCount(day), 5, "the Lunar solve qualifies Lunar but not Solar")
+        XCTAssertTrue(store.dailyPreclearEarned(day, tier: .beginner))
+        XCTAssertFalse(store.dailyPreclearEarned(day, tier: .easy))
+        XCTAssertTrue(store.hasDailyStar(day))
+        XCTAssertEqual(store.dailyTiersCleared(day), 1)
         XCTAssertEqual(store.stats(for: .sudoku).bestTimes[.beginner], 23)
         XCTAssertFalse(store.recordSolve(session), "replay cannot double count actual solves")
-        XCTAssertEqual(store.dailySolvedCount(day), 1)
+        XCTAssertEqual(store.dailyStardustCount(day), 5)
+        let stellar = DailyChallenge.puzzle(for: .sudoku, day: day, tier: .medium)
+        var higher = GameSession(puzzle: stellar, dailyDay: day)
+        for cell in 0..<stellar.cellCount where stellar.givens[cell] == nil {
+            higher.set(cell, to: stellar.solution[cell])
+        }
+        higher.elapsed = 30
+        XCTAssertTrue(store.recordSolve(higher))
+        XCTAssertEqual(store.dailySolvedCount(day), 2)
+        XCTAssertEqual(store.dailyStardustCount(day), 11, "Stellar activates both skipped tiers and adds one")
+        XCTAssertEqual(store.dailyTiersCleared(day), 2)
+        XCTAssertTrue(store.tierRewardDays.isEmpty)
+        XCTAssertEqual(store.stats(for: .sudoku).bestTimes[.medium], 30)
         store.applyDailyHeadStart(free, on: day)
         XCTAssertEqual(store.dailyPreclearedTiers(day), [.beginner, .easy], "earned head start persists")
         store.flush()
         let restored = ProgressStore(defaults: defaults)
         restored.now = { day.date() }
         XCTAssertEqual(restored.currentDailyTier(day), .medium)
-        XCTAssertEqual(restored.dailySolvedCount(day), 1)
+        XCTAssertEqual(restored.dailySolvedCount(day), 2)
+        XCTAssertEqual(restored.dailyStardustCount(day), 11)
+        XCTAssertTrue(restored.hasDailyStar(day))
         restored.applyDailyHeadStart(infinity, on: day.offset(by: -1))
         XCTAssertTrue(restored.dailyPreclearedTiers(day.offset(by: -1)).isEmpty, "no retroactive archive skips")
+        restored.now = { day.offset(by: -1).date() }
+        restored.applyDailyHeadStart(infinity, on: day.offset(by: -1))
+        XCTAssertTrue(restored.dailyPreclearedTiers(day.offset(by: -1)).isEmpty, "clock rollback cannot grant an earlier head start")
         restored.now = { day.offset(by: 1).date() }
         restored.applyDailyHeadStart(free, on: day.offset(by: 1))
         XCTAssertEqual(restored.currentDailyTier(day.offset(by: 1)), .beginner, "no future skips after expiry")

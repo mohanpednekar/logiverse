@@ -53,7 +53,7 @@ struct TodayView: View {
                 HStack(alignment: .firstTextBaseline) {
                     SectionTitle(text: "Daily Challenge")
                     Spacer(minLength: 4)
-                    Label("\(store.dailySolvedCount(today)) Stardust", systemImage: "sparkle")
+                    Label("\(store.dailyStardustCount(today)) Stardust", systemImage: "sparkle")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.hint)
                         .accessibilityIdentifier("daily-stardust")
