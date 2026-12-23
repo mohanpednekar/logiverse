@@ -50,7 +50,14 @@ struct TodayView: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                SectionTitle(text: "Daily Challenge")
+                HStack(alignment: .firstTextBaseline) {
+                    SectionTitle(text: "Daily Challenge")
+                    Spacer(minLength: 4)
+                    Label("\(store.dailySolvedCount(today)) Stardust", systemImage: "sparkle")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.hint)
+                        .accessibilityIdentifier("daily-stardust")
+                }
                 DailyLadder(day: today)
             }
         }

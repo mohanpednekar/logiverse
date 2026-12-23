@@ -64,6 +64,8 @@ tools/haptics.test.mjs  Guards the haptics design (see HAPTICS.md)
 
 ## Free and paid
 
+Eternity starts each current day's ladder at Solar, with Lunar pre-cleared; Infinity starts at Stellar, with Lunar and Solar pre-cleared. These head starts persist for that day, but never synthesize a solve or time record. Play the pre-cleared puzzles to earn actual timed records and Stardust (one per actual Daily puzzle in the primary set). The Star, Nebula, Supernova and mastery rules still require actual tier clears.
+
 The player-facing currency is **Photons** (internal token identifiers are unchanged). The rules live in `AccessPolicy`, `TokenBank` and `PuzzleCore/Sources/PuzzleCore/Resources/store.json`. Competitive League play is equal and token-free.
 
 - **Free:** every World collection, all five solo difficulty levels after mastery, today's Daily ladder and the last seven archived days. Each fresh Lunar/Solar/Stellar attempt costs one token; a first Galactic/Cosmic attempt costs two/three, retry one. Lumen is the free Expedition system.

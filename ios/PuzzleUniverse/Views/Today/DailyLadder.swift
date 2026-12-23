@@ -52,6 +52,15 @@ struct DailyLadder: View {
         }
         .onDisappear { isOnScreen = false; stopFlight() }
         .onChange(of: store.levelClearCue) { flyIfCleared() }
+        .onChange(of: store.dailyPreclearedTiers(day)) { previous, current in
+            // Entitlements can load after the first render. Only advance a newly
+            // pre-cleared selection; a player can still navigate back voluntarily.
+            if let chosen, current.subtracting(previous).contains(chosen) {
+                self.chosen = store.currentDailyTier(day)
+            } else if chosen == nil {
+                chosen = store.currentDailyTier(day)
+            }
+        }
         .onChange(of: day) {
             stopFlight()
             shownDay = day
@@ -100,10 +109,10 @@ struct DailyLadder: View {
         }
         guard let next = clear.next else {
             let others = DailyChallenge.tiers.filter { $0 != clear.level }.map { Self.flightBody($0) }
-            let all = DailyChallenge.tiers.allSatisfy { store.dailyCleared(day, tier: $0) }
+            let all = DailyChallenge.tiers.allSatisfy { store.dailyProgressionCleared(day, tier: $0) }
             deck.fly(SpaceFlight(route: .gather(Self.flightBody(clear.level), with: others),
                                  title: all ? "Every level cleared" : "\(clear.level.displayName) cleared",
-                                 subtitle: "\(store.dailySolvedCount(day)) daily puzzles in one day",
+                                 subtitle: "\(store.dailySolvedCount(day)) Stardust earned",
                                  departure: .gather, arrival: .arrive, onFinish: land), from: middle)
             return
         }
@@ -138,6 +147,7 @@ private struct LevelState: Identifiable {
     let level: Difficulty
     let kinds: [PuzzleKind]
     let solved: Set<PuzzleKind>
+    let precleared: Bool
     let isOpen: Bool
     /// Its extras can be played, so they show once it's cleared.
     let hasExtras: Bool
@@ -147,6 +157,7 @@ private struct LevelState: Identifiable {
         self.level = level
         kinds = store.dailyKinds(day, tier: level)
         solved = store.dailyCompleted(day, tier: level).intersection(kinds)
+        precleared = store.dailyPreclearedTiers(day).contains(level)
         isOpen = open.contains(level)
         let policy = purchases.policy(for: store)
         hasExtras = policy.access(to: .dailyExtras).isPlayable
@@ -155,10 +166,13 @@ private struct LevelState: Identifiable {
     var id: Difficulty { level }
     /// Closed until the preceding level is earned.
     var looksLocked: Bool { !isOpen }
-    var isCleared: Bool { solved.count == kinds.count }
+    var isCleared: Bool { precleared || solved.count == kinds.count }
+    var completed: Set<PuzzleKind> { precleared ? Set(kinds) : solved }
+    var hasUntimed: Bool { precleared && solved.count < kinds.count }
 
     var spoken: String {
         if !isOpen { return "locked" }
+        if hasUntimed { return "pre-cleared, \(solved.count) of \(kinds.count) solved for records" }
         if isCleared { return "cleared" }
         return "\(solved.count) of \(kinds.count) solved"
     }
@@ -220,9 +234,9 @@ private struct LevelButton: View {
                 HStack(spacing: 4) {
                     DifficultyBadge(difficulty: state.level, color: state.isOpen ? Theme.difficultyTint : .white.opacity(0.6), showsLabel: false)
                     if state.isOpen && state.isCleared {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(systemName: state.hasUntimed ? "forward.end.circle.fill" : "checkmark.circle.fill")
                             .symbolRenderingMode(.palette)
-                            .foregroundStyle(.white, .green)
+                            .foregroundStyle(.white, state.hasUntimed ? infinityGold : .green)
                     } else if !state.isOpen {
                         Image(systemName: "lock.fill")
                     }
@@ -288,7 +302,7 @@ private struct LevelOrbit: View {
             // Each place in the orbit is a fixed `ZStack`, so a change of level swaps what's in it
             // while the orbit itself stays put.
             OrbitLayout(sun: bodySize, fit: fit) {
-                OrbitRing(colors: state.kinds.map { state.isOpen && state.solved.contains($0) ? $0.color : nil })
+                OrbitRing(colors: state.kinds.map { state.isOpen && state.completed.contains($0) ? $0.color : nil })
                     .accessibilityHidden(true)
                 ZStack {
                     OrbitMiddle(state: state, size: bodySize)
@@ -304,7 +318,7 @@ private struct LevelOrbit: View {
                 ForEach(Array(state.kinds.enumerated()), id: \.offset) { index, kind in
                     ZStack(alignment: .top) {
                         if state.isOpen {
-                            DailyPlanet(kind: kind, level: level, done: state.solved.contains(kind), size: fit.planet) {
+                            DailyPlanet(kind: kind, level: level, done: state.solved.contains(kind), precleared: state.precleared && !state.solved.contains(kind), size: fit.planet) {
                                 play(.daily(kind, day, tier: level))
                             }
                             // Clockwise from the top, after the middle.
@@ -331,12 +345,12 @@ private struct LevelOrbit: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("\(state.solved.count) of \(state.kinds.count) solved")
+            Text(state.spoken)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.8))
                 .accessibilityAddTraits(.isHeader)
             ForEach(state.kinds) { kind in
-                DailyRow(kind: kind, level: state.level, done: state.solved.contains(kind)) {
+                DailyRow(kind: kind, level: state.level, done: state.solved.contains(kind), precleared: state.precleared && !state.solved.contains(kind)) {
                     play(.daily(kind, day, tier: state.level))
                 }
             }
@@ -482,14 +496,14 @@ private struct OrbitMiddle: View {
 
     var body: some View {
         LevelBody(level: state.level, size: size,
-                  glow: Double(state.solved.count) / Double(max(state.kinds.count, 1)))
+                  glow: Double(state.completed.count) / Double(max(state.kinds.count, 1)))
             .opacity(state.looksLocked ? Self.lockedOpacity : 1)
             .overlay(alignment: .bottom) {
                 Group {
                     if state.looksLocked {
                         Image(systemName: "lock.fill")
                     } else if state.isCleared {
-                        Image(systemName: "checkmark").foregroundStyle(.green)
+                        Image(systemName: state.hasUntimed ? "forward.end.fill" : "checkmark").foregroundStyle(state.hasUntimed ? infinityGold : .green)
                     } else {
                         Text("\(state.solved.count)/\(state.kinds.count)").monospacedDigit()
                     }
@@ -509,6 +523,7 @@ private struct DailyPlanet: View {
     let kind: PuzzleKind
     let level: Difficulty
     let done: Bool
+    var precleared = false
     /// A Plus extra beyond the player's five: played for fun, with no reward.
     var isExtra = false
     /// The planet's diameter.
@@ -517,16 +532,17 @@ private struct DailyPlanet: View {
 
     var body: some View {
         Button(action: action) {
-            PlanetCell(kind: kind, done: done, isExtra: isExtra, size: size)
+            PlanetCell(kind: kind, done: done, precleared: precleared, isExtra: isExtra, size: size)
         }
         .buttonStyle(PressableStyle())
-        .dailyAccessibility(kind, level: level, done: done, isExtra: isExtra)
+        .dailyAccessibility(kind, level: level, done: done, precleared: precleared, isExtra: isExtra)
     }
 }
 
 private struct PlanetCell: View {
     let kind: PuzzleKind
     let done: Bool
+    var precleared = false
     let isExtra: Bool
     let size: CGFloat
 
@@ -539,7 +555,7 @@ private struct PlanetCell: View {
                 // Planets shade off at the rim; the ring must not show through them.
                 .background(Circle().fill(Theme.space).padding(1))
                 .overlay(alignment: .bottomTrailing) {
-                    if done { SolvedMark().font(.system(size: size * 0.34, weight: .bold)).offset(x: 3, y: 2) }
+                    if done || precleared { SolvedMark(precleared: precleared).font(.system(size: size * 0.34, weight: .bold)).offset(x: 3, y: 2) }
                 }
             Text(kind.displayName)
                 .font(font.weight(.semibold))
@@ -569,10 +585,11 @@ private struct UnlitPlanet: View {
 }
 
 private struct SolvedMark: View {
+    var precleared = false
     var body: some View {
-        Image(systemName: "checkmark.circle.fill")
+        Image(systemName: precleared ? "forward.end.circle.fill" : "checkmark.circle.fill")
             .symbolRenderingMode(.palette)
-            .foregroundStyle(.white, .green)
+            .foregroundStyle(.white, precleared ? infinityGold : .green)
     }
 }
 
@@ -581,6 +598,7 @@ private struct DailyRow: View {
     let kind: PuzzleKind
     let level: Difficulty
     let done: Bool
+    var precleared = false
     var isExtra = false
     let action: () -> Void
     @ScaledMetric(relativeTo: .footnote) private var dot: CGFloat = 30
@@ -594,7 +612,7 @@ private struct DailyRow: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                if done { SolvedMark().font(.footnote.weight(.bold)) }
+                if done || precleared { SolvedMark(precleared: precleared).font(.footnote.weight(.bold)) }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -602,15 +620,15 @@ private struct DailyRow: View {
             .cosmicCard(kind.color, radius: 16, emphasis: done ? 0.55 : 1)
         }
         .buttonStyle(PressableStyle())
-        .dailyAccessibility(kind, level: level, done: done, isExtra: isExtra)
+        .dailyAccessibility(kind, level: level, done: done, precleared: precleared, isExtra: isExtra)
     }
 }
 
 private extension View {
     /// How every daily reads aloud, and its id. The first level keeps the plain id; later levels
     /// and extras name theirs, since a type can repeat.
-    func dailyAccessibility(_ kind: PuzzleKind, level: Difficulty, done: Bool, isExtra: Bool) -> some View {
-        accessibilityLabel("Daily \(kind.displayName), \(level.displayName)\(isExtra ? ", extra" : "")\(done ? ", completed" : "")")
+    func dailyAccessibility(_ kind: PuzzleKind, level: Difficulty, done: Bool, precleared: Bool, isExtra: Bool) -> some View {
+        accessibilityLabel("Daily \(kind.displayName), \(level.displayName)\(isExtra ? ", extra" : "")\(done ? ", completed" : precleared ? ", pre-cleared, no time record" : "")")
             .accessibilityIdentifier(isExtra ? "daily-extra-\(level.rawValue)-\(kind.rawValue)"
                                      : level == DailyChallenge.tiers[0] ? "daily-\(kind.rawValue)" : "daily-\(level.rawValue)-\(kind.rawValue)")
     }
@@ -640,6 +658,10 @@ private struct LevelFooter: View {
                     .accessibilityLabel("\(level.displayName) locked. Solve all \(DailyChallenge.setSize) \(previous.displayName) puzzles to open it.")
                     .accessibilityIdentifier("daily-locked-\(level.rawValue)")
             } else if state.isCleared {
+                if state.hasUntimed {
+                    Text("Pre-cleared · Play for time records").note()
+                        .accessibilityIdentifier("daily-precleared-\(level.rawValue)")
+                }
                 if let next {
                     // Moving on to the next level is navigation: no haptic.
                     Button { pick(next) } label: {

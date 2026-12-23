@@ -37,6 +37,8 @@ struct Settings: Codable, Hashable {
 struct SaveData: Codable {
     var stats: [PuzzleKind: KindStats] = [:]
     var dailyCompleted: [String: Set<PuzzleKind>] = [:]
+    /// Entitlement head starts, separate from actual solves and statistics.
+    var dailyPrecleared: [String: Set<Difficulty>]?
     var inProgress: [String: GameSession] = [:]
     /// The ids in `inProgress`, the latest game last.
     var recentIDs: [String] = []
@@ -443,14 +445,17 @@ final class ProgressStore {
             let tier = session.puzzle.difficulty
             let levelKey = Self.dailyKey(daily, tier: tier)
             let wasCleared = dailyCleared(daily, tier: tier)
+            let wasProgressionCleared = dailyProgressionCleared(daily, tier: tier)
             if session.hintsUsed > 0 || session.checksUsed > 0 {
                 data.dailyAssisted = (data.dailyAssisted ?? []).union([levelKey])
             }
             data.dailyCompleted[levelKey, default: []].insert(kind)
             if !wasCleared, dailyCleared(daily, tier: tier), let index = DailyChallenge.tiers.firstIndex(of: tier) {
                 clearedLevel = (index, data.dailyAssisted?.contains(levelKey) ?? false)
-                levelClear = LevelClear(day: daily, level: tier, next: DailyChallenge.next(
-                    after: tier, open: openDailyTiers(daily), cleared: { dailyCleared(daily, tier: $0) }))
+                if !wasProgressionCleared {
+                    levelClear = LevelClear(day: daily, level: tier, next: DailyChallenge.next(
+                        after: tier, open: openDailyTiers(daily), cleared: { dailyProgressionCleared(daily, tier: $0) }))
+                }
             }
             // Clearing a whole tier earns the day's streak star, dated by when it happened.
             if dailyCleared(daily, tier: session.puzzle.difficulty), data.dailyStarOn?[daily.description] == nil {
@@ -628,6 +633,26 @@ final class ProgressStore {
         data.dailyCompleted[Self.dailyKey(day, tier: tier)] ?? []
     }
 
+    /// An entitlement can pre-clear only the current day, never the archive retroactively.
+    /// Once granted, today's progression is not removed if an entitlement later expires.
+    func applyDailyHeadStart(_ policy: AccessPolicy, on day: DayKey) {
+        guard day == DayKey(date: now()), day >= DailyChallenge.ladderStart else { return }
+        let old = dailyPreclearedTiers(day)
+        let updated = old.union(policy.dailyPreclearedTiers)
+        guard updated != old else { return }
+        var days = data.dailyPrecleared ?? [:]
+        days[day.description] = updated
+        data.dailyPrecleared = days
+        flush()
+    }
+
+    func dailyPreclearedTiers(_ day: DayKey) -> Set<Difficulty> { data.dailyPrecleared?[day.description] ?? [] }
+
+    /// Progression can use a paid head start; timed solve records never do.
+    func dailyProgressionCleared(_ day: DayKey, tier: Difficulty) -> Bool {
+        dailyPreclearedTiers(day).contains(tier) || dailyCleared(day, tier: tier)
+    }
+
     private(set) var tokenPlan: TokenPlan = .standard
 
     /// A member's old weekly eligibility must be settled before wallet actions use the new week.
@@ -775,7 +800,7 @@ final class ProgressStore {
     /// The day's tiers the player can play: the first, then each one after a tier cleared that
     /// day or mastered.
     func openDailyTiers(_ day: DayKey) -> [Difficulty] {
-        DailyChallenge.openTiers(mastered: masteredDailyTiers) { dailyCleared(day, tier: $0) }
+        DailyChallenge.openTiers(mastered: masteredDailyTiers) { dailyProgressionCleared(day, tier: $0) }
     }
 
     /// A daily level the player has just cleared, until a ladder on screen shows the way on from
@@ -809,7 +834,7 @@ final class ProgressStore {
     /// one once they are all cleared.
     func currentDailyTier(_ day: DayKey) -> Difficulty {
         let open = openDailyTiers(day)
-        return open.first { !dailyCleared(day, tier: $0) } ?? open.last ?? DailyChallenge.tiers[0]
+        return open.first { !dailyProgressionCleared(day, tier: $0) } ?? open.last ?? DailyChallenge.tiers[0]
     }
 
     /// The player's own daily puzzles solved so far, across the given tiers (all by default).

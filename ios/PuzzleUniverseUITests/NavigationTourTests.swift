@@ -104,6 +104,30 @@ final class NavigationTourTests: XCTestCase {
     }
 
     @MainActor
+    func testPaidDailyHeadStartsAndPreclearedPuzzlesArePlayable() {
+        for (fixture, expected) in [("-sample-eternity", "easy"), ("-sample-infinity", "medium")] {
+            let app = XCUIApplication.onTestDay()
+            app.launchArguments += ["-sample-dailies", "0", fixture, "-test-store", "-reset-test-store"]
+            app.launch()
+            let level = app.buttons["daily-level-\(expected)"]
+            wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: level)], timeout: 15)
+            let stardust = app.descendants(matching: .any)["daily-stardust"]
+            XCTAssertTrue(stardust.waitForExistence(timeout: 5))
+            XCTAssertTrue(stardust.label.contains("0 Stardust"))
+            let lunar = app.buttons["daily-level-beginner"]
+            XCTAssertTrue(lunar.isHittable)
+            lunar.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["daily-precleared-beginner"].waitForExistence(timeout: 5))
+            let sudoku = app.buttons["daily-sudoku"]
+            XCTAssertTrue(sudoku.label.contains("no time record"))
+            XCTAssertTrue(sudoku.isHittable)
+            sudoku.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["number-grid-cell-0"].waitForExistence(timeout: 30))
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testTokenStatusStaysVisibleAboveSoloBoard() {
         let app = XCUIApplication.onTestDay()
         app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]

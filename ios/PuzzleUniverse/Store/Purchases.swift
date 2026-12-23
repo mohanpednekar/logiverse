@@ -101,6 +101,9 @@ final class Purchases {
         if ProcessInfo.processInfo.arguments.contains("-sample-infinity") {
             purchases.devPlus = true
         }
+        if ProcessInfo.processInfo.arguments.contains("-sample-eternity") {
+            purchases.devOdyssey = true
+        }
         return purchases
         #else
         let isTestFlight = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
