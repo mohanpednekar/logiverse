@@ -293,6 +293,44 @@ final class StreakTests: XCTestCase {
 }
 
 final class TokenBankTests: XCTestCase {
+    func testPurchasedPhotonsAreASeparateManualReserve() throws {
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        let full = try XCTUnwrap(TokenBank(since: t).addingPurchased(1_000, at: t))
+        XCTAssertEqual(full.stored, 10)
+        XCTAssertEqual(full.purchased, 1_000)
+        XCTAssertEqual(full.available(at: t), 10)
+        XCTAssertEqual(full.total, 1_010)
+        XCTAssertNil(full.refillingFromReserve(at: t), "full active bank never consumes reserve")
+        let empty = try XCTUnwrap(full.spending(10, at: t))
+        XCTAssertEqual(empty.purchased, 1_000)
+        XCTAssertNil(empty.spending(at: t), "reserve is never spent automatically")
+        XCTAssertFalse(empty.canOfferAd(for: 1, at: t), "manual refill replaces the ad")
+        let refill = try XCTUnwrap(empty.refillingFromReserve(at: t))
+        XCTAssertEqual(refill.stored, 10)
+        XCTAssertEqual(refill.purchased, 990)
+        let upgraded = refill.changingPlan(to: .infinity, at: t)
+        let infinity = try XCTUnwrap(upgraded.refillingFromReserve(at: t))
+        XCTAssertEqual(infinity.stored, 30)
+        XCTAssertEqual(infinity.purchased, 970)
+        let expired = infinity.changingPlan(to: .standard, at: t)
+        XCTAssertNil(expired.refillingFromReserve(at: t))
+        XCTAssertEqual(expired.settled(at: t.addingTimeInterval(86400 * 365)).purchased, 970)
+    }
+
+    func testAdOnlyWhenCombinedBalanceCannotCoverCost() throws {
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        let partial = TokenBank(stored: 1, since: t, purchased: 1)
+        XCTAssertFalse(partial.canOfferAd(for: 2, at: t))
+        XCTAssertTrue(partial.canOfferAd(for: 3, at: t))
+        let refill = try XCTUnwrap(partial.refillingFromReserve(at: t))
+        XCTAssertEqual(refill.stored, 2)
+        XCTAssertEqual(refill.purchased, 0)
+        XCTAssertTrue(refill.canOfferAd(for: 3, at: t))
+        let infinity = TokenBank(stored: 0, since: t, plan: .infinity)
+        XCTAssertFalse(infinity.canOfferAd(for: 1, at: t))
+        XCTAssertNil(infinity.refillingFromReserve(at: t))
+    }
+
     func testPlanTransitionPreservesExcessAndUsesNewInterval() throws {
         let t = Date(timeIntervalSince1970: 100000)
         let initial = TokenBank(stored: 9, since: t)
@@ -324,6 +362,7 @@ final class TokenBankTests: XCTestCase {
         let bank = try JSONDecoder().decode(TokenBank.self, from: old)
         XCTAssertEqual(bank.plan, .standard)
         XCTAssertEqual(bank.stored, 9)
+        XCTAssertEqual(bank.purchased, 0)
         XCTAssertEqual(try JSONDecoder().decode(TokenBank.self, from: JSONEncoder().encode(bank)).stored, 9)
     }
 

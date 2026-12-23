@@ -56,6 +56,8 @@ struct SaveData: Codable {
     var dailyStarOn: [String: DayKey]?
     /// Tokens for Galactic and Cosmic attempts and hints. Optional: nil means a full bank.
     var tokens: TokenBank?
+    /// Device-local mock consumable receipts, credited exactly once per save.
+    var creditedPhotonReceipts: Set<UUID>?
     var attemptedFixedPuzzles: Set<String>?
     var paidSessionIDs: Set<String>?
     /// Streak-perk attempts used, by day (only today's matters).
@@ -129,6 +131,11 @@ final class ProgressStore {
         if ProcessInfo.processInfo.arguments.contains("-sample-world-mastery") ||
             ProcessInfo.processInfo.arguments.contains("-sample-world-complete") {
             startSampleWorld(completed: ProcessInfo.processInfo.arguments.contains("-sample-world-complete"))
+        }
+        if ProcessInfo.processInfo.arguments.contains("-sample-photon-reserve") {
+            data.tokens = TokenBank(stored: 0, since: now(), purchased: 5)
+        } else if ProcessInfo.processInfo.arguments.contains("-sample-photon-empty") {
+            data.tokens = TokenBank(stored: 0, since: now())
         }
         if let level = Self.launchReplayedClear() { replayLevelClear(level, day: DayKey(date: now())) }
         if let league = Self.launchReplayedPromotion() { replayLeaguePromotion(from: league) }
@@ -270,7 +277,12 @@ final class ProgressStore {
     func copySave(from key: String) {
         guard key != saveKey else { return }
         willChangeSave()
+        let reserve = data.tokens?.purchased ?? 0
+        let receipts = data.creditedPhotonReceipts
         data = Self.load(key, from: defaults)
+        let bank = data.tokens ?? TokenBank(since: now(), plan: tokenPlan)
+        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve)
+        data.creditedPhotonReceipts = receipts
         saveChanged()
         saveGeneration += 1
     }
@@ -280,9 +292,14 @@ final class ProgressStore {
         willChangeSave()
         let settings = data.settings
         let seed = data.playerSeed
+        let reserve = data.tokens?.purchased ?? 0
+        let receipts = data.creditedPhotonReceipts
         data = save
         data.settings = settings
         data.playerSeed = save.playerSeed ?? seed
+        let bank = data.tokens ?? TokenBank(since: now(), plan: tokenPlan)
+        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve)
+        data.creditedPhotonReceipts = receipts
         saveChanged()
         saveGeneration += 1
     }
@@ -633,6 +650,41 @@ final class ProgressStore {
         guard let after = (data.tokens ?? TokenBank(since: now(), plan: tokenPlan)).changingPlan(to: tokenPlan, at: now()).spending(count, at: now()) else { return false }
         data.tokens = after
         return true
+    }
+
+    /// A purchase credits reserve, never the active counter. Flush balance and transaction ID
+    /// together before acknowledging the backend receipt.
+    func creditMockPhotons(_ receipt: MockPhotonReceipt) -> Bool {
+        guard receipt.saveKey == saveKey else { return false }
+        if hasCreditedMockPhoton(receipt.id) { return true }
+        let date = now()
+        let bank = (data.tokens ?? TokenBank(since: date, plan: tokenPlan)).changingPlan(to: tokenPlan, at: date)
+        guard let credited = bank.addingPurchased(receipt.pack.amount, at: date) else { return false }
+        data.tokens = credited
+        data.creditedPhotonReceipts = (data.creditedPhotonReceipts ?? []).union([receipt.id])
+        flush()
+        return true
+    }
+
+    func hasCreditedMockPhoton(_ id: UUID) -> Bool { data.creditedPhotonReceipts?.contains(id) == true }
+
+    /// Only a deliberate player action transfers Photons from reserve into the active bank.
+    @discardableResult
+    func refillFromReserve() -> Bool {
+        let date = now()
+        let bank = (data.tokens ?? TokenBank(since: date, plan: tokenPlan)).changingPlan(to: tokenPlan, at: date)
+        guard let refilled = bank.refillingFromReserve(at: date) else { return false }
+        data.tokens = refilled
+        flush()
+        return true
+    }
+
+    /// Explicit test-purchase reset; normal game reset never removes purchased Photons.
+    func resetMockPhotonReserve() {
+        let bank = tokensNow
+        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan)
+        // Keep old receipt IDs to prevent an interrupted receipt from re-crediting.
+        flush()
     }
 
     /// Days in a row, through today or yesterday, that earned a Nebula.
@@ -1115,10 +1167,14 @@ final class ProgressStore {
     func resetAll() {
         let settings = data.settings
         let seed = data.playerSeed
+        let reserve = data.tokens?.purchased ?? 0
+        let receipts = data.creditedPhotonReceipts
         data = SaveData()
         data.settings = settings
-        // The player keeps their daily picks, so a day's sets don't reshuffle.
         data.playerSeed = seed
+        data.creditedPhotonReceipts = receipts
+        if reserve > 0 { data.tokens = TokenBank(since: now(), plan: tokenPlan, purchased: reserve) }
+        flush()
     }
 
     // MARK: Persistence

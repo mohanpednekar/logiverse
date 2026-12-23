@@ -181,3 +181,5 @@ The Watch boards (Tiny Latin Square, Binary Puzzle, Magic Square and Five Queens
 - Menus, rules, saving and resuming don't vibrate. The on-watch switch silences feedback and the crown's detents together.
 
 The replayable World collection archive menu is silent navigation. Existing confirm, reward, unlock, and packFinished events apply; token payment controls use the same confirmation haptic on accepted entry.
+
+Mock Photon packs use the existing `reward` event once after durable receipt credit. A manual refill uses `confirm` once when any reserve transfers; unsuccessful and zero-amount transfers are silent. Neither applies to League.
