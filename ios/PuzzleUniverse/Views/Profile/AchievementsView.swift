@@ -101,6 +101,7 @@ struct AchievementsView: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .clearsTabBar()
         .navigationTitle("Achievements")
         .accessibilityIdentifier("achievements-list")
     }

@@ -29,13 +29,11 @@ extension League {
     }
 }
 
-/// The weekly league: today's league puzzle, this week's standings and the ladder. League play
+/// The League tab: today's league puzzle, this week's standings and the ladder. League play
 /// starts only here, so a player always knows when a solve counts (and that it has no Hint or
 /// Check). Everything shown comes from `LeagueState` and the seeded field in PuzzleCore.
 struct LeagueView: View {
     let today: DayKey
-    /// Back to Explore's planets.
-    var onClose: () -> Void = {}
     @Environment(ProgressStore.self) private var store
     @Environment(\.playGame) private var play
     /// This week's rivals, built off the main thread (each day's reference needs its puzzle).
@@ -57,17 +55,6 @@ struct LeagueView: View {
         let today = day
         let week = state.week ?? LeagueWeek(containing: today)
         TabScreen {
-            // Leaving the league is navigation: no haptic.
-            Button(action: onClose) {
-                Label("Planets", systemImage: "chevron.left")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 36)
-                    .background(Theme.panel, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Theme.panelStroke))
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityIdentifier("league-close")
             TabHeader(title: "League", subtitle: subtitle(week))
             if let result = state.unseenResult {
                 ResultCard(result: result) { acknowledge(result) }

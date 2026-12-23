@@ -80,7 +80,7 @@ private struct RepairCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Mend your streak")
                     .font(.subheadline.weight(.semibold))
-                Text("You missed \(day.date().formatted(.dateTime.weekday(.wide))). Clear five of its dailies \(daysLeft == 0 ? "today" : "within \(daysLeft + 1) days") to count it.")
+                Text("You missed \(day.date().formatted(.dateTime.weekday(.wide))). Clear five of its puzzles \(daysLeft == 0 ? "today" : "within \(daysLeft + 1) days") to count it.")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)

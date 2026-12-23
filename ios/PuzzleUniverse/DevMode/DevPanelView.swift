@@ -166,7 +166,7 @@ struct DevPanelView: View {
             .buttonStyle(.bordered)
             Button("One day short of a \(DailyRewards.tierRewardGroup) and a \(DailyRewards.fullClearGroup)") { dev.oneDayShortOfGroups() }
         } header: { Text("Sky") } footer: {
-            Text("Fills the sky with sample rewards up to yesterday, replacing the dailies solved so far. Clear the streak above for an empty sky.")
+            Text("Fills the sky with sample rewards up to yesterday, replacing the daily challenges solved so far. Clear the streak above for an empty sky.")
         }
     }
 
@@ -235,7 +235,7 @@ struct DevPanelView: View {
             Button("Show last week's result again") { dev.showLastLeagueResult() }
             Button("Leave the league", role: .destructive) { dev.leaveLeague() }
         } header: { Text("League") } footer: {
-            Text("A league try plays for real: open one from League in Explore and use Solve it. Tap Start first; its time is the real time since Start.")
+            Text("A league try plays for real: open one from League and use Solve it. Tap Start first; its time is the real time since Start.")
         }
     }
 

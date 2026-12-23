@@ -1,7 +1,7 @@
 import PuzzleCore
 import SwiftUI
 
-/// Expedition: the puzzle planets as one cosmos to cross. Five star systems sit on a map that
+/// The Expedition tab: the puzzle planets as one cosmos to cross. Five star systems sit on a map that
 /// pans and pinches; the ship travels to any planet in a charted system, and each planet has a
 /// short run of landing sites (seeded puzzles that open in order). Landing on enough sites in
 /// a system charts the jump to the next. The route rules live in `Expedition` (PuzzleCore).
@@ -13,8 +13,6 @@ import SwiftUI
 /// site starts a game (`confirm`, through `playGame`), and a solve that charts a system the player
 /// can enter is an `unlock` (in `GameModel.commit`).
 struct ExpeditionView: View {
-    let onClose: () -> Void
-
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
@@ -61,9 +59,12 @@ struct ExpeditionView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let selected {
                 panel(for: selected)
+                    // Today rises out of the tab bar just below.
+                    .padding(.bottom, CosmicTabBar.rise - 4)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .clearsTabBar()
         .animation(reduceMotion ? nil : .snappy, value: selected)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showOdyssey) {
@@ -89,20 +90,9 @@ struct ExpeditionView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            // Leaving the map is navigation: no haptic.
-            Button(action: onClose) {
-                Label("Planets", systemImage: "chevron.left")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 36)
-                    .background(Theme.panel, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Theme.panelStroke))
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityIdentifier("expedition-close")
             VStack(alignment: .leading, spacing: 0) {
                 Text("Expedition")
-                    .font(.system(.title2, design: .rounded, weight: .heavy))
+                    .font(.system(.title, design: .rounded, weight: .heavy))
                     .accessibilityAddTraits(.isHeader)
                 Text("\(store.expeditionSitesSolved) of \(Expedition.totalSites) sites explored")
                     .font(.caption)

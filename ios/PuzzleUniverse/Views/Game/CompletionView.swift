@@ -107,7 +107,7 @@ struct CompletionView: View {
                         .accessibilityIdentifier("completion-star")
                 }
                 if let openedTier {
-                    Label("\(openedTier.displayName) dailies unlocked", systemImage: "lock.open.fill")
+                    Label("\(openedTier.displayName) daily challenges unlocked", systemImage: "lock.open.fill")
                         .font(.headline)
                         .foregroundStyle(Theme.difficultyTint)
                         .accessibilityIdentifier("completion-opened-tier")
