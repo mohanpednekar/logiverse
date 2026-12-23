@@ -51,6 +51,11 @@ final class FlightDeck {
     /// flight happens in the middle of the screen.
     var place: CGRect?
     @ObservationIgnored private var wasHidden = false
+    @ObservationIgnored private let haptics: Haptics
+
+    init(haptics: Haptics? = nil) {
+        self.haptics = haptics ?? .shared
+    }
 
     func fly(_ flight: SpaceFlight, from place: CGRect? = nil) {
         // One at a time: whatever was in the air lands first.
@@ -58,7 +63,7 @@ final class FlightDeck {
         self.place = place
         wasHidden = false
         self.flight = flight
-        if let event = flight.departure { Haptics.shared.play(event) }
+        if let event = flight.departure { haptics.play(event) }
         AccessibilityNotification.Announcement([flight.title, flight.subtitle].compactMap { $0 }.joined(separator: ". ")).post()
     }
 
@@ -74,8 +79,8 @@ final class FlightDeck {
         guard let flight else { return }
         hide(flight.id)
         self.flight = nil
-        if let event = flight.departure { Haptics.shared.stop(event) }
-        if let event = flight.arrival { Haptics.shared.play(event) }
+        if let event = flight.departure { haptics.stop(event) }
+        if let event = flight.arrival { haptics.play(event) }
         flight.onFinish()
     }
 
@@ -83,6 +88,7 @@ final class FlightDeck {
     func cancel() {
         guard let flight else { return }
         self.flight = nil
+        if let event = flight.departure { haptics.stop(event) }
         flight.onFinish()
     }
 
