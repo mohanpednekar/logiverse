@@ -1,8 +1,8 @@
 name: CodeQL
 
 # Pull requests scan Actions, JavaScript and Python on Linux. Swift needs macOS,
-# so the serial TestFlight pipeline calls this workflow for Swift after native tests.
-# Independent weekly and manual scans may also run Swift. The Linux push run never uses a Mac.
+# so only the centrally admitted weekly Swift review or release-candidate chain calls it.
+# Direct PR, main and manual CodeQL runs are Linux-only.
 # The PR merge gate must require the Linux scans, not every post-merge configuration.
 #
 # This replaces GitHub's default CodeQL setup, which has to be turned off in the repository's
@@ -18,14 +18,12 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  schedule:
-    - cron: '41 21 * * 0' # Mondays 03:11 IST
-  workflow_dispatch: # run every scan, Swift included, on any branch by hand
+  workflow_dispatch: # Linux-only on demand
 
 permissions:
   contents: read
 
-# A call from TestFlight keeps the caller's event, so it gets a key of its own: sharing one with a
+# A reusable Swift call keeps the caller's event, so it gets a key of its own: sharing one with a
 # standalone run of the same event could leave each waiting for the other.
 concurrency:
   group: codeql-${{ github.ref }}-${{ inputs.swift-only && format('call-{0}', github.run_id) || github.event_name == 'push' && github.sha || github.event_name }}
@@ -35,13 +33,6 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ${{ matrix.language == 'swift' && 'macos-15' || 'ubuntu-latest' }}
-    concurrency:
-      # Standalone Swift scans queue among themselves, never in TestFlight's lock: there a newer
-      # pending entry replaces the waiting one, so a scan could drop the newest build. A Swift-only
-      # call is already inside TestFlight's lock.
-      group: ${{ matrix.language == 'swift' && !inputs.swift-only && 'logiverse-macos-codeql' || format('codeql-{0}-{1}', github.run_id, matrix.language) }}
-      queue: single
-      cancel-in-progress: false
     permissions:
       security-events: write
       packages: read
@@ -51,7 +42,7 @@ jobs:
       fail-fast: false
       matrix:
         # Omit the Swift leg from pull requests, not just its build step: no Mac is queued.
-        include: ${{ fromJSON(inputs.swift-only && '[{"language":"swift","build-mode":"manual"}]' || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"},{"language":"swift","build-mode":"manual"}]' || '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"}]')) }}
+        include: ${{ fromJSON(inputs.swift-only && '[{"language":"swift","build-mode":"manual"}]' || '[{"language":"actions","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"python","build-mode":"none"}]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

@@ -1,48 +1,33 @@
 name: TestFlight
-
-# Same release flow as Tens, run by the shared workflow in mohanpednekar/.github
-# (.github/workflows/ios-testflight.yml). Nothing here uploads to the App Store or submits for
-# review: every build is TestFlight only, and production releases stay a manual human decision.
-#
-# - One build at a time, finished before the next starts (Mohan, 2026-12-23: "Once something reaches
-#   TestFlight (or fails), only after that ci should check whether anything new is merged"). A merge
-#   doesn't start or queue anything here. testflight-conductor.yml starts one chain for main's newest
-#   commit when no chain is in flight, by pointing the `testflight` branch at it and dispatching this
-#   workflow there. The chain waits for that commit's Linux CI/CodeQL, runs the iPhone and Watch
-#   tests on one Mac, then Swift CodeQL, then archives and uploads, however far main has moved
-#   meanwhile. When it ends (uploaded, failed or cancelled) the conductor looks at main again.
-# - Nightly at 05:37 IST: add the newest valid build from the dev group to the internal group
-#   "Logiverse Nightly" (automatic distribution off). No rebuild; no external testers.
-# - Manual: Actions › TestFlight › Run workflow on main uploads and distributes like a merge.
-#   Untick "internal_only" to upload a build that can later go to external testers by hand.
-#   Only internal-only builds have dev mode (LOGIVERSE_DEV_MODE); a build with it unticked never does.
-# TESTFLIGHT_DEV_GROUP and TESTFLIGHT_NIGHTLY_GROUP select the internal groups. If set, BUNDLE_ID
-# must match LOGIVERSE_BUNDLE_ID in ios/project.yml. Automatic runs skip until secrets exist.
+run-name: macq:${{ inputs.queue_id }}
+# Centrally admitted Dev uploads finish their own commit. No PR, push, or schedule requests a Mac.
+# The shared Linux queue owns the whole chain through Apple distribution.
 on:
   workflow_dispatch:
     inputs:
+      queue_id:
+        required: true
+        type: string
+      expected_sha:
+        required: true
+        type: string
       internal_only:
-        description: Internal testing only (untick for a build that may later go to external testers)
+        description: Internal testing only
         type: boolean
         default: true
-  schedule:
-    - cron: '7 0 * * *' # 05:37 IST
-
-# One entire native build owns the Mac lock. Only the newest pending build is retained, so nothing
-# but TestFlight may queue in it: other Mac work would evict that build. Nightly promotion never
-# needs a Mac.
-concurrency:
-  group: ${{ github.event_name == 'schedule' && 'logiverse-nightly' || 'logiverse-macos' }}
-  queue: single
-  cancel-in-progress: false
-
 permissions:
   contents: read
-  actions: read # to see whether CI passed on the commit before uploading
-
+  actions: read
 jobs:
+  admission:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: mohanpednekar/.github/actions/mac-admission@main
+        with:
+          queue-id: ${{ inputs.queue_id }}
+          expected-sha: ${{ inputs.expected_sha }}
   preflight:
-    if: github.event_name != 'schedule'
+    needs: admission
     runs-on: ubuntu-latest
     timeout-minutes: 120
     outputs:
@@ -56,8 +41,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The conductor dispatches on the `testflight` branch, which it points at a commit of main.
-          # A chain always finishes its own commit, even if newer commits land on main meanwhile.
+          # The admitted SHA is pinned by the admission guard; finish it even if main moves.
           echo "ship=false" >> "$GITHUB_OUTPUT"
           while true; do
             ready=true
@@ -79,119 +63,16 @@ jobs:
             sleep 30
           done
   native-tests:
-    name: iPhone and Apple Watch simulator tests
     needs: preflight
-    if: needs.preflight.outputs.ship == 'true'
-    # macos-26 (Xcode 26) by default: GitHub stopped handing out xcode-27 Macs on 2026-12-22 and
-    # the app needs nothing from Xcode 27. Set the MAC_RUNNER variable to switch back.
-    runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
-    timeout-minutes: 105
-    # Use one runner and generate the Xcode project once for both native suites.
-    steps:
-      - uses: actions/checkout@v4
-      - name: Generate Xcode project
-        run: |
-          brew install xcodegen
-          cd ios && xcodegen generate
-      - name: Build for simulator
-        run: |
-          set -o pipefail
-          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
-            -destination 'generic/platform=iOS Simulator' -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/ios-build.log" | tail -n 60
-      - name: Test iOS session persistence and visible gameplay
-        # A passing run took 28 minutes on a slow hosted Mac, so 30 left no room for one more test.
-        timeout-minutes: 45
-        run: |
-          set -o pipefail
-          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for key in sorted(d,reverse=True) for x in d[key] if x["name"].startswith("iPhone") and x["isAvailable"]))')
-          # Boot the simulator before testing: a cold boot inside the first UI test
-          # can exceed XCUIApplication's launch timeout on hosted runners.
-          xcrun simctl boot "$DEVICE_ID" || true
-          xcrun simctl bootstatus "$DEVICE_ID" -b
-          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
-            -destination "platform=iOS Simulator,id=$DEVICE_ID" -configuration Debug \
-            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tee "$RUNNER_TEMP/ios-test.log"
-      - name: Show UI test failures
-        if: failure()
-        run: |
-          for log in "$RUNNER_TEMP/ios-build.log" "$RUNNER_TEMP/ios-test.log"; do
-            if [ -f "$log" ]; then
-              echo "Diagnostics from $(basename "$log"):"
-              grep -E 'error: |XCTAssert|Assertion Failure|failed \(' "$log" | head -n 80 || true
-            fi
-          done
-      # Build, boot and test are separate steps so the step times show which one stalls, and each
-      # command is killed by its own clock: the job has hung past its step limit before, with no log.
-      - name: Build tiny puzzles for Apple Watch testing
-        timeout-minutes: 15
-        run: |
-          set -o pipefail
-          perl -e 'alarm shift; exec @ARGV' 840 \
-            xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
-            -destination 'generic/platform=watchOS Simulator' -configuration Debug \
-            -derivedDataPath "$RUNNER_TEMP/watch-dd" CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee "$RUNNER_TEMP/watch-build.log" | tail -n 40
-      - name: Boot an Apple Watch simulator
-        timeout-minutes: 6
-        run: |
-          WATCH_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; watches=[x for k,v in d.items() if "watchOS" in k for x in v if x["isAvailable"] and x["name"].startswith("Apple Watch")]; print(min(watches,key=lambda x: 0 if "40mm" in x["name"] or "40 mm" in x["name"] else 1)["udid"])')
-          echo "WATCH_ID=$WATCH_ID" >> "$GITHUB_ENV"
-          xcrun simctl shutdown all || true
-          xcrun simctl boot "$WATCH_ID" || true
-          perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl bootstatus "$WATCH_ID" -b
-      - name: Test tiny puzzles on Apple Watch
-        timeout-minutes: 30
-        run: |
-          set -o pipefail
-          # Each try is killed after 12 minutes (a full run takes about 5). A try that hangs is
-          # retried once on a freshly booted simulator; a test that fails is not.
-          watch_tests() {
-            rm -rf "$RUNNER_TEMP/watch-ui.xcresult"
-            perl -e 'alarm shift; exec @ARGV' 720 \
-              xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
-              -destination "platform=watchOS Simulator,id=$WATCH_ID" -configuration Debug \
-              -derivedDataPath "$RUNNER_TEMP/watch-dd" \
-              -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
-              CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/watch-ui.xcresult" test-without-building \
-              2>&1 | tee -a "$RUNNER_TEMP/watch-test.log" | { grep --line-buffered -E '^(Test Case|Test Suite|\*\*)|error:' || true; }
-          }
-          watch_tests && exit 0
-          status=$?
-          # perl's alarm ends xcodebuild with SIGALRM, exit status 142: that is a hang, not a failure.
-          if [ "$status" -ne 142 ]; then exit "$status"; fi
-          echo "::warning::Apple Watch tests hung for 12 minutes; rebooting the simulator and trying once more"
-          xcrun simctl shutdown all || true
-          xcrun simctl boot "$WATCH_ID" || true
-          perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl bootstatus "$WATCH_ID" -b
-          watch_tests
-      - name: Show Watch test output
-        if: failure()
-        run: |
-          for log in "$RUNNER_TEMP/watch-build.log" "$RUNNER_TEMP/watch-test.log"; do
-            if [ -f "$log" ]; then
-              grep -E 'error: |XCTAssert|Assertion Failure|failed \(' "$log" | head -n 80 || true
-              tail -n 60 "$log" || true
-            fi
-          done
-      - name: Export native Watch screenshots
-        if: always()
-        run: |
-          if [ -d "$RUNNER_TEMP/watch-ui.xcresult" ]; then
-            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/watch-ui.xcresult" --output-path "$RUNNER_TEMP/watch-attachments"
-          fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: watch-screenshots
-          path: |
-            ${{ runner.temp }}/watch-attachments/*.png
-            ${{ runner.temp }}/watch-attachments/manifest.json
-          if-no-files-found: warn
+    if: needs.preflight.outputs.ship == 'true' && !inputs.internal_only
+    uses: ./.github/workflows/native-tests.yml
+    with:
+      source_sha: ${{ github.sha }}
 
   swift-codeql:
     name: Swift CodeQL
     needs: native-tests
-    if: needs.native-tests.result == 'success'
+    if: ${{ !inputs.internal_only && needs.native-tests.result == 'success' }}
     uses: ./.github/workflows/codeql.yml
     with:
       swift-only: true
@@ -203,7 +84,7 @@ jobs:
 
   testflight:
     needs: [preflight, native-tests, swift-codeql]
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (needs.preflight.outputs.ship == 'true' && needs.native-tests.result == 'success' && needs.swift-codeql.result == 'success')) }}
+    if: ${{ !cancelled() && needs.preflight.outputs.ship == 'true' && (inputs.internal_only || (needs.native-tests.result == 'success' && needs.swift-codeql.result == 'success')) }}
     uses: mohanpednekar/.github/.github/workflows/ios-testflight.yml@main
     with:
       project: ios/PuzzleUniverse.xcodeproj
@@ -216,30 +97,12 @@ jobs:
       ad-hoc-archive: true
       verify-watch-companion: true
       dev-group: ${{ vars.TESTFLIGHT_DEV_GROUP || 'Logiverse Dev' }}
-      nightly-group: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Logiverse Nightly' }}
       runner: ${{ vars.MAC_RUNNER || 'macos-26' }}
-      # The shared workflow skips the upload when this branch's head isn't the commit being built.
-      # The conductor's `testflight` branch stays on the chain's commit until the chain ends, so a
-      # merge to main meanwhile can't stop the upload. Manual runs on main compare against main.
-      branch: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'main' }}
-      internal-only: ${{ github.event_name != 'workflow_dispatch' || inputs.internal_only }}
-      # The Linux and native prerequisites all passed on this commit.
+      branch: main
+      pinned-sha: ${{ inputs.expected_sha }}
+      internal-only: ${{ inputs.internal_only }}
+      # Dev requires exact Linux success. Candidates also require native + Swift validation.
       # Dev mode is compiled into internal-only builds alone (see ios/PuzzleUniverse/DevMode).
       internal-build-settings: LOGIVERSE_DEV_MODE=YES
     secrets: inherit
 
-  # Wakes the conductor once this chain has ended, however it ended. GitHub sends no workflow_run
-  # event for runs dispatched with the workflow token, which is how the conductor starts chains.
-  hand-back:
-    needs: [preflight, native-tests, swift-codeql, testflight]
-    if: ${{ always() && github.event_name != 'schedule' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/testflight-conductor.yml/dispatches" \
-            -f ref=main -f "inputs[after]=$GITHUB_RUN_ID"

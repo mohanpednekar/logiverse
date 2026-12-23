@@ -1,0 +1,64 @@
+name: Native Daily Validation
+run-name: macq:${{ inputs.queue_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      queue_id:
+        required: true
+        type: string
+      expected_sha:
+        required: true
+        type: string
+      capture_watch:
+        description: On-demand Watch screenshots instead of nightly promotion
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: mohanpednekar/.github/actions/mac-admission@main
+        with:
+          queue-id: ${{ inputs.queue_id }}
+          expected-sha: ${{ inputs.expected_sha }}
+  pin:
+    needs: admission
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+      version: ${{ steps.pin.outputs.version }}
+      build: ${{ steps.pin.outputs.build }}
+    steps:
+      - id: pin
+        uses: mohanpednekar/.github/actions/pin-dev-receipt@main
+        with:
+          workflow: testflight.yml
+  native-tests:
+    needs: pin
+    if: needs.pin.outputs.sha != ''
+    uses: ./.github/workflows/native-tests.yml
+    with:
+      source_sha: ${{ needs.pin.outputs.sha }}
+      capture_watch: ${{ inputs.capture_watch }}
+
+  promote:
+    needs: [pin, native-tests]
+    if: needs.native-tests.result == 'success' && !inputs.capture_watch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Promote this exact tested Dev build, never newest
+        uses: mohanpednekar/.github/actions/testflight-groups@main
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        with:
+          command: promote-exact
+          bundle-id: ${{ vars.BUNDLE_ID || 'com.mohanpednekar.logiverse' }}
+          dev-group: ${{ vars.TESTFLIGHT_DEV_GROUP || 'Logiverse Dev' }}
+          nightly-group: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Logiverse Nightly' }}
+          version: ${{ needs.pin.outputs.version }}
+          build: ${{ needs.pin.outputs.build }}

@@ -52,7 +52,7 @@ ios/
   PuzzleUniverse/    SwiftUI app: App, Model, Haptics, Theme, Views (Root tabs, Today, Archive, Worlds with free play, Expedition, League, Profile, Game, Boards), Resources
 tools/make_icon.py   Renders the app icon
 tools/haptics.test.mjs  Guards the haptics design (see HAPTICS.md)
-.github/workflows/   CI (pull requests run only the Linux checks: engine tests with coverage and script tests; main also runs the iPhone and Apple Watch UI tests, which must pass before TestFlight publishes that commit), TestFlight upload, Screenshots (on request: the tour on the smallest and largest iPhone), plus auto-merge, release notes, stale cleanup and cross review (Claude and Codex review each other's PRs and set the `cross-review` status); most call shared workflows in mohanpednekar/.github. CodeQL scans Actions, JavaScript and Python on PRs; Swift runs within the serial TestFlight workflow after merge, weekly or manually. Each scan fails on high/critical security findings or errors.
+.github/workflows/   CI (pull requests run only the Linux checks: engine tests with coverage and script tests; the shared queue uploads a signed Dev build after exact Linux checks, and daily native validation tests the exact uploaded build before Nightly promotion), TestFlight upload, Screenshots (on request: the tour on the smallest and largest iPhone), plus auto-merge, release notes, stale cleanup and cross review (Claude and Codex review each other's PRs and set the `cross-review` status); most call shared workflows in mohanpednekar/.github. CodeQL scans Actions, JavaScript and Python on PRs; Swift runs in the shared queue weekly or inside a fully validated release-candidate chain. Each scan fails on high/critical security findings or errors.
 ```
 
 ### Architecture
@@ -110,9 +110,10 @@ One-time setup:
 
 How builds ship (the same flow as Tens, TestFlight only, never the App Store):
 
-- **Every merge to main:** Linux CI/CodeQL runs independently. Only the newest pending TestFlight workflow is retained behind one native pipeline; it waits for exact-commit Linux checks, runs iPhone and Watch simulator tests on one runner, then Swift CodeQL on a separate runner, then archive/upload. All three stages are sequential; stale or failing commits never upload. Nightly remains Linux-only. Re-run failed jobs to recover from a transient runner failure.
-- **Nightly at 05:37 IST:** the newest valid build in `Logiverse Dev` is added to `Logiverse Nightly`. Nothing is rebuilt.
-- **By hand:** *Actions* → *TestFlight* → *Run workflow* on `main`. Untick *internal_only* for a build that can later go to external testers, which you add in App Store Connect.
+- **Dev:** after exact-commit Linux CI and CodeQL pass, the shared Mac queue archives, verifies the Watch companion, uploads and confirms internal Dev distribution. One admitted chain finishes before the next is selected.
+- **Nightly:** daily queue work pins an already-distributed Dev receipt, runs the full iPhone and Watch native suites at that exact SHA, then promotes only that version/build. A failure leaves Nightly unchanged; no archive or rebuild.
+- **Weekly:** separate Swift CodeQL review. Screenshots are on demand. Request any manual Mac work through the shared queue in the account's `.github` repo, never by rerunning an old job directly.
+- **Candidate:** a centrally requested `internal_only=false` build requires exact native and Swift checks before archive; external distribution/submission remains manual.
 
 Until the secrets above exist, the automatic runs are skipped, not failed. The build number is the workflow run number.
 
