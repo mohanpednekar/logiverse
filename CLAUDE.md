@@ -48,9 +48,9 @@ Achievements live in `PuzzleCore/Sources/PuzzleCore/Achievements.swift` (`Achiev
 - **Ids never change.** They are in save data and mirror Game Center (`AchievementGameCenter`). Add new achievements at the end, with a test in `AchievementTests`.
 - An earned achievement plays `unlock` (see HAPTICS.md); one earned without a touch plays nothing.
 
-### The app never says "dailies" or "Archive"
+### The app never says "dailies"
 
-The owner's wording: player-visible text says *Today*, *Daily* or *daily challenges*, and the archive (its button on Today and its page) is *Past Daily Challenges*, one entry point with one name. Code names and comments can keep it.
+The owner's wording: player-visible text says *Today*, *Daily* or *daily challenges* (the word he picked). The Archive keeps its name and opens from Profile; Today has no button for it, at his request, only the prompt to mend a missed day. Code names and comments can keep it.
 
 ### Old puzzles never change
 

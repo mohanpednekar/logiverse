@@ -62,6 +62,16 @@ struct ProfileView: View {
                             tint: Color(red: 0.78, green: 0.70, blue: 1.0))
             }
 
+            // Every past daily challenge, by the streak that they can mend. Opening it is
+            // navigation: no haptic.
+            NavigationLink {
+                ArchiveView(today: today)
+            } label: {
+                ArchiveTile()
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityIdentifier("profile-archive")
+
             SectionTitle(text: "Achievements")
             // Opening the achievements is navigation: no haptic.
             NavigationLink {
@@ -132,6 +142,33 @@ private struct SummaryTile: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .cosmicCard(tint, radius: 16, emphasis: 0.7)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The way into the Archive.
+private struct ArchiveTile: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "calendar")
+                .font(.title3)
+                .foregroundStyle(.cyan)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Archive")
+                    .font(.subheadline.weight(.semibold))
+                Text("Play past daily challenges and mend your streak.")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.65))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.4))
+        }
+        .padding(14)
+        .cosmicCard(.cyan, radius: 18, emphasis: 0.7)
         .accessibilityElement(children: .combine)
     }
 }

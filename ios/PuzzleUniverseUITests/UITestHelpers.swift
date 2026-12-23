@@ -62,12 +62,12 @@ extension XCUIApplication {
         pack.tap()
     }
 
-    /// Opens the Archive the way a player does: Today, then its calendar button.
+    /// Opens the Archive the way a player does: Profile, then Archive.
     @MainActor
     func openArchive(file: StaticString = #filePath, line: UInt = #line) {
-        openTab("Today", file: file, line: line)
-        let archive = buttons["today-archive"]
-        XCTAssertTrue(archive.waitForExistence(timeout: 5), "calendar button on Today", file: file, line: line)
+        openTab("Profile", file: file, line: line)
+        let archive = buttons["profile-archive"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 5), "Archive on Profile", file: file, line: line)
         archive.tap()
     }
 

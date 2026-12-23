@@ -48,7 +48,7 @@ struct PlusView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Benefit(symbol: "square.stack.3d.up.fill", title: "Every pack", detail: "Every pack today and every new one we add.")
                     Benefit(symbol: "location.north.circle.fill", title: "Every expedition", detail: "Logiverse Odyssey is included: every star system, and every new one.")
-                    Benefit(symbol: "calendar", title: "All past daily challenges", detail: "Back to launch day, by date or by puzzle. The last 7 days stay free for everyone.")
+                    Benefit(symbol: "calendar", title: "The whole daily archive", detail: "Every daily challenge since launch, on Profile. The last 7 days stay free for everyone.")
                     Benefit(symbol: "lightbulb.fill", title: "Hints without ads", detail: "Hints are unlimited for everyone; with Logiverse Infinity there's no ad first.")
                     Benefit(symbol: "flame.fill", title: "Galactic and Cosmic", detail: "The two hardest levels, in every puzzle type and in the daily ladder.")
                     Benefit(symbol: "chart.bar.xaxis", title: "Deeper stats", detail: "Solves, average times and hint-free solves for each difficulty.")

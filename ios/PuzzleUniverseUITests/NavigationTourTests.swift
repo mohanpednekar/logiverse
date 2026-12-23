@@ -114,7 +114,7 @@ final class NavigationTourTests: XCTestCase {
         app.goBack()
         app.assertReachable(app.buttons["league-continue"], "continue the league try")
 
-        // Archive, from the calendar button (Past Daily Challenges) on Today: by date opens a day's dailies; by puzzle lists every day of one type.
+        // Archive, from Profile: by date opens a day's dailies; by puzzle lists every day of one type.
         app.openArchive()
         // The chosen view is remembered between launches, so pick By date rather than assume it.
         let byDate = app.segmentedControls["archive-browse"].buttons["By date"]

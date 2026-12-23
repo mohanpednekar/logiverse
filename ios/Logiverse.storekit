@@ -278,7 +278,7 @@
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "Every pack, all past daily challenges, hints without ads.",
+              "description": "Every pack, the whole daily archive, hints without ads.",
               "displayName": "Logiverse Infinity (yearly)",
               "locale": "en_US"
             }
@@ -300,7 +300,7 @@
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "Every pack, all past daily challenges, hints without ads.",
+              "description": "Every pack, the whole daily archive, hints without ads.",
               "displayName": "Logiverse Infinity (monthly)",
               "locale": "en_US"
             }

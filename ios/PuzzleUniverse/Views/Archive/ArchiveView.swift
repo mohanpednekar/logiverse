@@ -1,7 +1,7 @@
 import PuzzleCore
 import SwiftUI
 
-/// The Archive, opened from Today: every daily since launch, browsed by date (months, then days) or by
+/// The Archive, opened from Profile: every daily since launch, browsed by date (months, then days) or by
 /// puzzle (one type, every day of it). The last week is free for everyone; older days are in
 /// Plus. Old puzzles are rebuilt from their date, exactly as they were.
 struct ArchiveView: View {
@@ -17,7 +17,7 @@ struct ArchiveView: View {
         let policy = purchases.policy(for: store)
         let months = policy.archiveMonths(today: today)
         ScrollViewReader { proxy in
-            TabScreen(title: "Past Daily Challenges") {
+            TabScreen(title: "Archive") {
                 Text(subtitle)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.65))
@@ -32,7 +32,7 @@ struct ArchiveView: View {
                 .accessibilityIdentifier("archive-browse")
 
                 if months.isEmpty {
-                    Text("Past daily challenges start on launch day.")
+                    Text("The archive starts on launch day.")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.7))
                 } else {
