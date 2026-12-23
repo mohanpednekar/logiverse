@@ -80,5 +80,11 @@ final class ExpeditionTests: XCTestCase {
         var solved: [String: Set<Int>] = [:]
         solved[Expedition.packID(for: .sudoku)] = Set(Expedition.siteDifficulties.indices)
         XCTAssertEqual(Expedition.suggestedPlanet(solved: { solved[$0] ?? [] }), .latinSquare)
+
+        // With all of Lumen explored the route points to Vesper, unless the player can't enter it.
+        let lumen = Expedition.systems[0]
+        for kind in lumen.kinds { solved[Expedition.packID(for: kind)] = Set(Expedition.siteDifficulties.indices) }
+        XCTAssertEqual(Expedition.suggestedPlanet(solved: { solved[$0] ?? [] }), .takuzu)
+        XCTAssertEqual(Expedition.suggestedPlanet(solved: { solved[$0] ?? [] }, canEnter: { $0 == lumen }), lumen.kinds.last)
     }
 }

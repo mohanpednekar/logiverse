@@ -25,6 +25,9 @@ public struct StoreRules: Codable, Hashable, Sendable {
     public var plusSkies: [String]?
     /// Whether the by-difficulty stats are in Plus. Missing means yes.
     public var plusStats: Bool?
+    /// Expedition star systems that are free, by id. Every other system, new ones included, is in
+    /// Logiverse Odyssey. Missing means the standard one.
+    public var freeSystems: [String]?
     public var streak: StreakRules
     public var products: ProductIDs
 
@@ -33,9 +36,19 @@ public struct StoreRules: Codable, Hashable, Sendable {
         public var plusYearly: String
         /// A pack's product is this prefix plus its id, with hyphens as underscores.
         public var packPrefix: String
+        /// The one-time purchase that opens every Expedition system. Missing means the standard id.
+        public var odyssey: String?
     }
 
     public var plusProductIDs: [String] { [products.plusYearly, products.plusMonthly] }
+
+    /// The product id of Logiverse Odyssey: every Expedition system, bought once.
+    public var odysseyProductID: String { products.odyssey ?? Self.standardOdysseyProductID }
+
+    /// Whether an Expedition system is sold in Logiverse Odyssey rather than free.
+    public func needsOdyssey(_ system: Expedition.StarSystem) -> Bool {
+        !(freeSystems ?? Self.standardFreeSystems).contains(system.id)
+    }
 
     /// The App Store product that unlocks a pack. App Store product ids allow letters,
     /// digits, dots and underscores only.
@@ -53,6 +66,8 @@ public struct StoreRules: Codable, Hashable, Sendable {
     public func needsPlus(_ difficulty: Difficulty) -> Bool { plusDifficulties.contains(difficulty.rawValue) }
 
     public static let standardPlusSkies = ["deep-ocean", "ember", "eclipse"]
+    public static let standardFreeSystems = ["lumen"]
+    public static let standardOdysseyProductID = "com.mohanpednekar.logiverse.odyssey"
 
     public func needsPlus(_ feature: PlusFeature) -> Bool {
         switch feature {
@@ -80,7 +95,7 @@ public struct StoreRules: Codable, Hashable, Sendable {
         return rules
     }
 
-    /// The split Mohan chose on 21 Dec 2026, also used if the bundled file can't load.
+    /// The split Mohan chose on 21 Dec 2026 (Odyssey added on 22 Dec), also used if the bundled file can't load.
     public static let standard = StoreRules(
         launchDay: DayKey(year: 2026, month: 12, day: 21),
         freeArchiveDays: 7,
@@ -89,22 +104,30 @@ public struct StoreRules: Codable, Hashable, Sendable {
         plusDifficulties: ["hard", "expert"],
         plusSkies: standardPlusSkies,
         plusStats: true,
+        freeSystems: standardFreeSystems,
         streak: .standard,
         products: ProductIDs(plusMonthly: "com.mohanpednekar.logiverse.plus.monthly",
                              plusYearly: "com.mohanpednekar.logiverse.plus.yearly",
-                             packPrefix: "com.mohanpednekar.logiverse.pack.")
+                             packPrefix: "com.mohanpednekar.logiverse.pack.",
+                             odyssey: standardOdysseyProductID)
     )
 }
 
 /// What a player owns, as the purchase layer reports it.
 public struct Entitlements: Hashable, Sendable {
+    /// Has Logiverse Infinity, the subscription. Code, `store.json` keys and product ids keep its
+    /// older name, Plus; players never see that name.
     public var hasPlus: Bool
+    /// Bought Logiverse Odyssey, the one-time purchase that opens every Expedition system.
+    public var ownsOdyssey: Bool
     public var ownedPacks: Set<String>
     /// Single pack levels opened with streak keys.
     public var keyedLevels: Set<PackLevelRef>
 
-    public init(hasPlus: Bool = false, ownedPacks: Set<String> = [], keyedLevels: Set<PackLevelRef> = []) {
+    public init(hasPlus: Bool = false, ownsOdyssey: Bool = false, ownedPacks: Set<String> = [],
+                keyedLevels: Set<PackLevelRef> = []) {
         self.hasPlus = hasPlus
+        self.ownsOdyssey = ownsOdyssey
         self.ownedPacks = ownedPacks
         self.keyedLevels = keyedLevels
     }
@@ -140,6 +163,8 @@ public enum Lock: Hashable, Sendable {
     case ladder(Difficulty)
     /// A look or an extra in Plus.
     case feature(PlusFeature)
+    /// An Expedition system in Logiverse Odyssey: buy Odyssey, or have Infinity.
+    case odyssey
 }
 
 /// Looks and extras that the store rules can put in Plus. None of them changes play.
@@ -192,6 +217,24 @@ public struct AccessPolicy: Sendable {
     public func access(to difficulty: Difficulty) -> Access {
         guard rules.needsPlus(difficulty) else { return .free }
         return entitlements.hasPlus ? .unlocked : .locked(.difficulty)
+    }
+
+    /// Expedition systems: the first is free; the rest are in Logiverse Odyssey, which Infinity
+    /// includes. This is only whether the player may enter a system. The route
+    /// (`Expedition.openSystems`) still has to reach it, and each site keeps its own difficulty gate.
+    public func access(to system: Expedition.StarSystem) -> Access {
+        guard rules.needsOdyssey(system) else { return .free }
+        return entitlements.hasPlus || entitlements.ownsOdyssey ? .unlocked : .locked(.odyssey)
+    }
+
+    /// An Expedition landing site that the route has opened. A site the player has `started`
+    /// (explored, or with a game under way) stays theirs, whatever they own now.
+    public func access(toSite site: PackLevel, started: Bool) -> Access {
+        if !started, let system = Expedition.system(of: site.kind) {
+            let entry = access(to: system)
+            guard entry.isPlayable else { return entry }
+        }
+        return access(to: site.difficulty)
     }
 
     /// Hints are unlimited for everyone. Without Plus, each one follows a short ad.

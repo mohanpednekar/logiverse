@@ -206,6 +206,19 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(model.nextRoute, .expedition(PackLevelRef(packID: latin, index: 1)))
         XCTAssertNil(PackCatalog.bundled.pack(id: latin), "an expedition planet is not a pack")
 
+        // Without Odyssey the route is still charted, but nothing opens, so it's an ordinary solve.
+        let (locked, lockedStore, lockedHaptics) = try await makeGame(.expedition(third),
+                                                                      suite: "GameHaptics-expedition-locked") { store in
+            store.markPackLevelSolved(PackLevelRef(packID: sudoku, index: 0))
+            store.markPackLevelSolved(PackLevelRef(packID: sudoku, index: 1))
+        }
+        defer { locked.stop() }
+        locked.canEnterSystem = { $0.id == "lumen" }
+        try solve(locked)
+        XCTAssertEqual(lockedStore.expeditionOpenSystems, 2)
+        XCTAssertEqual(locked.chartedSystem?.id, "vesper")
+        XCTAssertFalse(lockedHaptics.events.contains(.unlock), "\(lockedHaptics.events)")
+
         // The next site is an ordinary solve: no new system, no unlock.
         let (next, _, nextHaptics) = try await makeGame(.expedition(PackLevelRef(packID: latin, index: 1)),
                                                         suite: "GameHaptics-expedition-next") { store in
@@ -263,21 +276,26 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(haptics.events.last, .unlock)
         XCTAssertEqual(haptics.events.filter { $0.spec.tier == .celebration }.count, 1, "\(haptics.events)")
 
-        // The next day extends the streak but earns no second badge. Clearing its first tier still
-        // opens the next tier, which is its one celebration.
+        // The next day extends the streak but earns no second badge. Lunar was mastered
+        // after three consecutive clears, so Solar is already open on day eight.
         let eighth = start.offset(by: 7)
         store.now = { eighth.date() }
         let eighthLast = try XCTUnwrap(DailyChallenge.kinds(on: eighth, player: Self.player).last)
-        let (next, _, nextHaptics) = try await makeGame(.daily(eighthLast, eighth), suite: "GameHaptics-milestone-next") { fresh in
+        let (next, nextStore, nextHaptics) = try await makeGame(.daily(eighthLast, eighth), suite: "GameHaptics-milestone-next") { fresh in
             fresh.playerSeed = Self.player
             self.solveDailies(fresh, from: start, count: 7)
             fresh.now = { eighth.date() }
             _ = self.clearAllButLast(fresh, on: eighth)
         }
         defer { next.stop() }
+        XCTAssertEqual(nextStore.openDailyTiers(eighth), [.beginner, .easy])
+        XCTAssertEqual(nextStore.streak(today: eighth).milestonesReached, [7])
         try solve(next)
-        XCTAssertEqual(next.openedTier, .easy)
-        XCTAssertEqual(nextHaptics.events.last, .unlock)
+        XCTAssertNil(next.openedTier)
+        XCTAssertEqual(nextStore.openDailyTiers(eighth), [.beginner, .easy])
+        XCTAssertEqual(nextStore.streak(today: eighth).current, 8)
+        XCTAssertEqual(nextStore.streak(today: eighth).milestonesReached, [7])
+        XCTAssertEqual(nextHaptics.events.last, next.isNewBest ? .personalBest : .streakExtended)
         XCTAssertEqual(nextHaptics.events.filter { $0.spec.tier == .celebration }.count, 1, "\(nextHaptics.events)")
     }
 
@@ -660,7 +678,9 @@ final class GameHapticsTests: XCTestCase {
         }
         XCTAssertEqual(model.session?.completed, true)
         XCTAssertTrue(model.leagueSolveCounted)
-        XCTAssertEqual(recorder.events.last.map { [.solved, .personalBest].contains($0) }, true)
+        XCTAssertTrue(model.newAchievements.contains(.firstLight), "a first league solve earns the first-solve achievement")
+        XCTAssertEqual(recorder.events.last, .unlock)
+        XCTAssertEqual(recorder.events.filter { $0.spec.tier == .celebration }.count, 1)
         XCTAssertEqual(model.session?.elapsed, 300)
         XCTAssertEqual(store.league.day(day).bestSeconds, 300)
         XCTAssertNil(store.league.openAttempt(today: day))

@@ -137,16 +137,21 @@ final class DevModeTests: XCTestCase {
 
     @MainActor
     func testPretendPlusAndPacksEndWithDevMode() {
-        let (dev, _, purchases) = makeDev()
+        let (dev, store, purchases) = makeDev()
         XCTAssertFalse(purchases.hasPlus)
         dev.setActive(true)
+        XCTAssertEqual(store.saveKey, ProgressStore.devSaveKey)
         dev.setPlus(true)
         dev.setAllPacks(true)
+        dev.setOdyssey(true)
         XCTAssertTrue(purchases.hasPlus)
+        XCTAssertTrue(purchases.ownsOdyssey)
         XCTAssertEqual(purchases.ownedPacks.count, PackCatalog.bundled.packs.count)
         dev.setActive(false)
         XCTAssertFalse(purchases.hasPlus)
+        XCTAssertFalse(purchases.ownsOdyssey)
         XCTAssertTrue(purchases.ownedPacks.isEmpty)
+        XCTAssertEqual(store.saveKey, ProgressStore.playerSaveKey)
     }
 
     @MainActor

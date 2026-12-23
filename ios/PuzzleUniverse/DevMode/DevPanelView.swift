@@ -144,14 +144,14 @@ struct DevPanelView: View {
 
     private var plusSection: some View {
         Section {
-            Picker("Plus", selection: Binding(get: { dev.plus }, set: { dev.setPlus($0) })) {
+            Picker("Infinity", selection: Binding(get: { dev.plus }, set: { dev.setPlus($0) })) {
                 Text("As bought").tag(Bool?.none)
                 Text("On").tag(Bool?.some(true))
                 Text("Off").tag(Bool?.some(false))
             }
             .pickerStyle(.segmented)
-            LabeledContent("Plus right now", value: purchases.hasPlus ? "On" : "Off")
-        } header: { Text("Logiverse Plus") } footer: {
+            LabeledContent("Infinity right now", value: purchases.hasPlus ? "On" : "Off")
+        } header: { Text("Logiverse Infinity") } footer: {
             Text("Pretend only, on this device; nothing is bought.")
         }
     }
@@ -200,10 +200,23 @@ struct DevPanelView: View {
     }
 
     private var expeditionSection: some View {
-        Section("Expedition (\(store.expeditionOpenSystems)/\(Expedition.systems.count) systems charted)") {
+        Section {
+            Picker("Odyssey", selection: Binding(get: { dev.odyssey }, set: { dev.setOdyssey($0) })) {
+                Text("As bought").tag(Bool?.none)
+                Text("Owned").tag(Bool?.some(true))
+                Text("Not owned").tag(Bool?.some(false))
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("dev-odyssey")
+            LabeledContent("Odyssey right now",
+                           value: purchases.ownsOdyssey ? "Owned" : purchases.hasPlus ? "Through Infinity" : "Not owned")
             Button("Chart the next system") { dev.chartNextSystem() }
             Button("Explore every site") { dev.exploreEverySite() }
             Button("Back to the start", role: .destructive) { dev.resetExpedition() }
+        } header: {
+            Text("Expedition (\(store.expeditionOpenSystems)/\(Expedition.systems.count) systems charted)")
+        } footer: {
+            Text("To see the locked systems, pick Not owned here and turn Infinity off above.")
         }
     }
 

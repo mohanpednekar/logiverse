@@ -58,7 +58,7 @@ struct Sky: Identifiable, Hashable {
     /// How to get this sky, for a locked one.
     var howToGet: String {
         switch source {
-        case .standard: "With Plus"
+        case .standard: "With Infinity"
         case .milestone(let days): "Reach a \(days)-day streak"
         }
     }
@@ -130,7 +130,7 @@ struct SkyPicker: View {
             .accessibilityIdentifier("sky-\(sky.id)")
         }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Plus adds three skies. Four more are earned with streaks, for everyone.")
+            PlusView(reason: "Logiverse Infinity adds three skies. Four more are earned with streaks, for everyone.")
                 .presentationBackground(.ultraThinMaterial)
         }
     }

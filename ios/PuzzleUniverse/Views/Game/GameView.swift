@@ -42,6 +42,7 @@ struct GameView: View {
                                earnedStar: model.earnedStar, earnedTierReward: model.earnedTierReward,
                                earnedFullClear: model.earnedFullClear, earnedMeteorShower: model.earnedMeteorShower,
                                chartedSystem: model.chartedSystem,
+                               chartedSystemNeedsOdyssey: model.chartedSystem.map { !model.canEnterSystem($0) } ?? false,
                                achievements: model.newAchievements,
                                hasNext: model.nextRoute != nil,
                                league: model.league, leagueCounted: model.leagueSolveCounted) {
@@ -59,7 +60,11 @@ struct GameView: View {
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.showCompletion)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
-        .task { await model.load() }
+        .task {
+            let shop = purchases, progress = store
+            model.canEnterSystem = { shop.policy(for: progress).access(to: $0).isPlayable }
+            await model.load()
+        }
         .onDisappear { model.stop() }
         .devTracksGame(model)
         .onChange(of: scenePhase) { _, phase in
@@ -82,8 +87,8 @@ struct GameView: View {
         }
         .fullScreenCover(isPresented: $showCheckAd) {
             HintAdView(message: "\(TokenBank.perAd) tokens are on their way, and your Check uses one. The clock is paused.",
-                       waiting: "Check in", reward: "Check now", plusPitch: "Checks without tokens with Plus",
-                       plusReason: "With Plus, checks and hints come straight away with no ad or token.") { earned in
+                       waiting: "Check in", reward: "Check now", plusPitch: "No tokens for checks with Logiverse Infinity",
+                       plusReason: "With Logiverse Infinity, checks and hints come straight away with no ad or token.") { earned in
                 showCheckAd = false
                 model.isPaused = false
                 if earned {

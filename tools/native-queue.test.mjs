@@ -11,10 +11,24 @@ test('TestFlight owns one latest-pending native build and does not run on PRs', 
   const tf = workflow('testflight');
   assert.doesNotMatch(tf, /^  pull_request:/m);
   assert.match(tf, /^concurrency:\n  group: .*logiverse-macos.*\n  queue: single\n  cancel-in-progress: false/m);
-  assert.equal((tf.match(/runs-on: xcode-27/g) ?? []).length, 1);
+  assert.equal((tf.match(/runs-on: \$\{\{ vars\.MAC_RUNNER \|\| 'macos-26' \}\}/g) ?? []).length, 1);
+  assert.match(tf, /runner: \$\{\{ vars\.MAC_RUNNER \|\| 'macos-26' \}\}/);
+  assert.doesNotMatch(tf, /xcode-27'?\s*$/m);
   assert.match(tf, /native-tests:\n[^\n]+\n    needs: preflight/);
   assert.match(tf, /still-current:\n[^\n]+\n    needs: native-tests/);
   assert.match(tf, /swift-codeql:\n[^\n]+\n    needs: still-current/);
   assert.match(tf, /testflight:\n    needs: \[preflight, native-tests, swift-codeql\]/);
   assert.match(tf, /needs\.native-tests\.result == 'success' && needs\.swift-codeql\.result == 'success'/);
+});
+test('Dropped Mac jobs are retried from Linux, only for the newest main commit', () => {
+  const retry = workflow('mac-retry');
+  assert.match(retry, /workflow_run:\n    workflows: \[TestFlight\]/);
+  assert.doesNotMatch(retry, /runs-on:.*(?:macos|xcode)/);
+  assert.match(retry, /run_attempt == 1/);
+  assert.match(retry, /rerun-failed-jobs/);
+  assert.doesNotMatch(retry, /runs\/\$RUN_ID\/rerun"/);
+  assert.match(retry, /not acquired by Runner/);
+  assert.match(retry, /commits\/main/);
+  assert.match(retry, /conclusion == "failure"/);
+  assert.match(retry, /MAX_RETRIES: \d+/);
 });

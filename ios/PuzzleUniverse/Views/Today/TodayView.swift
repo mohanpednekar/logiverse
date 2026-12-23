@@ -143,7 +143,7 @@ struct DailyLadder: View {
                             DifficultyBadge(difficulty: tier)
                             if inPlus {
                                 // Each puzzle opens with Plus, or one at a time with an ad.
-                                Label("Plus or tokens", systemImage: "lock.fill")
+                                Label("Infinity or tokens", systemImage: "lock.fill")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
                             }
@@ -153,7 +153,7 @@ struct DailyLadder: View {
                                 .foregroundStyle(done.count == kinds.count ? .green : .white.opacity(0.7))
                         }
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(tier.displayName)\(inPlus ? ", in Plus or with an ad" : ""): \(done.count) of \(kinds.count) solved")
+                        .accessibilityLabel("\(tier.displayName)\(inPlus ? ", with Infinity, tokens or an ad" : ""): \(done.count) of \(kinds.count) solved")
                         .accessibilityAddTraits(.isHeader)
                         ProgressView(value: Double(done.count), total: Double(kinds.count))
                             .tint(Theme.difficultyTint)
@@ -174,7 +174,7 @@ struct DailyLadder: View {
             }
         }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "With Plus, play every daily type once you clear your five, just for fun, and Galactic and Cosmic with no ads.")
+            PlusView(reason: "With Logiverse Infinity, play every daily type once you clear your five, just for fun, and Galactic and Cosmic with no ads.")
                 .presentationBackground(.ultraThinMaterial)
         }
     }
@@ -218,7 +218,7 @@ private struct DailyExtras: View {
             Button { showPlus = true } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "sparkles").foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
-                    Text("\(extras.count) more \(tier.displayName) puzzles with Plus, just for fun")
+                    Text("\(extras.count) more \(tier.displayName) puzzles with Infinity, just for fun")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.75))
                     Spacer(minLength: 0)
@@ -241,7 +241,7 @@ private struct LockedTierRow: View {
             Image(systemName: "lock.fill")
                 .foregroundStyle(.white.opacity(0.5))
             DifficultyBadge(difficulty: tier, color: .white.opacity(0.5))
-            Text("Solve all \(DailyChallenge.setSize) \(previous.displayName) puzzles to open\(inPlus ? " (Plus)" : "")")
+            Text("Solve all \(DailyChallenge.setSize) \(previous.displayName) puzzles to open\(inPlus ? " (Infinity)" : "")")
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.6))
                 .fixedSize(horizontal: false, vertical: true)

@@ -87,6 +87,9 @@ final class GameModel: SaveWriter {
 
     /// Expedition: the star system this solve charted the jump to, if it opened one.
     private(set) var chartedSystem: Expedition.StarSystem?
+    /// Whether the player may enter a star system: the first is free, the rest need Odyssey or
+    /// Infinity. The view sets it from the purchases.
+    @ObservationIgnored var canEnterSystem: @MainActor (Expedition.StarSystem) -> Bool = { _ in true }
 
     /// A hint on show: what it points at, how far it's been opened, and the board it was for.
     struct ShownHint: Equatable {
@@ -615,11 +618,13 @@ final class GameModel: SaveWriter {
             // A streak milestone earns a badge, a freeze slot and a sky.
             let reachedMilestone = after.milestonesReached.count > before.milestonesReached.count
             finishedPack = !packWasComplete && pack.map { store.isComplete($0) } == true
+            // A route to a system the player can't enter yet is worth a line, but opens nothing.
+            let openedSystem = chartedSystem.map { canEnterSystem($0) } ?? false
             newAchievements = store.takeUnannouncedAchievements()
             store.flush()
             // Finishing a whole pack, a milestone or an achievement is the rarest moment, so it leads.
             let celebrations: [HapticEvent?] = [
-                finishedPack || reachedMilestone || openedTier != nil || earnedTierReward || earnedFullClear || earnedMeteorShower || chartedSystem != nil || !newAchievements.isEmpty ? .unlock : nil,
+                finishedPack || reachedMilestone || openedTier != nil || earnedTierReward || earnedFullClear || earnedMeteorShower || openedSystem || !newAchievements.isEmpty ? .unlock : nil,
                 isNewBest ? .personalBest : nil,
                 streakAfter > streakBefore && streakAfter >= 2 ? .streakExtended : nil,
                 .solved,

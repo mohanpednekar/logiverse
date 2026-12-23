@@ -6,12 +6,14 @@ import Foundation
 // five star systems on one map. Each planet has a short run of landing sites, which are
 // ordinary seeded levels (`PackLevel`s in a `PuzzlePack` whose id starts with
 // `Expedition.packPrefix`), so they save, resume, unlock in order and stay the same forever
-// exactly like pack levels. Expedition isn't sold: it has no product, and the only gate on
-// a site is the one every puzzle has, its difficulty (`AccessPolicy.access(to:)`).
+// exactly like pack levels. The first system is free; the others are in Logiverse Odyssey, a
+// one-time purchase (`StoreRules.freeSystems`, `AccessPolicy.access(to:)`). Inside a system the
+// only paid gate on a site is the one every puzzle has, its difficulty.
 //
 // The route: the first system is open from the start. Landing on enough sites in a system
 // charts the jump to the next one. Inside an open system, every planet's first site is open
-// and each solved site opens the one after it.
+// and each solved site opens the one after it. The route is the same whatever a player owns:
+// Odyssey lets them into a system, it doesn't skip the way there.
 //
 // The layout is platform-neutral (map units, not points), so the Android port draws the
 // same cosmos.
@@ -155,6 +157,16 @@ public enum Expedition {
         }
     }
 
+    /// Sites solved anywhere on the map at a level that is free to play: what counts toward
+    /// achievements, so a site that needs Infinity never does.
+    public static func freeLevelSitesSolved(solved: (String) -> Set<Int>) -> Int {
+        kinds.reduce(0) { total, kind in
+            total + solved(packID(for: kind)).filter {
+                siteDifficulties.indices.contains($0) && Achievements.counts(siteDifficulties[$0])
+            }.count
+        }
+    }
+
     /// How many systems, from the first, the player can travel to.
     public static func openSystems(solved: (String) -> Set<Int>) -> Int {
         var open = 1
@@ -178,10 +190,12 @@ public enum Expedition {
         return ref.index == 0 || done.contains(ref.index) || done.contains(ref.index - 1)
     }
 
-    /// The planet the route suggests next: the first reachable planet with an unsolved site.
-    public static func suggestedPlanet(solved: (String) -> Set<Int>) -> PuzzleKind {
+    /// The planet the route suggests next: the first reachable planet with an unsolved site, in
+    /// the systems the player may enter.
+    public static func suggestedPlanet(solved: (String) -> Set<Int>,
+                                       canEnter: (StarSystem) -> Bool = { _ in true }) -> PuzzleKind {
         let open = openSystems(solved: solved)
-        let reachable = systems.prefix(open).flatMap(\.kinds)
+        let reachable = systems.prefix(open).filter(canEnter).flatMap(\.kinds)
         return reachable.first { kind in
             solved(packID(for: kind)).count < siteDifficulties.count
         } ?? reachable.last ?? .sudoku

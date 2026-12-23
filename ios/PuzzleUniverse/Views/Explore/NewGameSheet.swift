@@ -51,7 +51,7 @@ struct NewGameSheet: View {
                                         .foregroundStyle(.yellow)
                                 }
                                 if locked {
-                                    Label("Plus or tokens", systemImage: "lock.fill")
+                                    Label("Infinity or tokens", systemImage: "lock.fill")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
                                 }
@@ -99,7 +99,7 @@ struct NewGameSheet: View {
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topTrailing) { SheetCloseButton() }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Galactic and Cosmic puzzles are in Plus. Lunar, Solar and Stellar are free, and always will be.")
+            PlusView(reason: "Galactic and Cosmic puzzles come with Logiverse Infinity. Lunar, Solar and Stellar are free, and always will be.")
                 .presentationBackground(.ultraThinMaterial)
         }
         .sheet(item: $adFor) { difficulty in
@@ -113,7 +113,7 @@ struct NewGameSheet: View {
     private func rowLabel(_ difficulty: Difficulty, locked: Bool) -> String {
         var parts = [difficulty.displayName, detail(for: difficulty)]
         if let best = store.stats(for: kind).bestTimes[difficulty] { parts.append("best time \(best.clockString)") }
-        if locked { parts.append("in Plus, or play with tokens or an ad") }
+        if locked { parts.append("needs Infinity, tokens or an ad") }
         return parts.joined(separator: ", ")
     }
 

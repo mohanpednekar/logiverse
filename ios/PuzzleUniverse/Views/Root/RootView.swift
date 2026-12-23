@@ -203,10 +203,10 @@ struct GameStack<Content: View>: View {
             // Types beyond the player's five are Plus extras.
             return store.dailyKinds(day, tier: tier).contains(kind) ? tierAccess : policy.access(to: .dailyExtras)
         case .pack(let level): return policy.access(to: level)
-        // Expedition isn't sold: a site that's on the route is gated only by its difficulty.
+        // A site on the route needs its system (free, or in Odyssey) and its difficulty.
         case .expedition(let ref):
             guard let site = Expedition.level(ref), store.isExpeditionSiteOpen(ref) else { return .locked(.unavailable) }
-            return policy.access(to: site.difficulty)
+            return policy.access(toSite: site, started: store.hasStartedExpeditionSite(ref))
         // A saved game was open when it started.
         case .resume: return .free
         // League puzzles are free for everyone, so paying never helps a rank.

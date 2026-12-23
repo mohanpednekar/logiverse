@@ -11,10 +11,10 @@ enum LegalLinks {
 
 private let plusTint = Color(red: 1.0, green: 0.80, blue: 0.36)
 
-/// Logiverse Plus: what it adds, the two plans with App Store prices, restore, and the terms.
-/// Plus buys more of the universe, never an edge, and the screen says so.
+/// Logiverse Infinity (`plus` in code and product ids): what it adds, the two plans with App Store prices, restore, and the terms.
+/// It buys more of the universe, never an edge, and the screen says so.
 struct PlusView: View {
-    /// Why the screen opened, shown as its first line, e.g. "Older dailies are in Plus."
+    /// Why the screen opened, shown as its first line, e.g. "Older dailies come with Logiverse Infinity."
     var reason: String?
     @Environment(Purchases.self) private var purchases
     @Environment(\.dismiss) private var dismiss
@@ -25,9 +25,11 @@ struct PlusView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("Logiverse Plus", systemImage: "sparkles")
+                    Label("Logiverse Infinity", systemImage: "sparkles")
                         .font(.system(.title, design: .rounded, weight: .heavy))
                         .foregroundStyle(plusTint)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .accessibilityAddTraits(.isHeader)
                     Text(reason ?? "More of the universe, for as long as you like.")
                         .font(.subheadline)
@@ -37,7 +39,7 @@ struct PlusView: View {
                 .padding(.trailing, 36)
 
                 if purchases.hasPlus {
-                    Label("You have Plus. Thank you for supporting Logiverse.", systemImage: "checkmark.seal.fill")
+                    Label("You have Logiverse Infinity. Thank you for your support.", systemImage: "checkmark.seal.fill")
                         .font(.headline)
                         .foregroundStyle(plusTint)
                         .accessibilityIdentifier("plus-active")
@@ -45,8 +47,9 @@ struct PlusView: View {
 
                 VStack(alignment: .leading, spacing: 12) {
                     Benefit(symbol: "square.stack.3d.up.fill", title: "Every pack", detail: "Every pack today and every new one we add.")
+                    Benefit(symbol: "location.north.circle.fill", title: "Every expedition", detail: "Logiverse Odyssey is included: every star system, and every new one.")
                     Benefit(symbol: "calendar", title: "The whole daily archive", detail: "Every daily since launch. The last 7 days stay free for everyone.")
-                    Benefit(symbol: "lightbulb.fill", title: "Hints without ads", detail: "Hints are unlimited for everyone; with Plus there's no ad first.")
+                    Benefit(symbol: "lightbulb.fill", title: "Hints without ads", detail: "Hints are unlimited for everyone; with Logiverse Infinity there's no ad first.")
                     Benefit(symbol: "flame.fill", title: "Galactic and Cosmic", detail: "The two hardest levels, in every puzzle type and in the daily ladder.")
                     Benefit(symbol: "chart.bar.xaxis", title: "Deeper stats", detail: "Solves, average times and hint-free solves for each difficulty.")
                     Benefit(symbol: "paintpalette.fill", title: "Three more skies", detail: "Deep Ocean, Ember and Eclipse. Streak skies stay free to earn.")
@@ -54,7 +57,7 @@ struct PlusView: View {
                 .padding(16)
                 .cosmicCard(plusTint, radius: 18)
 
-                Label("Plus never buys an edge: hints, timers, scores and streaks work the same for everyone.",
+                Label("Logiverse Infinity never buys an edge: hints, timers, scores and streaks work the same for everyone.",
                       systemImage: "scalemass.fill")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.7))
@@ -106,7 +109,7 @@ struct PlusView: View {
             purchases.plusMonthly.map { Plan(item: $0, name: "Monthly", period: "per month", badge: nil) },
         ].compactMap { $0 }
         if options.isEmpty {
-            Text(purchases.hasLoaded ? "Plus isn't available to buy right now. Please try again later." : "Loading prices…")
+            Text(purchases.hasLoaded ? "Logiverse Infinity isn't available to buy right now. Please try again later." : "Loading prices…")
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(0.7))
         } else {
@@ -133,7 +136,7 @@ struct PlusView: View {
                     }
                     .buttonStyle(PressableStyle())
                     .disabled(busy)
-                    .accessibilityLabel("\(plan.name) Plus, \(plan.item.displayPrice) \(plan.period)")
+                    .accessibilityLabel("Logiverse Infinity, \(plan.name), \(plan.item.displayPrice) \(plan.period)")
                     .accessibilityIdentifier("plus-\(plan.name.lowercased())")
                 }
             }
@@ -147,7 +150,7 @@ struct PlusView: View {
             busy = false
             switch outcome {
             case .purchased: message = nil
-            case .pending: message = "Your purchase is waiting for approval. Plus starts as soon as it's approved."
+            case .pending: message = "Your purchase is waiting for approval. Logiverse Infinity starts as soon as it's approved."
             case .cancelled: message = nil
             case .failed(let text): message = text
             }
@@ -157,25 +160,25 @@ struct PlusView: View {
     private func restore() {
         busy = true
         Task {
-            let failure = await purchases.restore()
+            message = await purchases.restoreAndDescribe()
             busy = false
-            message = failure ?? (purchases.hasPlus || !purchases.ownedPacks.isEmpty
-                ? "Your purchases are restored." : "No purchases were found for this Apple Account.")
         }
     }
 }
 
-private struct Benefit: View {
+/// One line of what a purchase adds.
+struct Benefit: View {
     let symbol: String
     let title: String
     let detail: String
+    var tint = plusTint
     var soon = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol)
                 .font(.headline)
-                .foregroundStyle(plusTint)
+                .foregroundStyle(tint)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -185,7 +188,7 @@ private struct Benefit: View {
                             .font(.caption2.weight(.bold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(plusTint.opacity(0.2), in: Capsule())
+                            .background(tint.opacity(0.2), in: Capsule())
                     }
                 }
                 Text(detail)
@@ -202,7 +205,7 @@ private struct Benefit: View {
 struct FinePrint: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Plus renews automatically at the price shown until you cancel. Payment is charged to your Apple Account. Cancel at least 24 hours before the end of a period in your Apple Account's subscription settings. Packs are one-time purchases and stay yours.")
+            Text("Logiverse Infinity renews automatically at the price shown until you cancel. Payment is charged to your Apple Account. Cancel at least 24 hours before the end of a period in your Apple Account's subscription settings. Packs and Logiverse Odyssey are one-time purchases and stay yours.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
