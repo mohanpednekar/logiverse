@@ -136,6 +136,8 @@ final class ProgressStore {
             data.tokens = TokenBank(stored: 0, since: now(), purchased: 5)
         } else if ProcessInfo.processInfo.arguments.contains("-sample-photon-empty") {
             data.tokens = TokenBank(stored: 0, since: now())
+        } else if ProcessInfo.processInfo.arguments.contains("-sample-photon-one") {
+            data.tokens = TokenBank(stored: 1, since: now())
         }
         if let level = Self.launchReplayedClear() { replayLevelClear(level, day: DayKey(date: now())) }
         if let league = Self.launchReplayedPromotion() { replayLeaguePromotion(from: league) }

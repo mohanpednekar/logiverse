@@ -75,6 +75,35 @@ final class NavigationTourTests: XCTestCase {
     }
 
     @MainActor
+    func testMockAdCreditsCoreAndDeliversRequestedHint() {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-sample-photon-one", "-test-store", "-reset-test-store"]
+        app.launch()
+        let core = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(core.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "1 of 10"), object: core)], timeout: 5)
+        let daily = app.buttons["daily-sudoku"]
+        XCTAssertTrue(daily.isHittable)
+        daily.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["number-grid-cell-0"].waitForExistence(timeout: 30))
+        app.dismissFirstRules()
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "0 of 10"), object: core)], timeout: 5)
+        let hint = app.buttons["game-tool-hint"]
+        XCTAssertTrue(hint.isHittable)
+        hint.tap()
+        let ad = app.buttons["Watch ad for 5 Photons"]
+        XCTAssertTrue(ad.waitForExistence(timeout: 5))
+        ad.tap()
+        let done = app.buttons["hint-ad-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: done)], timeout: 12)
+        XCTAssertTrue(done.isHittable)
+        done.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["hint-text"].waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "4 of 10"), object: core)], timeout: 5)
+    }
+
+    @MainActor
     func testTokenStatusStaysVisibleAboveSoloBoard() {
         let app = XCUIApplication.onTestDay()
         app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]

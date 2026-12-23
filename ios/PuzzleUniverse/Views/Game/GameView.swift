@@ -14,15 +14,16 @@ struct GameView: View {
     @State private var pendingPhotonAction: PhotonAction?
     @State private var showPhotonOptions = false
     @State private var showPhotonShop = false
-    @State private var isGameVisible = true
     @State private var adGeneration: Int?
     @State private var adPuzzle: String?
+    private let isRouteCurrent: () -> Bool
     private let onFinish: (GameRoute?) -> Void
 
     /// `clockStart` is `.solo` for every mode today; multiplayer modes pass `.multiplayer`.
     init(route: GameRoute, store: ProgressStore, clockStart: ClockStart = .solo, authorizeNewAttempt: ((GameSession) -> Bool)? = nil,
-         onFinish: @escaping (GameRoute?) -> Void) {
+         isRouteCurrent: @escaping () -> Bool = { true }, onFinish: @escaping (GameRoute?) -> Void) {
         _model = State(initialValue: GameModel(route: route, store: store, clockStart: clockStart, authorizeNewAttempt: authorizeNewAttempt))
+        self.isRouteCurrent = isRouteCurrent
         self.onFinish = onFinish
     }
 
@@ -77,8 +78,7 @@ struct GameView: View {
             model.canEnterSystem = { shop.policy(for: progress).access(to: $0).isPlayable }
             await model.load()
         }
-        .onAppear { isGameVisible = true }
-        .onDisappear { isGameVisible = false; model.stop() }
+        .onDisappear { model.stop() }
         .devTracksGame(model)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
@@ -95,7 +95,7 @@ struct GameView: View {
                 if earned && validAd && model.hintsAllowed, let generation = adGeneration {
                     Task {
                         let credited = await store.creditCompletedAd(generation: generation)
-                        guard credited, validAd, model.hintsAllowed else { return }
+                        guard credited, isRouteCurrent(), validAd, model.hintsAllowed else { return }
                         adGeneration = nil
                         model.isPaused = false
                         if model.hintAvailable && store.spendTokens(TokenBank.perHint) {
@@ -114,7 +114,7 @@ struct GameView: View {
                 if earned && validAd && model.checkAllowed, let generation = adGeneration {
                     Task {
                         let credited = await store.creditCompletedAd(generation: generation)
-                        guard credited, validAd, model.checkAllowed else { return }
+                        guard credited, isRouteCurrent(), validAd, model.checkAllowed else { return }
                         adGeneration = nil
                         if store.spendTokens(TokenBank.perCheck) {
                             model.isPaused = false
@@ -130,7 +130,7 @@ struct GameView: View {
                 if earned && validAd, let generation = adGeneration {
                     Task {
                         let credited = await store.creditCompletedAd(generation: generation)
-                        guard credited, validAd else { return }
+                        guard credited, isRouteCurrent(), validAd else { return }
                         adGeneration = nil
                         restart()
                     }
@@ -248,7 +248,7 @@ struct GameView: View {
 
     private var hintNeedsAd: Bool { purchases.policy(for: store).hintNeedsAd }
     private var validAd: Bool {
-        isGameVisible && purchases.hasLoaded && hintNeedsAd && adGeneration == store.saveGeneration && adPuzzle == model.puzzle?.id &&
+        purchases.hasLoaded && hintNeedsAd && adGeneration == store.saveGeneration && adPuzzle == model.puzzle?.id &&
             model.session?.completed == false
     }
     private func markAd() {
