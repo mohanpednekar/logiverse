@@ -132,6 +132,8 @@ struct TinyPuzzleView: View {
                                   by: 1, sensitivity: .medium, isContinuous: true,
                                   isHapticFeedbackEnabled: hapticsEnabled)
             .onAppear { crownFocused = true }
+            // Opening the menu or the rules leaves the board: its verdict goes with it.
+            .onDisappear { verdict?.cancel() }
             .highPriorityGesture(DragGesture(minimumDistance: 20).onEnded { value in
                 let dx = value.translation.width
                 let dy = value.translation.height
@@ -279,7 +281,7 @@ struct TinyPuzzleView: View {
         guard let meaning else { return }
         verdict = Task {
             try? await Task.sleep(for: .milliseconds(350))
-            if !Task.isCancelled { play(meaning) }
+            if !Task.isCancelled, onBoard, !showRules { play(meaning) }
         }
     }
 

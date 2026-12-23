@@ -555,6 +555,45 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(model.session?.entries[attacked], 0)
         XCTAssertEqual(haptics.events.last, .mark)
         XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
+
+        // Pausing before it is felt drops it; resuming doesn't bring it back.
+        model.tap(attacked)
+        haptics.clear()
+        model.tap(attacked)
+        let pending = try XCTUnwrap(model.settlingConflict)
+        model.togglePause()
+        await pending.value
+        model.togglePause()
+        XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
+    }
+
+    /// Binary Puzzle steps sun, moon, empty: a moon that breaks a rule is on the way to an empty
+    /// cell as often as not, so it waits like a sun does.
+    @MainActor
+    func testAMoonWarnsOnlyWhenLeftThere() async throws {
+        let (model, _, haptics) = try await makeGame(.new(.takuzu, .medium), suite: "GameHaptics-moon")
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        // An open cell where a moon breaks a rule beside the givens: found on a copy of the game.
+        let start = try XCTUnwrap(model.session)
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { c in
+            guard puzzle.givens[c] == nil else { return false }
+            var trial = start
+            return trial.set(c, to: 0) && trial.conflicts.contains(c)
+        })
+        model.tap(cell) // sun
+        haptics.clear()
+        model.tap(cell) // moon
+        XCTAssertEqual(model.session?.entries[cell], 0)
+        XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
+        model.tap(cell) // empty, before it was felt
+        await model.settlingConflict?.value
+        XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
+
+        model.tap(cell)
+        model.tap(cell)
+        await model.settlingConflict?.value
+        XCTAssertEqual(haptics.events.last, .conflict, "left on the moon")
     }
 
     @MainActor

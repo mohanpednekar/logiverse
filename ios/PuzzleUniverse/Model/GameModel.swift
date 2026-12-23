@@ -249,6 +249,7 @@ final class GameModel: SaveWriter {
     private func begin(_ s: GameSession, isNew: Bool) {
         haptics.prepare()
         settlingConflict?.cancel()
+        stepping = nil
         session = s
         conflicts = s.conflicts
         shownHint = nil
@@ -347,6 +348,7 @@ final class GameModel: SaveWriter {
     }
 
     func suspend() {
+        settlingConflict?.cancel()
         guard ownsSave else { return }
         // A league board behind Start hasn't been played: nothing to keep.
         if !leagueAwaitingStart, let s = session, !s.completed { store.save(s) }
@@ -356,7 +358,6 @@ final class GameModel: SaveWriter {
     func stop() {
         timerTask?.cancel()
         countdownTask?.cancel()
-        settlingConflict?.cancel()
         endCelebration()
         suspend()
     }
@@ -508,6 +509,7 @@ final class GameModel: SaveWriter {
     func undo() {
         guard var s = session, !isLocked else { return }
         if let cell = s.undo() {
+            stepping = nil
             // Hanoi and jug taps select a peg or jug, but undo returns the disc or amount it
             // restored, so there the selection is cleared rather than pointed at the wrong spot.
             selected = [.towerOfHanoi, .waterJugs].contains(s.puzzle.kind) ? nil : cell
@@ -552,6 +554,7 @@ final class GameModel: SaveWriter {
     }
 
     func togglePause() {
+        settlingConflict?.cancel()
         isPaused.toggle()
         haptics.play(.toggle)
     }
@@ -581,9 +584,9 @@ final class GameModel: SaveWriter {
     /// Applies a change to one cell, then plays the single haptic that best describes it.
     /// `touch` overrides the plain input event (a drag stroke paints rather than places).
     ///
-    /// On boards where a tap cycles a cell, the first value is often only on the way to the second
-    /// (a queen before a cross, a sun before a moon), so a rule it breaks is felt only once the
-    /// player leaves it there. The board shows it at once either way.
+    /// On boards where a tap cycles a cell, a value is often only on the way to the next (a queen
+    /// before a cross, a sun before a moon, a moon before an empty cell), so a rule it breaks is
+    /// felt only once the player leaves it there. The board shows it at once either way.
     private func apply(_ s: inout GameSession, cell: Int, as touch: HapticEvent? = nil,
                        _ change: (inout GameSession) -> Bool) {
         let before = s
@@ -595,7 +598,7 @@ final class GameModel: SaveWriter {
         if events.contains(.conflict) {
             if touch == .paint, strokeWarned {
                 events.removeAll { $0 == .conflict }
-            } else if Self.cycles(s.puzzle.kind), s.entries[cell] == 1 {
+            } else if Self.cycles(s.puzzle.kind) {
                 events.removeAll { $0 == .conflict }
                 feelConflictOnceSettled()
             }
@@ -614,13 +617,16 @@ final class GameModel: SaveWriter {
         [.takuzu, .queens, .lightUp, .loneNumbers].contains(kind)
     }
 
-    /// Any change to the board before then cancels it (see `commit`).
+    /// Any change to the board before then cancels it (see `commit`), and so does pausing or
+    /// leaving the game.
     private func feelConflictOnceSettled() {
         settlingConflict = Task { [weak self] in
             guard let sleep = self?.sleep else { return }
             await sleep(Self.settleTime)
-            guard !Task.isCancelled else { return }
-            self?.haptics.play(.conflict)
+            // The app can also pause the game, or the player turn conflicts off, meanwhile.
+            guard !Task.isCancelled, let self, self.ownsSave, !self.isLocked,
+                  self.store.settings.highlightConflicts else { return }
+            self.haptics.play(.conflict)
         }
     }
 
