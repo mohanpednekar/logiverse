@@ -296,7 +296,7 @@ struct TabScreen<Bar: View, Content: View>: View {
         .scrollBounceBehavior(.basedOnSize)
         .background { StarfieldBackground() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let bar { DockedBar(bar: bar) }
+            if let bar { DockedBar(bar: bar).transition(.opacity) }
         }
         .clearsTabBar()
         .measuresPageRoom()

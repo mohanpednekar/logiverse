@@ -106,6 +106,16 @@ extension XCUIApplication {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "rules closed", file: file, line: line)
     }
 
+    /// Makes one move on an open number puzzle, which starts its clock.
+    @MainActor
+    func enterOneNumber(file: StaticString = #filePath, line: UInt = #line) {
+        let cell = descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'number-grid-cell-' AND label CONTAINS ', empty'")).firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 30), "an empty cell", file: file, line: line)
+        cell.tap()
+        buttons["number-pad-1"].tap()
+    }
+
     /// Closes the open sheet with its close button and waits for it to go.
     @MainActor
     func closeSheet(file: StaticString = #filePath, line: UInt = #line) {
