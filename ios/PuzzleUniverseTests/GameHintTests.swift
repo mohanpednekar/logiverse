@@ -23,6 +23,7 @@ final class GameHintTests: XCTestCase {
         let puzzle = try XCTUnwrap(model.puzzle)
         let before = try XCTUnwrap(model.session?.entries)
         XCTAssertTrue(model.hintsAllowed)
+        XCTAssertTrue(model.hintAvailable)
 
         model.hint()
         let look = try XCTUnwrap(model.shownHint)
@@ -37,6 +38,7 @@ final class GameHintTests: XCTestCase {
         XCTAssertEqual(model.hintText, look.hint.rule)
         XCTAssertEqual(model.hintCells, Set(look.hint.focus))
         XCTAssertFalse(model.hintCanOpenFurther)
+        XCTAssertFalse(model.hintAvailable, "a fully open hint has nothing more to sell")
 
         model.hint()
         XCTAssertEqual(model.session?.hintsUsed, 2, "a fully open hint doesn't count again")
@@ -49,6 +51,7 @@ final class GameHintTests: XCTestCase {
         model.enter(puzzle.solution[cell])
         XCTAssertNil(model.shownHint)
         XCTAssertNil(model.hintText)
+        XCTAssertTrue(model.hintAvailable)
 
         // The next hint starts again from where to look, and Close puts it away.
         model.hint()
