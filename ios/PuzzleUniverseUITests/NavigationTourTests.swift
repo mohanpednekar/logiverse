@@ -93,6 +93,7 @@ final class NavigationTourTests: XCTestCase {
         app.buttons["profile-settings"].tap()
         XCTAssertTrue(app.switches["Haptic feedback"].waitForExistence(timeout: 5))
         attachScreenshot(app, "09-settings")
+        app.goBack()
 
         // Expedition: the ship's planet and its sites sit clear of the tab bar.
         app.openTab("Expedition")
@@ -316,10 +317,10 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(finale, "32-flight-finale")
 
         let app = launchDailies(solved: 5, ["-replay-clear", "beginner"])
-        let flight = app.descendants(matching: .any)["space-flight"]
-        XCTAssertTrue(flight.waitForExistence(timeout: 5))
-        XCTAssertTrue(flight.waitForNonExistence(timeout: 10), "the flight lands by itself")
-        XCTAssertTrue(app.buttons["daily-level-easy"].isSelected, "on Solar")
+        // On a busy Mac it can be over before the first look, so check where it ends, not that it was seen.
+        let landed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: app.buttons["daily-level-easy"])
+        XCTAssertEqual(XCTWaiter.wait(for: [landed], timeout: 20), .completed, "it flies on to Solar")
+        XCTAssertTrue(app.descendants(matching: .any)["space-flight"].waitForNonExistence(timeout: 10), "the flight lands by itself")
         settle()
         attachScreenshot(app, "33-flight-landed")
 

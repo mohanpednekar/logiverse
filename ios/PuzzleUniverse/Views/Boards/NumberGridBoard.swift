@@ -260,7 +260,8 @@ struct NumberGridBoard: View {
             if let v = session.entries[s], session.entries[i] == v { return accent.opacity(0.28) }
             if highlightPeers, isPeer(i, of: s) { return Color.white.opacity(isBlockGrid ? 0.07 : 0.12) }
         }
-        return isBlockGrid ? .clear : Theme.boardBackground
+        // Not `.clear`: a cell that draws nothing at all has no frame for VoiceOver to find.
+        return isBlockGrid ? Color.white.opacity(0.001) : Theme.boardBackground
     }
 
     @ViewBuilder
@@ -283,6 +284,8 @@ struct NumberGridBoard: View {
             }
         }
         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: session.entries[i])
+        // An empty cell of a block grid draws nothing; VoiceOver still needs its whole square.
+        .contentShape(.accessibility, Rectangle())
         .accessibilityElement()
         .accessibilityLabel(NumberGridAccessibility.label(for: i, in: session, conflicts: conflicts))
         .accessibilityIdentifier("number-grid-cell-\(i)")
