@@ -325,7 +325,7 @@ private struct DevButtonPlacement: View {
     var body: some View {
         DevButton()
             .padding(.leading, 12)
-            .padding(.bottom, dev.gameOnScreen ? 2 : 58)
+            .padding(.bottom, dev.gameOnScreen ? 2 : CosmicTabBar.height + 8)
             .ignoresSafeArea(.container, edges: dev.gameOnScreen ? Edge.Set.bottom : Edge.Set())
     }
 }

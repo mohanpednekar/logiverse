@@ -77,6 +77,9 @@ struct HintAdView: View {
             PlusView(reason: plusReason)
                 .presentationBackground(.ultraThinMaterial)
         }
+        // A full-screen cover doesn't take these from the page under it.
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
     }
 }
 
