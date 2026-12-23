@@ -567,6 +567,8 @@ final class GameModel: SaveWriter {
             // restored, so there the selection is cleared rather than pointed at the wrong spot.
             selected = [.towerOfHanoi, .waterJugs].contains(s.puzzle.kind) ? nil : cell
             commit(s)
+            // Persist the consumed allowance with the restored board before another action or exit.
+            if ownsSave { store.save(s); store.flush() }
             feedback(.undo)
         }
     }

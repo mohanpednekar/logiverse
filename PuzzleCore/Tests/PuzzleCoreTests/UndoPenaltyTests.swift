@@ -43,6 +43,24 @@ final class UndoPenaltyTests: XCTestCase {
         }
     }
 
+    func testBatchUndoCountsOnceAndLegacyLeagueStaysFrozen() throws {
+        let day = DayKey(year: 2026, month: 12, day: 23)
+        var s = GameSession(puzzle: puzzle, leagueAttempt: LeagueAttempt(day: day, number: 1))
+        s.identifyLegacyUndoLeague(.singularity)
+        let cells = puzzle.givens.indices.filter { puzzle.givens[$0] == nil }
+        s.beginBatch()
+        for cell in cells.prefix(2) { XCTAssertTrue(s.set(cell, to: puzzle.solution[cell])) }
+        s.endBatch()
+        XCTAssertNotNil(s.undo())
+        XCTAssertEqual(s.undoCount, 1)
+        XCTAssertEqual(s.nextUndoPenaltySeconds, 4)
+        s = try JSONDecoder().decode(GameSession.self, from: JSONEncoder().encode(s))
+        s.identifyLegacyUndoLeague(.asteroid) // stale/current state cannot replace it
+        editThenUndo(&s)
+        XCTAssertEqual(s.undoPenaltySeconds, 4)
+        XCTAssertEqual(s.nextUndoPenaltySeconds, 8)
+    }
+
     func testResumeAndRestart() throws {
         var s = GameSession(puzzle: puzzle)
         editThenUndo(&s)

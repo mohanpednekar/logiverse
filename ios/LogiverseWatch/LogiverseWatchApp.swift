@@ -121,7 +121,7 @@ struct TinyPuzzleView: View {
                     .accessibilityLabel(game.nextUndoPenaltySeconds > 0
                         ? "Undo, adds \(game.nextUndoPenaltySeconds) \(game.nextUndoPenaltySeconds == 1 ? "second" : "seconds")" : "Undo")
                     .accessibilityIdentifier("tiny-undo")
-                        .disabled(!game.canUndo)
+                    .disabled(!game.canUndo)
                 }
             }
         }
@@ -154,7 +154,7 @@ struct TinyPuzzleView: View {
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(game.completed ? Color.green : Color.secondary)
                         .accessibilityIdentifier("tiny-progress")
-                    if ClockStart.isRunning(game) {
+                    if game.effectiveElapsed > 0 || (!game.completed && ClockStart.isRunning(game)) {
                         Text(timeText(game.effectiveElapsed)).font(.caption2.monospacedDigit())
                             .lineLimit(1).minimumScaleFactor(0.65)
                             .accessibilityLabel("Time \(timeText(game.effectiveElapsed))")
@@ -243,7 +243,7 @@ struct TinyPuzzleView: View {
     }
 
     private func timeText(_ seconds: TimeInterval) -> String {
-        let total = Int(max(0, seconds))
+        let total = Int(seconds.isFinite ? min(max(0, seconds), 2_000_000_000_000) : 0)
         return "\(total / 60):\(String(format: "%02d", total % 60))"
     }
 
