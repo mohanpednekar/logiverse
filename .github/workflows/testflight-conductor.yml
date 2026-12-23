@@ -34,6 +34,7 @@ on:
 permissions:
   contents: write # to move the testflight branch to the commit being built
   actions: write # to re-run dropped jobs and dispatch TestFlight
+  checks: read # to read GitHub's note on a job it dropped for want of a Mac
 
 concurrency:
   group: testflight-conductor

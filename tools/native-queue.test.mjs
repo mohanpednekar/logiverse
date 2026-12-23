@@ -45,6 +45,7 @@ test('The conductor starts the next chain only after the last one ends, and re-r
   assert.equal(c.split('/cancel"').length - 1, 1);
   assert.ok(c.includes('runs/$wrong/cancel"'));
   assert.match(c, /hasn't stopped; the next conductor looks again/);
+  assert.match(c, /^  checks: read/m);
   assert.match(c, /annotations[\s\S]*not acquired by Runner/); // only GitHub's own drops are re-run
   assert.doesNotMatch(c, /since=/); // new runs are told apart by id, not by time
   assert.match(c, /commits\/testflight" --jq \.sha\)" == "\$head"/);
