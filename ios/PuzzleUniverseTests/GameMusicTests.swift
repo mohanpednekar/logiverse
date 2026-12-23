@@ -102,6 +102,35 @@ final class GameMusicTests: XCTestCase {
     }
 
     @MainActor
+    func testResumedPackThemePersistsUntilLeavingCompletedRoute() async throws {
+        let suite = "GameMusic-route-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        let pack = try XCTUnwrap(PackCatalog.bundled.packs.first { $0.regionID == "east-asia" })
+        let level = try XCTUnwrap(pack.levels.first)
+        let puzzle = level.puzzle()
+        store.save(GameSession(puzzle: puzzle, packLevel: level.ref))
+
+        let player = MusicRecorder()
+        let music = GameMusic(player: player, renderer: { Data($0.rawValue.utf8) })
+        music.setActive(true); music.preferences(enabled: true, volume: 0.25)
+        let resume = GameRoute.resume(puzzle.id)
+        music.setRoute(resume, in: store)
+        await waitFor(music, .eastAsia)
+        store.clearSession(id: puzzle.id)
+        music.setRoute(resume, in: store)
+        XCTAssertEqual(music.playingTheme, .eastAsia)
+        XCTAssertEqual(player.starts.count, 1)
+
+        music.setRoute(nil, in: store)
+        await waitFor(music, .cosmic)
+        music.setRoute(.new(.sudoku, .easy), in: store)
+        await waitFor(music, .number)
+        XCTAssertEqual(player.starts, [Data("eastAsia".utf8), Data("cosmic".utf8), Data("number".utf8)])
+    }
+
+    @MainActor
     func testDisabledMusicDoesNotPlayLateRender() async {
         let player = MusicRecorder(), held = HeldMusicRender()
         let music = GameMusic(player: player, renderer: { await held.render($0) })

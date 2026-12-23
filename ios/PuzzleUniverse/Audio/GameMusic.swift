@@ -78,6 +78,7 @@ final class GameMusic {
     private var routeBlocked = false
     private var suppressions: Set<UUID> = []
     private var theme: SoundTheme = .cosmic
+    private var route: GameRoute?
     private(set) var playingTheme: SoundTheme?
     private var pendingTheme: SoundTheme?
     private var renderTask: Task<Void, Never>?
@@ -112,6 +113,14 @@ final class GameMusic {
         self.volume = Float(min(1, max(0, volume.isFinite ? volume : 0.25)))
         if playingTheme != nil { player.setVolume(self.volume) }
         refresh()
+    }
+
+    /// Resolve a route on entry; a completed resumed puzzle may delete its saved session
+    /// before the completion screen closes, but its music should not change until leaving.
+    func setRoute(_ route: GameRoute?, in store: ProgressStore) {
+        guard self.route != route else { return }
+        self.route = route
+        setTheme(route?.soundTheme(in: store) ?? .cosmic)
     }
 
     func setTheme(_ theme: SoundTheme) {

@@ -86,7 +86,7 @@ private struct AppTabs: View {
 
     var body: some View {
         let isPlaying = !games[tab, default: []].isEmpty
-        let musicTheme = games[tab]?.last?.soundTheme(in: store) ?? .cosmic
+        let musicRoute = games[tab]?.last
         TabView(selection: $tab) {
             ForEach(AppTab.allCases, id: \.self) { place in
                 ZStack {
@@ -107,7 +107,11 @@ private struct AppTabs: View {
             }
             .animation(.easeOut(duration: 0.2), value: isPlaying)
         }
-        .onChange(of: musicTheme, initial: true) { _, theme in GameMusic.shared.setTheme(theme) }
+        // A resumed puzzle's saved session is removed after solving; keep its palette until
+        // the presented route changes, rather than re-resolving its now-missing save.
+        .onChange(of: musicRoute, initial: true) { _, route in
+            GameMusic.shared.setRoute(route, in: store)
+        }
         // Settle a finished league week as the app opens, so League can say its result is in.
         // Only for a player who has joined: opening League is what joins.
         .task(id: today) {
