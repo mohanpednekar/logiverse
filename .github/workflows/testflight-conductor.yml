@@ -76,7 +76,10 @@ jobs:
           # 2. Re-run jobs GitHub dropped for want of a Mac, on the same chain.
           last="$(jq -c 'sort_by(.created_at) | last // {}' <<< "$runs")"
           last_id="$(jq -r '.id // empty' <<< "$last")"
-          if [[ -n "$last_id" && "$(jq -r '.conclusion' <<< "$last")" != success ]]; then
+          last_sha="$(jq -r '.head_sha // empty' <<< "$last")"
+          shipped="$(jq -r --arg sha "$last_sha" 'any(.[]; .head_sha == $sha and .conclusion == "success")' <<< "$runs")"
+          # A commit that already uploaded in another run is never rebuilt.
+          if [[ -n "$last_id" && "$(jq -r '.conclusion' <<< "$last")" != success && "$shipped" != true ]]; then
             attempt="$(jq -r '.run_attempt' <<< "$last")"
             jobs="$(gh api "repos/$repo/actions/runs/$last_id/jobs?filter=latest&per_page=100")"
             failed="$(jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")] | length' <<< "$jobs")"
@@ -116,13 +119,33 @@ jobs:
           else
             gh api -X POST "repos/$repo/git/refs" -f ref=refs/heads/testflight -f sha="$head" > /dev/null
           fi
-          gh api -X POST "repos/$repo/actions/workflows/testflight.yml/dispatches" -f ref=testflight
-          echo "Started a TestFlight chain for $head."
-          # Hold the conductor's lock until the new run is listed, so the next conductor sees it in flight.
-          for _ in $(seq 1 20); do
-            sleep 6
-            if jq -e --arg sha "$head" 'any(.[]; .head_sha == $sha and .status != "completed")' <<< "$(chains)" > /dev/null; then
+          # GitHub can resolve a dispatch to the branch's previous commit for a few seconds after the
+          # move, so wait until the branch reads as the new commit, and check what the run picked up.
+          for _ in $(seq 1 30); do
+            [[ "$(gh api "repos/$repo/commits/testflight" --jq .sha)" == "$head" ]] && break
+            sleep 2
+          done
+          sleep 10
+          since="$(date -u -d '-5 seconds' +%Y-%m-%dT%H:%M:%SZ)"
+          for try in 1 2 3; do
+            gh api -X POST "repos/$repo/actions/workflows/testflight.yml/dispatches" -f ref=testflight
+            for _ in $(seq 1 20); do
+              sleep 6
+              new="$(chains | jq -c --arg since "$since" '[.[] | select(.event == "workflow_dispatch" and .head_branch == "testflight" and .created_at >= $since)] | sort_by(.created_at) | last // empty')"
+              [[ -n "$new" ]] && break
+            done
+            if [[ -z "$new" ]]; then
+              echo "::warning::The dispatched run isn't listed yet; the next conductor will see it."
               exit 0
             fi
+            if [[ "$(jq -r .head_sha <<< "$new")" == "$head" ]]; then
+              echo "Started TestFlight chain $(jq -r .id <<< "$new") for $head."
+              exit 0
+            fi
+            # It picked up the old commit: stop that run before it takes a Mac, and dispatch again.
+            echo "::warning::Run $(jq -r .id <<< "$new") picked up $(jq -r .head_sha <<< "$new") instead of $head; dispatching again."
+            gh api -X POST "repos/$repo/actions/runs/$(jq -r .id <<< "$new")/cancel" > /dev/null || true
+            sleep 20
+            since="$(date -u -d '-5 seconds' +%Y-%m-%dT%H:%M:%SZ)"
           done
-          echo "::warning::The dispatched run isn't listed yet; the next conductor will see it."
+          echo "::error::Three dispatches picked up the wrong commit; the next conductor tries again."
