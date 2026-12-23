@@ -40,6 +40,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.puzzle-games
+        # Game Mode. iOS 18.0 to 18.5 read the first key, later versions the second.
+        GCSupportsGameMode: true
+        LSSupportsGameMode: true
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen:
           UIColorName: LaunchBackground

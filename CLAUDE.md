@@ -68,7 +68,10 @@ The owner's rule: "anything that is allowed in competition should be at the bott
 
 ### The tab bar is our own
 
-`CosmicTabBar` (`Views/Root/TabBar.swift`) draws the five tabs, with Today as the large centre one; the system tab view underneath only keeps each tab's place.
+`CosmicTabBar` (`Views/Root/TabBar.swift`) draws the five tabs as a spaceship's console, with Today as the large centre one; the system tab view underneath only keeps each tab's place.
+
+- **The tabs' pictures are our own drawings** (`TabArt.swift`), never SF Symbols or anyone else's art. A new tab gets a drawing in the same style.
+- **The app is full screen:** `RootView` hides the status bar and lets the home indicator fade. Lay pages out inside the safe area, and check them on an iPhone SE, where nothing is left above the page.
 
 - **Every page inside a tab ends with `.clearsTabBar()`**, pushed pages too, or its last rows sit under the bar. `TabScreen` has it already. Games don't need it: the bar hides while a tab has a game open.
 - **UI tests open tabs with `openTab("Worlds")`** (identifiers `tab-worlds` and so on), never through `app.tabBars`.
