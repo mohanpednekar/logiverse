@@ -202,7 +202,7 @@ final class ProgressStore {
         saveKey = "puzzle-universe.save.sample-world"
         var save = SaveData()
         save.playerSeed = data.playerSeed
-        for kind in [PuzzleKind.magicSquare, .latinSquare] {
+        for kind in [PuzzleKind.magicSquare, .latinSquare, .sudoku] {
             save.stats[kind] = KindStats(started: 2, solved: 2, byDifficulty: [.beginner: DifficultyStats(solved: 1), .easy: DifficultyStats(solved: 1)])
         }
         if completed, let pack = PackCatalog.bundled.pack(id: "lo-shu") {

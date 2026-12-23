@@ -86,6 +86,12 @@ Internal TestFlight builds have a dev mode (`ios/PuzzleUniverse/DevMode/`), comp
 
 Merging to `main` ships to internal TestFlight only. Nothing in this repository submits to the App Store; production releases are a manual decision by the owner.
 
+**Nothing holds back TestFlight** (Mohan, 2026-12-23: "No amount of parallel work should eternally hold back testflight"; "Once something reaches TestFlight (or fails), only after that ci should check whether anything new is merged"). One chain at a time: `testflight-conductor.yml` starts a chain for main's newest commit only when none is in flight; a started chain (tests, Swift scan, upload) always finishes its own commit, however far main moves; when it ends, the conductor looks at main again. Keep it that way:
+- A merge, PR run or other workflow never starts, queues behind or cancels a TestFlight chain. Don't add `push` back to `testflight.yml`, a "main moved on" skip, or anything that makes a newer commit replace a chain in flight.
+- Other Mac work yields: put it behind a Linux job that waits while a TestFlight chain is queued or running (as `screenshots.yml` does), and never in TestFlight's `logiverse-macos` concurrency group.
+- Jobs GitHub drops for want of a Mac are re-run by the conductor; a job that ran and failed is never retried, and a failed commit isn't rebuilt until main moves.
+- `tools/native-queue.test.mjs` checks these rules; extend it with any change to these workflows.
+
 ### Mock Photon consumables
 
 Glimmer (50/$0.99), Beam (250/$3.99), Flare (1,000/$9.99) are repeatable, device-local test-store offers only. Purchased Photons go into a non-expiring reserve outside the 10/30 active cap. **Never spend reserve automatically:** a deliberate refill transfers only what fits in the active bank. Solo attempts, hints and Check spend active Photons only. Offer the reserve refill first; a non-Infinity ad is offered only if the active balance plus reserve cannot cover the requested cost. Infinity never sees ads. Durable mock receipt IDs target a specific save, and credit ID and balance are flushed together before finishing a receipt; retries are idempotent. Normal progress reset and copy do not erase or duplicate purchased reserve. Explicit mock purchase reset may clear it. Real StoreKit consumable products/receipt/restore reconciliation remain pre-production work; competitive modes never use Photons.
