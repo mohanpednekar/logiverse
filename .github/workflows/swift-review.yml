@@ -29,6 +29,7 @@ jobs:
     uses: ./.github/workflows/codeql.yml
     with:
       swift-only: true
+      admitted_attempt: ${{ needs.admission.outputs.attempt }}
     permissions:
       contents: read
       actions: read

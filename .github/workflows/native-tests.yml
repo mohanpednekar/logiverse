@@ -5,6 +5,9 @@ on:
       source_sha:
         required: true
         type: string
+      admitted_attempt:
+        required: true
+        type: string
       capture_watch:
         type: boolean
         default: false
@@ -15,6 +18,7 @@ jobs:
     name: iPhone and Apple Watch simulator tests
     # macos-26 (Xcode 26) by default: GitHub stopped handing out xcode-27 Macs on 2026-12-22 and
     # the app needs nothing from Xcode 27. Set the MAC_RUNNER variable to switch back.
+    if: inputs.admitted_attempt == format('{0}', github.run_attempt)
     runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
     timeout-minutes: 105
     # Use one runner and generate the Xcode project once for both native suites.

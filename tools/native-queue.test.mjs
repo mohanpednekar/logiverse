@@ -33,6 +33,7 @@ test('fast Dev waits exact Linux checks only; candidate retains full native and 
   assert.match(tf,/swift-codeql:\n[\s\S]*needs: \[admission, native-tests\][\s\S]*!inputs\.internal_only/);
   assert.match(tf,/inputs\.internal_only \|\| \(needs\.native-tests\.result == 'success' && needs\.swift-codeql\.result == 'success'\)/);
   assert.match(tf,/pinned-sha: \$\{\{ inputs\.expected_sha \}\}/);
+  assert.match(tf,/admitted-attempt: \$\{\{ needs\.admission\.outputs\.attempt \}\}/);
   assert.match(tf,/verify-watch-companion: true/);
   assert.doesNotMatch(tf,/nightly-group:|wait-for-workflows:|hand-back:/);
 });
@@ -47,6 +48,7 @@ test('nightly tests the exact confirmed receipt and only promotes that version/b
 test('native suite is one reusable job, exact checkout, full iPhone and Watch tests; screenshots on demand',()=>{
   const n=workflow('native-tests');
   assert.match(n,/^  workflow_call:/m);
+  assert.match(n,/if: inputs\.admitted_attempt == format\('\{0\}', github\.run_attempt\)/);
   assert.doesNotMatch(n,/^  (push|schedule|workflow_dispatch|pull_request):/m);
   assert.equal((n.match(/runs-on:.*macos/g)||[]).length,1);
   assert.match(n,/git merge-base --is-ancestor/); assert.match(n,/git checkout --detach/);

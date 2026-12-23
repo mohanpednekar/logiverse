@@ -71,6 +71,7 @@ jobs:
     if: needs.admission.outputs.attempt == format('{0}', github.run_attempt) && needs.preflight.outputs.ship == 'true' && !inputs.internal_only
     uses: ./.github/workflows/native-tests.yml
     with:
+      admitted_attempt: ${{ needs.admission.outputs.attempt }}
       source_sha: ${{ github.sha }}
 
   swift-codeql:
@@ -80,6 +81,7 @@ jobs:
     uses: ./.github/workflows/codeql.yml
     with:
       swift-only: true
+      admitted_attempt: ${{ needs.admission.outputs.attempt }}
     permissions:
       contents: read
       actions: read
@@ -104,6 +106,7 @@ jobs:
       runner: ${{ vars.MAC_RUNNER || 'macos-26' }}
       branch: main
       pinned-sha: ${{ inputs.expected_sha }}
+      admitted-attempt: ${{ needs.admission.outputs.attempt }}
       internal-only: ${{ inputs.internal_only }}
       # Dev requires exact Linux success. Candidates also require native + Swift validation.
       # Dev mode is compiled into internal-only builds alone (see ios/PuzzleUniverse/DevMode).

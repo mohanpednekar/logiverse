@@ -53,6 +53,7 @@ jobs:
     if: needs.admission.outputs.attempt == format('{0}', github.run_attempt) && needs.pin.outputs.sha != ''
     uses: ./.github/workflows/native-tests.yml
     with:
+      admitted_attempt: ${{ needs.admission.outputs.attempt }}
       source_sha: ${{ needs.pin.outputs.sha }}
       capture_watch: ${{ inputs.capture_watch }}
 
