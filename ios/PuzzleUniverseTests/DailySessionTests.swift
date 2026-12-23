@@ -48,7 +48,8 @@ final class DailySessionTests: XCTestCase {
             extraSolve.set(cell, to: extraBoard.solution[cell])
         }
         extraSolve.elapsed = 15
-        _ = store.recordSolve(extraSolve)
+        XCTAssertTrue(extraSolve.completed)
+        XCTAssertTrue(store.recordSolve(extraSolve))
         XCTAssertEqual(store.dailyStardustCount(day), 0, "extras cannot qualify a paid head start")
         XCTAssertFalse(store.hasDailyStar(day))
         let puzzle = DailyChallenge.puzzle(for: .sudoku, day: day, tier: .beginner)
