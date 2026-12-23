@@ -202,7 +202,7 @@ struct ArchiveDateCell: View {
         if status.locked {
             parts.append("comes with Eternity or Infinity")
         } else {
-            parts.append("\(status.solved) of \(status.total) solved")
+            parts.append("\(status.solved) of \(status.total) Stardust")
             switch status.reward {
             case .supernova: parts.append(DailyRewards.fullClearReward)
             case .nebula: parts.append(DailyRewards.tierReward)

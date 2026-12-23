@@ -48,6 +48,9 @@ struct Settings: Codable, Hashable {
 struct SaveData: Codable {
     var stats: [PuzzleKind: KindStats] = [:]
     var dailyCompleted: [String: Set<PuzzleKind>] = [:]
+    /// Entitlement head starts, separate from actual solves and statistics.
+    var dailyPrecleared: [String: Set<Difficulty>]?
+    var dailyHeadStartLatestDay: DayKey?
     var inProgress: [String: GameSession] = [:]
     /// The ids in `inProgress`, the latest game last.
     var recentIDs: [String] = []
@@ -136,8 +139,11 @@ final class ProgressStore {
             if ProcessInfo.processInfo.arguments.contains("-sample-promotion") { startSamplePromotion() }
             if let sample = Self.launchSampleLeague() { startSampleLeague(sample) }
         }
-        if ProcessInfo.processInfo.arguments.contains("-sample-expedition-complete") {
-            startSampleExpedition()
+        if ProcessInfo.processInfo.arguments.contains("-sample-expedition-complete") ||
+            ProcessInfo.processInfo.arguments.contains("-sample-expedition-mastery") ||
+            ProcessInfo.processInfo.arguments.contains("-sample-expedition-fresh") {
+            startSampleExpedition(completed: ProcessInfo.processInfo.arguments.contains("-sample-expedition-complete"),
+                                  mastered: ProcessInfo.processInfo.arguments.contains("-sample-expedition-mastery"))
         }
         if ProcessInfo.processInfo.arguments.contains("-sample-world-mastery") ||
             ProcessInfo.processInfo.arguments.contains("-sample-world-complete") {
@@ -186,14 +192,19 @@ final class ProgressStore {
         data.league = state
     }
 
-    /// Isolated completed original map, to exercise the real next-Cosmos action in UI tests.
-    private func startSampleExpedition() {
+    /// Isolated expedition histories for real navigation tests, including a genuine prior solve.
+    private func startSampleExpedition(completed: Bool, mastered: Bool) {
         saveKey = "puzzle-universe.save.sample-expedition"
         var save = SaveData()
         save.playerSeed = data.playerSeed
-        save.packsSolved = Dictionary(uniqueKeysWithValues: Expedition.kinds.map {
-            (Expedition.packID(for: $0), Set(Expedition.siteDifficulties.indices))
-        })
+        if completed {
+            save.packsSolved = Dictionary(uniqueKeysWithValues: Expedition.kinds.map {
+                (Expedition.packID(for: $0), Set(Expedition.siteDifficulties.indices))
+            })
+        }
+        if mastered {
+            save.stats[.sudoku] = KindStats(started: 1, solved: 1, byDifficulty: [.beginner: DifficultyStats(solved: 1)])
+        }
         data = save
     }
 
@@ -454,17 +465,20 @@ final class ProgressStore {
             let tier = session.puzzle.difficulty
             let levelKey = Self.dailyKey(daily, tier: tier)
             let wasCleared = dailyCleared(daily, tier: tier)
+            let wasProgressionCleared = dailyProgressionCleared(daily, tier: tier)
             if session.hintsUsed > 0 || session.checksUsed > 0 {
                 data.dailyAssisted = (data.dailyAssisted ?? []).union([levelKey])
             }
             data.dailyCompleted[levelKey, default: []].insert(kind)
             if !wasCleared, dailyCleared(daily, tier: tier), let index = DailyChallenge.tiers.firstIndex(of: tier) {
                 clearedLevel = (index, data.dailyAssisted?.contains(levelKey) ?? false)
-                levelClear = LevelClear(day: daily, level: tier, next: DailyChallenge.next(
-                    after: tier, open: openDailyTiers(daily), cleared: { dailyCleared(daily, tier: $0) }))
+                if !wasProgressionCleared {
+                    levelClear = LevelClear(day: daily, level: tier, next: DailyChallenge.next(
+                        after: tier, open: openDailyTiers(daily), cleared: { dailyProgressionCleared(daily, tier: $0) }))
+                }
             }
             // Clearing a whole tier earns the day's streak star, dated by when it happened.
-            if dailyCleared(daily, tier: session.puzzle.difficulty), data.dailyStarOn?[daily.description] == nil {
+            if hasDailyStar(daily), data.dailyStarOn?[daily.description] == nil {
                 var starOn = data.dailyStarOn ?? [:]
                 starOn[daily.description] = DayKey(date: now())
                 data.dailyStarOn = starOn
@@ -639,6 +653,59 @@ final class ProgressStore {
         data.dailyCompleted[Self.dailyKey(day, tier: tier)] ?? []
     }
 
+    /// An entitlement can pre-clear only the current day, never the archive retroactively.
+    /// Once granted, today's progression is not removed if an entitlement later expires.
+    func applyDailyHeadStart(_ policy: AccessPolicy, on day: DayKey) {
+        guard day == DayKey(date: now()), day >= DailyChallenge.ladderStart,
+              data.dailyHeadStartLatestDay.map({ day >= $0 }) ?? true else { return }
+        let hadStar = hasDailyStar(day)
+        let old = dailyPreclearedTiers(day)
+        let updated = old.union(policy.dailyPreclearedTiers)
+        guard updated != old || data.dailyHeadStartLatestDay != day else { return }
+        data.dailyHeadStartLatestDay = day
+        if updated != old {
+            var days = data.dailyPrecleared ?? [:]
+            days[day.description] = updated
+            data.dailyPrecleared = days
+        }
+        if !hadStar && hasDailyStar(day) {
+            var starOn = data.dailyStarOn ?? [:]
+            starOn[day.description] = day
+            data.dailyStarOn = starOn
+            recordAchievement(.streak(streak(today: day)))
+        }
+        flush()
+    }
+
+    func dailyPreclearedTiers(_ day: DayKey) -> Set<Difficulty> { data.dailyPrecleared?[day.description] ?? [] }
+
+    /// Progression can use a paid head start; timed solve records never do.
+    func dailyProgressionCleared(_ day: DayKey, tier: Difficulty) -> Bool {
+        dailyPreclearedTiers(day).contains(tier) || dailyCleared(day, tier: tier)
+    }
+
+    /// A pre-cleared tier earns its five Stardust only once a genuine primary Daily
+    /// puzzle at this difficulty or higher is solved on the same daily challenge.
+    func dailyPreclearEarned(_ day: DayKey, tier: Difficulty) -> Bool {
+        guard dailyPreclearedTiers(day).contains(tier) else { return false }
+        return DailyChallenge.tiers.contains { level in
+            level >= tier && !dailyCompleted(day, tier: level).intersection(dailyKinds(day, tier: level)).isEmpty
+        }
+    }
+
+    func dailyRewardCleared(_ day: DayKey, tier: Difficulty) -> Bool {
+        dailyCleared(day, tier: tier) || dailyPreclearEarned(day, tier: tier)
+    }
+
+    /// Distinct completed primary Daily puzzles, including qualified head starts.
+    /// Replaying a pre-cleared puzzle records a time, never a second Stardust.
+    func dailyStardustCount(_ day: DayKey, tiers: [Difficulty] = DailyChallenge.tiers) -> Int {
+        tiers.reduce(0) { total, tier in
+            let kinds = dailyKinds(day, tier: tier)
+            return total + (dailyPreclearEarned(day, tier: tier) ? kinds.count : dailyCompleted(day, tier: tier).intersection(kinds).count)
+        }
+    }
+
     private(set) var tokenPlan: TokenPlan = .standard
 
     /// A member's old weekly eligibility must be settled before wallet actions use the new week.
@@ -786,7 +853,7 @@ final class ProgressStore {
     /// The day's tiers the player can play: the first, then each one after a tier cleared that
     /// day or mastered.
     func openDailyTiers(_ day: DayKey) -> [Difficulty] {
-        DailyChallenge.openTiers(mastered: masteredDailyTiers) { dailyCleared(day, tier: $0) }
+        DailyChallenge.openTiers(mastered: masteredDailyTiers) { dailyProgressionCleared(day, tier: $0) }
     }
 
     /// A daily level the player has just cleared, until a ladder on screen shows the way on from
@@ -820,7 +887,7 @@ final class ProgressStore {
     /// one once they are all cleared.
     func currentDailyTier(_ day: DayKey) -> Difficulty {
         let open = openDailyTiers(day)
-        return open.first { !dailyCleared(day, tier: $0) } ?? open.last ?? DailyChallenge.tiers[0]
+        return open.first { !dailyProgressionCleared(day, tier: $0) } ?? open.last ?? DailyChallenge.tiers[0]
     }
 
     /// The player's own daily puzzles solved so far, across the given tiers (all by default).
@@ -842,12 +909,12 @@ final class ProgressStore {
     /// before the ladder (`DailyChallenge.ladderStart`) keep the old rule: any daily solved.
     func hasDailyStar(_ day: DayKey) -> Bool {
         if day < DailyChallenge.ladderStart { return dailyDays.contains(day) }
-        return DailyChallenge.tiers.contains { dailyCleared(day, tier: $0) }
+        return DailyChallenge.tiers.contains { dailyRewardCleared(day, tier: $0) }
     }
 
     /// How many tiers the player cleared on a day.
     func dailyTiersCleared(_ day: DayKey) -> Int {
-        DailyChallenge.tiers.filter { dailyCleared(day, tier: $0) }.count
+        DailyChallenge.tiers.filter { dailyRewardCleared(day, tier: $0) }.count
     }
 
     /// Clearing this many tiers in a day (15 puzzles) earns the day's `DailyRewards.tierReward`.
@@ -1236,7 +1303,9 @@ final class ProgressStore {
         let wallet = walletReady ? tokensNow : data.tokens
         let receipts = data.creditedPhotonReceipts
         let league = data.league
+        let latestHeadStartDay = data.dailyHeadStartLatestDay
         data = SaveData()
+        data.dailyHeadStartLatestDay = latestHeadStartDay
         data.league = league // don't reset competitive membership or replay weekly awards
         data.settings = settings
         data.playerSeed = seed
