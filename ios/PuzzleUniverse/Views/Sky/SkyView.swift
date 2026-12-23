@@ -124,13 +124,13 @@ struct SkyView: View {
             .onTapGesture { choose(at: $0) }
             .simultaneousGesture(drag)
             .simultaneousGesture(pinch)
-            .ignoresSafeArea()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Your sky")
             .accessibilityValue(spokenValue)
             .accessibilityHint("Swipe up or down to visit each day's rewards.")
             .accessibilityAdjustableAction { step($0) }
             .accessibilityIdentifier("sky-canvas")
+            .ignoresSafeArea()
 
             VStack(spacing: 12) {
                 header
@@ -196,6 +196,8 @@ struct SkyView: View {
             .onChanged { value in
                 let last = lastDrag ?? value.translation
                 lastDrag = value.translation
+                // Fingers spreading to travel shouldn't turn the view as well.
+                guard !isPinching else { return }
                 motion = .rest(motion.camera(at: now).dragged(dx: value.translation.width - last.width,
                                                               dy: value.translation.height - last.height, focal: focal))
                 stayAwake()
