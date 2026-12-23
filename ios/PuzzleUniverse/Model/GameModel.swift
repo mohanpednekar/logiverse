@@ -241,7 +241,8 @@ final class GameModel: SaveWriter {
             store.markRulesSeen(s.puzzle.kind)
             rulesDue = true
         }
-        if isNew, ownsSave, s.dailyDay.map({ !store.dailyCompleted($0, tier: s.puzzle.difficulty).contains(s.puzzle.kind) }) ?? true {
+        // A league board counts as started only once the player taps Start (`startLeagueTry`).
+        if isNew, ownsSave, s.leagueAttempt == nil, s.dailyDay.map({ !store.dailyCompleted($0, tier: s.puzzle.difficulty).contains(s.puzzle.kind) }) ?? true {
             store.recordStart(s.puzzle.kind)
         }
         timerTask?.cancel()
@@ -331,9 +332,9 @@ final class GameModel: SaveWriter {
     }
 
     func suspend() {
+        guard ownsSave else { return }
         // A league board behind Start hasn't been played: nothing to keep.
-        guard ownsSave, !leagueAwaitingStart else { return }
-        if let s = session, !s.completed { store.save(s) }
+        if !leagueAwaitingStart, let s = session, !s.completed { store.save(s) }
         store.flush()
     }
 
@@ -668,6 +669,7 @@ final class GameModel: SaveWriter {
         leagueAwaitingStart = false
         leagueWallSeconds = 0
         isPaused = false
+        if let kind = session?.puzzle.kind { store.recordStart(kind) }
         haptics.play(.confirm)
         startClock()
     }

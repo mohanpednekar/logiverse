@@ -267,7 +267,7 @@ private struct RoundCard: View {
                     primary("Continue try \(open.number)", color: kind.color, id: "league-continue") { resume(open) }
                         .disabled(starting)
                     if left > 0 {
-                        secondary("Give it up and start a new try", id: "league-new-try", action: start)
+                        secondary("Start a new try instead", id: "league-new-try", action: start)
                             .disabled(starting)
                     }
                 } else if left > 0 {
@@ -281,7 +281,7 @@ private struct RoundCard: View {
 
     private func status(day: LeagueDay, left: Int, open: LeagueAttempt?) -> String {
         let tries = "\(left) of \(state.league.triesPerDay) \(state.league.triesPerDay == 1 ? "try" : "tries") left"
-        if open != nil { return "A try is under way, and its clock keeps running until you finish it. \(tries)." }
+        if open != nil { return "A try is under way. Once started, its clock keeps running until you finish it. \(tries)." }
         if left == 0 {
             return day.bestSeconds == nil ? "No tries left today. A new league puzzle comes at midnight."
                 : "That's all your tries for today. A new league puzzle comes at midnight."

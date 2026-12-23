@@ -73,7 +73,7 @@ final class ClockStartTests: XCTestCase {
     }
 
     @MainActor
-    func testAReopenedGameWaitsForTheNextMove() async throws {
+    func testAReopenedGameOpensPausedUntilResume() async throws {
         let suite = "ClockStart-resume"
         let store = try makeStore(suite)
         let first = GameModel(route: .daily(.sudoku, DayKey(year: 2026, month: 5, day: 8)), store: store)

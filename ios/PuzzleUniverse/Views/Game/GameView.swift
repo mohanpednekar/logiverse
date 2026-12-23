@@ -4,7 +4,6 @@ import SwiftUI
 struct GameView: View {
     @State private var model: GameModel
     @State private var showRules = false
-    /// Whether opening the rules paused a running clock, so closing them resumes it.
     @State private var toast: String?
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
@@ -326,7 +325,7 @@ struct GameView: View {
         if model.isPaused { return "Resume, \(model.shownElapsed.clockString)" }
         if model.leagueAwaitingStart { return "The clock starts when you tap Start" }
         if model.countdown != nil { return "Pause, the clock starts after the countdown" }
-        if !model.clockRunning { return "Pause, the clock starts with your next move" }
+        if !model.clockRunning { return "Pause, the clock starts with your first move" }
         return "Pause, \(model.shownElapsed.clockString)"
     }
 
