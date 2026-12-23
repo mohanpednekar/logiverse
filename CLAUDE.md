@@ -22,7 +22,7 @@ New puzzle types and packs are legal decisions as much as design ones. Read [doc
 
 - **No new puzzle type or pack merges without a row in `docs/puzzle-clearance.md`**: name status in the main markets (India, US, EU, UK, Japan), mechanics, content origin, sources checked and the decision. Add it in the same PR as the puzzle, next to its haptic decision.
 - **Player-facing names are generic or original.** Never show a registered puzzle brand (for example Takuzu, Binairo, Picross, KenKen, Kakuro) as a puzzle's name. Internal identifiers and save-data raw values can keep older names.
-- **A type best known by a brand sits in the branded group and credits the brand.** Set `PuzzleKind.brand` (which puts it under *Named puzzles* on Explore) and `PuzzleKind.credit` with the creator, the trademark owner and "Logiverse is not affiliated with or endorsed by …". The brand name appears only in that plain-text credit line: no logo, colours or styling, and not in the name, rules or pack blurb. `BrandCreditTests` checks this.
+- **A type best known by a brand sits in the branded group and credits the brand.** Set `PuzzleKind.brand` (which puts it under *Named puzzles* in free play, on Worlds) and `PuzzleKind.credit` with the creator, the trademark owner and "Logiverse is not affiliated with or endorsed by …". The brand name appears only in that plain-text credit line: no logo, colours or styling, and not in the name, rules or pack blurb. `BrandCreditTests` checks this.
 - **Write everything ourselves.** Rules text, pack histories and art are original; levels are generated from seeds, never copied from books, sites or apps. Histories may name inventors and other puzzle names as facts.
 - **Flag, don't decide, risky household names** (such as Sudoku in Japan): record the risk and options in the doc and leave the call to the owner.
 
@@ -60,6 +60,13 @@ The owner's rule: "anything that is allowed in competition should be at the bott
 - **Top bar (`GameView.toolbarContent`):** anything that helps, costs a token or an ad, or is barred in competitive rounds or leagues, such as Hint and Check (and Reveal, if it is ever added). Gate them the way Hint is gated, so they disappear where they aren't allowed.
 - **How to play is a top-bar button**, one tap away on every puzzle, and opens by itself the first time a player meets a puzzle type (`ProgressStore.isFirstMeeting`). Restart stays in the ⋯ menu.
 - **Every new control picks its side by this rule** in the same PR that adds it. Keep tool identifiers (`game-tool-…`) stable when a control moves, so UI tests and VoiceOver still find it.
+
+### The tab bar is our own
+
+`CosmicTabBar` (`Views/Root/TabBar.swift`) draws the five tabs, with Today as the large centre one; the system tab view underneath only keeps each tab's place.
+
+- **Every page inside a tab ends with `.clearsTabBar()`**, pushed pages too, or its last rows sit under the bar. `TabScreen` has it already. Games don't need it: the bar hides while a tab has a game open.
+- **UI tests open tabs with `openTab("Worlds")`** (identifiers `tab-worlds` and so on), never through `app.tabBars`.
 
 ### Dev mode keeps up with the game
 

@@ -441,7 +441,7 @@ final class DevModeController {
     func skipToNextLeagueWeek() {
         guard isActive else { return }
         skip(days: 8 - today.isoWeekday)
-        status = "Skipped to Monday. Open League in Explore to see last week's result."
+        status = "Skipped to Monday. Open League to see last week's result."
     }
 
     func showLastLeagueResult() {

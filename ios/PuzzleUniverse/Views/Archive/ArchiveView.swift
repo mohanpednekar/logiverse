@@ -1,7 +1,7 @@
 import PuzzleCore
 import SwiftUI
 
-/// The Archive tab: every daily since launch, browsed by date (months, then days) or by
+/// The Archive, opened from Today: every daily since launch, browsed by date (months, then days) or by
 /// puzzle (one type, every day of it). The last week is free for everyone; older days are in
 /// Plus. Old puzzles are rebuilt from their date, exactly as they were.
 struct ArchiveView: View {
@@ -17,28 +17,11 @@ struct ArchiveView: View {
         let policy = purchases.policy(for: store)
         let months = policy.archiveMonths(today: today)
         ScrollViewReader { proxy in
-            TabScreen {
-                TabHeader(title: "Archive", subtitle: subtitle) {
-                    if browse == .byDate && months.count > 1 {
-                        // Jumping to a month is navigation: no haptic.
-                        Menu {
-                            ForEach(months) { month in
-                                Button(monthName(month)) {
-                                    withAnimation { proxy.scrollTo(month.id, anchor: .top) }
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "calendar")
-                                .font(.headline)
-                                .foregroundStyle(.white)
-                                .frame(width: 44, height: 44)
-                                .background(Theme.panel, in: Circle())
-                                .overlay(Circle().strokeBorder(Theme.panelStroke))
-                        }
-                        .accessibilityLabel("Jump to month")
-                        .accessibilityIdentifier("archive-jump")
-                    }
-                }
+            TabScreen(title: "Archive") {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.65))
+                    .fixedSize(horizontal: false, vertical: true)
 
                 // Switching views is navigation: no haptic.
                 Picker("Browse", selection: $browse) {
@@ -56,6 +39,24 @@ struct ArchiveView: View {
                     switch browse {
                     case .byDate: byDate(months, policy: policy)
                     case .byPuzzle: byPuzzle(policy: policy)
+                    }
+                }
+            }
+            .toolbar {
+                if browse == .byDate && months.count > 1 {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        // Jumping to a month is navigation: no haptic.
+                        Menu {
+                            ForEach(months) { month in
+                                Button(monthName(month)) {
+                                    withAnimation { proxy.scrollTo(month.id, anchor: .top) }
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "calendar")
+                        }
+                        .accessibilityLabel("Jump to month")
+                        .accessibilityIdentifier("archive-jump")
                     }
                 }
             }
@@ -204,7 +205,7 @@ private struct ArchiveKindCard: View {
 }
 
 /// Every day's daily of one puzzle type, newest first and grouped by month. Tapping a day
-/// plays it; a day outside the free window opens Plus instead (through the tab's lock check).
+/// plays it; a day outside the free window opens Plus instead (through the stack's lock check).
 struct ArchiveKindView: View {
     let kind: PuzzleKind
     let today: DayKey
@@ -252,6 +253,7 @@ struct ArchiveKindView: View {
             .frame(maxWidth: .infinity)
         }
         .background { StarfieldBackground() }
+        .clearsTabBar()
         .navigationTitle(kind.displayName)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -303,6 +305,7 @@ struct ArchiveDayView: View {
                 .padding(20)
         }
         .background { StarfieldBackground() }
+        .clearsTabBar()
         .navigationTitle(day.date().formatted(date: .abbreviated, time: .omitted))
         .navigationBarTitleDisplayMode(.inline)
     }

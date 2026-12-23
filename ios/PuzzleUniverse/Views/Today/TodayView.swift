@@ -9,7 +9,6 @@ struct TodayView: View {
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
-    @Environment(\.selectTab) private var selectTab
 
     var body: some View {
         let summary = store.streak(today: today)
@@ -69,17 +68,21 @@ struct TodayView: View {
         }
     }
 
-    /// Opening the Archive tab is navigation: no haptic.
+    /// The calendar button: every past daily. Opening it is navigation: no haptic.
     private var archiveLink: some View {
-        Button { selectTab(.archive) } label: {
-            HStack(spacing: 4) {
-                Text("Past dailies").font(.subheadline.weight(.semibold))
-                Image(systemName: "chevron.right").font(.caption.weight(.bold))
-            }
-            .lineLimit(1)
-            .foregroundStyle(.white.opacity(0.75))
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+        NavigationLink {
+            ArchiveView(today: today)
+        } label: {
+            Label("Past dailies", systemImage: "calendar")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 36)
+                .background(Theme.panel, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.panelStroke))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
         .accessibilityIdentifier("today-archive")

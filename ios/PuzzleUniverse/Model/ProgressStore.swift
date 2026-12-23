@@ -804,7 +804,7 @@ final class ProgressStore {
     func save(_ session: GameSession) {
         guard !session.completed else { return }
         data.inProgress[session.puzzle.id] = session
-        // A league try is picked up from League in Explore, never from Continue.
+        // A league try is picked up from League, never from Continue.
         if session.leagueAttempt == nil { data.lastSessionID = session.puzzle.id }
         data.recentIDs.removeAll { $0 == session.puzzle.id }
         data.recentIDs.append(session.puzzle.id)

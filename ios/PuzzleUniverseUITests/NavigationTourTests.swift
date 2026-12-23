@@ -2,7 +2,7 @@ import XCTest
 
 /// Walks every tab and its main pages and attaches a screenshot of each. Games and sheets must
 /// fit the screen without scrolling at the default text size, and so must Today's five dailies. The pack list on
-/// Worlds and the puzzle lists on Explore and Profile grow with every new type, so they scroll: each tile must be reachable and clear of
+/// Worlds and the puzzle lists in free play and on Profile grow with every new type, so they scroll: each tile must be reachable and clear of
 /// the tab bar. CI's iOS app build runs it on
 /// one iPhone; the Screenshots workflow (on request) runs it on the smallest and largest.
 final class NavigationTourTests: XCTestCase {
@@ -56,18 +56,24 @@ final class NavigationTourTests: XCTestCase {
         app.closeSheet()
         app.assertReachable(app.buttons["pack-indiana-to-tokyo"], "the last pack")
 
-        // Explore: every planet can be reached, and the difficulty sheet fits its first size.
-        app.openTab("Explore")
-        app.leaveExploreModes()
-        attachScreenshot(app, "05-explore")
-        for kind in allKinds { app.assertReachable(app.buttons["explore-\(kind)"], "explore \(kind)") }
+        // Free play: a row at the top of Worlds, and every planet on its own page. The difficulty
+        // sheet fits its first size. Tapping the current tab goes back to the top.
+        app.openTab("Worlds")
+        app.assertOnScreen(app.buttons["free-play-shelf-sudoku"], "the first planet in the row")
+        app.buttons["worlds-free-play"].tap()
+        XCTAssertTrue(app.buttons["free-play-sudoku"].waitForExistence(timeout: 5), "free play opens")
+        attachScreenshot(app, "05-free-play")
+        for kind in allKinds { app.assertReachable(app.buttons["free-play-\(kind)"], "free play \(kind)") }
         app.scrollToTop()
-        app.buttons["explore-futoshiki"].tap()
+        app.buttons["free-play-futoshiki"].tap()
         let hard = app.buttons["new-game-hard"]
         XCTAssertTrue(hard.waitForExistence(timeout: 5) && hard.isHittable, "the free tiers, Beginner to Hard, fit")
         XCTAssertTrue(app.buttons["new-game-beginner"].isHittable, "Beginner tops the list")
         attachScreenshot(app, "06-new-game")
         app.closeSheet()
+        // Tapping the current tab goes back to its first page.
+        app.openTab("Worlds")
+        XCTAssertTrue(app.buttons["worlds-free-play"].waitForExistence(timeout: 5), "back to Worlds")
 
         // Profile: totals and every planet tile; records and settings open on their own pages.
         app.openTab("Profile")
@@ -82,11 +88,13 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(app.switches["Haptic feedback"].waitForExistence(timeout: 5))
         attachScreenshot(app, "09-settings")
 
-        // League, from the top of Explore: today's league puzzle opens with no Hint and no Check.
-        app.openTab("Explore")
-        app.scrollToTop()
-        app.assertReachable(app.buttons["explore-league"], "league entry")
-        app.buttons["explore-league"].tap()
+        // Expedition: the ship's planet and its sites sit clear of the tab bar.
+        app.openTab("Expedition")
+        app.assertOnScreen(app.buttons["expedition-land"], "landing on the ship's planet")
+        attachScreenshot(app, "15-expedition")
+
+        // League: today's league puzzle opens with no Hint and no Check.
+        app.openTab("League")
         app.assertReachable(app.buttons["league-play"], "league play")
         app.scrollToTop()
         attachScreenshot(app, "12-league")
@@ -105,12 +113,9 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(app, "14-league-game")
         app.goBack()
         app.assertReachable(app.buttons["league-continue"], "continue the league try")
-        app.scrollToTop()
-        app.buttons["league-close"].tap()
-        XCTAssertTrue(app.buttons["explore-league"].waitForExistence(timeout: 5), "back to Explore's planets")
 
-        // Archive: by date opens a day's dailies; by puzzle lists every day of one type.
-        app.openTab("Archive")
+        // Archive, from the calendar button on Today: by date opens a day's dailies; by puzzle lists every day of one type.
+        app.openArchive()
         // The chosen view is remembered between launches, so pick By date rather than assume it.
         let byDate = app.segmentedControls["archive-browse"].buttons["By date"]
         XCTAssertTrue(byDate.waitForExistence(timeout: 5))
@@ -130,6 +135,34 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(app.buttons["archive-futoshiki-\(todayKey)"].waitForExistence(timeout: 5),
                       "a puzzle lists every archive day")
         attachScreenshot(app, "11-archive-by-puzzle")
+    }
+
+    /// Today is the largest tab, in the middle; every tab can be pressed and says when it's chosen,
+    /// also at accessibility text sizes.
+    @MainActor
+    func testTheTabBarCentresOnToday() throws {
+        continueAfterFailure = true
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            let app = XCUIApplication.onTestDay()
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            let today = app.tabButton("Today"), window = app.windows.firstMatch.frame
+            XCTAssertTrue(today.waitForExistence(timeout: 10))
+            XCTAssertTrue(today.isSelected, "the app opens on Today")
+            XCTAssertEqual(today.frame.midX, window.midX, accuracy: 1, "Today sits in the middle")
+            for name in ["Worlds", "Expedition", "League", "Profile"] {
+                let tab = app.tabButton(name)
+                XCTAssertLessThan(tab.frame.height, today.frame.height, "Today is larger than \(name)")
+                XCTAssertGreaterThanOrEqual(tab.frame.width, 44, "\(name) is wide enough to press")
+                XCTAssertLessThanOrEqual(tab.frame.maxY, window.maxY, "\(name) is on screen")
+                tab.tap()
+                XCTAssertTrue(tab.isSelected, "\(name) shows it's chosen")
+                XCTAssertFalse(today.isSelected, "Today isn't")
+                if size.hasSuffix("XXXL") { attachScreenshot(app, "31-large-text-\(name.lowercased())") }
+            }
+            today.tap()
+            XCTAssertTrue(today.isSelected, "back to Today")
+        }
     }
 
     /// The five dailies stay balanced, and on one screen, however far along the player is.

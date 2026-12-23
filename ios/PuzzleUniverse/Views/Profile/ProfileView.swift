@@ -73,7 +73,7 @@ struct ProfileView: View {
             .accessibilityIdentifier("profile-achievements")
 
             SectionTitle(text: "Planets")
-            // Records read as a table, one row per planet, so they don't look like Explore's planets.
+            // Records read as a table, one row per planet, so they don't look like free play's planets.
             LazyVStack(spacing: 0) {
                 ForEach(Array(PuzzleKind.allCases.enumerated()), id: \.element) { index, kind in
                     if index > 0 {
@@ -235,6 +235,7 @@ struct KindStatsView: View {
         .scrollContentBackground(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .background { StarfieldBackground(accent: kind.color) }
+        .clearsTabBar()
         .navigationTitle(kind.displayName)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -300,6 +301,7 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .background { StarfieldBackground() }
+        .clearsTabBar()
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Reset all statistics, streaks and saved games?", isPresented: $confirmReset, titleVisibility: .visible) {
@@ -421,6 +423,7 @@ private struct StreakDetailView: View {
         }
         .fullScreenCover(isPresented: $showSky) { SkyView(sky: sky, today: today) }
         .background { StarfieldBackground(accent: .orange) }
+        .clearsTabBar()
         .navigationTitle("Day streak")
         .navigationBarTitleDisplayMode(.inline)
     }

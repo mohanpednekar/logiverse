@@ -1,7 +1,8 @@
 import PuzzleCore
 import SwiftUI
 
-/// Worlds: "Puzzles of the World". Every pack in one scrolling grid, grouped under a header per
+/// Worlds: free play on any puzzle in one swipeable row (`FreePlayShelf`), then "Puzzles of the
+/// World": every pack in one scrolling grid, grouped under a header per
 /// region, so the player sees the whole catalogue without tapping through regions that hold only a
 /// pack or two. Driven entirely by `PackCatalog`: a new pack or region in packs.json shows up here
 /// with no view changes.
@@ -16,12 +17,14 @@ struct WorldsView: View {
     var body: some View {
         let complete = catalog.packs.filter { store.isComplete($0) }.count
         TabScreen {
-            TabHeader(title: "Worlds", subtitle: "Puzzle packs from where each puzzle was born.") {
+            TabHeader(title: "Worlds", subtitle: "Any puzzle, any time, and packs from where each was born.") {
                 Label("\(complete)/\(catalog.packs.count)", systemImage: "rosette")
                     .font(.subheadline.monospacedDigit().weight(.semibold))
                     .foregroundStyle(.white.opacity(0.75))
                     .accessibilityLabel("\(complete) of \(catalog.packs.count) packs complete")
             }
+
+            FreePlayShelf()
 
             // Scrolling the list is navigation: no haptic (see HAPTICS.md).
             LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize, spacing: 12),
@@ -85,7 +88,7 @@ private struct RegionHeader: View {
 
 /// A pack as a postcard from where its puzzle was born: a cover in the pack's own colours with
 /// the place's flag and a big puzzle glyph, then its name and progress. Deliberately unlike the
-/// planet tiles on Explore and the daily tiles on Today, so a pack never reads as a puzzle type.
+/// free play planets above and the daily tiles on Today, so a pack never reads as a puzzle type.
 private struct PackCard: View {
     let pack: PuzzlePack
     let solved: Int
