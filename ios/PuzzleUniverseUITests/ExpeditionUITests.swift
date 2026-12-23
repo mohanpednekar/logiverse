@@ -61,7 +61,7 @@ final class ExpeditionUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["number-grid-cell-0"].exists)
     }
 
-    /// A planet past Lumen shows what it takes, opens the Odyssey page, and buying it there (on
+    /// A planet past Lumen shows what it takes, opens the Eternity page, and buying it there (on
     /// the test store) takes the lock off.
     @MainActor
     func testALockedSystemOffersOdyssey() throws {
@@ -77,25 +77,27 @@ final class ExpeditionUITests: XCTestCase {
         for _ in 0..<4 { app.buttons["Zoom out"].tap() }
         let takuzu = app.buttons["expedition-planet-takuzu"]
         XCTAssertTrue(takuzu.waitForExistence(timeout: 10), "locked systems stay on the map")
+        XCTAssertTrue(takuzu.label.contains("In Eternity"))
+        XCTAssertFalse(takuzu.label.contains("In Odyssey"))
         takuzu.tap()
 
         let offer = app.buttons["expedition-odyssey"]
-        XCTAssertTrue(offer.waitForExistence(timeout: 5), "a locked planet offers Odyssey")
+        XCTAssertTrue(offer.waitForExistence(timeout: 5), "a locked planet offers Eternity")
         XCTAssertFalse(app.buttons["expedition-land"].exists, "nothing to land on yet")
         attachScreenshot(app, "13-expedition-locked")
         offer.tap()
 
         let buy = app.buttons["odyssey-buy"]
-        XCTAssertTrue(buy.waitForExistence(timeout: 10), "the Odyssey page sells it")
+        XCTAssertTrue(buy.waitForExistence(timeout: 10), "the Eternity page sells it")
         attachScreenshot(app, "14-odyssey")
         buy.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["odyssey-active"].waitForExistence(timeout: 10), "Odyssey is owned")
+        XCTAssertTrue(app.descendants(matching: .any)["odyssey-active"].waitForExistence(timeout: 10), "Eternity is owned")
         app.closeSheet()
 
         // Owned, but the route still has to be charted from Lumen.
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: offer)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "the offer goes once Odyssey is owned")
-        XCTAssertFalse(app.buttons["expedition-land"].exists, "Odyssey doesn't skip the route")
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "the offer goes once Eternity is owned")
+        XCTAssertFalse(app.buttons["expedition-land"].exists, "Eternity doesn't skip the route")
     }
     @MainActor
     func testCompletedCosmosOpensNextAndKeepsOriginal() throws {
