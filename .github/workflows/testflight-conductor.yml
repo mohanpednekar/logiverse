@@ -22,7 +22,14 @@ on:
     types: [completed]
   schedule:
     - cron: '*/10 * * * *'
+  # TestFlight's last job dispatches the conductor with its own run id: GitHub sends no workflow_run
+  # event for a run that the conductor itself dispatched with the workflow token.
   workflow_dispatch:
+    inputs:
+      after:
+        description: Run id of the TestFlight chain that just ended (the conductor waits for it to finish)
+        required: false
+        default: ''
 
 permissions:
   contents: write # to move the testflight branch to the commit being built
@@ -39,6 +46,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       MAX_ATTEMPTS: 8
+      AFTER: ${{ inputs.after }}
     steps:
       - name: Finish the chain in flight, then start the newest commit
         shell: bash
@@ -49,6 +57,13 @@ jobs:
             gh api "repos/$repo/actions/workflows/testflight.yml/runs?per_page=30" \
               --jq '[.workflow_runs[] | select(.event != "schedule")]'
           }
+          # The chain that called us is still finishing its last job; let it end first.
+          if [[ -n "${AFTER:-}" ]]; then
+            for _ in $(seq 1 60); do
+              [[ "$(gh api "repos/$repo/actions/runs/$AFTER" --jq .status)" == completed ]] && break
+              sleep 10
+            done
+          fi
           runs="$(chains)"
 
           # 1. A chain in flight finishes first.
