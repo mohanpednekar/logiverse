@@ -55,24 +55,42 @@ final class DailyOrbitTests: XCTestCase {
     func testTallScreensGetABiggerRing() throws {
         XCTAssertEqual(DailyOrbit.Fit(width: 335, room: 647), DailyOrbit.Fit(width: 335, room: 0), "an iPhone SE stays as it was")
         for (width, room) in [(335.0, 768.0), (350, 797), (353, 793), (362, 812), (390, 870), (400, 894)] {
-            let fit = DailyOrbit.Fit(width: width, room: room)
-            let body = try XCTUnwrap(fit.body), target = try XCTUnwrap(fit.height)
-            XCTAssertGreaterThan(body, 100, "\(width)")
-            for names in [[18.0, 18, 18, 18, 18], [18, 34, 34, 18, 34], [34, 34, 34, 34, 34], [50, 50, 50, 50, 50]] {
-                let cells = names.map { fit.planet + 4 + $0 }
-                let orbit = DailyOrbit(width: width, planet: fit.planet, sun: body, cells: cells, height: target)
-                let low = DailyOrbit(width: width, planet: 60, sun: 80, cells: names.map { 64 + $0 })
-                let what = "\(width) wide, names \(names)"
-                XCTAssertGreaterThan(orbit.height, low.height, what)
-                XCTAssertLessThan(orbit.height, room * 0.5, what)
-                for (i, p) in orbit.planets.enumerated() {
-                    XCTAssertGreaterThan(hypot(p.x - orbit.sun.x, p.y - orbit.sun.y), (body + fit.planet) / 2, "\(what): planet \(i) clears the body")
-                }
-                let half = DailyOrbit.nameWidth(in: width) / 2
-                XCTAssertGreaterThan(orbit.planets[1].x - half, orbit.sun.x + body / 2, "\(what): side names clear the body")
-                XCTAssertGreaterThan(orbit.sun.y - body / 2, orbit.planets[0].y - fit.planet / 2 + cells[0], "\(what): so does the top name")
-                XCTAssertGreaterThan(orbit.planets[2].y - fit.planet / 2, orbit.planets[1].y - fit.planet / 2 + cells[1], "\(what): names clear the planets below")
+            for sharing in [false, true] {
+                try checkTallRing(width: width, room: room, sharing: sharing)
             }
+        }
+    }
+
+    private func checkTallRing(width: Double, room: Double, sharing: Bool) throws {
+        let fit = DailyOrbit.Fit(width: width, room: room, sharing: sharing)
+        let body = try XCTUnwrap(fit.body), target = try XCTUnwrap(fit.height)
+        XCTAssertGreaterThan(body, 100, "\(width)")
+        for names in [[18.0, 18, 18, 18, 18], [18, 34, 34, 18, 34], [34, 34, 34, 34, 34], [50, 50, 50, 50, 50]] {
+            let cells = names.map { fit.planet + 4 + $0 }
+            let orbit = DailyOrbit(width: width, planet: fit.planet, sun: body, cells: cells, height: target)
+            let low = DailyOrbit(width: width, planet: 60, sun: 80, cells: names.map { 64 + $0 })
+            let what = "\(width) wide, names \(names), sharing \(sharing)"
+            if !sharing { XCTAssertGreaterThan(orbit.height, low.height, what) }
+            XCTAssertLessThan(orbit.height, room * 0.5, what)
+            for (i, p) in orbit.planets.enumerated() {
+                XCTAssertGreaterThan(hypot(p.x - orbit.sun.x, p.y - orbit.sun.y), (body + fit.planet) / 2, "\(what): planet \(i) clears the body")
+            }
+            let half = DailyOrbit.nameWidth(in: width) / 2
+            XCTAssertGreaterThan(orbit.planets[1].x - half, orbit.sun.x + body / 2, "\(what): side names clear the body")
+            XCTAssertGreaterThan(orbit.sun.y - body / 2, orbit.planets[0].y - fit.planet / 2 + cells[0], "\(what): so does the top name")
+            XCTAssertGreaterThan(orbit.planets[2].y - fit.planet / 2, orbit.planets[1].y - fit.planet / 2 + cells[1], "\(what): names clear the planets below")
+        }
+    }
+
+    /// Beside a cleared level's extras the ring takes less of a tall page, and still fits its names.
+    func testTheRingMakesRoomForExtras() {
+        for (width, room) in [(350.0, 797.0), (400, 894)] {
+            let alone = DailyOrbit.Fit(width: width, room: room), sharing = DailyOrbit.Fit(width: width, room: room, sharing: true)
+            func height(_ fit: DailyOrbit.Fit) -> Double {
+                DailyOrbit(width: width, planet: fit.planet, sun: fit.body ?? 80, cells: Array(repeating: fit.planet + 22, count: 5),
+                           height: fit.height).height
+            }
+            XCTAssertLessThan(height(sharing), height(alone) - 30)
         }
     }
 
@@ -94,6 +112,29 @@ final class DailyOrbitTests: XCTestCase {
         // An iPhone SE's Today tab with default text: the orbit leaves room for the rest.
         let orbit = DailyOrbit(width: 335, planet: 60, sun: 80, cells: [82, 98, 82, 98, 82])
         XCTAssertLessThan(orbit.height, 272)
+    }
+}
+
+final class CenteredLinesTests: XCTestCase {
+    func testEighteenExtras() {
+        XCTAssertEqual(CenteredLines.split(18, most: 5), [5, 5, 5, 3])
+        XCTAssertEqual(CenteredLines.split(18, most: 4), [4, 4, 4, 4, 2])
+    }
+
+    func testTheLastLineIsNeverASingleOne() {
+        XCTAssertEqual(CenteredLines.split(16, most: 5), [4, 4, 4, 4], "shorter lines first")
+        XCTAssertEqual(CenteredLines.split(21, most: 5), [5, 5, 5, 4, 2], "else the line above gives one up")
+        XCTAssertEqual(CenteredLines.split(17, most: 4), [4, 4, 4, 3, 2])
+        for most in [4, 5] {
+            for count in 1...40 {
+                let split = CenteredLines.split(count, most: most)
+                XCTAssertEqual(split.reduce(0, +), count, "\(count) in lines of \(most)")
+                XCTAssertLessThanOrEqual(split.max() ?? 0, most)
+                if count > 1 { XCTAssertGreaterThan(split.last ?? 0, 1, "\(count) in lines of \(most)") }
+            }
+        }
+        XCTAssertEqual(CenteredLines.split(1, most: 5), [1])
+        XCTAssertEqual(CenteredLines.split(0, most: 5), [])
     }
 }
 

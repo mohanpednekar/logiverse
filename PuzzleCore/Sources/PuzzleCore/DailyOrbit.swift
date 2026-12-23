@@ -40,7 +40,8 @@ public struct DailyOrbit: Hashable, Sendable {
         /// - Parameters:
         ///   - width: the orbit's width.
         ///   - room: the height of the page it's on.
-        public init(width: Double, room: Double) {
+        ///   - sharing: whether a cleared level's extras need part of that height too.
+        public init(width: Double, room: Double, sharing: Bool = false) {
             guard room >= 720, width > 0 else {
                 planet = 60
                 body = nil
@@ -49,7 +50,7 @@ public struct DailyOrbit: Hashable, Sendable {
             }
             planet = width >= 380 ? 72 : 64
             body = min(max(width - 2 * DailyOrbit.nameWidth(in: width) - 12, 80), 150)
-            height = room * 0.43
+            height = room * (sharing ? 0.35 : 0.43)
         }
     }
 
@@ -97,5 +98,25 @@ public struct DailyOrbit: Hashable, Sendable {
         self.radiusY = radiusY
         self.width = width
         height = zip(planets, below).map { $0.y + $1 }.max() ?? 0
+    }
+}
+
+/// Puzzles in lines of four or five, each line centred.
+public enum CenteredLines {
+    /// How many go on each line, first to last, with at most `most` on one. Lines are full but
+    /// for the last, which is never a single one if that can be helped: slightly shorter lines
+    /// are tried first, then the line above gives one up.
+    public static func split(_ count: Int, most: Int) -> [Int] {
+        guard count > 0, most > 0 else { return [] }
+        func lines(_ length: Int) -> [Int] {
+            let full = Array(repeating: length, count: count / length)
+            return count % length == 0 ? full : full + [count % length]
+        }
+        guard count > most, most > 2, count % most == 1 else { return lines(most) }
+        if most > 4, count % (most - 1) != 1 { return lines(most - 1) }
+        var split = lines(most)
+        split[split.count - 2] -= 1
+        split[split.count - 1] += 1
+        return split
     }
 }

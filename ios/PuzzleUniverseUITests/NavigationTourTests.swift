@@ -202,6 +202,9 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(infinity.buttons["daily-extra-beginner-takuzu"].waitForExistence(timeout: 5), "extras")
         settle()
         attachScreenshot(infinity, "25-dailies-extras")
+        assertCentredLines(infinity, "daily-extra-beginner-", count: 18)
+        infinity.assertReachable(infinity.buttons["daily-extra-beginner-lightUp"], "the last extra")
+        attachScreenshot(infinity, "25-dailies-extras-all")
 
         // Each level has its own body in the middle, from the moon to the whole cosmos.
         let top = launchDailies(solved: 23, ["-sample-infinity"])
@@ -268,6 +271,20 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'daily-level'")).firstMatch
             .waitForExistence(timeout: 10))
         return app
+    }
+
+    /// Lines of at most five, each centred on the screen, with no puzzle alone on the last.
+    @MainActor
+    private func assertCentredLines(_ app: XCUIApplication, _ prefix: String, count: Int) {
+        let frames = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).allElementsBoundByIndex.map(\.frame)
+        XCTAssertEqual(frames.count, count)
+        let middle = app.windows.firstMatch.frame.midX
+        let lines = Dictionary(grouping: frames) { Int($0.minY.rounded()) }.values
+        for line in lines {
+            XCTAssertTrue((2...5).contains(line.count), "\(line.count) on a line")
+            let centres = line.map(\.midX).sorted()
+            XCTAssertEqual((centres[0] + centres[centres.count - 1]) / 2, middle, accuracy: 1, "a line is centred")
+        }
     }
 
     /// Five planets, clockwise from the top: mirrored left and right, none overlapping.

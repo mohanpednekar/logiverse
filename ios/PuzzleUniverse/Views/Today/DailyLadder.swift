@@ -121,6 +121,8 @@ private struct LevelState: Identifiable {
     let isOpen: Bool
     /// Its puzzles need Plus, tokens or an ad.
     let needsPlus: Bool
+    /// Its extras can be played, so they show once it's cleared.
+    let hasExtras: Bool
 
     @MainActor
     init(_ level: Difficulty, day: DayKey, open: [Difficulty], store: ProgressStore, purchases: Purchases) {
@@ -128,7 +130,9 @@ private struct LevelState: Identifiable {
         kinds = store.dailyKinds(day, tier: level)
         solved = store.dailyCompleted(day, tier: level).intersection(kinds)
         isOpen = open.contains(level)
-        needsPlus = !purchases.policy(for: store).access(to: level).isPlayable
+        let policy = purchases.policy(for: store)
+        needsPlus = !policy.access(to: level).isPlayable
+        hasExtras = policy.access(to: .dailyExtras).isPlayable
     }
 
     var id: Difficulty { level }
@@ -251,7 +255,11 @@ private struct LevelOrbit: View {
     /// Grows with the text, up to what the narrowest phone has room for.
     private var bodySize: CGFloat { fit.body.map { CGFloat($0) } ?? min(scaledBody, 100) }
     /// Bigger on tall screens, which have the room.
-    @State private var fit = DailyOrbit.Fit(width: 0, room: 0)
+    private var fit: DailyOrbit.Fit {
+        DailyOrbit.Fit(width: page.width, room: page.height, sharing: state.isOpen && state.isCleared && state.hasExtras)
+    }
+    /// The orbit's width and the height of the page around it.
+    @State private var page = CGSize.zero
 
     var body: some View {
         let level = state.level
@@ -300,9 +308,9 @@ private struct LevelOrbit: View {
                 }
             }
             .frame(maxWidth: OrbitLayout.maxWidth)
-            .onGeometryChange(for: DailyOrbit.Fit.self) { geo in
-                DailyOrbit.Fit(width: geo.size.width, room: geo.bounds(of: .scrollView)?.height ?? 0)
-            } action: { fit = $0 }
+            .onGeometryChange(for: CGSize.self) { geo in
+                CGSize(width: geo.size.width, height: geo.bounds(of: .scrollView)?.height ?? 0)
+            } action: { page = $0 }
             .accessibilityElement(children: .contain)
         }
     }
@@ -366,6 +374,54 @@ private struct OrbitLayout: Layout {
         for (subview, point) in zip(subviews.dropFirst(2), orbit.planets) {
             let center = at(point)
             subview.place(at: CGPoint(x: center.x, y: center.y - fit.planet / 2), anchor: .top, proposal: cell(bounds.width))
+        }
+    }
+}
+
+/// Small planets in centred lines of five, or four where names need more room (`CenteredLines`).
+/// Every line keeps the same spacing, so a short last line sits in the middle under the others.
+private struct CenteredLinesLayout: Layout {
+    /// The least width a planet with its name needs.
+    let minimum: CGFloat
+    private static let gap: CGFloat = 4, lineGap: CGFloat = 12
+
+    private struct Line {
+        let items: Range<Int>
+        let y: CGFloat, height: CGFloat
+    }
+
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (cell: CGFloat, lines: [Line], height: CGFloat) {
+        let most = (width + Self.gap) / 5 - Self.gap >= minimum ? 5 : 4
+        let split = CenteredLines.split(subviews.count, most: most)
+        let longest = CGFloat(split.max() ?? 1)
+        // Wide pages don't spread them out: they stay close under the ring.
+        let cell = min((width + Self.gap) / longest - Self.gap, 84)
+        var lines: [Line] = [], first = 0, y: CGFloat = 0
+        for count in split {
+            let items = first..<(first + count)
+            let height = items.map { subviews[$0].sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
+            lines.append(Line(items: items, y: y, height: height))
+            first += count
+            y += height + Self.lineGap
+        }
+        return (cell, lines, max(y - Self.lineGap, 0))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = min(max(proposal.width ?? OrbitLayout.maxWidth, 200), OrbitLayout.maxWidth)
+        return CGSize(width: width, height: arrange(width, subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (cell, lines, _) = arrange(bounds.width, subviews)
+        for line in lines {
+            let count = CGFloat(line.items.count)
+            let left = bounds.midX - (count * cell + (count - 1) * Self.gap) / 2
+            for (place, index) in line.items.enumerated() {
+                let x = left + CGFloat(place) * (cell + Self.gap) + cell / 2
+                subviews[index].place(at: CGPoint(x: x, y: bounds.minY + line.y), anchor: .top,
+                                      proposal: ProposedViewSize(width: cell, height: nil))
+            }
         }
     }
 }
@@ -623,9 +679,9 @@ private extension Text {
     }
 }
 
-/// Once a level is cleared, the rest of its puzzle types. With Plus: one row of small planets to
-/// swipe through, centred when they all fit, so any number looks right. They earn nothing and
-/// don't count toward the ladder or streak. Without it, one line about them.
+/// Once a level is cleared, the rest of its puzzle types. With Plus: small planets in centred
+/// lines of four or five, so any number looks right. They earn nothing and don't count toward
+/// the ladder or streak. Without it, one line about them.
 private struct DailyExtras: View {
     let day: DayKey
     let level: Difficulty
@@ -634,6 +690,8 @@ private struct DailyExtras: View {
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The narrowest place that still fits a name: five go on a line where they get this much.
+    @ScaledMetric(relativeTo: .caption2) private var cellWidth: CGFloat = 66
 
     var body: some View {
         let extras = store.dailyExtras(day, tier: level)
@@ -652,13 +710,12 @@ private struct DailyExtras: View {
                         DailyRow(kind: kind, level: level, done: isDone(kind), isExtra: true) { start(kind) }
                     }
                 } else {
-                    ViewThatFits(in: .horizontal) {
-                        row(extras)
-                        // Swiping along the row is scrolling: no haptic.
-                        ScrollView(.horizontal) { row(extras) }
-                            .scrollIndicators(.hidden)
-                            .scrollClipDisabled()
+                    CenteredLinesLayout(minimum: cellWidth) {
+                        ForEach(extras) { kind in
+                            DailyPlanet(kind: kind, level: level, done: isDone(kind), isExtra: true, size: 42) { start(kind) }
+                        }
                     }
+                    .frame(maxWidth: OrbitLayout.maxWidth)
                 }
             }
         } else {
@@ -675,15 +732,6 @@ private struct DailyExtras: View {
             }
             .buttonStyle(PressableStyle())
             .accessibilityIdentifier("daily-extras-plus-\(level.rawValue)")
-        }
-    }
-
-    private func row(_ extras: [PuzzleKind]) -> some View {
-        HStack(alignment: .top, spacing: 4) {
-            ForEach(extras) { kind in
-                DailyPlanet(kind: kind, level: level, done: isDone(kind), isExtra: true, size: 42) { start(kind) }
-                    .frame(width: 80)
-            }
         }
     }
 
