@@ -32,6 +32,9 @@ public struct GameSession: Codable, Hashable, Sendable {
     /// Cells changed by the latest move, settled as right or wrong when the player moves on.
     private var pendingCells: [Int]?
     private var batchTouched: Bool?
+    /// Optional for older saves: successful manual Undo actions, not reverted cells.
+    private var manualUndoCount: Int?
+    private var frozenUndoMultiplier: Int?
     public var elapsed: TimeInterval = 0
     public private(set) var completed = false
     private var nextGroup = 0
@@ -60,6 +63,27 @@ public struct GameSession: Codable, Hashable, Sendable {
     public var completedGroups: Set<Int> { Rules.completedGroups(in: puzzle, entries: entries) }
 
     public var canUndo: Bool { !history.isEmpty && !completed }
+
+    // Defensive bound for corrupt saves, well beyond real play.
+    public var undoCount: Int { min(1_000_000, max(0, manualUndoCount ?? 0)) }
+    private var undoMultiplier: Int {
+        if let league = leagueAttempt?.league { return LeagueRules.undoPenaltyMultiplier(in: league) }
+        return leagueAttempt == nil ? 1 : min(4, max(1, frozenUndoMultiplier ?? 1))
+    }
+
+    /// Older league attempts have no league ID. Freeze the week's rank on first opening.
+    public mutating func identifyLegacyUndoLeague(_ league: League) {
+        guard let attempt = leagueAttempt, attempt.league == nil, frozenUndoMultiplier == nil else { return }
+        frozenUndoMultiplier = LeagueRules.undoPenaltyMultiplier(in: league)
+    }
+
+    public var nextUndoPenaltySeconds: Int { undoCount * undoMultiplier }
+    public var undoPenaltySeconds: TimeInterval {
+        let n = Double(undoCount)
+        return n * (n - 1) / 2 * Double(undoMultiplier)
+    }
+    /// Recorded time, separate from the actual clock.
+    public var effectiveElapsed: TimeInterval { elapsed + undoPenaltySeconds }
 
     /// Fraction of player-fillable cells that currently hold the right value. For move-based
     /// kinds: the share of pegs taken, or of seeds in the store.
@@ -194,6 +218,13 @@ public struct GameSession: Codable, Hashable, Sendable {
 
     @discardableResult
     public mutating func undo() -> Int? {
+        guard let cell = restoreLastMove() else { return nil }
+        manualUndoCount = min(1_000_000, undoCount + 1)
+        return cell
+    }
+
+    /// Check is a separate paid aid; its internal rewind isn't manual Undo.
+    private mutating func restoreLastMove() -> Int? {
         guard canUndo, let group = history.last?.group else { return nil }
         var cell: Int?
         while let move = history.last, move.group == group {
@@ -230,7 +261,7 @@ public struct GameSession: Codable, Hashable, Sendable {
         checksCount = checksUsed + 1
         if puzzle.kind.isMoveBased {
             var undone = 0
-            while !canStillFinish, undo() != nil { undone += 1 }
+            while !canStillFinish, restoreLastMove() != nil { undone += 1 }
             return undone
         }
         if puzzle.kind == .mapColouring {

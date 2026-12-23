@@ -21,6 +21,13 @@ struct TinyPuzzleView: View {
     @State private var type: TinyPuzzle = .latin
     @State private var game: GameSession?
     @State private var onBoard = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var clockArmed = false
+    private var watchClockRunning: Bool {
+        guard scenePhase == .active, onBoard, !showRules, clockArmed,
+              let game, !game.completed else { return false }
+        return ClockStart.isRunning(game)
+    }
     @State private var loaded = false
     @State private var pendingType: TinyPuzzle?
     @State private var showRules = false
@@ -58,6 +65,22 @@ struct TinyPuzzleView: View {
                 game = state.session
             }
         }
+        .task(id: watchClockRunning) {
+            guard watchClockRunning else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard !Task.isCancelled, watchClockRunning, var current = game else { return }
+                current.elapsed += 1
+                game = current
+                persist()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { clockArmed = false; persist() }
+        }
+        .onChange(of: showRules) { _, presented in
+            if presented { clockArmed = false; persist() }
+        }
         .confirmationDialog("Replace unfinished puzzle?", isPresented: Binding(
             get: { pendingType != nil },
             set: { if !$0 { pendingType = nil } }
@@ -87,8 +110,17 @@ struct TinyPuzzleView: View {
                     Button { start(type) } label: { Image(systemName: "chevron.forward") }
                         .accessibilityLabel("Next")
                 } else {
-                    Button(action: undo) { Image(systemName: "arrow.uturn.backward") }
-                        .accessibilityLabel("Undo")
+                    Button(action: undo) {
+                        HStack(spacing: 2) {
+                            Image(systemName: "arrow.uturn.backward")
+                            if game.nextUndoPenaltySeconds > 0 {
+                                Text("+\(game.nextUndoPenaltySeconds)s").font(.caption2.monospacedDigit())
+                            }
+                        }
+                    }
+                    .accessibilityLabel(game.nextUndoPenaltySeconds > 0
+                        ? "Undo, adds \(game.nextUndoPenaltySeconds) \(game.nextUndoPenaltySeconds == 1 ? "second" : "seconds")" : "Undo")
+                    .accessibilityIdentifier("tiny-undo")
                         .disabled(!game.canUndo)
                 }
             }
@@ -118,9 +150,16 @@ struct TinyPuzzleView: View {
                     .accessibilityLabel("Puzzle rules")
                     Spacer(minLength: 1)
                     Text(game.completed ? "Solved!" : progressText(game))
+                        .lineLimit(1).minimumScaleFactor(0.65)
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(game.completed ? Color.green : Color.secondary)
                         .accessibilityIdentifier("tiny-progress")
+                    if ClockStart.isRunning(game) {
+                        Text(timeText(game.effectiveElapsed)).font(.caption2.monospacedDigit())
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                            .accessibilityLabel("Time \(timeText(game.effectiveElapsed))")
+                            .accessibilityIdentifier("tiny-time")
+                    }
                 }
                 .frame(width: boardWidth, height: footer)
             }
@@ -149,7 +188,7 @@ struct TinyPuzzleView: View {
         ScrollView {
             VStack(spacing: 4) {
                 if let game, !game.completed {
-                    Button { onBoard = true } label: {
+                    Button { onBoard = true; clockArmed = true } label: {
                         Text("Resume").font(.caption.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 32)
                             .background(Color.accentColor.opacity(0.45), in: Capsule())
@@ -203,6 +242,11 @@ struct TinyPuzzleView: View {
         return type == .queens ? "\(progress.done)/\(progress.total) queens" : "\(progress.done)/\(progress.total)"
     }
 
+    private func timeText(_ seconds: TimeInterval) -> String {
+        let total = Int(max(0, seconds))
+        return "\(total / 60):\(String(format: "%02d", total % 60))"
+    }
+
     private var solvedCounts: [String: Int] {
         (try? JSONDecoder().decode([String: Int].self, from: solvedData)) ?? [:]
     }
@@ -227,6 +271,7 @@ struct TinyPuzzleView: View {
         game = GameSession(puzzle: next.generate(seed: UInt64.random(in: 1...UInt64.max)))
         persist()
         onBoard = true
+        clockArmed = false // first actual move starts the clock
         play(replacing ? .destructive : .confirm)
     }
 
@@ -262,6 +307,7 @@ struct TinyPuzzleView: View {
     private func commitCell(_ current: GameSession, cell: Int, previousGroups: Set<Int>, byCrown: Bool = false) {
         verdict?.cancel()
         let justSolved = current.completed && game?.completed == false
+        clockArmed = !current.completed
         game = current
         persist()
         if justSolved { recordSolve(type) }
@@ -292,6 +338,7 @@ struct TinyPuzzleView: View {
         stepping = nil
         selectedCell = cell
         crownFocused = true
+        clockArmed = true
         game = current
         persist()
         play(.undo)

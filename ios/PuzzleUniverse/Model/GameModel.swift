@@ -122,7 +122,7 @@ final class GameModel: SaveWriter {
     /// and the time played, the same time that will count.
     var shownElapsed: TimeInterval {
         let played = session?.elapsed ?? 0
-        return league != nil ? max(played, leagueWallSeconds) : played
+        return (league != nil ? max(played, leagueWallSeconds) : played) + (session?.undoPenaltySeconds ?? 0)
     }
 
     /// Expedition: the star system this solve charted the jump to, if it opened one.
@@ -292,7 +292,9 @@ final class GameModel: SaveWriter {
         }
     }
 
-    private func begin(_ s: GameSession, isNew: Bool) {
+    private func begin(_ original: GameSession, isNew: Bool) {
+        var s = original
+        s.identifyLegacyUndoLeague(store.league.league)
         if isNew, s.leagueAttempt == nil, let authorizeNewAttempt {
             guard ownsSave, !Task.isCancelled else { return }
             guard authorizeNewAttempt(s) else { attemptRejected = true; return }

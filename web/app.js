@@ -13,7 +13,7 @@ function seconds() { return elapsed + (running ? (performance.now()-startClock)/
 function stop() { elapsed=seconds(); running=false }
 function resume() { if (!running) { startClock=performance.now(); running=true } }
 function status(message) { $('status').textContent=message }
-function updateClock() { const n=Math.floor(seconds()); $('clock').textContent=`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}` }
+function updateClock() { const n=Math.floor(seconds()+(model?.undoPenalty??0)); $('clock').textContent=`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}` }
 function cost() { return model?.size && !model.completed ? 1 : difficultyCosts[$('difficulty').value] ?? 1 }
 function eligible() { return !!model && model.core+model.vault<cost() }
 function command(type, extra={}, paint=true) {
@@ -56,6 +56,7 @@ function render() {
   $('pause').disabled=stale||busy||!has||!model.started||model.completed
   $('pause').textContent=running?'Pause':'Resume'
   for (const id of ['undo','erase','notes','hint','check']) $(id).disabled=stale||busy||!has||model.completed||paused||(id==='undo'&&!model.canUndo)
+  $('undo').textContent=model.nextUndoPenalty>0?`Undo +${model.nextUndoPenalty}s`:'Undo'
   $('notes').setAttribute('aria-pressed',String(pencil))
   $('hintText').textContent=hintText
   // A hint already paid for on this board opens to its rule, and shows again, for free.

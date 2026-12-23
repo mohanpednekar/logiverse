@@ -120,7 +120,7 @@ private struct ContinueBar: View {
                 .buttonStyle(PressableStyle())
                 .accessibilityShowsLargeContentViewer { Label("Continue \(name), \(level)", systemImage: "play.fill") }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Continue \(name), \(level), \(session.elapsed.clockString)")
+                .accessibilityLabel("Continue \(name), \(level), \(session.effectiveElapsed.clockString)")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction(named: "Hide", hide)
                 .accessibilityIdentifier("today-continue")
@@ -158,7 +158,7 @@ private struct ContinueBar: View {
         HStack(spacing: 12) {
             PlanetDot(kind: session.puzzle.kind, size: 34)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Continue · \(session.elapsed.clockString)")
+                Text("Continue · \(session.effectiveElapsed.clockString)")
                     .font(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.7))
                 Text("\(name) · \(level)")
