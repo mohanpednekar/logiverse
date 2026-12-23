@@ -77,6 +77,13 @@ final class FlightDeck {
         flight.onFinish()
     }
 
+    /// An obsolete flight must not switch the screen or play its arrival.
+    func cancel() {
+        guard let flight else { return }
+        self.flight = nil
+        flight.onFinish()
+    }
+
     fileprivate func finish(_ id: UUID) {
         if flight?.id == id { finish() }
     }
