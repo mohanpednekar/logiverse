@@ -30,6 +30,8 @@ struct RootView: View {
         .id(store.saveGeneration)
         .onAppear { today = DayKey(date: store.now()) }
         .devModeButton()
+        // A journey carries the whole screen into space and back (`SpaceFlight.journey`).
+        .modifier(FlightScreen(deck: deck))
         .overlay {
             if let flight = deck.flight { SpaceFlightView(flight: flight).id(flight.id) }
         }

@@ -27,8 +27,8 @@ They follow Apple's [Playing haptics](https://developer.apple.com/design/human-i
 | --- | --- | --- |
 | ambient | Constant, tiny confirmations of touch | `select`, `mark`, `paint`, `toggle`, `countdownTick`, `clockTick` |
 | feedback | The result of a deliberate action | `place`, `clear`, `undo`, `hint`, `confirm`, `destructive`, `move` |
-| signal | Something the player should notice | `conflict`, `lineComplete`, `checkClean`, `mistakesRemoved`, `reward`, `stuck`, `countdownGo`, `relegated`, `launch`, `gather`, `arrive` |
-| celebration | Rare moments worth feeling | `solved`, `personalBest`, `streakExtended`, `unlock`, `promoted`, `packFinished`, `tierReward`, `milestone`, `meteorShower`, `fullClear`, `tierRewardGroup`, `fullClearGroup` |
+| signal | Something the player should notice | `conflict`, `lineComplete`, `checkClean`, `mistakesRemoved`, `reward`, `stuck`, `countdownGo`, `relegated`, `launch`, `voyage`, `gather`, `arrive` |
+| celebration | Rare moments worth feeling | `solved`, `personalBest`, `streakExtended`, `unlock`, `promoted`, `arriveGrand`, `promotedGrand`, `packFinished`, `tierReward`, `milestone`, `meteorShower`, `fullClear`, `tierRewardGroup`, `fullClearGroup` |
 
 A higher tier wins when several fire together and shields lower tiers for its *hold* time.
 
@@ -81,7 +81,8 @@ They are one family, listed from the most everyday to the rarest. Each solve ope
 | `personalBest` | crescendo, then two bright sparkles, 0.7 s | A clean solve sets a new best time | A glint on top | Used: `GameModel.commit` |
 | `streakExtended` | crescendo, then a warm double heartbeat, 0.8 s | The solve earns the day's streak star (its five Lunar challenges). It also opens Solar, which the flight on Today celebrates next | The streak is alive | Used: `GameModel.commit` |
 | `unlock` | crescendo, then a latch that gives and a door that swings open, 1.1 s | A later daily level is cleared and opens the next; an Expedition solve charts the route to a star system the player can enter (without Odyssey a paid system stays closed, so charting it is an ordinary solve); a solve earns an achievement; a streak key opens a pack level; the player explicitly opens their next Cosmos | Something opens | Used: `GameModel.commit`, `PackUnlockPanel`, `ExpeditionView` |
-| `promoted` | four taps climbing in strength and brightness, then a warm swell, 0.6 s | A league week moved the player up. Plays as the promotion flight lands on the new league's body (or is skipped), so the flight is its opening; if *Onward* was tapped before take-off, it plays then instead. At most once a week | A climb, and the top of it | Used: `LeagueView.fly`, `LeagueView.acknowledge` |
+| `promoted` | four taps climbing in strength and brightness, then a warm swell, 0.6 s | A league week moved the player up to Comet, Moon, Planet or Protostar. Plays as the promotion flight arrives on the new league's body (or the player taps to skip to it); the flight then waits there until tapped. If *Onward* was tapped before take-off, it plays then instead. At most once a week | A climb, and the top of it | Used: `LeagueView.arrival` |
+| `promotedGrand` | `promoted` climbing two steps higher, then a swell with a second crest, 1.2 s | The same, up to Hypergiant or any league above it, whose flights are grander | The climb goes on as the leagues get rarer | Used: `LeagueView.arrival` |
 | `packFinished` | crescendo, then the same again a step higher: a fanfare, 1.3 s | The last unsolved level of a World collection, or the last site on a planet | Twelve solves summed up in two | Used: `GameModel.commit` |
 | `tierReward` | crescendo, then a glow that swells and fades with no taps in it, 1.7 s | The third daily level of a day: a Nebula | A cloud has no edges | Used: `GameModel.commit` |
 | `milestone` | crescendo, then three double heartbeats growing into a long swell, 2 s | The streak reaches 30, 100 or 365 days (at 7 the meteor shower leads) | The star's heartbeat, grown | Used: `GameModel.commit` |
@@ -92,13 +93,15 @@ They are one family, listed from the most everyday to the rarest. Each solve ope
 
 ### Flights and leagues
 
-A flight's haptic lasts as long as the flight and is built from `FlightPath`, so the two can't drift apart. Skipping cuts it short and lands at once.
+A flight's haptic lasts as long as the flight and is built from `FlightPath`, so the two can't drift apart. Skipping cuts it short and lands at once. Higher steps fly grander (`FlightGrandeur`) and land with the grander event; a league promotion waits on its arrival until the player taps.
 
 | Event | Pattern (iOS) | When | Why this one | Status |
 | --- | --- | --- | --- | --- |
-| `launch` | a tap at lift-off, a rumble as strong as the stars are fast, a bump as the old body sweeps past, then quiet before the landing, 2.2 s (fallback and Reduce Motion: soft impact) | The view flies from one body to the next: back on Today or an Archive day after clearing a daily level, or on League when a week ends in promotion | Lift-off, travel, arrival, as seen | Used: `DailyLadder`, `LeagueView.fly` |
-| `gather` | a tap at lift-off, a swell as the four other bodies come out, a beat for each as they circle, a rush as they join, 2.4 s (fallback and Reduce Motion: soft impact) | The last daily level is cleared, so there is nowhere further to fly: all five bodies come together | A gathering, not a journey | Used: `DailyLadder` |
-| `arrive` | a deep thud that settles (fallback: heavy impact; Reduce Motion: medium impact) | Either of those lands, by itself or because the player tapped to skip | Touchdown | Used: `DailyLadder` |
+| `launch` | a tap at lift-off, a rumble as strong as the stars are fast, a bump as the old body sweeps past, then quiet before the arrival, 2 s (fallback and Reduce Motion: soft impact) | The view flies from one body to the next: back on Today or an Archive day after clearing a daily level, or on League when a week ends in promotion, after the first time there | Lift-off, travel, arrival, as seen | Used: `DailyLadder`, `LeagueView.fly` |
+| `voyage` | `launch`, slower: a tap, a swell as the screen tips back into space, the rumble, a bump as it vanishes into the distance, then quiet before the arrival, 3.2 s (fallback and Reduce Motion: soft impact) | The first flight to each daily level, to all five gathered, or to each league: the whole screen flies into space and the next flies back in | The bigger journey, felt as one | Used: `DailyLadder`, `LeagueView.fly` |
+| `gather` | a tap at lift-off, a swell as the four other bodies come out and a beat for each as they circle, 2 s (fallback and Reduce Motion: soft impact) | The last daily level is cleared, so there is nowhere further to fly: all five bodies come together (after the first time, which is a `voyage`) | A gathering, not a journey | Used: `DailyLadder` |
+| `arrive` | a deep thud that settles (fallback: heavy impact; Reduce Motion: medium impact) | A flight to Solar or Stellar lands, by itself or because the player tapped to skip | Touchdown | Used: `DailyLadder` |
+| `arriveGrand` | a deep thud, a swell and a second, wider one, 1.2 s | A flight to Galactic or Cosmic, or the gathering of all five, lands | The arrival rolls on, higher up | Used: `DailyLadder` |
 | `relegated` | two soft taps sinking away (fallback: soft impact) | A league week dropped the player, on their tap on *Onward*. Staying in a league plays nothing | Gentler than a warning: it's news, not a mistake | Used: `LeagueView.acknowledge` |
 
 ## Where nothing plays, and why

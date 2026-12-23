@@ -498,6 +498,16 @@ final class NavigationTourTests: XCTestCase {
         let finale = launchDailies(solved: 25, ["-replay-clear", "expert", "-flight-at", "0.6", "-sample-infinity"])
         XCTAssertTrue(finale.descendants(matching: .any)["space-flight"].waitForExistence(timeout: 5))
         attachScreenshot(finale, "32-flight-finale")
+        // Dev replays fly as a first time (the whole screen into space); a repeat is the ordinary
+        // flight, and higher levels fly grander.
+        for (name, at) in [("repeat-passing", "0.45"), ("repeat-arriving", "0.72")] {
+            let repeated = launchDailies(solved: 5, ["-replay-clear", "beginner", "-repeat-flights", "-flight-at", at])
+            XCTAssertTrue(repeated.descendants(matching: .any)["space-flight"].waitForExistence(timeout: 5), name)
+            attachScreenshot(repeated, "36-flight-\(name)")
+        }
+        let grand = launchDailies(solved: 20, ["-replay-clear", "hard", "-repeat-flights", "-flight-at", "0.76", "-sample-infinity"])
+        XCTAssertTrue(grand.descendants(matching: .any)["space-flight"].waitForExistence(timeout: 5))
+        attachScreenshot(grand, "37-flight-grand-arriving")
 
         let app = launchDailies(solved: 5, ["-replay-clear", "beginner"])
         // On a busy Mac it can be over before the first look, so check where it ends, not that it was seen.
@@ -618,7 +628,7 @@ final class NavigationTourTests: XCTestCase {
     }
 
     /// A week that ends in promotion flies from the old league's body to the new one when League
-    /// opens: pictures along the way, then a flight that lands by itself on the result.
+    /// opens: pictures along the way, then a flight that waits on its arrival until tapped.
     @MainActor
     func testAPromotionFliesToTheNextLeague() throws {
         continueAfterFailure = true
@@ -627,10 +637,18 @@ final class NavigationTourTests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["space-flight"].waitForExistence(timeout: 8), name)
             attachScreenshot(app, "40-promotion-\(name)")
         }
+        for (name, league) in [("repeat-waiting", "moon"), ("grand-waiting", "quasar")] {
+            let app = launchLeague(["-replay-promotion", league, "-repeat-flights", "-flight-at", "0.74"])
+            XCTAssertTrue(app.descendants(matching: .any)["space-flight"].waitForExistence(timeout: 8), name)
+            attachScreenshot(app, "42-promotion-\(name)")
+        }
         let app = launchLeague(["-replay-promotion", "quasar"])
         let flight = app.descendants(matching: .any)["space-flight"]
         XCTAssertTrue(flight.waitForExistence(timeout: 8))
-        XCTAssertTrue(flight.waitForNonExistence(timeout: 10), "the flight lands by itself")
+        Thread.sleep(forTimeInterval: FlightPathTiming.journey + 1)
+        XCTAssertTrue(flight.exists, "the arrival stays on screen until tapped")
+        flight.tap()
+        XCTAssertTrue(flight.waitForNonExistence(timeout: 10), "a tap lands it")
         settle()
         attachScreenshot(app, "41-promotion-landed")
     }
@@ -644,8 +662,11 @@ final class NavigationTourTests: XCTestCase {
         let actual = all.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@",
                                                "space-flight", "Promoted to Comet")).firstMatch
         XCTAssertTrue(replay.waitForExistence(timeout: 8))
+        // One tap skips to the arrival, the next lands it.
+        replay.tap()
         replay.tap()
         XCTAssertTrue(actual.waitForExistence(timeout: 8), "the pending real promotion follows the replay")
+        actual.tap()
         actual.tap()
         XCTAssertTrue(actual.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Up to Comet!"].exists)
@@ -683,4 +704,9 @@ final class NavigationTourTests: XCTestCase {
 
     /// Lets a flight through the sky finish.
     private func settle() { Thread.sleep(forTimeInterval: 2.5) }
+}
+
+/// A journey's length (`FlightPath.journeyDuration`); UI tests can't import the engine.
+private enum FlightPathTiming {
+    static let journey = 4.4
 }

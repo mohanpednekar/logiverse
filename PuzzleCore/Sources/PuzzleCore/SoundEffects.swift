@@ -104,12 +104,15 @@ public enum SoundEffects {
         case .fullClear: [t(0, 0.43, 300, 100, 0.19), t(0.48, 0.52, 150, 460, 0.32), t(0.54, 0.48, 880, 660, 0.21)]
         case .tierRewardGroup: [t(0, 0.40, 330, 523, 0.20), t(0.21, 0.42, 440, 660, 0.19), t(0.40, 0.48, 523, 880, 0.17), t(0.62, 0.68, 660, 1100, 0.18)]
         case .fullClearGroup: [t(0, 0.48, 290, 90, 0.20), t(0.54, 0.65, 190, 420, 0.32), t(0.68, 0.70, 660, 1320, 0.16), t(0.89, 0.55, 1046, 660, 0.15)]
+        case .promotedGrand: [t(0, 0.14, 392), t(0.10, 0.15, 523), t(0.20, 0.17, 659), t(0.30, 0.2, 784), t(0.40, 0.26, 1046), t(0.52, 0.7, 784, 1318, 0.2)]
+        case .arriveGrand: [t(0, 0.3, 330, 140, 0.28), t(0.08, 0.5, 523, 784, 0.16), t(0.42, 0.75, 659, 1046, 0.14)]
+        case .voyage: [t(0, 1.0, 130, 330, 0.22), t(0.5, 0.9, 260, 620, 0.14), t(1.1, 0.6, 520, 880, 0.11)]
         }
     }
 
     private static func resolvedTheme(_ theme: SoundTheme, for event: HapticEvent) -> SoundTheme {
         switch event {
-        case .launch, .arrive, .gather, .promoted, .relegated, .streakExtended, .milestone,
+        case .launch, .arrive, .gather, .voyage, .arriveGrand, .promotedGrand, .promoted, .relegated, .streakExtended, .milestone,
              .meteorShower, .tierReward, .fullClear, .tierRewardGroup, .fullClearGroup, .unlock:
             return .cosmic
         default: return theme

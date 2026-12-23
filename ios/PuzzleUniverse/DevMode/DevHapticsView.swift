@@ -57,6 +57,9 @@ struct DevHapticsView: View {
         case .launch: "Flight"
         case .gather: "Every level cleared"
         case .arrive: "Landing"
+        case .promotedGrand: "Promotion to a top league"
+        case .arriveGrand: "Landing on a top level"
+        case .voyage: "First flight to a level or league"
         default: event.rawValue.prefix(1).uppercased() + String(event.rawValue.dropFirst())
         }
     }

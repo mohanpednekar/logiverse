@@ -107,21 +107,35 @@ struct DailyLadder: View {
             isFlying = false
             settled = true
         }
+        // The first flight to a level, or to all five together, is a journey: the whole screen
+        // flies into space and back. Later ones are the ordinary flight.
+        let key = ProgressStore.journeyKey(daily: clear.next)
+        let journey = store.isFirstJourney(to: key, replay: clear.isReplay)
+        let flown = {
+            if journey, !clear.isReplay { store.markJourneyFlown(key) }
+        }
         guard let next = clear.next else {
             let others = DailyChallenge.tiers.filter { $0 != clear.level }.map { Self.flightBody($0) }
             let all = DailyChallenge.tiers.allSatisfy { store.dailyProgressionCleared(day, tier: $0) }
             deck.fly(SpaceFlight(route: .gather(Self.flightBody(clear.level), with: others),
                                  title: all ? "Every level cleared" : "\(clear.level.displayName) cleared",
                                  subtitle: "\(store.dailyStardustCount(day)) Stardust earned",
-                                 departure: .gather, arrival: .arrive, onFinish: land), from: middle)
+                                 grandeur: FlightGrandeur(1), journey: journey,
+                                 departure: journey ? .voyage : .gather, arrival: .arriveGrand,
+                                 onHidden: flown, onFinish: land), from: middle)
             return
         }
+        // Higher levels fly grander: Solar is the first step up, Cosmic the last.
+        let step = (DailyChallenge.tiers.firstIndex(of: next) ?? 1) - 1
+        let grandeur = FlightGrandeur(step: step, of: DailyChallenge.tiers.count - 1)
         // Without Infinity the top levels arrive locked: tokens or an ad open their puzzles.
         deck.fly(SpaceFlight(route: .travel(from: Self.flightBody(clear.level), to: Self.flightBody(next)),
                              title: next.displayName,
                              subtitle: "\(DailyChallenge.setSize) new puzzles",
-                             departure: .launch, arrival: .arrive,
+                             grandeur: grandeur, journey: journey,
+                             departure: journey ? .voyage : .launch, arrival: grandeur.isGrand ? .arriveGrand : .arrive,
                              onHidden: {
+                                 flown()
                                  guard shownDay == clear.day, isOnScreen else { return }
                                  settled = false
                                  chosen = next
