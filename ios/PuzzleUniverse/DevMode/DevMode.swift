@@ -478,31 +478,33 @@ final class DevModeController {
     /// Lands on just enough sites in the last charted system to chart the next one.
     func chartNextSystem() {
         guard isActive, let store else { return }
+        let cosmos = store.expeditionCosmos
         let open = store.expeditionOpenSystems
-        guard open < Expedition.systems.count else {
+        guard open < cosmos.systems.count else {
             status = "Every star system is charted."
             return
         }
         store.editSave { save in
             var solved = save.packsSolved ?? [:]
             let lookup: (String) -> Set<Int> = { solved[$0] ?? [] }
-            for kind in Expedition.systems[open - 1].kinds {
-                for site in Expedition.siteDifficulties.indices
-                where Expedition.sitesSolved(inSystem: open - 1, solved: lookup) < Expedition.sitesToChartNextSystem {
-                    solved[Expedition.packID(for: kind), default: []].insert(site)
+            for kind in cosmos.systems[open - 1].kinds {
+                for site in cosmos.siteDifficulties.indices
+                where cosmos.sitesSolved(inSystem: open - 1, solved: lookup) < Expedition.sitesToChartNextSystem {
+                    solved[cosmos.packID(for: kind), default: []].insert(site)
                 }
             }
             save.packsSolved = solved
         }
-        status = "Charted the route to \(Expedition.systems[open].name)."
+        status = "Charted the route to \(cosmos.systems[open].name)."
     }
 
     func exploreEverySite() {
         guard isActive, let store else { return }
+        let cosmos = store.expeditionCosmos
         store.editSave { save in
             var solved = save.packsSolved ?? [:]
-            for kind in Expedition.kinds {
-                solved[Expedition.packID(for: kind)] = Set(Expedition.siteDifficulties.indices)
+            for kind in cosmos.kinds {
+                solved[cosmos.packID(for: kind)] = Set(cosmos.siteDifficulties.indices)
             }
             save.packsSolved = solved
         }
@@ -514,6 +516,15 @@ final class DevModeController {
         store.editSave { save in
             save.packsSolved = save.packsSolved?.filter { !Expedition.isExpedition($0.key) }
             save.expeditionLocation = nil
+            save.expeditionCosmosLocations = nil
+            save.expeditionCosmosHistory = nil
+            let expeditionSessions = Set(save.inProgress.values.compactMap { session -> String? in
+                guard let ref = session.packLevel, Expedition.isExpedition(ref.packID) else { return nil }
+                return session.puzzle.id
+            })
+            save.inProgress = save.inProgress.filter { !expeditionSessions.contains($0.key) }
+            save.recentIDs.removeAll { expeditionSessions.contains($0) }
+            save.hiddenFromContinue?.subtract(expeditionSessions)
         }
         status = "Expedition is back at the start."
     }

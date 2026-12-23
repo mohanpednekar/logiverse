@@ -18,11 +18,19 @@ struct ExpeditionView: View {
     @Environment(\.playGame) private var play
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selected: PuzzleKind?
+    @State private var chosenCosmos: ExpeditionCosmos.ID?
     @State private var showOdyssey = false
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
 
     private static let zoomRange: ClosedRange<CGFloat> = 0.5...1.6
+
+    private var cosmos: ExpeditionCosmos {
+        if let chosenCosmos, store.expeditionCosmosIDs.contains(chosenCosmos) {
+            return .init(id: chosenCosmos)
+        }
+        return store.expeditionCosmos
+    }
 
     private var scale: CGFloat { Self.clamp(zoom * pinch) }
 
@@ -32,13 +40,13 @@ struct ExpeditionView: View {
 
     var body: some View {
         let policy = purchases.policy(for: store)
-        let location = store.expeditionLocation(policy: policy)
+        let location = store.expeditionLocation(policy: policy, in: cosmos)
         ScrollViewReader { proxy in
             ScrollView([.horizontal, .vertical]) {
-                CosmosMap(scale: scale, ship: location, selected: selected,
-                          chartedSystems: store.expeditionOpenSystems,
-                          gates: Expedition.systems.map { gate($0, policy: policy) },
-                          progress: { store.solvedLevels(in: Expedition.packID(for: $0)).count }) { kind in
+                CosmosMap(cosmos: cosmos, scale: scale, ship: location, selected: selected,
+                          chartedSystems: store.expeditionOpenSystems(in: cosmos),
+                          gates: cosmos.systems.map { gate($0, policy: policy) },
+                          progress: { store.solvedLevels(in: cosmos.packID(for: $0)).count }) { kind in
                     choose(kind, proxy: proxy)
                 }
             }
@@ -48,6 +56,11 @@ struct ExpeditionView: View {
                     .updating($pinch) { value, state, _ in state = value.magnification }
                     .onEnded { value in zoom = Self.clamp(zoom * value.magnification) }
             )
+            .onChange(of: cosmos.id) { _, _ in
+                selected = location
+                zoom = 1
+                DispatchQueue.main.async { proxy.scrollTo(location, anchor: .center) }
+            }
             .onAppear {
                 if selected == nil { selected = location }
                 // Let the map lay out before scrolling to the ship.
@@ -78,40 +91,100 @@ struct ExpeditionView: View {
     /// route isn't enough.
     private func gate(_ system: Expedition.StarSystem, policy: AccessPolicy) -> SystemGate {
         guard policy.access(to: system).isPlayable else { return .needsOdyssey }
-        guard let first = system.kinds.first, store.isExpeditionOpen(first) else { return .uncharted }
+        guard let first = system.kinds.first, store.isExpeditionOpen(first, in: cosmos) else { return .uncharted }
         return .open
     }
 
     private func gate(_ kind: PuzzleKind, policy: AccessPolicy) -> SystemGate {
-        Expedition.system(of: kind).map { gate($0, policy: policy) } ?? .uncharted
+        cosmos.system(of: kind).map { gate($0, policy: policy) } ?? .uncharted
     }
 
     // MARK: Pieces
 
     private var header: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Expedition")
-                    .font(.system(.title, design: .rounded, weight: .heavy))
-                    .accessibilityAddTraits(.isHeader)
-                Text("\(store.expeditionSitesSolved) of \(Expedition.totalSites) sites explored")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.65))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Expedition")
+                        .font(.system(.title, design: .rounded, weight: .heavy))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("\(store.expeditionSitesSolved(in: cosmos)) of \(cosmos.totalSites) sites explored")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.65))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 0)
+                if store.expeditionCosmosIDs.count > 1 {
+                    Menu {
+                        ForEach(store.expeditionCosmosIDs, id: \.self) { id in
+                            Button {
+                                chosenCosmos = id == store.expeditionCosmos.id ? nil : id
+                            } label: {
+                                if id == cosmos.id { Label(cosmosName(id), systemImage: "checkmark") }
+                                else { Text(cosmosName(id)) }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "sparkles")
+                            .font(.headline)
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Choose Cosmos")
+                    .accessibilityIdentifier("expedition-cosmos-history")
+                }
+                // Zooming is navigation: no haptic.
+                HStack(spacing: 0) {
+                    zoomButton("minus.magnifyingglass", label: "Zoom out", by: 1 / 1.25)
+                    zoomButton("plus.magnifyingglass", label: "Zoom in", by: 1.25)
+                }
+                .background(Theme.panel, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.panelStroke))
             }
-            Spacer(minLength: 0)
-            // Zooming is navigation: no haptic.
-            HStack(spacing: 0) {
-                zoomButton("minus.magnifyingglass", label: "Zoom out", by: 1 / 1.25)
-                zoomButton("plus.magnifyingglass", label: "Zoom in", by: 1.25)
+            if cosmos.id != .curated {
+                Text(cosmosName(cosmos.id))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.hint)
+                    .accessibilityIdentifier("expedition-cosmos-name")
             }
-            .background(Theme.panel, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.panelStroke))
+            if cosmos.id == store.expeditionCosmos.id, store.expeditionSitesSolved(in: cosmos) == cosmos.totalSites {
+                TimelineView(.periodic(from: .now, by: 60)) { _ in
+                    let _ = store.clockRevision
+                    if store.expeditionCanAdvance(today: DayKey(date: store.now())) {
+                        Button {
+                            if store.advanceExpedition() {
+                                chosenCosmos = nil
+                                Haptics.shared.play(.unlock)
+                            }
+                        } label: {
+                            Label("Explore next Cosmos", systemImage: "sparkles")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 44)
+                                .frame(maxWidth: .infinity)
+                                .background(Theme.panel, in: Capsule())
+                        }
+                        .buttonStyle(PressableStyle())
+                        .accessibilityIdentifier("expedition-next-cosmos")
+                    } else {
+                        Label("Cosmos complete · Next Cosmos next week", systemImage: "checkmark.seal")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Theme.hint)
+                            .accessibilityIdentifier("expedition-cosmos-complete")
+                    }
+                }
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.ultraThinMaterial.opacity(0.85))
+    }
+
+    private func cosmosName(_ id: ExpeditionCosmos.ID) -> String {
+        if let monday = id.monday {
+            return "Cosmos · \(monday.description)"
+        }
+        return "Original Cosmos"
     }
 
     private func zoomButton(_ symbol: String, label: String, by factor: CGFloat) -> some View {
@@ -128,10 +201,11 @@ struct ExpeditionView: View {
     }
 
     private func panel(for kind: PuzzleKind) -> some View {
-        let packID = Expedition.packID(for: kind)
+        let packID = cosmos.packID(for: kind)
         let policy = purchases.policy(for: store)
         return PlanetPanel(
             kind: kind,
+            cosmos: cosmos,
             gate: gate(kind, policy: policy),
             solved: store.solvedLevels(in: packID),
             sitesNeeded: sitesNeeded(to: kind),
@@ -142,7 +216,7 @@ struct ExpeditionView: View {
                 // in a system the player can't enter only if they have started it.
                 return policy.access(toSite: site, started: store.hasStartedExpeditionSite(site.ref)) != .locked(.odyssey)
             },
-            needsUnlock: { !policy.access(to: Expedition.siteDifficulties[$0]).isPlayable },
+            needsUnlock: { !policy.access(to: cosmos.siteDifficulties[$0]).isPlayable },
             onOdyssey: { showOdyssey = true },
             onLand: { index in play(.expedition(PackLevelRef(packID: packID, index: index))) },
             onClose: { selected = nil }
@@ -151,17 +225,17 @@ struct ExpeditionView: View {
 
     /// For a planet in an uncharted system: how many more sites the system before it needs.
     private func sitesNeeded(to kind: PuzzleKind) -> (count: Int, system: Expedition.StarSystem)? {
-        guard let index = Expedition.systemIndex(of: kind), index > 0, !store.isExpeditionOpen(kind) else { return nil }
+        guard let index = cosmos.systemIndex(of: kind), index > 0, !store.isExpeditionOpen(kind, in: cosmos) else { return nil }
         let previous = index - 1
-        let solved = Expedition.sitesSolved(inSystem: previous) { store.solvedLevels(in: $0) }
-        return (max(1, Expedition.sitesToChartNextSystem - solved), Expedition.systems[previous])
+        let solved = cosmos.sitesSolved(inSystem: previous) { store.solvedLevels(in: $0) }
+        return (max(1, Expedition.sitesToChartNextSystem - solved), cosmos.systems[previous])
     }
 
     /// Choosing a planet shows its sites; an open one is also where the ship travels.
     /// Both are navigation: no haptic.
     private func choose(_ kind: PuzzleKind, proxy: ScrollViewProxy) {
         selected = kind
-        if gate(kind, policy: purchases.policy(for: store)) == .open { store.travel(to: kind) }
+        if gate(kind, policy: purchases.policy(for: store)) == .open { store.travel(to: kind, in: cosmos) }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { proxy.scrollTo(kind, anchor: .center) }
     }
 }
@@ -191,6 +265,7 @@ extension Expedition.StarSystem {
 }
 
 private struct CosmosMap: View {
+    let cosmos: ExpeditionCosmos
     let scale: CGFloat
     let ship: PuzzleKind
     let selected: PuzzleKind?
@@ -208,24 +283,24 @@ private struct CosmosMap: View {
     }
 
     private func gate(_ kind: PuzzleKind) -> SystemGate {
-        Expedition.systemIndex(of: kind).map { gates[$0] } ?? .uncharted
+        cosmos.systemIndex(of: kind).map { gates[$0] } ?? .uncharted
     }
 
     private var planetSize: CGFloat { min(max(48 * scale, 30), 72) }
 
     var body: some View {
         ZStack {
-            CosmosCanvas(scale: scale, chartedSystems: chartedSystems, isOpen: gates.map { $0 == .open })
+            CosmosCanvas(systems: cosmos.systems, scale: scale, chartedSystems: chartedSystems, isOpen: gates.map { $0 == .open })
                 .accessibilityHidden(true)
-            ForEach(Array(Expedition.systems.enumerated()), id: \.element.id) { index, system in
+            ForEach(Array(cosmos.systems.enumerated()), id: \.element.id) { index, system in
                 StarLabel(system: system, gate: gates[index])
                     .position(x: system.center.x * scale, y: system.center.y * scale + 34 * max(scale, 0.7))
             }
-            ForEach(Expedition.kinds) { kind in
+            ForEach(cosmos.kinds) { kind in
                 PlanetMarker(kind: kind, solved: progress(kind), gate: gate(kind),
                              isSelected: selected == kind, size: planetSize) { onTap(kind) }
                     .id(kind)
-                    .position(point(Expedition.position(of: kind)))
+                    .position(point(cosmos.position(of: kind)))
             }
             ShipMarker(size: planetSize * 0.5)
                 .position(shipPoint)
@@ -238,7 +313,7 @@ private struct CosmosMap: View {
 
     /// The ship hovers just above and to the side of the planet it's at.
     private var shipPoint: CGPoint {
-        let p = point(Expedition.position(of: ship))
+        let p = point(cosmos.position(of: ship))
         return CGPoint(x: p.x + planetSize * 0.62, y: p.y - planetSize * 0.62)
     }
 }
@@ -246,6 +321,7 @@ private struct CosmosMap: View {
 /// The painted layer of the map: nebulae, stars, the route and the orbits. Drawn once per
 /// zoom level, with no animation, so it stays cheap on any iPhone.
 private struct CosmosCanvas: View {
+    let systems: [Expedition.StarSystem]
     let scale: CGFloat
     /// How many systems the route has reached.
     let chartedSystems: Int
@@ -265,7 +341,6 @@ private struct CosmosCanvas: View {
 
     var body: some View {
         Canvas { ctx, size in
-            let systems = Expedition.systems
             func at(_ p: Expedition.MapPoint) -> CGPoint { CGPoint(x: p.x * scale, y: p.y * scale) }
 
             // Nebulae: a soft glow of each system's colour, dimmer until it is open.
@@ -443,6 +518,7 @@ private struct ShipMarker: View {
 
 private struct PlanetPanel: View {
     let kind: PuzzleKind
+    let cosmos: ExpeditionCosmos
     let gate: SystemGate
     let solved: Set<Int>
     let sitesNeeded: (count: Int, system: Expedition.StarSystem)?
@@ -453,7 +529,7 @@ private struct PlanetPanel: View {
     let onLand: (Int) -> Void
     let onClose: () -> Void
 
-    private var sites: Range<Int> { Expedition.siteDifficulties.indices }
+    private var sites: Range<Int> { cosmos.siteDifficulties.indices }
 
     /// Whether the player has any site here to open though the system is locked.
     private var hasOwnSites: Bool { sites.contains(where: siteOpen) }
@@ -471,7 +547,7 @@ private struct PlanetPanel: View {
                         .foregroundStyle(kind.color)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    Text("\(kind.displayName) · \(Expedition.system(of: kind)?.name ?? "") system")
+                    Text("\(kind.displayName) · \(cosmos.system(of: kind)?.name ?? "") system")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.65))
                         .lineLimit(1)
@@ -561,7 +637,7 @@ private struct PlanetPanel: View {
     /// Says what Odyssey opens here and what the route still needs, so nobody buys it expecting to
     /// skip the way.
     private var odysseyNote: String {
-        let name = Expedition.system(of: kind)?.name ?? "This"
+        let name = cosmos.system(of: kind)?.name ?? "This"
         let kept = hasOwnSites ? " The sites you've started stay yours." : ""
         if let sitesToGo {
             return "The \(name) system is in Odyssey. To chart a route here you'll also need \(sitesToGo).\(kept)"
@@ -583,7 +659,7 @@ private struct PlanetPanel: View {
     }
 
     private func site(_ index: Int) -> some View {
-        let difficulty = Expedition.siteDifficulties[index]
+        let difficulty = cosmos.siteDifficulties[index]
         let done = solved.contains(index)
         let open = siteOpen(index)
         let plus = open && !done && needsUnlock(index)
