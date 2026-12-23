@@ -20,6 +20,8 @@ struct SkyPainter {
         ctx.blendMode = .plusLighter
         paintGlow(in: ctx)
         paintDust(in: ctx)
+        for galaxy in map.galaxies { paintGalaxy(galaxy, in: ctx) }
+        for starburst in map.starbursts { paintStarburst(starburst, in: ctx) }
         for day in map.sky.nebulae { paintNebula(day, in: ctx) }
         paintConstellations(in: ctx)
         paintUpcoming(in: ctx)
@@ -198,6 +200,135 @@ struct SkyPainter {
     private func paintSelection(in ctx: GraphicsContext) {
         guard case .day(let day)? = selection, let point = map.position(of: day), let spot = lens.spot(point) else { return }
         ctx.stroke(circle(spot, max(16, 0.16 * spot.scale)), with: .color(.white.opacity(0.7)), lineWidth: 1.5)
+    }
+
+    // MARK: Galaxies and Starbursts
+
+    /// A speck of a Galaxy or Starburst, in its own units (see `SkyMap.Landmark.point`).
+    private struct Speck {
+        let x: Double, y: Double, z: Double
+        /// 0..<1.
+        let brightness: Double
+    }
+
+    /// Specks that share a colour, drawn as one path.
+    private struct Swarm {
+        let color: Color
+        let specks: [Speck]
+    }
+
+    private static func armAngle(_ r: Double) -> Double { 3.1 * log(r / 0.12) }
+
+    /// Two arms winding out from a warm middle into blue, with a few pink nurseries.
+    private static let spiral: [Swarm] = {
+        var rng = SeededRandom(seed: 0x47_41_4C)  // "GAL"
+        var warm: [Speck] = [], blue: [Speck] = [], pink: [Speck] = []
+        for i in 0..<360 {
+            let r: Double = 0.12 + 0.88 * pow(rng.unit(), 0.8)
+            let angle: Double = armAngle(r) + Double(i % 2) * Double.pi
+            let loose: Double = 0.06 + 0.22 * r
+            let dx: Double = (rng.unit() + rng.unit() - 1) * loose
+            let dy: Double = (rng.unit() + rng.unit() - 1) * loose
+            let z: Double = (rng.unit() - 0.5) * 0.06
+            let speck = Speck(x: cos(angle) * r + dx, y: sin(angle) * r + dy, z: z, brightness: rng.unit())
+            if r < 0.4 { warm.append(speck) } else if i % 9 == 0 { pink.append(speck) } else { blue.append(speck) }
+        }
+        return [Swarm(color: Color(red: 1, green: 0.90, blue: 0.75), specks: warm),
+                Swarm(color: Color(red: 0.80, green: 0.88, blue: 1), specks: blue),
+                Swarm(color: Color(red: 1, green: 0.60, blue: 0.85), specks: pink)]
+    }()
+
+    /// The disc of a Starburst: gold, white and rose.
+    private static let burstDisc: [Swarm] = {
+        var rng = SeededRandom(seed: 0x42_53_54)  // "BST"
+        let colors = [Color(red: 1, green: 0.85, blue: 0.60), Color(red: 1, green: 0.95, blue: 0.90), Color(red: 1, green: 0.60, blue: 0.70)]
+        return colors.map { color -> Swarm in
+            Swarm(color: color, specks: (0..<40).map { _ -> Speck in
+                let r: Double = 0.95 * pow(rng.unit(), 0.7)
+                let angle: Double = rng.unit() * 2 * Double.pi
+                return Speck(x: cos(angle) * r, y: sin(angle) * r, z: (rng.unit() - 0.5) * 0.08, brightness: rng.unit())
+            })
+        }
+    }()
+
+    /// The gas a Starburst blows out along its axis, each filament a list of points from the middle.
+    private static let filaments: [[Speck]] = {
+        var rng = SeededRandom(seed: 0x46_49_4C)  // "FIL"
+        return (0..<32).map { i -> [Speck] in
+            let angle: Double = rng.unit() * 2 * Double.pi
+            let spread: Double = rng.unit() * 0.55
+            let reach: Double = (0.55 + 0.5 * rng.unit()) * (i % 2 == 0 ? 1 : -1)
+            return (0...5).map { step -> Speck in
+                let along: Double = Double(step) / 5
+                let out: Double = spread * pow(along, 1.5) * abs(reach)
+                return Speck(x: cos(angle) * out, y: sin(angle) * out, z: along * reach, brightness: 1)
+            }
+        }
+    }()
+
+    private func paint(_ swarms: [Swarm], of landmark: SkyMap.Landmark, dot: Double, in ctx: GraphicsContext) {
+        for swarm in swarms {
+            var faint = Path(), bright = Path()
+            for speck in swarm.specks {
+                guard let spot = lens.spot(landmark.point(speck.x, speck.y, speck.z)) else { continue }
+                let r: Double = 0.35 + (0.6 + speck.brightness) * dot * SkyMap.Landmark.radius * spot.scale
+                let box = CGRect(x: spot.x - r, y: spot.y - r, width: r * 2, height: r * 2)
+                if speck.brightness < 0.5 { faint.addEllipse(in: box) } else { bright.addEllipse(in: box) }
+            }
+            ctx.fill(faint, with: .color(swarm.color.opacity(0.45)))
+            ctx.fill(bright, with: .color(swarm.color.opacity(0.85)))
+        }
+    }
+
+    private func paintGalaxy(_ galaxy: SkyMap.Landmark, in ctx: GraphicsContext) {
+        guard let middle = lens.spot(galaxy.center), lens.shows(middle, radius: 2) else { return }
+        let size: Double = SkyMap.Landmark.radius * middle.scale
+        let halo = Color(red: 0.35, green: 0.40, blue: 1)
+        glow(ctx, middle, radius: 1.25 * size, [(halo.opacity(0.22), 0), (halo.opacity(0.10), 0.5), (halo.opacity(0), 1)])
+        let blue = Color(red: 0.45, green: 0.50, blue: 1), violet = Color(red: 0.80, green: 0.40, blue: 1)
+        for i in 0..<20 {
+            let r: Double = 0.2 + 0.8 * Double(i / 2) / 9.5
+            let angle: Double = Self.armAngle(r) + Double(i % 2) * Double.pi
+            guard let spot = lens.spot(galaxy.point(cos(angle) * r, sin(angle) * r, 0)) else { continue }
+            let radius: Double = (0.20 + 0.14 * r) * SkyMap.Landmark.radius * spot.scale
+            cloud(ctx, spot, radius: radius, (i / 2) % 2 == 0 ? blue : violet, strength: 0.28)
+        }
+        paint(Self.spiral, of: galaxy, dot: 0.008, in: ctx)
+        let warm = Color(red: 1, green: 0.85, blue: 0.60)
+        glow(ctx, middle, radius: 0.42 * size, [(warm.opacity(0.95), 0), (warm.opacity(0.5), 0.25), (warm.opacity(0.12), 0.6), (warm.opacity(0), 1)])
+        glow(ctx, middle, radius: 0.12 * size, [(.white, 0), (.white.opacity(0.8), 0.5), (.white.opacity(0), 1)])
+    }
+
+    /// A galaxy making stars all at once: a blazing disc with rose plumes blown out of both sides.
+    private func paintStarburst(_ starburst: SkyMap.Landmark, in ctx: GraphicsContext) {
+        guard let middle = lens.spot(starburst.center), lens.shows(middle, radius: 2) else { return }
+        let center = CGPoint(x: middle.x, y: middle.y)
+        let size: Double = SkyMap.Landmark.radius * middle.scale * wave(speed: 1.1, phase: 0, swing: 0.02)
+        let rose = Color(red: 1, green: 0.25, blue: 0.40), gold = Color(red: 1, green: 0.72, blue: 0.40)
+        for side in [1.0, -1.0] {
+            for step in 0..<3 {
+                let rise: Double = 0.25 + 0.25 * Double(step)
+                guard let spot = lens.spot(starburst.point(0, 0, side * rise)) else { continue }
+                cloud(ctx, spot, radius: (0.28 + 0.10 * Double(step)) * size, rose, strength: 0.30)
+            }
+        }
+        var plumes = Path()
+        for filament in Self.filaments {
+            let spots = filament.compactMap { lens.spot(starburst.point($0.x, $0.y, $0.z)) }
+            guard let first = spots.first else { continue }
+            plumes.move(to: CGPoint(x: first.x, y: first.y))
+            for spot in spots.dropFirst() { plumes.addLine(to: CGPoint(x: spot.x, y: spot.y)) }
+        }
+        let flame = Color(red: 1, green: 0.48, blue: 0.45)
+        ctx.stroke(plumes, with: .radialGradient(Gradient(colors: [flame.opacity(0.6), flame.opacity(0.3), flame.opacity(0)]),
+                                                 center: center, startRadius: 0, endRadius: 1.05 * size), lineWidth: 1)
+        for step in -3...3 {
+            guard let spot = lens.spot(starburst.point(Double(step) * 0.2, 0, 0)) else { continue }
+            cloud(ctx, spot, radius: 0.24 * size, gold, strength: 0.30)
+        }
+        paint(Self.burstDisc, of: starburst, dot: 0.012, in: ctx)
+        glow(ctx, middle, radius: 0.55 * size, [(gold.opacity(0.9), 0), (gold.opacity(0.5), 0.2), (gold.opacity(0.12), 0.6), (gold.opacity(0), 1)])
+        glow(ctx, middle, radius: 0.16 * size, [(.white, 0), (.white.opacity(0.85), 0.5), (.white.opacity(0), 1)])
     }
 
     // MARK: Meteors

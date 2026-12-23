@@ -89,6 +89,58 @@ final class SkyMapTests: XCTestCase {
         XCTAssertEqual(SkyMap(stars).meteorShower, 0)
     }
 
+    func testSevenInARowFormAGalaxyAndAStarburst() throws {
+        let week = Array(0..<7)
+        XCTAssertTrue(SkyMap(sky(week, nebulae: Array(0..<6))).galaxies.isEmpty)
+        XCTAssertTrue(SkyMap(sky(Array(0..<8), nebulae: [0, 1, 2, 3, 5, 6, 7])).galaxies.isEmpty, "a gap starts again")
+        let map = SkyMap(sky(week, nebulae: week, supernovae: week))
+        XCTAssertEqual(map.galaxies.map(\.days), [week.map { d.offset(by: $0) }])
+        XCTAssertEqual(map.starbursts.map(\.days), [week.map { d.offset(by: $0) }])
+        XCTAssertEqual(SkyMap(sky(Array(0..<21), nebulae: Array(0..<21))).galaxies.count, 3)
+        for (landmark, target) in [(map.galaxies[0], SkyMap.Target.galaxy(0)), (map.starbursts[0], .starburst(0))] {
+            XCTAssertLessThan(abs(SkyCamera(lookingAt: landmark.center).pitch), SkyCamera.pitches.upperBound)
+            XCTAssertEqual(landmark.point(0, 0, 0), landmark.center)
+            for rim in [landmark.point(1, 0, 0), landmark.point(0, 1, 0), landmark.point(0, 0, 1)] {
+                XCTAssertEqual((rim - landmark.center).length, SkyMap.Landmark.radius, accuracy: 1e-9)
+                XCTAssertGreaterThan(rim.length, SkyCamera.travels.upperBound + 1, "never close enough to fly past")
+            }
+            let lens = SkyCamera(lookingAt: landmark.center, travel: 2.6).lens(width: 390, height: 844)
+            XCTAssertEqual(map.target(atX: 195, y: 422, through: lens), target)
+        }
+    }
+
+    /// Every way a run of rewards can line up with the weeks of stars, over a season.
+    func testGalaxiesAndStarburstsHangClearOfConstellations() {
+        for shift in 0..<7 {
+            let all = Array(0..<70), run = Array(shift..<(shift + 63))
+            let map = SkyMap(sky(all, nebulae: run, supernovae: run))
+            XCTAssertEqual(map.galaxies.count, 9)
+            for landmark in map.galaxies + map.starbursts {
+                for constellation in map.constellations {
+                    let a = landmark.center, b = constellation.center
+                    XCTAssertLessThan(a.dot(b) / a.length / b.length, cos(8 * Double.pi / 180))
+                }
+            }
+        }
+    }
+
+    func testCompletingAGroupIsNoticedOnlyOnItsLastDay() {
+        let days = (0..<7).map { d.offset(by: $0) }
+        XCTAssertTrue(DailyRewards.completesGroup(days[6], among: Set(days)))
+        XCTAssertTrue(DailyRewards.completesGroup(days[3], among: Set(days)), "mending the gap finishes it too")
+        XCTAssertFalse(DailyRewards.completesGroup(days[5], among: Set(days.prefix(6))))
+        XCTAssertFalse(DailyRewards.completesGroup(d.offset(by: 7), among: Set(days + [d.offset(by: 7)])))
+        XCTAssertFalse(DailyRewards.completesGroup(d.offset(by: 9), among: Set(days)), "a day that earned nothing")
+    }
+
+    func testTheSampleSkyHasEverythingFromTwoWeeks() {
+        for days in [14, 31, 45] {
+            let sample = PublicSky.sample(days: days, endingOn: d)
+            XCTAssertFalse(sample.galaxies.isEmpty, "\(days)")
+            XCTAssertFalse(sample.starbursts.isEmpty, "\(days)")
+        }
+    }
+
     func testATouchFindsTheNearestReward() throws {
         let map = SkyMap(sky(Array(0..<7), supernovae: [4]))
         for i in 0..<7 {

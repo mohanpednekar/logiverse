@@ -12,6 +12,8 @@ struct CompletionView: View {
     var earnedStar = false
     var earnedTierReward = false
     var earnedFullClear = false
+    var earnedGalaxy = false
+    var earnedStarburst = false
     var earnedMeteorShower = false
     /// Expedition: the star system this solve opened the route to.
     var chartedSystem: Expedition.StarSystem? = nil
@@ -75,11 +77,24 @@ struct CompletionView: View {
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("completion-meteor-shower")
                 }
-                if earnedFullClear {
+                // A week of rewards says more than the day's own, so it takes the line.
+                if earnedStarburst {
+                    Label("\(DailyRewards.fullClearGroup): seven \(DailyRewards.fullClearRewardPlural.lowercased()) in a row", systemImage: "burst.fill")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("completion-starburst")
+                } else if earnedFullClear {
                     Label("\(DailyRewards.fullClearReward): all \(DailyChallenge.tiers.count * DailyChallenge.setSize) today", systemImage: "circle.circle.fill")
                         .font(.headline)
                         .foregroundStyle(.yellow)
                         .accessibilityIdentifier("completion-full-clear")
+                } else if earnedGalaxy {
+                    Label("\(DailyRewards.tierRewardGroup): seven \(DailyRewards.tierRewardPlural.lowercased()) in a row", systemImage: "hurricane")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("completion-galaxy")
                 } else if earnedTierReward {
                     Label("\(DailyRewards.tierReward) earned", systemImage: "sparkles")
                         .font(.headline)
