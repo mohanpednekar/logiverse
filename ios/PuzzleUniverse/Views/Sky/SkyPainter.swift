@@ -51,13 +51,18 @@ struct SkyPainter {
         var groups = [[Dust]](repeating: [], count: 8)
         let tilt = 0.9
         for i in 0..<1500 {
-            let around = rng.unit() * 2 * .pi
-            let height = i < 700 ? (rng.unit() + rng.unit() + rng.unit() - 1.5) * 0.35 : rng.unit() * 2 - 1
+            let around: Double = rng.unit() * 2 * Double.pi
+            let anywhere: Double = rng.unit()
+            let bell: Double = anywhere + rng.unit() + rng.unit()
+            let height: Double = i < 700 ? (bell - 1.5) * 0.35 : anywhere * 2 - 1
             let flat = (1 - height * height).squareRoot()
             let x = cos(around) * flat, z = sin(around) * flat
-            let direction = SkyPoint(x * cos(tilt) - height * sin(tilt), x * sin(tilt) + height * cos(tilt), z)
+            let tiltedX: Double = x * cos(tilt) - height * sin(tilt)
+            let tiltedY: Double = x * sin(tilt) + height * cos(tilt)
+            let direction = SkyPoint(tiltedX, tiltedY, z)
             let brightness = rng.int(below: 4)
-            groups[brightness * 2 + i % 2].append(Dust(point: direction * (10 + rng.unit() * 10), brightness: brightness))
+            let distance: Double = 10 + rng.unit() * 10
+            groups[brightness * 2 + i % 2].append(Dust(point: direction * distance, brightness: brightness))
         }
         return groups
     }()
@@ -71,8 +76,9 @@ struct SkyPainter {
                 guard let spot = lens.spot(dust.point), lens.shows(spot, radius: 0) else { continue }
                 path.addEllipse(in: CGRect(x: spot.x - r, y: spot.y - r, width: r * 2, height: r * 2))
             }
-            let twinkle = time.map { 0.85 + 0.15 * sin($0 * (0.7 + Double(index) * 0.13) + Double(index)) } ?? 0.9
-            ctx.fill(path, with: .color(theme.star.opacity((0.22 + Double(brightness) * 0.14) * twinkle)))
+            let twinkle = wave(speed: 0.7 + Double(index) * 0.13, phase: Double(index), swing: 0.15)
+            let light: Double = 0.20 + Double(brightness) * 0.12
+            ctx.fill(path, with: .color(theme.star.opacity(light * twinkle)))
         }
     }
 
@@ -99,8 +105,11 @@ struct SkyPainter {
             return
         }
         for i in 0..<6 {
-            let offset = SkyPoint(rng.unit() * 2 - 1, rng.unit() * 2 - 1, rng.unit() * 2 - 1) * 0.75
-            let radius = 0.55 + rng.unit() * 0.75
+            let x: Double = rng.unit() * 1.5 - 0.75
+            let y: Double = rng.unit() * 1.5 - 0.75
+            let z: Double = rng.unit() * 1.5 - 0.75
+            let offset = SkyPoint(x, y, z)
+            let radius: Double = 0.55 + rng.unit() * 0.75
             guard let spot = lens.spot(center + offset), lens.shows(spot, radius: radius) else { continue }
             cloud(ctx, spot, radius: radius * spot.scale, colors[i % 2], strength: 0.20)
         }
@@ -132,20 +141,25 @@ struct SkyPainter {
         for (index, point) in map.upcoming.enumerated() {
             guard let spot = lens.spot(point), lens.shows(spot, radius: 0.2) else { continue }
             let isNext = index == 0
-            let pulse = isNext ? time.map { 1 + 0.12 * sin($0 * 2.4) } ?? 1 : 1
-            let r = max(isNext ? 5 : 3, 0.09 * spot.scale) * pulse
+            let pulse: Double = isNext ? wave(speed: 2.4, phase: 0, swing: 0.12) : 1
+            let smallest: Double = isNext ? 5 : 3
+            let r: Double = max(smallest, 0.09 * spot.scale) * pulse
             ctx.stroke(circle(spot, r), with: .color(theme.star.opacity(isNext ? 0.9 : 0.28)), lineWidth: isNext ? 1.8 : 1.1)
         }
     }
+
+    private static let blueStar = Color(red: 0.75, green: 0.86, blue: 1)
+    private static let goldStar = Color(red: 1, green: 0.88, blue: 0.70)
 
     /// A star: a small bright disc in a soft halo. Most take the chosen sky's star colour.
     private func paintStar(_ day: DayKey, in ctx: GraphicsContext) {
         guard let point = map.position(of: day), let spot = lens.spot(point), lens.shows(spot, radius: 0.4) else { return }
         var rng = Self.rng(day, 2)
-        let tint = [theme.star, theme.star, Color(red: 0.75, green: 0.86, blue: 1), Color(red: 1, green: 0.88, blue: 0.70)][rng.int(below: 4)]
-        let phase = rng.unit() * 2 * .pi
-        let twinkle = time.map { 0.88 + 0.12 * sin($0 * 1.7 + phase) } ?? 1
-        let r = min(max(0.05 * spot.scale, 1.8), 8)
+        let tints: [Color] = [theme.star, theme.star, Self.blueStar, Self.goldStar]
+        let tint = tints[rng.int(below: tints.count)]
+        let phase: Double = rng.unit() * 2 * Double.pi
+        let twinkle = wave(speed: 1.7, phase: phase, swing: 0.12)
+        let r: Double = min(max(0.05 * spot.scale, 1.8), 8)
         glow(ctx, spot, radius: r * 4.5, [(tint.opacity(0.6 * twinkle), 0), (tint.opacity(0.28 * twinkle), 0.2),
                                           (tint.opacity(0.07), 0.5), (tint.opacity(0), 1)])
         ctx.fill(circle(spot, r), with: .color(.white))
@@ -155,26 +169,29 @@ struct SkyPainter {
     private func paintSupernova(_ day: DayKey, in ctx: GraphicsContext) {
         guard let point = map.position(of: day), let spot = lens.spot(point), lens.shows(spot, radius: 1.1) else { return }
         var rng = Self.rng(day, 3)
-        let phase = rng.unit() * 2 * .pi
-        let size = max(spot.scale, 22) * (time.map { 1 + 0.03 * sin($0 * 1.3 + phase) } ?? 1)
+        let phase: Double = rng.unit() * 2 * Double.pi
+        let size: Double = max(spot.scale, 22) * wave(speed: 1.3, phase: phase, swing: 0.03)
         let blaze = Color(red: 1, green: 0.62, blue: 0.25), hot = Color(red: 1, green: 0.96, blue: 0.85)
         glow(ctx, spot, radius: 0.9 * size, [(blaze.opacity(0.8), 0), (blaze.opacity(0.45), 0.15),
                                              (blaze.opacity(0.12), 0.5), (blaze.opacity(0), 1)])
+        let center = CGPoint(x: spot.x, y: spot.y)
         var rays = Path()
         for i in 0..<14 {
-            let angle = (Double(i) + rng.unit() * 0.7) / 14 * 2 * .pi
-            let length = (0.4 + rng.unit() * 0.5) * size
-            rays.move(to: CGPoint(x: spot.x, y: spot.y))
-            rays.addLine(to: CGPoint(x: spot.x + cos(angle) * length, y: spot.y + sin(angle) * length))
+            let turn: Double = (Double(i) + rng.unit() * 0.7) / 14
+            let angle: Double = turn * 2 * Double.pi
+            let length: Double = (0.4 + rng.unit() * 0.5) * size
+            let tipX: Double = spot.x + cos(angle) * length, tipY: Double = spot.y + sin(angle) * length
+            rays.move(to: center)
+            rays.addLine(to: CGPoint(x: tipX, y: tipY))
         }
-        ctx.stroke(rays, with: .radialGradient(Gradient(colors: [hot.opacity(0.6), hot.opacity(0)]), center: CGPoint(x: spot.x, y: spot.y),
+        ctx.stroke(rays, with: .radialGradient(Gradient(colors: [hot.opacity(0.6), hot.opacity(0)]), center: center,
                                                startRadius: 0, endRadius: 0.8 * size), lineWidth: 1)
         // The shell: bright at its rim, fading inward, so it reads as a bubble.
         let shell = 0.52 * size
         ctx.fill(circle(spot, shell), with: .radialGradient(
             Gradient(stops: [.init(color: blaze.opacity(0), location: 0.7), .init(color: blaze.opacity(0.30), location: 0.95),
                              .init(color: blaze.opacity(0.10), location: 1)]),
-            center: CGPoint(x: spot.x, y: spot.y), startRadius: 0, endRadius: shell))
+            center: center, startRadius: 0, endRadius: shell))
         glow(ctx, spot, radius: 0.2 * size, [(hot, 0), (hot.opacity(0.9), 0.5), (hot.opacity(0), 1)])
     }
 
@@ -194,10 +211,12 @@ struct SkyPainter {
     private static let meteors: [Meteor] = {
         var rng = SeededRandom(seed: 0x4D_45_54_45)  // "METE"
         return (0..<110).map { _ in
-            let around = rng.unit() * 2 * .pi, height = rng.unit() * 1.5 - 0.6
-            let flat = (max(1 - height * height, 0)).squareRoot()
-            return Meteor(start: SkyPoint(cos(around) * flat, height, sin(around) * flat) * (7 + rng.unit() * 4),
-                          phase: rng.unit(), period: 5 + rng.unit() * 5)
+            let around: Double = rng.unit() * 2 * Double.pi
+            let height: Double = rng.unit() * 1.5 - 0.6
+            let flat: Double = max(1 - height * height, 0).squareRoot()
+            let direction = SkyPoint(cos(around) * flat, height, sin(around) * flat)
+            let distance: Double = 7 + rng.unit() * 4
+            return Meteor(start: direction * distance, phase: rng.unit(), period: 5 + rng.unit() * 5)
         }
     }()
     private static let fall = SkyPoint(0.46, -0.80, 0.38)
@@ -210,7 +229,8 @@ struct SkyPainter {
             let progress: Double
             if let time {
                 // Each falls for 0.9 s of its period.
-                progress = (time / meteor.period + meteor.phase).truncatingRemainder(dividingBy: 1) * meteor.period / 0.9
+                let turns: Double = time / meteor.period + meteor.phase
+                progress = (turns - turns.rounded(.down)) * meteor.period / 0.9
             } else {
                 guard index % 4 == 0 else { continue }
                 progress = 0.3 + meteor.phase * 0.4
@@ -230,6 +250,12 @@ struct SkyPainter {
     }
 
     // MARK: Brushes
+
+    /// Breathes around 1 by `swing`; still, it's 1.
+    private func wave(speed: Double, phase: Double, swing: Double) -> Double {
+        guard let time else { return 1 }
+        return 1 + swing * sin(time * speed + phase)
+    }
 
     private func circle(_ spot: SkyLens.Spot, _ r: Double) -> Path {
         Path(ellipseIn: CGRect(x: spot.x - r, y: spot.y - r, width: r * 2, height: r * 2))
