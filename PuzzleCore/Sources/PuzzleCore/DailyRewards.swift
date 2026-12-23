@@ -5,7 +5,7 @@ import Foundation
 /// - Constellations: every `starsPerConstellation` streak stars in a row join into one.
 /// - The tier reward: clearing three tiers in one day (15 puzzles).
 /// - Bigger things from rewards on consecutive days: seven tier rewards in a row join into a
-///   Galaxy, seven full clears into a Starburst, as seven stars make a constellation.
+///   Galaxy, seven full clears into a Superbubble, as seven stars make a constellation.
 /// - The full-clear reward: clearing all five tiers in one day (25 puzzles; the top two tiers
 ///   need Plus, so it's a Plus look, never an edge).
 public enum DailyRewards {
@@ -22,11 +22,11 @@ public enum DailyRewards {
     public static let tierRewardGroupPlural = "Galaxies"
 
     /// What `starsPerConstellation` full clears in a row form.
-    public static let fullClearGroup = "Starburst"
-    public static let fullClearGroupPlural = "Starbursts"
+    public static let fullClearGroup = "Superbubble"
+    public static let fullClearGroupPlural = "Superbubbles"
 
     /// Streak stars in a row that make one constellation (and tier rewards a Galaxy, and full
-    /// clears a Starburst).
+    /// clears a Superbubble).
     public static let starsPerConstellation = 7
 
     /// Ad-free Galactic or Cosmic attempts a free player gets each day for their streak: one at
@@ -70,7 +70,7 @@ public enum DailyRewards {
     }
 
     /// Every full block of `starsPerConstellation` consecutive days, oldest first: what makes a
-    /// constellation of stars, a Galaxy of tier rewards or a Starburst of full clears.
+    /// constellation of stars, a Galaxy of tier rewards or a Superbubble of full clears.
     public static func groups(of days: [DayKey]) -> [[DayKey]] {
         weeks(of: days).filter { $0.count == starsPerConstellation }
     }
@@ -115,13 +115,13 @@ public struct PublicSky: Codable, Hashable, Sendable {
 
     public var constellations: [[DayKey]] { DailyRewards.constellationGroups(stars: stars) }
 
-    /// The days of each Galaxy and of each Starburst, oldest first.
+    /// The days of each Galaxy and of each Superbubble, oldest first.
     public var galaxies: [[DayKey]] { DailyRewards.groups(of: nebulae) }
     public var starbursts: [[DayKey]] { DailyRewards.groups(of: supernovae) }
 
     /// A made-up sky for testing: `days` stars in a row ending on `last`, a Nebula on about two
     /// days in five and a Supernova about once in three weeks, always on a Nebula day. The
-    /// second week, and every eighth after it, has all of both, for a Galaxy and a Starburst.
+    /// second week, and every eighth after it, has all of both, for a Galaxy and a Superbubble.
     /// Dev mode and UI tests use it.
     public static func sample(days: Int, endingOn last: DayKey) -> PublicSky {
         let stars = (0..<max(days, 0)).map { last.offset(by: -$0) }

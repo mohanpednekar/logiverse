@@ -400,9 +400,10 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertEqual(canvas.frame.height, window.height, accuracy: 1, "the sky is as tall as the screen")
         let caption = app.descendants(matching: .any)["sky-caption"]
         settle()
+        XCTAssertEqual(app.buttons["sky-visit-starburst"].label, "1 Superbubble")
         attachScreenshot(app, "14-sky")
         for (reward, word) in [("constellation", "Constellation"), ("tierReward", "Nebula"), ("fullClear", "Supernova"),
-                               ("galaxy", "Galaxy"), ("starburst", "Starburst")] {
+                               ("galaxy", "Galaxy"), ("starburst", "Superbubble")] {
             app.buttons["sky-visit-\(reward)"].tap()
             settle()
             XCTAssertTrue(caption.label.contains(word), "the caption names the \(reward): \(caption.label)")
@@ -427,6 +428,7 @@ final class NavigationTourTests: XCTestCase {
         let caption = app.descendants(matching: .any)["sky-caption"]
         XCTAssertTrue(caption.label.contains("first star"), caption.label)
         settle()
+        XCTAssertEqual(app.buttons["sky-visit-starburst"].label, "0 Superbubbles")
         attachScreenshot(app, "17-sky-empty")
         app.buttons["sky-visit-fullClear"].tap()
         XCTAssertTrue(caption.label.contains("25 daily challenges"), caption.label)

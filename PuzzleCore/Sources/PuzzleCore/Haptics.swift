@@ -99,7 +99,7 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     case fullClear
     /// Seven tier rewards in a row (shown as a Galaxy).
     case tierRewardGroup
-    /// Seven full clears in a row (shown as a Starburst): the rarest solve there is.
+    /// Seven full clears in a row (shown as a Superbubble): the rarest solve there is.
     case fullClearGroup
 
     /// The last daily level is cleared: all five bodies come together, circle and join.
@@ -304,7 +304,7 @@ public struct HapticSpec: Hashable, Sendable {
                                      HapticPulse(at: 1.62, intensity: 0.75, sharpness: 0.2, duration: 0.48),
                                      HapticPulse(at: 2.10, intensity: 0.35, sharpness: 0.05, duration: 0.35)])
         case .fullClearGroup:
-            // Starburst: a supernova that throws off seven bright sparks, then one last blast.
+            // Superbubble: a supernova that throws off seven bright sparks, then one last blast.
             celebration(collapse + [HapticPulse(at: 0.72, intensity: 1, sharpness: 1),
                                     HapticPulse(at: 0.74, intensity: 0.9, sharpness: 0.4, duration: 0.3),
                                     HapticPulse(at: 1.12, intensity: 0.55, sharpness: 1),
