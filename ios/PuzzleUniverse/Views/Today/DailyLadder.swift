@@ -18,6 +18,12 @@ struct DailyLadder: View {
     /// cleared and moves on themselves.
     @State private var chosen: Difficulty?
     @State private var showPlus = false
+    @Environment(FlightDeck.self) private var deck
+    @State private var isOnScreen = false
+    /// Where the level's body sits, for a flight to leave from and land on. Nil in the plain list.
+    @State private var middle: CGRect?
+    /// False while a flight brings in a new level; then its planets settle into their places.
+    @State private var settled = true
 
     var body: some View {
         let level = chosen ?? store.currentDailyTier(day)
@@ -27,15 +33,76 @@ struct DailyLadder: View {
         let state = states[DailyChallenge.tiers.firstIndex(of: level) ?? 0]
         VStack(spacing: 14) {
             LevelPicker(states: states, state: state) { pick($0) }
-            LevelOrbit(day: day, state: state)
+            LevelOrbit(day: day, state: state, settled: settled) { frame in
+                middle = frame
+                if isFlying { deck.place = frame }
+            }
             LevelFooter(day: day, state: state, open: open, showPlus: $showPlus) { pick($0) }
         }
         .frame(maxWidth: .infinity)
-        .onAppear { if chosen == nil { chosen = store.currentDailyTier(day) } }
+        .onAppear {
+            isOnScreen = true
+            if chosen == nil { chosen = store.currentDailyTier(day) }
+            flyIfCleared()
+        }
+        .onDisappear { isOnScreen = false }
+        .onChange(of: store.levelClearCue) { flyIfCleared() }
         .onChange(of: day) { chosen = store.currentDailyTier(day) }
         .sheet(isPresented: $showPlus) {
             PlusView(reason: "With Logiverse Infinity, play every daily type once you clear your five, just for fun, and Galactic and Cosmic with no ads.")
                 .presentationBackground(.ultraThinMaterial)
+        }
+    }
+
+    // MARK: The flight to the next level
+
+    /// Whether the flight in the air is this ladder's.
+    @State private var isFlying = false
+
+    /// A level cleared in the game the player just came back from: shows it done for a moment,
+    /// then flies on to the next one. It plays once, however the player got back here.
+    private func flyIfCleared() {
+        guard isOnScreen, let clear = store.levelClear, clear.day == day else { return }
+        chosen = clear.level
+        Task {
+            // The game is still sliding away, and the last planet lighting up is worth a look.
+            try? await Task.sleep(for: .seconds(0.7))
+            guard isOnScreen, store.takeLevelClear(clear) else { return }
+            fly(clear)
+        }
+    }
+
+    private func fly(_ clear: ProgressStore.LevelClear) {
+        isFlying = true
+        let land = {
+            isFlying = false
+            settled = true
+        }
+        guard let next = clear.next else {
+            let others = DailyChallenge.tiers.filter { $0 != clear.level }.map { Self.flightBody($0) }
+            let all = DailyChallenge.tiers.allSatisfy { store.dailyCleared(day, tier: $0) }
+            deck.fly(SpaceFlight(route: .gather(Self.flightBody(clear.level), with: others),
+                                 title: all ? "Every level cleared" : "\(clear.level.displayName) cleared",
+                                 subtitle: "\(store.dailySolvedCount(day)) daily puzzles in one day",
+                                 departure: .launch, arrival: .arrive, onFinish: land), from: middle)
+            return
+        }
+        // Without Infinity the top levels arrive locked: tokens or an ad open their puzzles.
+        let locked = !purchases.policy(for: store).access(to: next).isPlayable
+        deck.fly(SpaceFlight(route: .travel(from: Self.flightBody(clear.level), to: Self.flightBody(next, locked: locked)),
+                             title: next.displayName,
+                             subtitle: locked ? "Infinity or tokens" : "\(DailyChallenge.setSize) new puzzles",
+                             departure: .launch, arrival: .arrive,
+                             onHidden: {
+                                 settled = false
+                                 chosen = next
+                             }, onFinish: land), from: middle)
+    }
+
+    private static func flightBody(_ level: Difficulty, locked: Bool = false) -> FlightBody {
+        FlightBody { size in
+            LevelBody(level: level, size: size, glow: locked ? 0 : 1)
+                .opacity(locked ? OrbitMiddle.lockedOpacity : 1)
         }
     }
 
@@ -65,6 +132,8 @@ private struct LevelState: Identifiable {
     }
 
     var id: Difficulty { level }
+    /// Closed for now: by the ladder, or by Infinity with none of its puzzles opened yet.
+    var looksLocked: Bool { !isOpen || (needsPlus && solved.isEmpty) }
     var isCleared: Bool { solved.count == kinds.count }
 
     var spoken: String {
@@ -135,6 +204,8 @@ private struct LevelButton: View {
                             .foregroundStyle(.white, .green)
                     } else if !state.isOpen {
                         Image(systemName: "lock.fill")
+                    } else if state.needsPlus {
+                        Image(systemName: "lock.fill").foregroundStyle(infinityGold)
                     }
                 }
                 .font(.system(size: 10, weight: .bold))
@@ -169,17 +240,26 @@ private struct LevelButton: View {
 private struct LevelOrbit: View {
     let day: DayKey
     let state: LevelState
+    /// Whether the planets are in their places; false holds them back until a flight lands.
+    let settled: Bool
+    /// Reports where the body in the middle sits on screen, or nil when there is none.
+    let onMiddle: (CGRect?) -> Void
     @Environment(\.playGame) private var play
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .title3) private var scaledBody: CGFloat = 80
     /// Grows with the text, up to what the narrowest phone has room for.
-    private var bodySize: CGFloat { min(scaledBody, 100) }
+    private var bodySize: CGFloat { isRoomy ? min(scaledBody * 1.35, 110) : min(scaledBody, 100) }
+    /// On all but the narrowest phones the ring is wide enough for a bigger body.
+    @State private var isRoomy = false
 
     var body: some View {
         let level = state.level
         if typeSize.isAccessibilitySize || state.kinds.count != DailyChallenge.setSize {
-            if state.isOpen { list }
+            Group {
+                if state.isOpen { list }
+            }
+            .onAppear { onMiddle(nil) }
         } else {
             // Each place in the orbit is a fixed `ZStack`, so a change of level swaps what's in it
             // while the orbit itself stays put.
@@ -192,6 +272,7 @@ private struct LevelOrbit: View {
                         .transition(reduceMotion ? .opacity : .riseAndSet)
                 }
                 .frame(width: bodySize, height: bodySize)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onMiddle($0) }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(level.displayName): \(state.spoken)")
                 .accessibilityAddTraits(.isHeader)
@@ -212,9 +293,14 @@ private struct LevelOrbit: View {
                                 .transition(.opacity)
                         }
                     }
+                    .scaleEffect(settled ? 1 : 0.3)
+                    .opacity(settled ? 1 : 0)
+                    .animation(settled && !reduceMotion ? Animation.spring(response: 0.5, dampingFraction: 0.65).delay(Double(index) * 0.07) : nil,
+                               value: settled)
                 }
             }
             .frame(maxWidth: OrbitLayout.maxWidth)
+            .onGeometryChange(for: Bool.self) { $0.size.width >= 345 } action: { isRoomy = $0 }
             .accessibilityElement(children: .contain)
         }
     }
@@ -320,14 +406,15 @@ private struct OrbitRing: View {
 private struct OrbitMiddle: View {
     let state: LevelState
     let size: CGFloat
+    static let lockedOpacity = 0.45
 
     var body: some View {
         LevelBody(level: state.level, size: size,
                   glow: Double(state.solved.count) / Double(max(state.kinds.count, 1)))
-            .opacity(state.isOpen ? 1 : 0.45)
+            .opacity(state.looksLocked ? Self.lockedOpacity : 1)
             .overlay(alignment: .bottom) {
                 Group {
-                    if !state.isOpen {
+                    if state.looksLocked {
                         Image(systemName: "lock.fill")
                     } else if state.isCleared {
                         Image(systemName: "checkmark").foregroundStyle(.green)
@@ -372,6 +459,8 @@ private struct PlanetCell: View {
         let size: CGFloat = isExtra ? 42 : OrbitLayout.planet
         VStack(spacing: 4) {
             PlanetDot(kind: kind, size: size)
+                // Planets shade off at the rim; the ring must not show through them.
+                .background(Circle().fill(Theme.space).padding(1))
                 .overlay(alignment: .bottomTrailing) {
                     if done { SolvedMark().font(.system(size: size * 0.34, weight: .bold)).offset(x: 3, y: 2) }
                 }

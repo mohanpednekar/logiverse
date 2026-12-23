@@ -9,6 +9,8 @@ struct RootView: View {
     @Environment(Purchases.self) private var purchases
     /// Achievements earned outside a game, shown briefly at the top.
     @State private var toast: [AchievementID] = []
+    /// The space flight on screen, if any (see `SpaceFlight`).
+    @State private var deck = FlightDeck()
 
     /// The chosen sky while the player still has it: a Plus sky ends with Plus; a streak sky,
     /// once earned, stays.
@@ -22,9 +24,13 @@ struct RootView: View {
         // A new save (dev mode switching) starts every tab afresh, so no game from the old save
         // stays open.
         .id(store.saveGeneration)
-        .environment(\.sky, currentSky)
         .onAppear { today = DayKey(date: store.now()) }
         .devModeButton()
+        .overlay {
+            if let flight = deck.flight { SpaceFlightView(flight: flight).id(flight.id) }
+        }
+        .environment(deck)
+        .environment(\.sky, currentSky)
         .overlay(alignment: .top) {
             if !toast.isEmpty {
                 AchievementToast(ids: toast)

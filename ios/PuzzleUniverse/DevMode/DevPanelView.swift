@@ -52,6 +52,7 @@ struct DevPanelView: View {
                     timeSection
                     dailySection
                     streakSection
+                    flightSection
                     skySection
                     tokenSection
                     plusSection
@@ -71,6 +72,8 @@ struct DevPanelView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        // A daily level cleared or replayed from here flies on once the panel is out of the way.
+        .onDisappear { store.cueLevelClear() }
     }
 
     private var saveSection: some View {
@@ -128,6 +131,19 @@ struct DevPanelView: View {
             Button("Clear the streak", role: .destructive) { dev.clearStreak() }
         } header: { Text("Streak") } footer: {
             Text("Then clear today's first level to cross the milestone for real.")
+        }
+    }
+
+    private var flightSection: some View {
+        Section {
+            ForEach(DailyChallenge.tiers) { level in
+                Button("Clear of \(level.displayName)") {
+                    store.replayLevelClear(level, day: dev.today)
+                    dismiss()
+                }
+            }
+        } header: { Text("Space flights") } footer: {
+            Text("Replays the flight to the next level on Today, without solving anything. Galactic arrives locked unless pretend Infinity is on.")
         }
     }
 

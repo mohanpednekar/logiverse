@@ -108,6 +108,7 @@ final class ProgressStore {
         data = Self.load(key, from: defaults)
         #if DEBUG
         if let solved = Self.launchSampleDailies() { startSampleDailies(solved) }
+        if let level = Self.launchReplayedClear() { replayLevelClear(level, day: DayKey(date: now())) }
         #endif
         catchUpAchievements()
     }
@@ -127,6 +128,12 @@ final class ProgressStore {
         }
         data.dailySolvedOn = solved > 0 ? [day.description: day] : [:]
         data.dailyStarOn = hasDailyStar(day) ? [day.description: day] : [:]
+    }
+
+    /// Launched with `-replay-clear <level>`: the flight from that level plays at once.
+    private static func launchReplayedClear(arguments: [String] = ProcessInfo.processInfo.arguments) -> Difficulty? {
+        guard let i = arguments.firstIndex(of: "-replay-clear"), i + 1 < arguments.count else { return nil }
+        return Difficulty(rawValue: arguments[i + 1])
     }
 
     private static func launchSampleDailies(arguments: [String] = ProcessInfo.processInfo.arguments) -> Int? {
@@ -195,6 +202,7 @@ final class ProgressStore {
     /// A new save brings its own achievements: nothing from the old one is announced.
     private func saveChanged() {
         unannouncedAchievements = []
+        levelClear = nil
         catchUpAchievements()
     }
 
@@ -314,6 +322,8 @@ final class ProgressStore {
             data.dailyCompleted[levelKey, default: []].insert(kind)
             if !wasCleared, dailyCleared(daily, tier: tier), let index = DailyChallenge.tiers.firstIndex(of: tier) {
                 clearedLevel = (index, data.dailyAssisted?.contains(levelKey) ?? false)
+                levelClear = LevelClear(day: daily, level: tier, next: DailyChallenge.next(
+                    after: tier, open: openDailyTiers(daily), cleared: { dailyCleared(daily, tier: $0) }))
             }
             // Clearing a whole tier earns the day's streak star, dated by when it happened.
             if dailyCleared(daily, tier: session.puzzle.difficulty), data.dailyStarOn?[daily.description] == nil {
@@ -507,6 +517,33 @@ final class ProgressStore {
     func openDailyTiers(_ day: DayKey) -> [Difficulty] {
         DailyChallenge.openTiers(mastered: masteredDailyTiers) { dailyCleared(day, tier: $0) }
     }
+
+    /// A daily level the player has just cleared, until a ladder on screen shows the way on from
+    /// it. It isn't saved: after a restart the ladder simply opens on the next level.
+    private(set) var levelClear: LevelClear?
+    /// Changes when a ladder already on screen should look at `levelClear` (dev mode closing).
+    private(set) var levelClearCue = 0
+
+    struct LevelClear: Equatable {
+        let day: DayKey
+        let level: Difficulty
+        /// Where the ladder goes next, or nil at its end.
+        let next: Difficulty?
+    }
+
+    /// Hands a level clear to the one ladder that shows it. False if it's gone already.
+    func takeLevelClear(_ clear: LevelClear) -> Bool {
+        guard levelClear == clear else { return false }
+        levelClear = nil
+        return true
+    }
+
+    /// Dev mode: shows a level's clear again, as if it had just happened.
+    func replayLevelClear(_ level: Difficulty, day: DayKey) {
+        levelClear = LevelClear(day: day, level: level, next: DailyChallenge.tiers.first { $0 > level })
+    }
+
+    func cueLevelClear() { levelClearCue += 1 }
 
     /// The level the Today tab opens on: the lowest open one still to clear, or the highest open
     /// one once they are all cleared.
