@@ -25,6 +25,10 @@ struct TinyPuzzleView: View {
     @State private var pendingType: TinyPuzzle?
     @State private var showRules = false
     @State private var haptics = WatchHaptics()
+    /// What the last change meant for the rules, waiting to be felt (see `commitCell`).
+    @State private var verdict: Task<Void, Never>?
+    /// The cell being stepped through its values, and the lines complete before the first step.
+    @State private var stepping: (cell: Int, groups: Set<Int>)?
     @State private var selectedCell: Int?
     @FocusState private var crownFocused: Bool
 
@@ -128,6 +132,8 @@ struct TinyPuzzleView: View {
                                   by: 1, sensitivity: .medium, isContinuous: true,
                                   isHapticFeedbackEnabled: hapticsEnabled)
             .onAppear { crownFocused = true }
+            // Opening the menu or the rules leaves the board: its verdict goes with it.
+            .onDisappear { verdict?.cancel(); verdict = nil; stepping = nil }
             .highPriorityGesture(DragGesture(minimumDistance: 20).onEnded { value in
                 let dx = value.translation.width
                 let dy = value.translation.height
@@ -214,6 +220,8 @@ struct TinyPuzzleView: View {
     }
 
     private func start(_ next: TinyPuzzle, replacing: Bool = false) {
+        verdict?.cancel()
+        stepping = nil
         type = next
         selectedCell = nil
         game = GameSession(puzzle: next.generate(seed: UInt64.random(in: 1...UInt64.max)))
@@ -235,7 +243,7 @@ struct TinyPuzzleView: View {
             guard symbols.indices.contains(index) else { return }
             let previousGroups = current.completedGroups
             guard current.set(cell, to: symbols[index]) else { return }
-            commitCell(current, cell: cell, previousGroups: previousGroups)
+            commitCell(current, cell: cell, previousGroups: previousGroups, byCrown: true)
         }
     }
 
@@ -248,22 +256,40 @@ struct TinyPuzzleView: View {
         commitCell(current, cell: cell, previousGroups: previousGroups)
     }
 
-    private func commitCell(_ current: GameSession, cell: Int, previousGroups: Set<Int>) {
+    /// Taps and the crown both step a cell through its values, so most values are only on the way
+    /// to the one the player wants. The touch is felt at once (the crown has its own detents); a
+    /// broken rule or a finished line is felt once the player stops there.
+    private func commitCell(_ current: GameSession, cell: Int, previousGroups: Set<Int>, byCrown: Bool = false) {
+        verdict?.cancel()
         let justSolved = current.completed && game?.completed == false
         game = current
         persist()
         if justSolved { recordSolve(type) }
-        // A queens cross is a note, not a fill, as on the phone.
-        let event: HapticEvent = current.completed ? .solved :
-            current.conflicts.contains(cell) ? .conflict :
-            !current.completedGroups.subtracting(previousGroups).isEmpty ? .lineComplete :
-            current.entries[cell] == nil ? .clear :
-            type == .queens && current.entries[cell] == 0 ? .mark : .place
-        play(event)
+        if current.completed {
+            play(.solved)
+            return
+        }
+        if !byCrown {
+            // A queens cross is a note, not a fill, as on the phone.
+            play(current.entries[cell] == nil ? .clear : type == .queens && current.entries[cell] == 0 ? .mark : .place)
+        }
+        // Lines that only come back as a wrong value goes away aren't newly finished.
+        let groups = stepping.map { $0.cell == cell ? $0.groups : previousGroups } ?? previousGroups
+        stepping = (cell, groups)
+        let meaning: HapticEvent? = current.conflicts.contains(cell) ? .conflict :
+            !current.completedGroups.subtracting(groups).isEmpty ? .lineComplete : nil
+        verdict = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, onBoard, !showRules else { return }
+            stepping = nil
+            if let meaning { play(meaning) }
+        }
     }
 
     private func undo() {
         guard var current = game, let cell = current.undo() else { return }
+        verdict?.cancel()
+        stepping = nil
         selectedCell = cell
         crownFocused = true
         game = current

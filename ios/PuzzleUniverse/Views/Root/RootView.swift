@@ -180,7 +180,7 @@ struct GameStack<Content: View>: View {
                     GameView(route: route, store: store) { next in
                         // "Next puzzle" from the completion screen replaces the current game.
                         if !path.isEmpty { path.removeLast() }
-                        if let next { open(next) }
+                        if let next, open(next) { Haptics.shared.play(.confirm) }
                     }
                 }
         }
@@ -204,7 +204,6 @@ struct GameStack<Content: View>: View {
     }
 
     /// Every way into a game passes through here, so every lock is enforced in one place.
-    @discardableResult
     private func open(_ route: GameRoute) -> Bool {
         if case .locked(let lock) = access(route) {
             locked = LockedRoute(lock: lock, route: route)

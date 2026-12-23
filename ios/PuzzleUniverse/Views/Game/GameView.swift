@@ -45,7 +45,6 @@ struct GameView: View {
                                achievements: model.newAchievements,
                                hasNext: model.nextRoute != nil,
                                league: model.league, leagueCounted: model.leagueSolveCounted) {
-                    Haptics.shared.play(.confirm)
                     let next = model.nextRoute
                     model.dismissCompletion()
                     onFinish(next)
@@ -286,7 +285,7 @@ struct GameView: View {
     }
 
     /// A league try's board stays hidden until the player taps Start: the clock never starts by
-    /// itself, and opening the board spends no try. Starting plays `confirm`, like opening a game.
+    /// itself, and opening the board spends no try. Starting plays `countdownGo`, the starting gun.
     private func leagueStartCard(color: Color) -> some View {
         VStack(spacing: 12) {
             if model.leagueStartFailed {

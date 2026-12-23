@@ -104,7 +104,7 @@ struct DailyLadder: View {
             deck.fly(SpaceFlight(route: .gather(Self.flightBody(clear.level), with: others),
                                  title: all ? "Every level cleared" : "\(clear.level.displayName) cleared",
                                  subtitle: "\(store.dailySolvedCount(day)) daily puzzles in one day",
-                                 departure: .launch, arrival: .arrive, onFinish: land), from: middle)
+                                 departure: .gather, arrival: .arrive, onFinish: land), from: middle)
             return
         }
         // Without Infinity the top levels arrive locked: tokens or an ad open their puzzles.

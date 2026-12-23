@@ -12,6 +12,8 @@ import UIKit
 final class SystemHapticPlayer: HapticPlaying {
     private let supportsCustomPatterns: Bool
     private var engine: CHHapticEngine?
+    /// The custom pattern started last, kept so `stop` can cut it short.
+    private var custom: (any CHHapticPatternPlayer)?
     private let selection: UISelectionFeedbackGenerator
     private let notification: UINotificationFeedbackGenerator
     private var impacts: [HapticImpact: UIImpactFeedbackGenerator] = [:]
@@ -45,6 +47,11 @@ final class SystemHapticPlayer: HapticPlaying {
         }
     }
 
+    func stop() {
+        try? custom?.stop(atTime: CHHapticTimeImmediate)
+        custom = nil
+    }
+
     private func impact(_ weight: HapticImpact) -> UIImpactFeedbackGenerator {
         if let generator = impacts[weight] { return generator }
         let generator = UIImpactFeedbackGenerator(style: weight.feedbackStyle)
@@ -67,6 +74,7 @@ final class SystemHapticPlayer: HapticPlaying {
             }
             let player = try engine.makePlayer(with: CHHapticPattern(events: events, parameters: []))
             try player.start(atTime: CHHapticTimeImmediate)
+            custom = player
             return true
         } catch {
             self.engine = nil
