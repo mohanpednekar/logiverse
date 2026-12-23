@@ -128,6 +128,33 @@ final class NavigationTourTests: XCTestCase {
     }
 
     @MainActor
+    func testResetProgressReappliesActivePaidDailyHeadStart() {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-sample-infinity", "-test-store", "-reset-test-store"]
+        app.launch()
+        let stellar = app.buttons["daily-level-medium"]
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: stellar)], timeout: 15)
+        app.openTab("Profile")
+        app.scrollToTop()
+        app.buttons["profile-settings"].tap()
+        let reset = app.buttons["Reset all progress"]
+        app.assertReachable(reset, "actual reset progress control")
+        reset.tap()
+        let confirm = app.buttons["Reset"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirm.isHittable)
+        confirm.tap()
+        app.goBack()
+        app.openTab("Today")
+        for rank in ["beginner", "easy"] {
+            let precleared = app.buttons["daily-level-\(rank)"]
+            XCTAssertTrue(precleared.waitForExistence(timeout: 5))
+            wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "pre-cleared"), object: precleared)], timeout: 5)
+        }
+        XCTAssertTrue(stellar.isSelected)
+    }
+
+    @MainActor
     func testTokenStatusStaysVisibleAboveSoloBoard() {
         let app = XCUIApplication.onTestDay()
         app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]

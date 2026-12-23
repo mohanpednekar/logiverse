@@ -1284,7 +1284,9 @@ final class ProgressStore {
         let wallet = walletReady ? tokensNow : data.tokens
         let receipts = data.creditedPhotonReceipts
         let league = data.league
+        let latestHeadStartDay = data.dailyHeadStartLatestDay
         data = SaveData()
+        data.dailyHeadStartLatestDay = latestHeadStartDay
         data.league = league // don't reset competitive membership or replay weekly awards
         data.settings = settings
         data.playerSeed = seed

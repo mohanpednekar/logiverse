@@ -20,7 +20,7 @@ struct RootView: View {
     }
 
     private var dailyEntitlementKey: String {
-        "\(store.saveGeneration)-\(today)-\(purchases.hasLoaded)-\(purchases.hasPlus)-\(purchases.ownsOdyssey)"
+        "\(store.saveGeneration)-\(today)-\(purchases.hasLoaded)-\(purchases.hasPlus)-\(purchases.ownsOdyssey)-\(store.dailyPreclearedTiers(today).count)"
     }
 
     var body: some View {
