@@ -181,3 +181,12 @@ extension XCTestCase {
         add(shot)
     }
 }
+
+extension XCUIElement {
+    /// Flips a Settings toggle. On iOS 26 a tap at the middle of a Form toggle's row lands on its label
+    /// and leaves the switch as it was, so press the switch itself when the row exposes it.
+    func flip() {
+        let knob = switches.firstMatch
+        (knob.exists ? knob : self).tap()
+    }
+}
