@@ -72,6 +72,8 @@ struct ProfileView: View {
                     Text(store.tokensNow.reserve.formatted()).font(.subheadline.monospacedDigit())
                     Image(systemName: "chevron.right").font(.caption)
                 }
+                // A plain button only takes taps on what it draws; the gap by the Spacer counts too.
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("profile-photons")
