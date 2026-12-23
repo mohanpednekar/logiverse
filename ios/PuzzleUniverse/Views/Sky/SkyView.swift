@@ -204,10 +204,12 @@ struct SkyView: View {
             }
             .onEnded { value in
                 lastDrag = nil
-                guard !reduceMotion, !isPinching else { return }
-                motion = .coast(motion.camera(at: now), dx: value.velocity.width, dy: value.velocity.height,
-                                focal: focal, at: now)
-                stayAwake()
+                if !reduceMotion, !isPinching {
+                    motion = .coast(motion.camera(at: now), dx: value.velocity.width, dy: value.velocity.height,
+                                    focal: focal, at: now)
+                    stayAwake()
+                }
+                forgetIfOutOfView()
             }
     }
 
@@ -221,6 +223,22 @@ struct SkyView: View {
                 stayAwake()
             }
             .onEnded { _ in lastPinch = nil }
+    }
+
+    /// Looking away from the chosen reward lets go of it, so the caption never names something
+    /// that's no longer on screen.
+    private func forgetIfOutOfView() {
+        let chosen: SkyPoint?
+        switch selection {
+        case .day(let day): chosen = map.position(of: day)
+        case .constellation(let index): chosen = map.constellations[index].center
+        case nil: return
+        }
+        // Where the view will be once a flick has died away.
+        let lens = motion.camera(at: now + 2).lens(width: size.width, height: size.height)
+        if let chosen, let spot = lens.spot(chosen), lens.shows(spot, radius: 0.5) { return }
+        selection = nil
+        visiting = nil
     }
 
     // MARK: Choosing rewards
