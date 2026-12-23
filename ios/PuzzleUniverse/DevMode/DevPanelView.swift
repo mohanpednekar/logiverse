@@ -73,7 +73,9 @@ struct DevPanelView: View {
             }
         }
         // A daily level cleared or replayed from here flies on once the panel is out of the way.
+        .onAppear { store.holdFlights(true) }
         .onDisappear {
+            store.holdFlights(false)
             store.cueLevelClear()
             store.cueLeagueFlight()
         }

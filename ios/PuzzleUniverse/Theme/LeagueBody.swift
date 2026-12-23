@@ -148,8 +148,8 @@ private struct LeagueBrush {
         for angle in [-Double.pi / 3, 2 * Double.pi / 3] {
             var beam = Path()
             beam.move(to: polar(angle + 0.5 * Double.pi, 0.05))
-            beam.addLine(to: polar(angle - 0.12, 1.0))
             beam.addLine(to: polar(angle + 0.12, 1.0))
+            beam.addLine(to: polar(angle - 0.12, 1.0))
             beam.addLine(to: polar(angle - 0.5 * Double.pi, 0.05))
             beam.closeSubpath()
             ctx.fill(beam, with: .linearGradient(Gradient(colors: [tone(1.0, 0.90, 0.95), pink.opacity(0)]),

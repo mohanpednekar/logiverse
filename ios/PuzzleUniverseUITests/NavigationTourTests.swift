@@ -327,6 +327,9 @@ final class NavigationTourTests: XCTestCase {
             app.tabButton("League").tap()
         } else {
             app.openTab("Explore")
+            // Explore remembers League was open: it is showing, and the flight is already up.
+            if app.descendants(matching: .any)["space-flight"].waitForExistence(timeout: 2)
+                || app.buttons["league-close"].exists { return app }
             app.leaveExploreModes()
             app.scrollToTop()
             app.buttons["explore-league"].tap()

@@ -858,6 +858,12 @@ final class ProgressStore {
 
     func cueLeagueFlight() { leagueFlightCue += 1 }
 
+    /// True while the dev panel (a sheet) is open: a flight would play hidden under it, so
+    /// screens wait for `cueLeagueFlight` when it closes.
+    private(set) var flightsHeld = false
+
+    func holdFlights(_ held: Bool) { flightsHeld = held }
+
     // MARK: In-progress games
 
     func savedSession(id: String) -> GameSession? { data.inProgress[id] }
