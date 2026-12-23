@@ -74,6 +74,31 @@ final class DailySessionTests: XCTestCase {
         XCTAssertEqual(store.currentDailyTier(day.offset(by: 3)), .beginner)
     }
 
+    /// Clearing a level leaves one clear to fly on from; the ladder that shows it takes it.
+    @MainActor
+    func testClearingALevelIsHandedOverOnce() throws {
+        let suite = "DailySessionTests-clear-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        store.now = { day.date() }
+        for kind in store.dailyKinds(day, tier: .beginner) {
+            XCTAssertNil(store.levelClear, "not before the fifth")
+            store.recordSolve(.finished(DailyChallenge.puzzle(for: kind, day: day, tier: .beginner), dailyDay: day))
+        }
+        let clear = try XCTUnwrap(store.levelClear)
+        XCTAssertEqual(clear, ProgressStore.LevelClear(day: day, level: .beginner, next: .easy))
+        XCTAssertTrue(store.takeLevelClear(clear))
+        XCTAssertFalse(store.takeLevelClear(clear), "only once")
+        XCTAssertNil(store.levelClear)
+        // An extra or a replay of a cleared level is no new clear.
+        store.clearDailySet(day)
+        XCTAssertNil(store.levelClear)
+        for tier in DailyChallenge.tiers.dropFirst() { store.clearDailySet(day, tier: tier) }
+        XCTAssertEqual(store.levelClear, ProgressStore.LevelClear(day: day, level: .expert, next: nil), "the ladder ends at Cosmic")
+    }
+
     @MainActor
     func testAStartedDailyIsFoundForResuming() throws {
         let suite = "DailySessionTests-saved-" + UUID().uuidString
@@ -201,5 +226,38 @@ final class DailySessionTests: XCTestCase {
         defer { model.stop() }
         XCTAssertEqual(model.session?.dailyDay, day)
         XCTAssertEqual(model.session?.notes[cell], [1])
+    }
+}
+
+final class FlightDeckTests: XCTestCase {
+    /// Landing, skipping or being overtaken all change the hidden screen once, then finish once.
+    @MainActor
+    func testAFlightAlwaysHidesThenFinishesOnce() {
+        let deck = FlightDeck()
+        var log: [String] = []
+        func flight(_ name: String) -> SpaceFlight {
+            let body = FlightBody { LevelBody(level: .beginner, size: $0) }
+            return SpaceFlight(route: .travel(from: body, to: body), title: name,
+                               onHidden: { log.append("\(name) hidden") }, onFinish: { log.append("\(name) finished") })
+        }
+        deck.finish()
+        XCTAssertTrue(log.isEmpty, "nothing in the air")
+        deck.fly(flight("one"))
+        XCTAssertNotNil(deck.flight)
+        deck.fly(flight("two"))
+        XCTAssertEqual(log, ["one hidden", "one finished"])
+        deck.finish()
+        deck.finish()
+        XCTAssertEqual(log, ["one hidden", "one finished", "two hidden", "two finished"])
+        XCTAssertNil(deck.flight)
+        log.removeAll()
+        deck.fly(flight("cancelled"))
+        deck.cancel()
+        deck.cancel()
+        XCTAssertEqual(log, ["cancelled finished"], "an obsolete flight must not switch the screen")
+        XCTAssertNil(deck.flight)
+        deck.fly(flight("new"))
+        deck.finish()
+        XCTAssertEqual(log, ["cancelled finished", "new hidden", "new finished"])
     }
 }

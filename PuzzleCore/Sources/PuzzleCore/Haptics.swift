@@ -79,6 +79,12 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     /// A settled week dropped the player a league (played when they acknowledge the result).
     case relegated
 
+    // Flights through space (a daily level cleared)
+    /// The view lifts off from one body toward the next.
+    case launch
+    /// The flight lands on its next body, or the player skipped to it.
+    case arrive
+
     public var spec: HapticSpec { HapticSpec.of(self) }
 
     /// The one event to play when an action produces several, e.g. a placement that also
@@ -283,6 +289,21 @@ public struct HapticSpec: Hashable, Sendable {
                                          HapticPulse(at: 0.16, intensity: 0.35, sharpness: 0.1, duration: 0.15)],
                                         fallback: .impact(.soft, intensity: 0.8)),
                        minimumInterval: 1, hold: 0.3)
+        case .launch:
+            // Engines: one low rumble that swells as the stars begin to stretch.
+            HapticSpec(tier: .signal,
+                       pattern: .custom([HapticPulse(at: 0, intensity: 0.25, sharpness: 0.1, duration: 0.35),
+                                         HapticPulse(at: 0.35, intensity: 0.45, sharpness: 0.15, duration: 0.35),
+                                         HapticPulse(at: 0.70, intensity: 0.65, sharpness: 0.25, duration: 0.25)],
+                                        fallback: .impact(.soft, intensity: 0.6)),
+                       reducedPattern: .impact(.soft, intensity: 0.4), minimumInterval: 1, hold: 0.2)
+        case .arrive:
+            // Touchdown: a deep thud that settles.
+            HapticSpec(tier: .signal,
+                       pattern: .custom([HapticPulse(at: 0, intensity: 0.8, sharpness: 0.25),
+                                         HapticPulse(at: 0.05, intensity: 0.3, sharpness: 0.1, duration: 0.2)],
+                                        fallback: .impact(.heavy, intensity: 0.7)),
+                       reducedPattern: .impact(.medium, intensity: 0.6), minimumInterval: 0.5, hold: 0.15)
         }
     }
 
