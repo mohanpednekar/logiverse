@@ -91,18 +91,7 @@ struct ArchiveView: View {
         status.locked = !policy.access(toDaily: day, today: today).isPlayable
         status.solved = store.dailySolvedCount(day, tiers: tiers)
         status.total = tiers.count * DailyChallenge.setSize
-        if cleared == DailyChallenge.tiers.count {
-            status.reward = .supernova
-        } else if cleared >= ProgressStore.tierRewardTiers {
-            status.reward = .nebula
-        } else if store.hasDailyStar(day) {
-            status.reward = .star
-        }
-        status.frozen = streak.frozenDays.contains(day)
-        // As on Today: a missed day after the first star, still inside the repair window.
-        if let first = streak.stars.first {
-            status.mendable = day > first && streak.repairable.contains(day)
-        }
+        status.applyRewards(day: day, clearedTiers: cleared, streak: streak)
         return status
     }
 
@@ -128,7 +117,7 @@ func archiveDayTitle(_ day: DayKey, today: DayKey) -> String {
     switch today.days(to: day) {
     case 0: "Today"
     case -1: "Yesterday"
-    default: day.date().formatted(.dateTime.weekday(.wide).day().month(.wide))
+    default: day.archiveDateTitle(template: "EEEE MMMM d")
     }
 }
 
@@ -277,7 +266,7 @@ struct ArchiveDayView: View {
         .background { StarfieldBackground() }
         .clearsTabBar()
         .measuresPageRoom()
-        .navigationTitle(day.date().formatted(date: .abbreviated, time: .omitted))
+        .navigationTitle(day.archiveDateTitle(template: "MMM d yyyy"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -5,6 +5,32 @@ import XCTest
 
 final class DailySessionTests: XCTestCase {
     @MainActor
+    func testArchiveCalendarShowsOnlyCountedStars() {
+        let first = DayKey(year: 2027, month: 1, day: 4)
+        let missed = first.offset(by: 7)
+        let today = missed.offset(by: 7)
+        var solves = Dictionary(uniqueKeysWithValues: (0..<7).map {
+            let day = first.offset(by: $0)
+            return (day, day)
+        })
+        // Clear the missed day's tier too late to earn a streak star.
+        solves[missed] = today
+        let streak = Streak.summary(solves: solves, today: today)
+        XCTAssertTrue(streak.frozenDays.contains(missed))
+        XCTAssertFalse(streak.stars.contains(missed))
+        var status = ArchiveDayStatus()
+        status.applyRewards(day: missed, clearedTiers: 1, streak: streak)
+        XCTAssertNil(status.reward)
+        XCTAssertTrue(status.frozen, "a late clear must not hide the freeze")
+        status.applyRewards(day: first, clearedTiers: 1, streak: streak)
+        XCTAssertEqual(status.reward, .star)
+        status.applyRewards(day: missed, clearedTiers: 3, streak: streak)
+        XCTAssertEqual(status.reward, .nebula, "larger rewards can still be earned late")
+        status.applyRewards(day: missed, clearedTiers: 5, streak: streak)
+        XCTAssertEqual(status.reward, .supernova)
+    }
+
+    @MainActor
     func testContinueRetainsDailyIdentityAfterAppReloadAndRestart() async throws {
         let suite = "DailySessionTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -374,5 +400,14 @@ final class FlightDeckTests: XCTestCase {
         deck.finish()
         XCTAssertEqual(log, ["one hidden", "one finished", "two hidden", "two finished"])
         XCTAssertNil(deck.flight)
+        log.removeAll()
+        deck.fly(flight("cancelled"))
+        deck.cancel()
+        deck.cancel()
+        XCTAssertEqual(log, ["cancelled finished"], "an obsolete flight must not switch the screen")
+        XCTAssertNil(deck.flight)
+        deck.fly(flight("new"))
+        deck.finish()
+        XCTAssertEqual(log, ["cancelled finished", "new hidden", "new finished"])
     }
 }

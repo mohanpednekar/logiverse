@@ -66,7 +66,7 @@ struct ArchiveCalendar<Cell: View>: View {
             .accessibilityLabel("Previous month")
             .accessibilityIdentifier("archive-month-previous")
             Spacer()
-            Text(shown.firstDay.date().formatted(.dateTime.month(.wide).year()))
+            Text(shown.firstDay.archiveDateTitle(template: "MMMM yyyy"))
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("archive-month")
@@ -106,7 +106,7 @@ struct ArchiveCalendar<Cell: View>: View {
 
 /// What a day in the By date calendar shows at a glance.
 struct ArchiveDayStatus {
-    enum Reward { case star, nebula, supernova }
+    enum Reward: Equatable { case star, nebula, supernova }
 
     /// Puzzles solved that day, out of `total` in the levels the player can open.
     var solved = 0
@@ -119,6 +119,23 @@ struct ArchiveDayStatus {
     var mendable = false
     /// Older than the free week, without Infinity.
     var locked = false
+
+    /// Display earned rewards, not merely completed tiers. Stars count only inside the repair window;
+    /// the two larger daily rewards can still be earned on older Infinity days.
+    @MainActor
+    mutating func applyRewards(day: DayKey, clearedTiers: Int, streak: StreakSummary) {
+        if clearedTiers == DailyChallenge.tiers.count {
+            reward = .supernova
+        } else if clearedTiers >= ProgressStore.tierRewardTiers {
+            reward = .nebula
+        } else if streak.stars.contains(day) {
+            reward = .star
+        } else {
+            reward = nil
+        }
+        frozen = streak.frozenDays.contains(day)
+        mendable = streak.stars.first.map { day > $0 && streak.repairable.contains(day) } ?? false
+    }
 }
 
 /// One day in the By date calendar: its number inside a ring that fills with puzzles solved,
@@ -180,7 +197,7 @@ struct ArchiveDateCell: View {
     }
 
     private var label: String {
-        var parts = [day.date().formatted(.dateTime.weekday(.wide).day().month(.wide))]
+        var parts = [day.archiveDateTitle(template: "EEEE MMMM d")]
         if isToday { parts.append("today") }
         if status.locked {
             parts.append("comes with Infinity")

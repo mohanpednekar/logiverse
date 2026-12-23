@@ -228,7 +228,7 @@ final class LeagueTests: XCTestCase {
         XCTAssertEqual(state.league, .comet)
         XCTAssertEqual(state.unseenResult, results[0])
         XCTAssertEqual(state.promotionToFly, results[0], "a promotion flies the player up")
-        state.markPromotionFlown()
+        state.markPromotionFlown(results[0])
         XCTAssertNil(state.promotionToFly, "the flight plays once")
         XCTAssertEqual(state.unseenResult, results[0], "the result itself still shows")
         let saved = try! JSONDecoder().decode(LeagueState.self, from: JSONEncoder().encode(state))
@@ -242,6 +242,31 @@ final class LeagueTests: XCTestCase {
         XCTAssertEqual(state.league, .asteroid)
         XCTAssertEqual(state.unseenResult?.outcome, .down)
         XCTAssertNil(state.promotionToFly, "a drop has no flight")
+    }
+
+    func testStaleFlightCannotConsumeNextPromotion() {
+        let monday = day(2026, 12, 21)
+        var state = LeagueState()
+        state.join(today: monday)
+        var results: [LeagueResult] = []
+        for week in 0..<2 {
+            for offset in 0..<7 {
+                let today = monday.offset(by: week * 7 + offset)
+                let attempt = try! XCTUnwrap(state.open(today: today))
+                state.recordSolve(attempt, seconds: 100, aided: false, today: today)
+            }
+            results += state.settle(today: monday.offset(by: (week + 1) * 7), rivals: rivals(at: 300))
+        }
+        XCTAssertEqual(results.count, 2)
+        let first = results[0], second = results[1]
+        XCTAssertEqual(state.promotionToFly, second)
+        state.markPromotionFlown(first)
+        XCTAssertEqual(state.promotionToFly, second)
+        state.markPromotionFlown(second)
+        XCTAssertNil(state.promotionToFly)
+        XCTAssertEqual(state.unseenResult, second)
+        state.markPromotionFlown(first)
+        XCTAssertNil(state.promotionToFly)
     }
 
     func testALongAbsenceEndsInAsteroidQuickly() {
