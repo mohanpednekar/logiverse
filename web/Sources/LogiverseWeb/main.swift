@@ -12,6 +12,10 @@ struct WebSave: Codable {
     var solved = 0
     var attempted = Set<String>()
     var pendingAd: String? = nil
+    /// The board a paid hint was shown on and how far it is open. Showing its rule on the same
+    /// board is free (CLAUDE.md: revealing the rest of an already-paid hint costs nothing).
+    var hintEntries: [Int?]? = nil
+    var hintDepth: HintDepth? = nil
 }
 
 struct WebReply: Encodable {
@@ -33,6 +37,9 @@ struct WebReply: Encodable {
     let vault: Int
     let hint: String?
     let hintCells: [Int]
+    /// How far the hint paid for on this board is open ("look" or "rule"), or nil if none is.
+    let hintShown: String?
+    let rules: [String]
     let solved: Int
     let best: Double?
     let unlocked: [String]
@@ -47,15 +54,21 @@ func unlocked(_ state: WebSave, _ difficulty: Difficulty) -> Bool {
     Difficulty.allCases.filter { $0 < difficulty }.allSatisfy { state.cleared.contains($0) }
 }
 
-func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil, adCredit: Int? = nil) -> String {
+func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil, depth: HintDepth = .look,
+           adCredit: Int? = nil) -> String {
     let s = state.session, b = state.bank.settled(at: now)
+    let hintShown = s.flatMap { s -> String? in
+        guard !s.completed, state.hintEntries == s.entries, let depth = state.hintDepth else { return nil }
+        return depth == .rule ? "rule" : "look"
+    }
     return (try? encode(WebReply(save: try encode(state), error: error,
         size: s?.puzzle.size ?? 0, entries: s?.entries ?? [], givens: s?.puzzle.givens ?? [],
         notes: s?.notes.map { $0.sorted() } ?? [], conflicts: s?.conflicts.sorted() ?? [],
         completed: s?.completed ?? false, started: state.started, canUndo: s?.canUndo ?? false,
         puzzleID: s?.puzzle.id, difficulty: s?.puzzle.difficulty.rawValue,
         elapsed: s?.elapsed ?? 0, core: b.stored, capacity: b.capacity, vault: b.reserve,
-        hint: hint?.look, hintCells: hint?.area ?? [], solved: state.solved,
+        hint: hint?.text(at: depth), hintCells: hint?.cells(at: depth) ?? [], hintShown: hintShown,
+        rules: PuzzleKind.sudoku.rules, solved: state.solved,
         best: s.flatMap { state.best[$0.puzzle.difficulty.rawValue] },
         unlocked: Difficulty.allCases.filter { unlocked(state, $0) }.map(\.rawValue), adCredit: adCredit))) ?? "{}"
 }
@@ -149,6 +162,8 @@ func validSoloSession(_ s: GameSession) -> Bool {
         state.attempted.insert(puzzle.id)
         state.session = GameSession(puzzle: puzzle)
         state.started = false
+        state.hintEntries = nil
+        state.hintDepth = nil
         return reply(state, now: now)
     }
     guard var session = state.session, !session.completed else { return reply(state, now: now, error: "No active puzzle") }
@@ -156,6 +171,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
         session.elapsed = max(session.elapsed, min(max(elapsed, 0), 31_536_000))
     }
     var hint: Hint?
+    var depth = HintDepth.look
     switch c.type {
     case "tick": break
     case "set", "note":
@@ -169,10 +185,23 @@ func validSoloSession(_ s: GameSession) -> Bool {
     case "undo": _ = session.undo()
     case "hint":
         guard let next = session.nextHint else { return reply(state, now: now, error: "No hint available") }
-        guard let bank = state.bank.spending(TokenBank.perHint, at: now) else {
-            return reply(state, now: now, error: "Not enough Core Photons")
+        if state.hintEntries == session.entries, state.hintDepth == .rule {
+            // Already fully open: show it again, at no cost.
+            depth = .rule
+        } else if state.hintEntries == session.entries, state.hintDepth == .look {
+            // The same board, so the same hint: open its rule without charging again.
+            session.recordHint(deepening: true)
+            state.hintDepth = .rule
+            depth = .rule
+        } else {
+            guard let bank = state.bank.spending(TokenBank.perHint, at: now) else {
+                return reply(state, now: now, error: "Not enough Core Photons")
+            }
+            state.bank = bank; session.recordHint()
+            state.hintEntries = session.entries
+            state.hintDepth = .look
         }
-        state.bank = bank; session.recordHint(); hint = next
+        hint = next
     case "check":
         guard let bank = state.bank.spending(TokenBank.perCheck, at: now) else {
             return reply(state, now: now, error: "Not enough Core Photons")
@@ -189,7 +218,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
            state.best[key].map({ session.elapsed < $0 }) ?? true { state.best[key] = session.elapsed }
     }
     state.session = session
-    return reply(state, now: now, hint: hint)
+    return reply(state, now: now, hint: hint, depth: depth)
 }
 
 @JS func webEngineSmoke() -> String {

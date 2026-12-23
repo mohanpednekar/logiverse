@@ -58,6 +58,8 @@ function render() {
   for (const id of ['undo','erase','notes','hint','check']) $(id).disabled=stale||busy||!has||model.completed||paused||(id==='undo'&&!model.canUndo)
   $('notes').setAttribute('aria-pressed',String(pencil))
   $('hintText').textContent=hintText
+  // A hint already paid for on this board opens to its rule, and shows again, for free.
+  $('hint').textContent=model.hintShown?'Hint · free':'Hint · 1'
   $('board').setAttribute('aria-hidden',String(paused))
   $('board').replaceChildren(...model.entries.map((value,i)=>{
     const b=document.createElement('button'), given=model.givens[i]!=null
@@ -88,13 +90,25 @@ $('difficulty').onchange=render
 $('start').onclick=()=>{
   const random=crypto.getRandomValues(new BigUint64Array(1))[0].toString()
   const seed=new URLSearchParams(location.search).get('seed')??random
-  command('start',{seed,difficulty:$('difficulty').value})
+  if(command('start',{seed,difficulty:$('difficulty').value})&&!localStorage.getItem(rulesSeenKey))showRules()
 }
 $('pause').onclick=()=>{if(running){stop();command('tick')}else if(model.started){resume();render()}}
 $('undo').onclick=()=>command('undo')
 $('erase').onclick=()=>move(null)
 $('notes').onclick=()=>{pencil=!pencil;render()}
 $('hint').onclick=()=>command('hint')
+// How to play: the shared rules, opened by the player or by itself on a first puzzle. Opening it
+// pauses the clock, and the game stays paused until the player taps Resume (CLAUDE.md).
+const rulesSeenKey='logiverse.web.rules-seen.sudoku'
+function showRules(){
+  if(!model)return
+  persistPaused();render()
+  $('rulesList').replaceChildren(...(model.rules??[]).map(text=>{const li=document.createElement('li');li.textContent=text;return li}))
+  if(!$('rules').open)$('rules').showModal()
+  localStorage.setItem(rulesSeenKey,'1')
+}
+$('rulesButton').onclick=showRules
+$('rulesClose').onclick=()=>$('rules').close()
 $('check').onclick=()=>command('check')
 $('refill').onclick=()=>command('refill')
 document.addEventListener('keydown',e=>{
