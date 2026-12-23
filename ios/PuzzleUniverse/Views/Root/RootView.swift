@@ -173,6 +173,7 @@ struct GameStack<Content: View>: View {
     @State private var locked: LockedRoute?
     @State private var paymentRoute: LockedRoute?
     @State private var pendingAttempts: [GameRoute: PendingAttempt] = [:]
+    @State private var routeOwners: [GameRoute: UUID] = [:]
     private let content: Content
 
     init(path: Binding<[GameRoute]>, @ViewBuilder content: () -> Content) {
@@ -185,10 +186,11 @@ struct GameStack<Content: View>: View {
             content
                 .navigationDestination(for: GameRoute.self) { route in
                     let ticket = pendingAttempts[route]
+                    let owner = routeOwners[route]
                     GameView(route: route, store: store, authorizeNewAttempt: { session in
                         guard let ticket else { return false }
                         return authorize(route, ticket: ticket, session: session)
-                    }, isRouteCurrent: { path.last == route }) { next in
+                    }, isRouteCurrent: { owner != nil && routeOwners[route] == owner && path.last == route }) { next in
                         // "Next puzzle" from the completion screen replaces the current game.
                         if !path.isEmpty { path.removeLast() }
                         if let next, open(next) { Haptics.shared.play(.confirm, soundTheme: next.soundTheme(in: store)) }
@@ -201,7 +203,10 @@ struct GameStack<Content: View>: View {
         }, adUnlocked: { route in
             if open(route) { Haptics.shared.play(.confirm, soundTheme: route.soundTheme(in: store)) }
         }))
-        .onChange(of: path) { _, routes in pendingAttempts = pendingAttempts.filter { routes.contains($0.key) } }
+        .onChange(of: path) { _, routes in
+            pendingAttempts = pendingAttempts.filter { routes.contains($0.key) }
+            routeOwners = routeOwners.filter { routes.contains($0.key) }
+        }
         .sheet(item: $locked) { item in
             UnlockSheet(lock: item.lock)
                 .presentationDragIndicator(.visible)
@@ -285,6 +290,7 @@ struct GameStack<Content: View>: View {
         if attempt(route) != nil {
             pendingAttempts[route] = PendingAttempt(payment: payment, generation: store.saveGeneration)
         }
+        routeOwners[route] = UUID()
         path.append(route)
     }
 

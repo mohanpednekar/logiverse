@@ -534,6 +534,23 @@ final class LeagueTests: XCTestCase {
         XCTAssertEqual(result.photonReward, 20)
     }
 
+    func testInsertedLeagueFirstPromotionStillDoublesForLegacyVeteran() throws {
+        let monday = LeagueRulesVersion.expansionMonday
+        var state = LeagueState()
+        state.join(today: monday)
+        state.devSetLeague(.magnetar) // a legacy rank carried across the ten-league cutover
+        state.settle(today: monday.offset(by: 21), rivals: rivals(at: 300))
+        XCTAssertEqual(state.league, .protostar)
+        for i in 21..<28 {
+            let today = monday.offset(by: i)
+            let attempt = try XCTUnwrap(state.open(today: today))
+            XCTAssertTrue(state.recordSolve(attempt, seconds: 1, aided: false, today: today))
+        }
+        let result = try XCTUnwrap(state.settle(today: monday.offset(by: 28), rivals: rivals(at: 300)).first)
+        XCTAssertEqual(result.next, .hypergiant)
+        XCTAssertEqual(result.photonReward, 120, "classic rank is not proof of a previous promotion to Hypergiant")
+    }
+
     func testAClockSetBackNeverReopensAWeek() {
         let monday = day(2026, 12, 21)
         var state = LeagueState()

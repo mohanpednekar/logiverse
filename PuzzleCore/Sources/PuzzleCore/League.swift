@@ -462,10 +462,14 @@ public struct LeagueState: Codable, Hashable, Sendable {
         member = true
         if promotionRewards == nil {
             // Migrate before pruning any bounded result history.
-            var attained = Set(rulesVersion.order.prefix(rulesVersion.rank(league)))
-            for result in results {
-                let highest = max(result.version.rank(result.league), result.version.rank(result.next))
-                attained.formUnion(result.version.order.prefix(highest))
+            // The newly inserted Protostar/Hypergiant are not implied by an old
+            // player's classic rank. Infer old identities along the classic path,
+            // and only explicit recorded promotions into inserted identities.
+            let classic = LeagueRulesVersion.classic
+            var attained = Set(results.filter { $0.outcome == .up }.map(\.next))
+            let observed = [league] + results.flatMap { [$0.league, $0.next] }
+            for identity in observed where classic.order.contains(identity) {
+                attained.formUnion(classic.order.prefix(classic.rank(identity)))
             }
             promotionRewards = attained
         }
