@@ -101,6 +101,7 @@ struct LeagueView: View {
             let built = await Task.detached(priority: .userInitiated) {
                 LeagueField.rivals(week: week, league: league, version: version)
             }.value
+            guard !Task.isCancelled else { return }
             field = built
             fieldKey = key(week, league, version)
         }

@@ -799,7 +799,9 @@ final class ProgressStore {
             }
             let tier = result.version.rank(result.next) - 1
             let top = result.version.order.count - 1
-            recordAchievement(.leagueWeekSettled(week: result.week.monday, move: move, tier: tier, topTier: top))
+            let previous = league.results.first { $0.week.next == result.week }
+            recordAchievement(.leagueWeekSettled(week: result.week.monday, move: move, tier: tier, topTier: top,
+                                                  regainedPreviousLeague: result.regainsLeague(after: previous)))
         }
     }
 

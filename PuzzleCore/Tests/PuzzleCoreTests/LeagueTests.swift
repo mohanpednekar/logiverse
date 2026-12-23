@@ -120,6 +120,38 @@ final class LeagueTests: XCTestCase {
         XCTAssertEqual(order.reduce(0) { $0 + LeagueRules.stationaryShare($1) }, 1, accuracy: 1e-12)
     }
 
+    func testExpandedLeagueActuallyExhaustsItsOwnAttempts() {
+        let today = LeagueRulesVersion.expansionMonday
+        for league in League.allCases {
+            var state = LeagueState()
+            state.join(today: today)
+            state.devSetLeague(league)
+            for number in 1...league.triesPerDay {
+                XCTAssertEqual(state.nextAttempt(today: today)?.number, number)
+                XCTAssertEqual(state.startAttempt(today: today)?.league, league)
+            }
+            XCTAssertEqual(state.triesLeft(today: today), 0)
+            XCTAssertNil(state.nextAttempt(today: today))
+            XCTAssertNil(state.startAttempt(today: today))
+        }
+    }
+
+    func testRetrogradeRegainsSameIdentityNotJustAdjacentRank() {
+        let firstWeek = LeagueWeek(containing: LeagueRulesVersion.expansionMonday.offset(by: -7))
+        let dropped = LeagueResult(week: firstWeek, league: .magnetar, rank: 100, seconds: 1000,
+                                   next: .planet, rulesVersion: .classic)
+        let promoted = LeagueResult(week: firstWeek.next, league: .planet, rank: 1, seconds: 100,
+                                    next: .protostar, rulesVersion: .expanded)
+        XCTAssertEqual(dropped.outcome, .down)
+        XCTAssertEqual(promoted.outcome, .up)
+        XCTAssertFalse(promoted.regainsLeague(after: dropped))
+        let droppedAgain = LeagueResult(week: firstWeek.next.next, league: .protostar,
+            rank: 100, seconds: 1000, next: .planet, rulesVersion: .expanded)
+        let regained = LeagueResult(week: firstWeek.next.next.next, league: .planet,
+            rank: 1, seconds: 100, next: .protostar, rulesVersion: .expanded)
+        XCTAssertTrue(regained.regainsLeague(after: droppedAgain))
+    }
+
     func testClassicSeedAndStoredAttemptStayUnchanged() throws {
         let today = day(2026, 12, 27)
         let old = LeagueAttempt(day: today, number: 3)

@@ -79,7 +79,7 @@ public enum AchievementEvent: Sendable {
     case expeditionLanding(systemID: String, planet: String, planetsInSystem: Set<String>, day: DayKey)
     /// A league week settled. `week` is that week's first day; `tier` is the tier the player is
     /// in afterwards, counted from 0 (the lowest), and `topTier` the highest tier's index.
-    case leagueWeekSettled(week: DayKey, move: LeagueMove, tier: Int, topTier: Int)
+    case leagueWeekSettled(week: DayKey, move: LeagueMove, tier: Int, topTier: Int, regainedPreviousLeague: Bool)
     /// The app was opened on the player's local `day`.
     case opened(day: DayKey)
 }
@@ -321,11 +321,11 @@ public struct AchievementProgress: Codable, Hashable, Sendable {
             if !planets.isEmpty, landings[system, default: []].isSuperset(of: planets) {
                 earned.insert(.planetaryAlignment)
             }
-        case .leagueWeekSettled(let week, let move, let tier, let topTier):
+        case .leagueWeekSettled(let week, let move, let tier, let topTier, let regainedPreviousLeague):
             switch move {
             case .promoted:
                 earned.insert(.promoted)
-                if let dropped = lastDemotion, dropped.days(to: week) == 7 { earned.insert(.retrograde) }
+                if regainedPreviousLeague, let dropped = lastDemotion, dropped.days(to: week) == 7 { earned.insert(.retrograde) }
             case .demoted:
                 lastDemotion = week
             case .stayed:

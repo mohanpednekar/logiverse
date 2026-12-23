@@ -336,6 +336,13 @@ public struct LeagueResult: Codable, Hashable, Sendable {
         let before = version.rank(league), after = version.rank(next)
         return after > before ? .up : after < before ? .down : .stay
     }
+
+    /// Retrograde means regaining the same league, not merely promoting after a demotion
+    /// when the ladder order changes between those two weeks.
+    public func regainsLeague(after previous: LeagueResult?) -> Bool {
+        guard let previous, previous.outcome == .down, previous.week.next == week else { return false }
+        return outcome == .up && previous.next == league && previous.league == next
+    }
 }
 
 /// The player's place on the ladder. A pure value: the app saves it and passes `today` in.
