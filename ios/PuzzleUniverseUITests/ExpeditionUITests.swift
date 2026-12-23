@@ -5,10 +5,13 @@ import XCTest
 final class ExpeditionUITests: XCTestCase {
     @MainActor
     func testLandingOnAPlanetStartsItsFirstSite() throws {
+        continueAfterFailure = false
         let app = XCUIApplication()
-        // Site 1 is Easy, which opens once Beginner of its type is solved: the sample save has that.
-        app.launchArguments += ["-sample-world-mastery", "-test-store", "-reset-test-store"]
+        app.launchArguments += ["-sample-expedition-mastery", "-test-store", "-reset-test-store"]
         app.launch()
+        let bank = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(bank.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10 of 10"), object: bank)], timeout: 10)
         app.openTab("Expedition")
 
         let sudoku = app.buttons["expedition-planet-sudoku"]
@@ -20,6 +23,8 @@ final class ExpeditionUITests: XCTestCase {
 
         let land = app.buttons["expedition-land"]
         XCTAssertTrue(land.waitForExistence(timeout: 5))
+        XCTAssertTrue(land.isHittable)
+        XCTAssertTrue(land.label.contains("Land on site 1"))
         land.tap()
         XCTAssertTrue(app.descendants(matching: .any)["number-grid-cell-0"].waitForExistence(timeout: 30),
                       "landing opens the site's puzzle")
@@ -31,12 +36,37 @@ final class ExpeditionUITests: XCTestCase {
         XCTAssertTrue(app.tabButton("Worlds").waitForExistence(timeout: 5), "the tab bar comes back")
     }
 
+    @MainActor
+    func testUnmasteredExpeditionSiteExplainsPriorDifficulty() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-sample-expedition-fresh", "-test-store", "-reset-test-store"]
+        app.launch()
+        let bank = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(bank.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10 of 10"), object: bank)], timeout: 10)
+        app.openTab("Expedition")
+        let sudoku = app.buttons["expedition-planet-sudoku"]
+        XCTAssertTrue(sudoku.waitForExistence(timeout: 10))
+        sudoku.tap()
+        let site = app.buttons["expedition-site-1"]
+        XCTAssertTrue(site.waitForExistence(timeout: 5))
+        XCTAssertEqual(site.value as? String, "Clear Lunar first")
+        let land = app.buttons["expedition-land"]
+        XCTAssertTrue(land.waitForExistence(timeout: 5))
+        XCTAssertTrue(land.isHittable)
+        XCTAssertTrue(land.label.contains("Clear Lunar first"))
+        land.tap()
+        XCTAssertTrue(app.staticTexts["Clear Lunar for this puzzle first."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["number-grid-cell-0"].exists)
+    }
+
     /// A planet past Lumen shows what it takes, opens the Odyssey page, and buying it there (on
     /// the test store) takes the lock off.
     @MainActor
     func testALockedSystemOffersOdyssey() throws {
         let app = XCUIApplication()
-        app.launchArguments += ["-test-store", "-reset-test-store"]
+        app.launchArguments += ["-sample-expedition-fresh", "-test-store", "-reset-test-store"]
         app.launch()
         app.openTab("Expedition")
 

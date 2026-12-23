@@ -19,6 +19,10 @@ struct RootView: View {
                   policy: purchases.policy(for: store))
     }
 
+    private var dailyEntitlementKey: String {
+        "\(store.saveGeneration)-\(today)-\(purchases.hasLoaded)-\(purchases.hasPlus)-\(purchases.ownsOdyssey)-\(store.dailyPreclearedTiers(today).count)"
+    }
+
     var body: some View {
         AppTabs(tab: $tab, today: today)
         // A new save (dev mode switching) starts every tab afresh, so no game from the old save
@@ -54,6 +58,11 @@ struct RootView: View {
         .onChange(of: store.clockRevision) {
             today = DayKey(date: store.now())
             opened()
+        }
+        .onChange(of: dailyEntitlementKey, initial: true) { _, _ in
+            if purchases.hasLoaded {
+                store.applyDailyHeadStart(purchases.policy(for: store), on: DayKey(date: store.now()))
+            }
         }
         .onChange(of: store.unannouncedAchievements) { _, earned in
             if !earned.isEmpty { showToast() }
@@ -271,6 +280,9 @@ struct GameStack<Content: View>: View {
 
     /// A route unlock and its payment are separate. Never spend while viewing a locked route.
     private func open(_ route: GameRoute) -> Bool {
+        if purchases.hasLoaded {
+            store.applyDailyHeadStart(purchases.policy(for: store), on: DayKey(date: store.now()))
+        }
         if case .locked(let lock) = access(route) {
             locked = LockedRoute(lock: lock, route: route)
             return false
