@@ -634,7 +634,7 @@ struct GameView: View {
     /// play, each one tap away. The bottom keeps Undo, Erase and Notes, beside the board.
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        if model.league == nil { ToolbarItem(placement: .principal) { TokenStatus(compact: true) } }
+        if model.league == nil && !model.clockStart.isCompetitive { ToolbarItem(placement: .principal) { TokenStatus(compact: true) } }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if let session = model.session {
                 let kind = session.puzzle.kind
@@ -723,7 +723,7 @@ struct TopBarTool: View {
         }
         // Tinted with the puzzle's colour when on; otherwise the bar's own tint, which dims when disabled.
         .tint(isOn ? tint : nil)
-        .accessibilityLabel(badge == "Ad" ? "\(title), after a short ad" : title)
+        .accessibilityLabel(badge == "Ad" ? "\(title), after a short ad" : (badge == "1" ? "\(title), one photon" : title))
         .accessibilityIdentifier("game-tool-\(title.lowercased())")
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }

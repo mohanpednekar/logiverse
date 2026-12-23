@@ -415,6 +415,16 @@ struct TabScreen<Bar: View, Content: View>: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .background { StarfieldBackground() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if title == nil {
+                HStack {
+                    Spacer(minLength: 0)
+                    TokenStatus()
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 2)
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let bar { DockedBar(bar: bar).transition(.opacity) }
         }
@@ -516,7 +526,7 @@ struct TokenStatus: View {
             .lineLimit(1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(purchases.hasLoaded ? "\(bank.stored) of \(bank.plan.capacity) photons" : "Loading photons")
-            .accessibilityHint(remaining.map { "One more in \($0) minutes" } ?? "Photon bank full")
+            .accessibilityHint(purchases.hasLoaded ? (remaining.map { "One more in \($0) minutes" } ?? "Photon bank full") : "")
             .accessibilityIdentifier("token-bank")
         }
     }
@@ -548,15 +558,9 @@ struct TabHeader<Trailing: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 4) {
-                trailing
-                ViewThatFits(in: .horizontal) {
-                    TokenStatus()
-                    TokenStatus(compact: true)
-                }
-            }
+            trailing
         }
-        .padding(.top, 8)
+        .padding(.top, 2)
     }
 }
 

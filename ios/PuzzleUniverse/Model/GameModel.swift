@@ -622,7 +622,7 @@ final class GameModel: SaveWriter {
     }
 
     /// League tries can't restart: a fresh clock on a board already seen would be a free retry.
-    var canRestart: Bool { league == nil }
+    var canRestart: Bool { league == nil && !clockStart.isCompetitive }
 
     func restart(preservePaid: Bool = false) {
         guard canRestart, let p = session?.puzzle else { return }

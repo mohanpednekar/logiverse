@@ -13,14 +13,17 @@ final class NavigationTourTests: XCTestCase {
         app.launch()
         let status = app.descendants(matching: .any)["token-bank"]
         XCTAssertTrue(status.waitForExistence(timeout: 10))
-        XCTAssertTrue(status.label.contains("10 of 10"))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10 of 10"), object: status)], timeout: 5)
         app.assertOnScreen(status, "balance near the top")
         app.buttons["daily-sudoku"].tap()
         let cell = app.descendants(matching: .any)["number-grid-cell-0"]
         XCTAssertTrue(cell.waitForExistence(timeout: 30))
         app.dismissFirstRules()
         XCTAssertTrue(status.waitForExistence(timeout: 5))
-        XCTAssertTrue(status.label.contains("9 of 10"), status.label)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "9 of 10"), object: status)], timeout: 5)
+        for id in ["game-tool-check", "game-tool-hint", "game-rules"] {
+            app.assertOnScreen(app.buttons[id], "solo toolbar: \(id)")
+        }
         XCTAssertLessThanOrEqual(status.frame.maxY, cell.frame.minY, "the balance never overlays the board")
         app.goBack()
         XCTAssertTrue(status.waitForExistence(timeout: 5))
@@ -81,6 +84,7 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(app, "04-pack-sheet")
         app.closeSheet()
         app.assertReachable(app.buttons["pack-indiana-to-tokyo"], "the last pack")
+        app.assertOnScreen(app.descendants(matching: .any)["token-bank"], "Photon balance stays visible when Worlds scrolls")
 
         // Free play: a row at the top of Worlds, and every planet on its own page. The difficulty
         // sheet fits its first size. Tapping the current tab goes back to the top.
