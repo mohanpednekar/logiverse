@@ -334,6 +334,17 @@ final class TokenBankTests: XCTestCase {
         XCTAssertEqual(refill.purchased, 38)
     }
 
+    func testCoreCapacityIncreaseNeverClampsLegacyPaidVault() throws {
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        let legacyPaid = Int.max - 30
+        let bank = TokenBank(stored: 10, since: t, purchased: legacyPaid)
+        let upgraded = bank.changingLeagueBonus(to: 100, at: t).settled(at: t.addingTimeInterval(3600 * 100))
+        XCTAssertEqual(upgraded.purchased, legacyPaid)
+        XCTAssertEqual(upgraded.stored, 110)
+        XCTAssertEqual(upgraded.total, Int.max)
+        XCTAssertNil(upgraded.addingPurchased(31, at: t))
+    }
+
     func testPurchasedPhotonsAreASeparateManualReserve() throws {
         let t = Date(timeIntervalSince1970: 1_000_000)
         let full = try XCTUnwrap(TokenBank(since: t).addingPurchased(1_000, at: t))

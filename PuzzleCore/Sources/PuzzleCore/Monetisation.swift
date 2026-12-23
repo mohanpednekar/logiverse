@@ -296,19 +296,22 @@ public struct TokenBank: Codable, Hashable, Sendable {
     public var plan: TokenPlan { refillPlan ?? .standard }
     public var leagueBonus: Int { max(0, min(leagueCapacityBonus ?? 0, 100)) }
     public var capacity: Int { plan.capacity + leagueBonus }
-    public var purchased: Int { max(0, min(purchasedReserve ?? 0, Int.max - Self.maximumCapacity)) }
-    public var earned: Int { max(0, min(earnedReserve ?? 0, Int.max - Self.maximumCapacity - purchased)) }
+    public var purchased: Int { max(0, purchasedReserve ?? 0) }
+    public var earned: Int { max(0, min(earnedReserve ?? 0, Int.max - purchased)) }
     public var reserve: Int { purchased + earned }
-    public var total: Int { min(max(stored, 0), Self.maximumCapacity) + reserve }
+    public var total: Int {
+        let core = min(max(stored, 0), Self.maximumCapacity)
+        return reserve > Int.max - core ? Int.max : reserve + core
+    }
 
     public init(stored: Int? = nil, since: Date, plan: TokenPlan = .standard, purchased: Int = 0,
                 earned: Int = 0, leagueBonus: Int = 0) {
         self.stored = min(max(stored ?? plan.capacity, 0), Self.maximumCapacity)
         self.since = since
         self.refillPlan = plan
-        let paid = min(max(purchased, 0), Int.max - Self.maximumCapacity)
+        let paid = max(purchased, 0)
         self.purchasedReserve = paid
-        self.earnedReserve = min(max(earned, 0), Int.max - Self.maximumCapacity - paid)
+        self.earnedReserve = min(max(earned, 0), Int.max - paid)
         self.leagueCapacityBonus = min(max(leagueBonus, 0), 100)
     }
 
@@ -377,14 +380,14 @@ public struct TokenBank: Codable, Hashable, Sendable {
     /// Weekly league awards accumulate in the manual Vault without affecting capacity.
     public func addingLeagueReward(_ count: Int, at now: Date) -> TokenBank {
         let bank = settled(at: now)
-        let amount = min(max(count, 0), Int.max - Self.maximumCapacity - bank.reserve)
+        let amount = min(max(count, 0), Int.max - bank.reserve)
         return TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: bank.purchased,
                          earned: bank.earned + amount, leagueBonus: bank.leagueBonus)
     }
 
     public func addingPurchased(_ count: Int, at now: Date) -> TokenBank? {
         let bank = settled(at: now)
-        guard count > 0, count <= Int.max - Self.maximumCapacity - bank.reserve else { return nil }
+        guard count > 0, count <= Int.max - bank.reserve else { return nil }
         return TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: bank.purchased + count,
                          earned: bank.earned, leagueBonus: bank.leagueBonus)
     }
