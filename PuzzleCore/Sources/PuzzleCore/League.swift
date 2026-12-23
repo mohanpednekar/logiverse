@@ -248,6 +248,12 @@ public struct LeagueRival: Hashable, Sendable {
     /// Each day's counted seconds, Monday first.
     public let days: [Double]
 
+    /// Used by the app's deterministic promotion UI fixture as well as the engine.
+    public init(name: String, days: [Double]) {
+        self.name = name
+        self.days = days
+    }
+
     /// The total over days `from` (0 = Monday) up to, not including, `count`.
     public func seconds(from first: Int = 0, throughDay count: Int) -> Double {
         let upper = min(max(0, count), days.count)
