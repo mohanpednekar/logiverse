@@ -54,8 +54,8 @@ struct TodayView: View {
                 // Side by side where they fit, with the button's words on two lines on a narrow
                 // phone; at large text sizes, one above the other.
                 ViewThatFits(in: .horizontal) {
-                    titleRow { archiveLink(lines: 1) }
-                    titleRow { archiveLink(lines: 2) }
+                    titleRow(archiveLink(lines: 1))
+                    titleRow(archiveLink(lines: 2))
                     VStack(alignment: .leading, spacing: 0) {
                         SectionTitle(text: "Daily Challenge")
                         archiveLink(lines: 1).minimumScaleFactor(0.7)
@@ -66,11 +66,11 @@ struct TodayView: View {
         }
     }
 
-    private func titleRow(_ link: () -> some View) -> some View {
+    private func titleRow(_ link: some View) -> some View {
         HStack(spacing: 12) {
             SectionTitle(text: "Daily Challenge").lineLimit(1).fixedSize()
             Spacer(minLength: 0)
-            link().fixedSize()
+            link.fixedSize()
         }
     }
 
