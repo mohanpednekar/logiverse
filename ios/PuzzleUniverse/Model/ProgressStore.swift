@@ -106,8 +106,34 @@ final class ProgressStore {
         self.defaults = defaults
         saveKey = key
         data = Self.load(key, from: defaults)
+        #if DEBUG
+        if let solved = Self.launchSampleDailies() { startSampleDailies(solved) }
+        #endif
         catchUpAchievements()
     }
+
+    #if DEBUG
+    /// A fresh save with the first `solved` of today's ladder done, for UI tests launched with
+    /// `-sample-dailies N`. It has its own key, so it never touches the save other tests use.
+    private func startSampleDailies(_ solved: Int) {
+        saveKey = "puzzle-universe.save.sample"
+        var save = SaveData()
+        save.playerSeed = data.playerSeed
+        data = save
+        let day = DayKey(date: now())
+        let ladder = DailyChallenge.tiers.flatMap { tier in dailyKinds(day, tier: tier).map { (tier, $0) } }
+        for (tier, kind) in ladder.prefix(solved) {
+            data.dailyCompleted[Self.dailyKey(day, tier: tier), default: []].insert(kind)
+        }
+        data.dailySolvedOn = solved > 0 ? [day.description: day] : [:]
+        data.dailyStarOn = hasDailyStar(day) ? [day.description: day] : [:]
+    }
+
+    private static func launchSampleDailies(arguments: [String] = ProcessInfo.processInfo.arguments) -> Int? {
+        guard let i = arguments.firstIndex(of: "-sample-dailies"), i + 1 < arguments.count else { return nil }
+        return Int(arguments[i + 1])
+    }
+    #endif
 
     /// Every save gets a player seed for its daily picks (see `DailyChallenge.kinds`), made on
     /// first load and kept from then on.
@@ -480,6 +506,13 @@ final class ProgressStore {
     /// day or mastered.
     func openDailyTiers(_ day: DayKey) -> [Difficulty] {
         DailyChallenge.openTiers(mastered: masteredDailyTiers) { dailyCleared(day, tier: $0) }
+    }
+
+    /// The level the Today tab opens on: the lowest open one still to clear, or the highest open
+    /// one once they are all cleared.
+    func currentDailyTier(_ day: DayKey) -> Difficulty {
+        let open = openDailyTiers(day)
+        return open.first { !dailyCleared(day, tier: $0) } ?? open.last ?? DailyChallenge.tiers[0]
     }
 
     /// The player's own daily puzzles solved so far, across the given tiers (all by default).

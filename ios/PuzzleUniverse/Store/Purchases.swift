@@ -61,6 +61,12 @@ final class Purchases {
             return Purchases(backend: TestStoreBackend())
         }
         #if DEBUG
+        // Screenshots and UI tests of what Infinity adds, without buying it.
+        if ProcessInfo.processInfo.arguments.contains("-sample-infinity") {
+            let purchases = Purchases(backend: TestStoreBackend())
+            purchases.devPlus = true
+            return purchases
+        }
         return Purchases(backend: StoreKitBackend())
         #else
         let isTestFlight = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
@@ -68,7 +74,7 @@ final class Purchases {
         #endif
     }
 
-    /// Dev mode only (internal TestFlight builds): pretend Plus is on or off, whatever is owned.
+    /// Dev mode (internal TestFlight builds) and UI tests only: pretend Plus is on or off, whatever is owned.
     var devPlus: Bool?
     /// Dev mode only: pretend Odyssey is owned or not, whatever was bought.
     var devOdyssey: Bool?

@@ -1,0 +1,69 @@
+import Foundation
+
+/// Where a level's five dailies sit: evenly spaced on a ring around a sun (the level's body), first at the top and
+/// then clockwise, so five always looks deliberate. Pure geometry with no UI types, so the app
+/// only places what it measured and the Android port can lay out the same orbit.
+///
+/// Each puzzle is a planet with its name underneath. The ring grows just enough to keep names,
+/// planets and sun apart, whatever the text size and however long the names are.
+public struct DailyOrbit: Hashable, Sendable {
+    public struct Point: Hashable, Sendable {
+        public var x: Double, y: Double
+
+        public init(x: Double, y: Double) {
+            self.x = x
+            self.y = y
+        }
+    }
+
+    /// The planets' centres, clockwise from the top.
+    public let planets: [Point]
+    public let sun: Point
+    /// The ring's centre. The sun hangs a little below it, clear of the top planet's name.
+    public let center: Point
+    public let radiusX: Double
+    public let radiusY: Double
+    public let width: Double
+    public let height: Double
+
+    /// Clear space between neighbours.
+    static let gap = 8.0
+    /// How far below the ring's centre the sun hangs, in vertical radii.
+    static let sunDrop = 0.1
+
+    /// The widest a planet's name may be in an orbit `width` wide.
+    public static func nameWidth(in width: Double) -> Double { min(width * 0.32, 124) }
+
+    /// A planet's angle in radians, clockwise from the x axis (y runs down).
+    public static func angle(_ index: Int) -> Double {
+        (-90 + 360 / Double(DailyChallenge.setSize) * Double(index)) * .pi / 180
+    }
+
+    /// - Parameters:
+    ///   - planet: a planet's diameter.
+    ///   - sun: the sun's diameter.
+    ///   - cells: each planet's height with its name, clockwise from the top.
+    public init(width: Double, planet: Double, sun: Double, cells: [Double]) {
+        precondition(cells.count == DailyChallenge.setSize, "an orbit holds one level's set")
+        // From a planet's centre down to the end of its name.
+        let below = cells.map { $0 - planet / 2 }
+        let points = (0..<cells.count).map { Self.angle($0) }
+        // Side names reach the edges and no further.
+        let radiusX = max(0, (width - Self.nameWidth(in: width)) / 2 / cos(points[1]))
+        // The top name clears the sun, and each side name clears the planet below it.
+        let topAndSun = (below[0] + Self.gap + sun / 2) / (1 + Self.sunDrop)
+        let sides = (max(below[1], below[4]) + Self.gap + planet / 2) / (sin(points[2]) - sin(points[1]))
+        // Narrow phones are short too, so their orbit is flatter.
+        let preferred = radiusX * (width < 345 ? 0.7 : 0.95)
+        let radiusY = max(topAndSun, sides, preferred)
+
+        let center = Point(x: width / 2, y: radiusY + planet / 2)
+        planets = points.map { Point(x: center.x + radiusX * cos($0), y: center.y + radiusY * sin($0)) }
+        self.sun = Point(x: center.x, y: center.y + Self.sunDrop * radiusY)
+        self.center = center
+        self.radiusX = radiusX
+        self.radiusY = radiusY
+        self.width = width
+        height = zip(planets, below).map { $0.y + $1 }.max() ?? 0
+    }
+}
