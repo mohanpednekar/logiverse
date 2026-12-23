@@ -11,3 +11,12 @@ extension ProgressStore {
         }
     }
 }
+
+extension GameModel {
+    /// Makes one move on a number puzzle: the right value in the first open cell.
+    func enterOneRightNumber() {
+        guard let puzzle, let cell = (0..<puzzle.cellCount).first(where: { puzzle.givens[$0] == nil && session?.entries[$0] == nil }) else { return }
+        tap(cell)
+        enter(puzzle.solution[cell])
+    }
+}

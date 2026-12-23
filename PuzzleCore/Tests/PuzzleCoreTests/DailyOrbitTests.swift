@@ -50,6 +50,50 @@ final class DailyOrbitTests: XCTestCase {
         }
     }
 
+    /// Every iPhone height, with short and long names: a taller page gets a bigger ring that still
+    /// leaves room for the rest of Today, and nothing collides.
+    func testTallScreensGetABiggerRing() throws {
+        XCTAssertEqual(DailyOrbit.Fit(width: 335, room: 597), DailyOrbit.Fit(width: 335, room: 0), "an iPhone SE stays as it was")
+        for (width, room) in [(335.0, 678.0), (350, 713), (353, 709), (362, 728), (390, 786), (400, 810)] {
+            for sharing in [false, true] {
+                try checkTallRing(width: width, room: room, sharing: sharing)
+            }
+        }
+    }
+
+    private func checkTallRing(width: Double, room: Double, sharing: Bool) throws {
+        let fit = DailyOrbit.Fit(width: width, room: room, sharing: sharing)
+        let body = try XCTUnwrap(fit.body), target = try XCTUnwrap(fit.height)
+        XCTAssertGreaterThan(body, 100, "\(width)")
+        for names in [[18.0, 18, 18, 18, 18], [18, 34, 34, 18, 34], [34, 34, 34, 34, 34], [50, 50, 50, 50, 50]] {
+            let cells = names.map { fit.planet + 4 + $0 }
+            let orbit = DailyOrbit(width: width, planet: fit.planet, sun: body, cells: cells, height: target)
+            let low = DailyOrbit(width: width, planet: 60, sun: 80, cells: names.map { 64 + $0 })
+            let what = "\(width) wide, names \(names), sharing \(sharing)"
+            if !sharing { XCTAssertGreaterThan(orbit.height, low.height, what) }
+            XCTAssertLessThan(orbit.height, room * 0.55, what)
+            for (i, p) in orbit.planets.enumerated() {
+                XCTAssertGreaterThan(hypot(p.x - orbit.sun.x, p.y - orbit.sun.y), (body + fit.planet) / 2, "\(what): planet \(i) clears the body")
+            }
+            let half = DailyOrbit.nameWidth(in: width) / 2
+            XCTAssertGreaterThan(orbit.planets[1].x - half, orbit.sun.x + body / 2, "\(what): side names clear the body")
+            XCTAssertGreaterThan(orbit.sun.y - body / 2, orbit.planets[0].y - fit.planet / 2 + cells[0], "\(what): so does the top name")
+            XCTAssertGreaterThan(orbit.planets[2].y - fit.planet / 2, orbit.planets[1].y - fit.planet / 2 + cells[1], "\(what): names clear the planets below")
+        }
+    }
+
+    /// Beside a cleared level's extras the ring takes less of a tall page, and still fits its names.
+    func testTheRingMakesRoomForExtras() {
+        for (width, room) in [(350.0, 713.0), (400, 810)] {
+            let alone = DailyOrbit.Fit(width: width, room: room), sharing = DailyOrbit.Fit(width: width, room: room, sharing: true)
+            func height(_ fit: DailyOrbit.Fit) -> Double {
+                DailyOrbit(width: width, planet: fit.planet, sun: fit.body ?? 80, cells: Array(repeating: fit.planet + 22, count: 5),
+                           height: fit.height).height
+            }
+            XCTAssertLessThan(height(sharing), height(alone) - 30)
+        }
+    }
+
     func testFiveAreBalancedLeftAndRight() {
         eachOrbit { orbit, _, _, _, what in
             let middle = orbit.width / 2, p = orbit.planets
@@ -68,6 +112,28 @@ final class DailyOrbitTests: XCTestCase {
         // An iPhone SE's Today tab with default text: the orbit leaves room for the rest.
         let orbit = DailyOrbit(width: 335, planet: 60, sun: 80, cells: [82, 98, 82, 98, 82])
         XCTAssertLessThan(orbit.height, 272)
+    }
+}
+
+final class HoneycombTests: XCTestCase {
+    func testEighteenExtrasFillAHoneycomb() {
+        XCTAssertEqual(Honeycomb.lines(18, most: 5), [5, 4, 5, 4])
+        XCTAssertEqual(Honeycomb.lines(18, most: 4), [4, 3, 4, 3, 4])
+    }
+
+    func testEveryCountIsCentredWithoutALoneLastOne() {
+        for most in [4, 5] {
+            for count in 1...40 {
+                let lines = Honeycomb.lines(count, most: most), what = "\(count) in \(lines)"
+                XCTAssertEqual(lines.reduce(0, +), count, what)
+                XCTAssertLessThanOrEqual(lines.max() ?? 0, most, what)
+                if count > 1 { XCTAssertGreaterThan(lines.last ?? 0, 1, what) }
+                // Lines fit into each other's gaps, all but one pair near the end at most.
+                let linedUp = zip(lines, lines.dropFirst()).filter { ($0 - $1) % 2 == 0 }.count
+                XCTAssertLessThanOrEqual(linedUp, 1, what)
+            }
+        }
+        XCTAssertEqual(Honeycomb.lines(0, most: 5), [])
     }
 }
 

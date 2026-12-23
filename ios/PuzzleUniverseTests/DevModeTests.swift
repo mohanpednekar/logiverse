@@ -186,10 +186,11 @@ final class DevModeTests: XCTestCase {
         dev.setActive(true)
         let game = GameModel(route: .daily(.sudoku, realToday), store: store)
         await game.load()
+        let puzzle = try XCTUnwrap(game.puzzle)
         dev.setActive(false)
         game.stop()
         game.solveForDev()
-        XCTAssertNil(store.lastSession, "The dev game must not be saved into the player's save")
+        XCTAssertNil(store.savedSession(id: puzzle.id), "The dev game must not be saved into the player's save")
         XCTAssertTrue(store.dailyCompleted(realToday).isEmpty)
     }
 
@@ -205,7 +206,7 @@ final class DevModeTests: XCTestCase {
         game.enter(puzzle.solution[cell])
         dev.resetDevSave()
         game.stop()
-        XCTAssertNil(store.lastSession, "An emptied dev save stays empty")
+        XCTAssertNil(store.savedSession(id: puzzle.id), "An emptied dev save stays empty")
     }
 
     @MainActor
@@ -220,7 +221,7 @@ final class DevModeTests: XCTestCase {
         dev.setActive(true)
         game.stop()
         dev.setActive(false)
-        XCTAssertEqual(store.lastSession?.entries[cell], puzzle.solution[cell])
+        XCTAssertEqual(store.gameToContinue?.entries[cell], puzzle.solution[cell])
     }
 
     @MainActor

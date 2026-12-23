@@ -35,11 +35,16 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(lastCell.isHittable && pad.isHittable && undo.isHittable)
         XCTAssertLessThanOrEqual(lastCell.frame.maxY, undo.frame.minY, "the board ends above the tools")
         attachScreenshot(app, "02-game-daily-sudoku")
+        app.enterOneNumber()
         app.goBack()
 
-        // Back on Today, now with a Continue card, everything still fits.
-        app.assertOnScreen(app.buttons["today-continue"], "continue card")
-        app.assertReachable(app.buttons["daily-loneNumbers"], "the last daily with a continue card")
+        // Back on Today, now with Continue just above the tab bar, everything still fits without
+        // scrolling.
+        let resume = app.buttons["today-continue"]
+        app.assertOnScreen(resume, "continue bar")
+        XCTAssertLessThanOrEqual(resume.frame.maxY, app.tabButton("Today").frame.minY, "Continue is clear of the large Today tab")
+        XCTAssertLessThan(app.tabButton("Today").frame.minY - resume.frame.maxY, 20, "and sits right above it")
+        for kind in testDayKinds { app.assertOnScreen(app.buttons["daily-\(kind)"], "daily \(kind) with a game to continue") }
         attachScreenshot(app, "01-today")
 
         // Worlds: one list of every pack, grouped by region. The first region's packs open the
@@ -65,7 +70,8 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(app, "05-free-play")
         for kind in allKinds { app.assertReachable(app.buttons["free-play-\(kind)"], "free play \(kind)") }
         app.scrollToTop()
-        app.buttons["free-play-futoshiki"].tap()
+        // A type no other test leaves unfinished: those top the sheet.
+        app.buttons["free-play-latinSquare"].tap()
         let hard = app.buttons["new-game-hard"]
         XCTAssertTrue(hard.waitForExistence(timeout: 5) && hard.isHittable, "the free tiers, Beginner to Hard, fit")
         XCTAssertTrue(app.buttons["new-game-beginner"].isHittable, "Beginner tops the list")
@@ -202,6 +208,27 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(infinity.buttons["daily-extra-beginner-takuzu"].waitForExistence(timeout: 5), "extras")
         settle()
         attachScreenshot(infinity, "25-dailies-extras")
+        assertCentredLines(infinity, "daily-extra-beginner-", count: 18)
+        infinity.assertReachable(infinity.buttons["daily-extra-beginner-lightUp"], "the last extra")
+        attachScreenshot(infinity, "25-dailies-extras-all")
+
+        // With a game to continue, the page scrolls behind Continue, which stays where it is.
+        infinity.scrollToTop()
+        infinity.assertReachable(infinity.buttons["daily-extra-beginner-latinSquare"], "an extra")
+        infinity.buttons["daily-extra-beginner-latinSquare"].tap()
+        XCTAssertTrue(infinity.buttons["game-tool-undo"].waitForExistence(timeout: 30))
+        infinity.dismissFirstRules()
+        infinity.enterOneNumber()
+        infinity.goBack()
+        let resume = infinity.buttons["today-continue"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5), "a game to continue")
+        infinity.scrollToTop()
+        settle()
+        let place = resume.frame
+        attachScreenshot(infinity, "25-dailies-extras-continue")
+        infinity.assertReachable(infinity.buttons["daily-extra-beginner-lightUp"], "the last extra above Continue")
+        XCTAssertEqual(resume.frame.minY, place.minY, accuracy: 1, "Continue stays put while Today scrolls")
+        attachScreenshot(infinity, "25-dailies-extras-continue-all")
 
         // Each level has its own body in the middle, from the moon to the whole cosmos.
         let top = launchDailies(solved: 23, ["-sample-infinity"])
@@ -212,6 +239,61 @@ final class NavigationTourTests: XCTestCase {
             settle()
             attachScreenshot(top, "28-dailies-\(name)")
         }
+    }
+
+    /// Continue shows only for a game whose clock has started, and can be put away by a swipe or
+    /// its close button. The game is untouched: its own place resumes it.
+    @MainActor
+    func testContinueCanBePutAway() throws {
+        continueAfterFailure = true
+        let app = launchDailies(solved: 0)
+        let resume = app.buttons["today-continue"], sudoku = app.buttons["daily-sudoku"]
+        sudoku.tap()
+        XCTAssertTrue(app.buttons["number-pad-9"].waitForExistence(timeout: 30))
+        app.dismissFirstRules()
+        app.goBack()
+        XCTAssertTrue(sudoku.waitForExistence(timeout: 5))
+        settle()
+        XCTAssertFalse(resume.exists, "a puzzle that was only opened isn't offered")
+
+        sudoku.tap()
+        XCTAssertTrue(app.buttons["number-pad-9"].waitForExistence(timeout: 30))
+        app.enterOneNumber()
+        app.goBack()
+        app.assertOnScreen(resume, "continue bar")
+
+        // A nudge springs back; a swipe puts it away without opening the game.
+        let from = resume.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 30, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        settle()
+        app.assertOnScreen(resume, "continue bar after a nudge")
+        resume.swipeLeft()
+        XCTAssertTrue(resume.waitForNonExistence(timeout: 5), "a swipe puts Continue away")
+        XCTAssertTrue(sudoku.isHittable, "and stays on Today")
+
+        // The puzzle's own place has the game, paused. Playing on brings Continue back.
+        sudoku.tap()
+        let paused = app.buttons["Resume"].firstMatch
+        XCTAssertTrue(paused.waitForExistence(timeout: 30), "it opens paused, as it was left")
+        app.goBack()
+        settle()
+        XCTAssertFalse(resume.exists, "looking at it isn't playing it")
+        sudoku.tap()
+        XCTAssertTrue(paused.waitForExistence(timeout: 30))
+        paused.tap()
+        app.enterOneNumber()
+        app.goBack()
+        app.assertOnScreen(resume, "continue bar once it's played again")
+
+        app.buttons["today-continue-hide"].tap()
+        XCTAssertTrue(resume.waitForNonExistence(timeout: 5), "the close button puts it away too")
+        attachScreenshot(app, "34-continue-put-away")
+        app.openTab("Worlds")
+        app.buttons["free-play-shelf-sudoku"].tap()
+        XCTAssertTrue(app.buttons["unfinished-0"].waitForExistence(timeout: 5), "its planet lists it")
+        attachScreenshot(app, "35-unfinished-on-its-planet")
+        app.buttons["unfinished-0"].tap()
+        XCTAssertTrue(paused.waitForExistence(timeout: 30), "and opens it")
     }
 
     /// Clearing a level flies to the next: pictures along the way, then a real flight that lands
@@ -268,6 +350,20 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'daily-level'")).firstMatch
             .waitForExistence(timeout: 10))
         return app
+    }
+
+    /// Lines of at most five, each centred on the screen, with no puzzle alone on the last.
+    @MainActor
+    private func assertCentredLines(_ app: XCUIApplication, _ prefix: String, count: Int) {
+        let frames = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).allElementsBoundByIndex.map(\.frame)
+        XCTAssertEqual(frames.count, count)
+        let middle = app.windows.firstMatch.frame.midX
+        let lines = Dictionary(grouping: frames) { Int($0.minY.rounded()) }.values
+        for line in lines {
+            XCTAssertTrue((2...5).contains(line.count), "\(line.count) on a line")
+            let centres = line.map(\.midX).sorted()
+            XCTAssertEqual((centres[0] + centres[centres.count - 1]) / 2, middle, accuracy: 1, "a line is centred")
+        }
     }
 
     /// Five planets, clockwise from the top: mirrored left and right, none overlapping.

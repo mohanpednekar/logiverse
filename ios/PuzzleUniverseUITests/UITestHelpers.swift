@@ -31,6 +31,14 @@ extension XCUIApplication {
         return side.exists ? side.frame.minY : nil
     }
 
+    /// Where a page's own content must end: at the tab bar, or at Today's Continue bar when that
+    /// is on show above it.
+    private func contentBottom(for element: XCUIElement) -> CGFloat? {
+        let bar = buttons["today-continue"]
+        guard bar.exists, bar.isHittable, element.identifier != bar.identifier else { return tabBarTop }
+        return bar.frame.minY
+    }
+
     @MainActor
     func openTab(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
         let tab = tabButton(name)
@@ -98,6 +106,16 @@ extension XCUIApplication {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "rules closed", file: file, line: line)
     }
 
+    /// Makes one move on an open number puzzle, which starts its clock.
+    @MainActor
+    func enterOneNumber(file: StaticString = #filePath, line: UInt = #line) {
+        let cell = descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'number-grid-cell-' AND label CONTAINS ', empty'")).firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 30), "an empty cell", file: file, line: line)
+        cell.tap()
+        buttons["number-pad-1"].tap()
+    }
+
     /// Closes the open sheet with its close button and waits for it to go.
     @MainActor
     func closeSheet(file: StaticString = #filePath, line: UInt = #line) {
@@ -116,7 +134,7 @@ extension XCUIApplication {
     /// as `assertOnScreen` does. Lists that grow with the puzzle types scroll; walk them top to bottom.
     func assertReachable(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         // Lazy grids only create a tile once it scrolls near the screen, so scroll before waiting.
-        let top = tabBarTop
+        let top = element.exists ? contentBottom(for: element) : tabBarTop
         // Worlds lists every pack, so its last one can be twenty-odd slow swipes away on a small phone.
         for _ in 0..<24 {
             if element.exists && element.isHittable && element.frame.maxY <= (top ?? .infinity) + 1 { break }
@@ -133,10 +151,10 @@ extension XCUIApplication {
     func assertOnScreen(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(what) exists", file: file, line: line)
         XCTAssertTrue(element.isHittable, "\(what) is on screen", file: file, line: line)
-        let top = tabBarTop
+        let top = contentBottom(for: element)
         if let top {
             XCTAssertLessThanOrEqual(element.frame.maxY, top + 1,
-                                     "\(what) sits above the tab bar (\(element.frame) vs \(top))", file: file, line: line)
+                                     "\(what) ends above the bars at the bottom (\(element.frame) vs \(top))", file: file, line: line)
         }
     }
 }

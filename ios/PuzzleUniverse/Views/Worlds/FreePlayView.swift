@@ -62,7 +62,7 @@ struct FreePlayShelf: View {
 }
 
 /// Free play in full, opened from Worlds: every puzzle type as a planet, three to a row. Tapping
-/// a planet picks a difficulty for a fresh, generated puzzle.
+/// a planet picks a difficulty for a fresh, generated puzzle, or carries on an unfinished one.
 struct FreePlayView: View {
     /// Types known by a generic name.
     static let plain = PuzzleKind.allCases.filter { !$0.isBranded }
@@ -122,6 +122,9 @@ private struct NewGameSheetHost: ViewModifier {
             NewGameSheet(kind: kind) { difficulty in
                 choosing = nil
                 play(.new(kind, difficulty))
+            } resume: { id in
+                choosing = nil
+                play(.resume(id))
             } startAdUnlocked: { difficulty in
                 choosing = nil
                 play.adUnlocked(.new(kind, difficulty))

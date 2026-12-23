@@ -142,6 +142,8 @@ private struct LevelState: Identifiable {
     let isOpen: Bool
     /// Its puzzles need Plus, tokens or an ad.
     let needsPlus: Bool
+    /// Its extras can be played, so they show once it's cleared.
+    let hasExtras: Bool
 
     @MainActor
     init(_ level: Difficulty, day: DayKey, open: [Difficulty], store: ProgressStore, purchases: Purchases) {
@@ -149,7 +151,9 @@ private struct LevelState: Identifiable {
         kinds = store.dailyKinds(day, tier: level)
         solved = store.dailyCompleted(day, tier: level).intersection(kinds)
         isOpen = open.contains(level)
-        needsPlus = !purchases.policy(for: store).access(to: level).isPlayable
+        let policy = purchases.policy(for: store)
+        needsPlus = !policy.access(to: level).isPlayable
+        hasExtras = policy.access(to: .dailyExtras).isPlayable
     }
 
     var id: Difficulty { level }
@@ -270,9 +274,14 @@ private struct LevelOrbit: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .title3) private var scaledBody: CGFloat = 80
     /// Grows with the text, up to what the narrowest phone has room for.
-    private var bodySize: CGFloat { isRoomy ? min(scaledBody * 1.35, 110) : min(scaledBody, 100) }
-    /// On all but the narrowest phones the ring is wide enough for a bigger body.
-    @State private var isRoomy = false
+    private var bodySize: CGFloat { fit.body.map { CGFloat($0) } ?? min(scaledBody, 100) }
+    /// Bigger on tall screens, which have the room.
+    private var fit: DailyOrbit.Fit {
+        DailyOrbit.Fit(width: width, room: room, sharing: state.isOpen && state.isCleared && state.hasExtras)
+    }
+    /// The height of the page around the orbit.
+    @Environment(\.pageRoom) private var room
+    @State private var width: CGFloat = 0
 
     var body: some View {
         let level = state.level
@@ -284,7 +293,7 @@ private struct LevelOrbit: View {
         } else {
             // Each place in the orbit is a fixed `ZStack`, so a change of level swaps what's in it
             // while the orbit itself stays put.
-            OrbitLayout(sun: bodySize) {
+            OrbitLayout(sun: bodySize, fit: fit) {
                 OrbitRing(colors: state.kinds.map { state.isOpen && state.solved.contains($0) ? $0.color : nil })
                     .accessibilityHidden(true)
                 ZStack {
@@ -301,7 +310,7 @@ private struct LevelOrbit: View {
                 ForEach(Array(state.kinds.enumerated()), id: \.offset) { index, kind in
                     ZStack(alignment: .top) {
                         if state.isOpen {
-                            DailyPlanet(kind: kind, level: level, done: state.solved.contains(kind)) {
+                            DailyPlanet(kind: kind, level: level, done: state.solved.contains(kind), size: fit.planet) {
                                 play(.daily(kind, day, tier: level))
                             }
                             // Clockwise from the top, after the middle.
@@ -310,7 +319,7 @@ private struct LevelOrbit: View {
                             .transition(.opacity)
                         } else {
                             // What's waiting stays a surprise; the footer says what opens it.
-                            UnlitPlanet().accessibilityHidden(true)
+                            UnlitPlanet(size: fit.planet).accessibilityHidden(true)
                                 .transition(.opacity)
                         }
                     }
@@ -321,7 +330,7 @@ private struct LevelOrbit: View {
                 }
             }
             .frame(maxWidth: OrbitLayout.maxWidth)
-            .onGeometryChange(for: Bool.self) { $0.size.width >= 345 } action: { isRoomy = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .accessibilityElement(children: .contain)
         }
     }
@@ -353,16 +362,15 @@ private extension AnyTransition {
 /// Places a ring, the level's body and five planets, in that order, as `DailyOrbit` says.
 private struct OrbitLayout: Layout {
     let sun: CGFloat
+    let fit: DailyOrbit.Fit
     static let maxWidth: CGFloat = 420
 
-    /// A planet's diameter.
-    static let planet: CGFloat = 60
     /// The ring, the body in the middle and the planets.
     private static let pieces = 2 + DailyChallenge.setSize
 
     private func orbit(_ width: CGFloat, _ subviews: Subviews) -> DailyOrbit {
         let cells = subviews.dropFirst(2).map { Double($0.sizeThatFits(cell(width)).height) }
-        return DailyOrbit(width: width, planet: Self.planet, sun: sun, cells: cells)
+        return DailyOrbit(width: width, planet: fit.planet, sun: sun, cells: cells, height: fit.height)
     }
 
     private func cell(_ width: CGFloat) -> ProposedViewSize {
@@ -385,7 +393,56 @@ private struct OrbitLayout: Layout {
         subviews[1].place(at: at(orbit.sun), anchor: .center, proposal: .unspecified)
         for (subview, point) in zip(subviews.dropFirst(2), orbit.planets) {
             let center = at(point)
-            subview.place(at: CGPoint(x: center.x, y: center.y - Self.planet / 2), anchor: .top, proposal: cell(bounds.width))
+            subview.place(at: CGPoint(x: center.x, y: center.y - fit.planet / 2), anchor: .top, proposal: cell(bounds.width))
+        }
+    }
+}
+
+/// Small planets in a still honeycomb, as on an Apple Watch: centred lines of five and four, or
+/// four and three where names need more room (`Honeycomb`). Every line keeps the same spacing, so
+/// each sits in the gaps of the one above.
+private struct HoneycombLayout: Layout {
+    /// The least width a planet with its name needs.
+    let minimum: CGFloat
+    private static let gap: CGFloat = 4, lineGap: CGFloat = 8
+
+    private struct Line {
+        let items: Range<Int>
+        let y: CGFloat, height: CGFloat
+    }
+
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (cell: CGFloat, lines: [Line], height: CGFloat) {
+        let most = (width + Self.gap) / 5 - Self.gap >= minimum ? 5 : 4
+        let split = Honeycomb.lines(subviews.count, most: most)
+        let longest = CGFloat(split.max() ?? 1)
+        // Wide pages don't spread them out: they stay close under the ring.
+        let cell = min((width + Self.gap) / longest - Self.gap, 84)
+        var lines: [Line] = [], first = 0, y: CGFloat = 0
+        for count in split {
+            let items = first..<(first + count)
+            let height = items.map { subviews[$0].sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
+            lines.append(Line(items: items, y: y, height: height))
+            first += count
+            y += height + Self.lineGap
+        }
+        return (cell, lines, max(y - Self.lineGap, 0))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = min(max(proposal.width ?? OrbitLayout.maxWidth, 200), OrbitLayout.maxWidth)
+        return CGSize(width: width, height: arrange(width, subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (cell, lines, _) = arrange(bounds.width, subviews)
+        for line in lines {
+            let count = CGFloat(line.items.count)
+            let left = bounds.midX - (count * cell + (count - 1) * Self.gap) / 2
+            for (place, index) in line.items.enumerated() {
+                let x = left + CGFloat(place) * (cell + Self.gap) + cell / 2
+                subviews[index].place(at: CGPoint(x: x, y: bounds.minY + line.y), anchor: .top,
+                                      proposal: ProposedViewSize(width: cell, height: nil))
+            }
         }
     }
 }
@@ -460,11 +517,13 @@ private struct DailyPlanet: View {
     let done: Bool
     /// A Plus extra beyond the player's five: played for fun, with no reward.
     var isExtra = false
+    /// The planet's diameter.
+    let size: CGFloat
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            PlanetCell(kind: kind, done: done, isExtra: isExtra)
+            PlanetCell(kind: kind, done: done, isExtra: isExtra, size: size)
         }
         .buttonStyle(PressableStyle())
         .dailyAccessibility(kind, level: level, done: done, isExtra: isExtra)
@@ -475,9 +534,12 @@ private struct PlanetCell: View {
     let kind: PuzzleKind
     let done: Bool
     let isExtra: Bool
+    let size: CGFloat
+
+    /// Names grow with their planets.
+    private var font: Font { size < 60 ? .caption2 : size < 70 ? .caption : .footnote }
 
     var body: some View {
-        let size: CGFloat = isExtra ? 42 : OrbitLayout.planet
         VStack(spacing: 4) {
             PlanetDot(kind: kind, size: size)
                 // Planets shade off at the rim; the ring must not show through them.
@@ -486,7 +548,7 @@ private struct PlanetCell: View {
                     if done { SolvedMark().font(.system(size: size * 0.34, weight: .bold)).offset(x: 3, y: 2) }
                 }
             Text(kind.displayName)
-                .font((isExtra ? Font.caption2 : .caption).weight(.semibold))
+                .font(font.weight(.semibold))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
@@ -501,11 +563,13 @@ private struct PlanetCell: View {
 }
 
 private struct UnlitPlanet: View {
+    let size: CGFloat
+
     var body: some View {
         Circle()
             .fill(Theme.space.opacity(0.6))
             .overlay(Circle().strokeBorder(.white.opacity(0.28), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])))
-            .frame(width: OrbitLayout.planet, height: OrbitLayout.planet)
+            .frame(width: size, height: size)
             .padding(.bottom, 20)
     }
 }
@@ -636,9 +700,9 @@ private extension Text {
     }
 }
 
-/// Once a level is cleared, the rest of its puzzle types. With Plus: one row of small planets to
-/// swipe through, centred when they all fit, so any number looks right. They earn nothing and
-/// don't count toward the ladder or streak. Without it, one line about them.
+/// Once a level is cleared, the rest of its puzzle types. With Plus: small planets in a
+/// honeycomb, so any number looks right. They earn nothing and don't count toward
+/// the ladder or streak. Without it, one line about them.
 private struct DailyExtras: View {
     let day: DayKey
     let level: Difficulty
@@ -647,6 +711,8 @@ private struct DailyExtras: View {
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The narrowest place that still fits a name: five go on a line where they get this much.
+    @ScaledMetric(relativeTo: .caption2) private var cellWidth: CGFloat = 66
 
     var body: some View {
         let extras = store.dailyExtras(day, tier: level)
@@ -665,13 +731,12 @@ private struct DailyExtras: View {
                         DailyRow(kind: kind, level: level, done: isDone(kind), isExtra: true) { start(kind) }
                     }
                 } else {
-                    ViewThatFits(in: .horizontal) {
-                        row(extras)
-                        // Swiping along the row is scrolling: no haptic.
-                        ScrollView(.horizontal) { row(extras) }
-                            .scrollIndicators(.hidden)
-                            .scrollClipDisabled()
+                    HoneycombLayout(minimum: cellWidth) {
+                        ForEach(extras) { kind in
+                            DailyPlanet(kind: kind, level: level, done: isDone(kind), isExtra: true, size: 42) { start(kind) }
+                        }
                     }
+                    .frame(maxWidth: OrbitLayout.maxWidth)
                 }
             }
         } else {
@@ -688,15 +753,6 @@ private struct DailyExtras: View {
             }
             .buttonStyle(PressableStyle())
             .accessibilityIdentifier("daily-extras-plus-\(level.rawValue)")
-        }
-    }
-
-    private func row(_ extras: [PuzzleKind]) -> some View {
-        HStack(alignment: .top, spacing: 4) {
-            ForEach(extras) { kind in
-                DailyPlanet(kind: kind, level: level, done: isDone(kind), isExtra: true) { start(kind) }
-                    .frame(width: 80)
-            }
         }
     }
 
