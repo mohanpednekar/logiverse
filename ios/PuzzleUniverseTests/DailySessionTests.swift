@@ -5,6 +5,32 @@ import XCTest
 
 final class DailySessionTests: XCTestCase {
     @MainActor
+    func testArchiveCalendarShowsOnlyCountedStars() {
+        let first = DayKey(year: 2027, month: 1, day: 4)
+        let missed = first.offset(by: 7)
+        let today = missed.offset(by: 7)
+        var solves = Dictionary(uniqueKeysWithValues: (0..<7).map {
+            let day = first.offset(by: $0)
+            return (day, day)
+        })
+        // Clear the missed day's tier too late to earn a streak star.
+        solves[missed] = today
+        let streak = Streak.summary(solves: solves, today: today)
+        XCTAssertTrue(streak.frozenDays.contains(missed))
+        XCTAssertFalse(streak.stars.contains(missed))
+        var status = ArchiveDayStatus()
+        status.applyRewards(day: missed, clearedTiers: 1, streak: streak)
+        XCTAssertNil(status.reward)
+        XCTAssertTrue(status.frozen, "a late clear must not hide the freeze")
+        status.applyRewards(day: first, clearedTiers: 1, streak: streak)
+        XCTAssertEqual(status.reward, .star)
+        status.applyRewards(day: missed, clearedTiers: 3, streak: streak)
+        XCTAssertEqual(status.reward, .nebula, "larger rewards can still be earned late")
+        status.applyRewards(day: missed, clearedTiers: 5, streak: streak)
+        XCTAssertEqual(status.reward, .supernova)
+    }
+
+    @MainActor
     func testContinueRetainsDailyIdentityAfterAppReloadAndRestart() async throws {
         let suite = "DailySessionTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -15,14 +41,16 @@ final class DailySessionTests: XCTestCase {
         let first = GameModel(route: .daily(.sudoku, day), store: firstStore)
         await first.load()
         let original = try XCTUnwrap(first.session)
+        first.enterOneRightNumber()
         first.stop()
 
         let secondStore = ProgressStore(defaults: defaults)
         secondStore.now = { day.date() }
-        let saved = try XCTUnwrap(secondStore.lastSession)
+        let saved = try XCTUnwrap(secondStore.gameToContinue)
         let continued = GameModel(route: .resume(saved.puzzle.id), store: secondStore)
         await continued.load()
         defer { continued.stop() }
+        continued.togglePause()
         XCTAssertEqual(continued.daily, day)
         XCTAssertEqual(continued.session?.puzzle.id, original.puzzle.id)
         continued.restart()
@@ -38,6 +66,128 @@ final class DailySessionTests: XCTestCase {
         XCTAssertEqual(secondStore.dailyStreak(today: day), 0)
         secondStore.clearDailySet(day)
         XCTAssertEqual(secondStore.dailyStreak(today: day), 1)
+    }
+
+    /// Continue is for a game whose clock has started: a puzzle that was only opened never shows,
+    /// and doesn't push out an earlier one that was played.
+    @MainActor
+    func testContinueWaitsForTheClockToStart() async throws {
+        let (store, _, clean) = try freshStore("continue-started")
+        defer { clean() }
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        let sudoku = try await play(.daily(.sudoku, day), store, moves: false)
+        XCTAssertNil(store.gameToContinue, "only opened")
+        XCTAssertNotNil(store.savedSession(id: sudoku), "still kept")
+        XCTAssertTrue(store.unfinishedGames(of: .sudoku).isEmpty)
+        try await play(.daily(.sudoku, day), store, moves: true)
+        XCTAssertEqual(store.gameToContinue?.puzzle.id, sudoku)
+        try await play(.daily(.futoshiki, day), store, moves: false)
+        XCTAssertEqual(store.gameToContinue?.puzzle.id, sudoku, "the played game stays on offer")
+    }
+
+    /// Waving Continue away keeps the game as it was, lasts across a restart of the app and a look
+    /// at the puzzle, and ends once the player plays it again. Another game shows as usual.
+    @MainActor
+    func testHidingContinueKeepsTheGame() async throws {
+        let (store, reopen, clean) = try freshStore("continue-hidden")
+        defer { clean() }
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        let sudoku = try await play(.daily(.sudoku, day), store, moves: true)
+        let before = try XCTUnwrap(store.savedSession(id: sudoku))
+        store.hideFromContinue(id: sudoku)
+        XCTAssertNil(store.gameToContinue)
+        XCTAssertEqual(store.savedSession(id: sudoku), before, "board, notes and time are untouched")
+        store.flush()
+
+        let later = reopen()
+        XCTAssertNil(later.gameToContinue, "still hidden after a restart")
+        XCTAssertEqual(later.savedSession(id: sudoku), before)
+        XCTAssertEqual(later.unfinishedGames(of: .sudoku).map(\.puzzle.id), [sudoku], "its planet still offers it")
+
+        // From its own place it opens paused, as it was left. Looking at it isn't playing it.
+        let again = GameModel(route: .daily(.sudoku, day), store: later)
+        await again.load()
+        XCTAssertTrue(again.isPaused)
+        XCTAssertEqual(again.session?.entries, before.entries)
+        again.stop()
+        XCTAssertNil(later.gameToContinue)
+
+        let futoshiki = try await play(.daily(.futoshiki, day), later, moves: true)
+        XCTAssertEqual(later.gameToContinue?.puzzle.id, futoshiki, "another game shows")
+        later.clearSession(id: futoshiki)
+        XCTAssertNil(later.gameToContinue, "and the hidden one stays hidden")
+
+        let resumed = GameModel(route: .daily(.sudoku, day), store: later)
+        await resumed.load()
+        resumed.togglePause()
+        resumed.secondPassed()
+        resumed.stop()
+        XCTAssertEqual(later.gameToContinue?.puzzle.id, sudoku, "played again, so it's back")
+    }
+
+    /// Looking at an older game, hidden or not, leaves the one played last on offer.
+    @MainActor
+    func testLookingAtAnOlderGameKeepsTheLatestOne() async throws {
+        let (store, _, clean) = try freshStore("continue-looking")
+        defer { clean() }
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        let older = try await play(.daily(.sudoku, day), store, moves: true)
+        let latest = try await play(.daily(.futoshiki, day), store, moves: true)
+        for hidden in [false, true] {
+            if hidden { store.hideFromContinue(id: older) }
+            try await play(.daily(.sudoku, day), store, moves: false)
+            XCTAssertEqual(store.gameToContinue?.puzzle.id, latest, "hidden: \(hidden)")
+        }
+    }
+
+    /// Free play makes a new puzzle every time, so an unfinished one is only found by its planet.
+    @MainActor
+    func testAHiddenFreePlayGameIsFoundByItsPlanet() async throws {
+        let (store, _, clean) = try freshStore("continue-free-play")
+        defer { clean() }
+        let game = try await play(.new(.latinSquare, .beginner), store, moves: true)
+        store.hideFromContinue(id: game)
+        XCTAssertNil(store.gameToContinue)
+        let found = try XCTUnwrap(store.unfinishedGames(of: .latinSquare).first)
+        XCTAssertEqual(found.puzzle.id, game)
+        let resumed = GameModel(route: .resume(game), store: store)
+        await resumed.load()
+        XCTAssertEqual(resumed.session?.entries, found.entries)
+        resumed.stop()
+    }
+
+    /// Looking through many puzzles never pushes out a game that was played.
+    @MainActor
+    func testOpeningManyPuzzlesKeepsThePlayedOne() async throws {
+        let (store, _, clean) = try freshStore("continue-many")
+        defer { clean() }
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        let played = try await play(.daily(.sudoku, day), store, moves: true)
+        store.hideFromContinue(id: played)
+        for back in 1...14 {
+            store.save(GameSession(puzzle: DailyChallenge.puzzle(for: .maze, day: day.offset(by: -back), tier: .beginner)))
+        }
+        XCTAssertEqual(store.unfinishedGames(of: .sudoku).map(\.puzzle.id), [played])
+    }
+
+    /// A store with an empty save, a way to load that save again, and one to delete it.
+    @MainActor
+    private func freshStore(_ name: String) throws -> (store: ProgressStore, reopen: @MainActor () -> ProgressStore, clean: () -> Void) {
+        let suite = "DailySessionTests-\(name)-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        return (ProgressStore(defaults: defaults), { ProgressStore(defaults: defaults) },
+                { defaults.removePersistentDomain(forName: suite) })
+    }
+
+    /// Opens a game, makes one move or none, and leaves. Returns the puzzle's id.
+    @MainActor
+    @discardableResult
+    private func play(_ route: GameRoute, _ store: ProgressStore, moves: Bool) async throws -> String {
+        let model = GameModel(route: route, store: store)
+        await model.load()
+        if moves { model.enterOneRightNumber() }
+        model.stop()
+        return try XCTUnwrap(model.puzzle).id
     }
 
     /// Days before the ladder keep the old rule, so a streak earned then isn't taken back.
@@ -250,5 +400,14 @@ final class FlightDeckTests: XCTestCase {
         deck.finish()
         XCTAssertEqual(log, ["one hidden", "one finished", "two hidden", "two finished"])
         XCTAssertNil(deck.flight)
+        log.removeAll()
+        deck.fly(flight("cancelled"))
+        deck.cancel()
+        deck.cancel()
+        XCTAssertEqual(log, ["cancelled finished"], "an obsolete flight must not switch the screen")
+        XCTAssertNil(deck.flight)
+        deck.fly(flight("new"))
+        deck.finish()
+        XCTAssertEqual(log, ["cancelled finished", "new hidden", "new finished"])
     }
 }

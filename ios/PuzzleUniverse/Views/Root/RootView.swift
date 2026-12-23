@@ -1,12 +1,6 @@
 import PuzzleCore
 import SwiftUI
 
-/// The five places in Logiverse. Each tab is short enough to take in at a glance on any
-/// iPhone; deeper content (a pack's levels, a planet's records, settings) opens on demand.
-enum AppTab: Hashable {
-    case today, archive, worlds, explore, profile
-}
-
 struct RootView: View {
     @State private var tab: AppTab = .today
     @State private var today = DayKey(date: .now)
@@ -26,29 +20,11 @@ struct RootView: View {
     }
 
     var body: some View {
-        // Switching tabs is navigation, so it deliberately plays no haptic (see HAPTICS.md).
-        TabView(selection: $tab) {
-            GameStack { TodayView(today: today) }
-                .tabItem { Label("Today", systemImage: "sun.horizon.fill") }
-                .tag(AppTab.today)
-            GameStack { ArchiveView(today: today) }
-                .tabItem { Label("Archive", systemImage: "calendar") }
-                .tag(AppTab.archive)
-            GameStack { WorldsView() }
-                .tabItem { Label("Worlds", systemImage: "globe.asia.australia.fill") }
-                .tag(AppTab.worlds)
-            GameStack { ExploreView(today: today) }
-                .tabItem { Label("Explore", systemImage: "sparkles") }
-                .tag(AppTab.explore)
-            GameStack { ProfileView(today: today) }
-                .tabItem { Label("Profile", systemImage: "person.crop.circle.fill") }
-                .tag(AppTab.profile)
-        }
+        AppTabs(tab: $tab, today: today)
         // A new save (dev mode switching) starts every tab afresh, so no game from the old save
         // stays open.
         .id(store.saveGeneration)
         .onAppear { today = DayKey(date: store.now()) }
-        .environment(\.selectTab, SelectTabAction { tab = $0 })
         .devModeButton()
         .overlay {
             if let flight = deck.flight { SpaceFlightView(flight: flight).id(flight.id) }
@@ -96,20 +72,69 @@ struct RootView: View {
     }
 }
 
-/// Switches tabs from inside one: `@Environment(\.selectTab) var selectTab; selectTab(.archive)`.
-struct SelectTabAction {
-    let run: (AppTab) -> Void
-    func callAsFunction(_ tab: AppTab) { run(tab) }
-}
+/// The five tabs with the tab bar over them. The system tab view keeps each tab's place while the
+/// player looks at another; its own bar stays hidden in favour of `CosmicTabBar`.
+private struct AppTabs: View {
+    @Binding var tab: AppTab
+    let today: DayKey
+    @Environment(ProgressStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The game open in each tab, if any. The bar hides while the tab on show has one.
+    @State private var games: [AppTab: [GameRoute]] = [:]
+    /// Bumped when the current tab is tapped again, which takes it back to its first page.
+    @State private var visits: [AppTab: Int] = [:]
 
-private struct SelectTabKey: EnvironmentKey {
-    static let defaultValue = SelectTabAction { _ in }
-}
+    var body: some View {
+        let isPlaying = !games[tab, default: []].isEmpty
+        TabView(selection: $tab) {
+            ForEach(AppTab.allCases, id: \.self) { place in
+                ZStack {
+                    GameStack(path: path(in: place)) { screen(place) }
+                        .id(visits[place, default: 0])
+                }
+                .toolbar(.hidden, for: .tabBar)
+                .tag(place)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            ZStack(alignment: .bottom) {
+                if !isPlaying {
+                    CosmicTabBar(selection: tab, level: store.currentDailyTier(today),
+                                 leagueNews: store.league.unseenResult != nil) { choose($0) }
+                        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: isPlaying)
+        }
+        // Settle a finished league week as the app opens, so League can say its result is in.
+        // Only for a player who has joined: opening League is what joins.
+        .task(id: today) {
+            if store.league.hasJoined { await store.settleLeague(today: DayKey(date: store.now())) }
+        }
+    }
 
-extension EnvironmentValues {
-    var selectTab: SelectTabAction {
-        get { self[SelectTabKey.self] }
-        set { self[SelectTabKey.self] = newValue }
+    @ViewBuilder
+    private func screen(_ place: AppTab) -> some View {
+        switch place {
+        case .worlds: WorldsView()
+        case .expedition: ExpeditionView()
+        case .today: TodayView(today: today)
+        case .league: LeagueView(today: today)
+        case .profile: ProfileView(today: today)
+        }
+    }
+
+    private func path(in place: AppTab) -> Binding<[GameRoute]> {
+        Binding { games[place, default: []] } set: { games[place] = $0 }
+    }
+
+    /// Switching tabs, and going back to a tab's first page, is navigation: no haptic.
+    private func choose(_ place: AppTab) {
+        if place == tab {
+            visits[place, default: 0] += 1
+        } else {
+            tab = place
+        }
     }
 }
 
@@ -132,17 +157,19 @@ extension EnvironmentValues {
     }
 }
 
-/// A tab's navigation stack. Games push full screen over it, with the tab bar hidden so the
+/// A tab's navigation stack. Games push full screen over it, and the tab bar hides so the
 /// board has the whole screen.
 struct GameStack<Content: View>: View {
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
-    @State private var path: [GameRoute] = []
+    /// The game open over the tab's pages, if any.
+    @Binding var path: [GameRoute]
     /// A route the player can't open yet, and what would open it.
     @State private var locked: LockedRoute?
     private let content: Content
 
-    init(@ViewBuilder content: () -> Content) {
+    init(path: Binding<[GameRoute]>, @ViewBuilder content: () -> Content) {
+        _path = path
         self.content = content()
     }
 
@@ -155,7 +182,6 @@ struct GameStack<Content: View>: View {
                         if !path.isEmpty { path.removeLast() }
                         if let next { open(next) }
                     }
-                    .toolbar(.hidden, for: .tabBar)
                 }
         }
         .environment(\.playGame, PlayGameAction(run: { route in
@@ -241,10 +267,17 @@ private struct LockedRoute: Identifiable {
 
 /// A tab's root screen: a compact header and its content. It scrolls when the content is longer
 /// than the screen (the puzzle lists grow with every type), and doesn't bounce when it fits.
-struct TabScreen<Content: View>: View {
+/// With a `title` it is a page opened from a tab: the navigation bar shows it and the way back.
+///
+/// A `bar` stays put just above the tab bar while the content scrolls behind it.
+struct TabScreen<Bar: View, Content: View>: View {
+    private let title: String?
+    private let bar: Bar?
     private let content: Content
 
-    init(@ViewBuilder content: () -> Content) {
+    init(title: String? = nil, bar: Bar?, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.bar = bar
         self.content = content()
     }
 
@@ -254,15 +287,79 @@ struct TabScreen<Content: View>: View {
                 content
             }
             .padding(.horizontal, 20)
-            .padding(.bottom, 20)
+            // The last row scrolls clear of Today, which rises out of the tab bar, or of the bar.
+            .padding(.bottom, bar == nil ? CosmicTabBar.rise + 4 : 8)
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .background { StarfieldBackground() }
-        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let bar { DockedBar(bar: bar).transition(.opacity) }
+        }
+        .clearsTabBar()
+        .measuresPageRoom()
+        .toolbar(title == nil ? .hidden : .automatic, for: .navigationBar)
+        .navigationTitle(title ?? "")
+        .navigationBarTitleDisplayMode(.inline)
     }
+}
+
+extension TabScreen where Bar == Never {
+    init(title: String? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title: title, bar: nil, content: content)
+    }
+}
+
+/// Places a page's bar above the tab bar, clear of Today, over a fade that quiets whatever
+/// scrolls behind it.
+private struct DockedBar<Bar: View>: View {
+    let bar: Bar
+
+    var body: some View {
+        bar
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, CosmicTabBar.rise + 6)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+            .background {
+                LinearGradient(stops: [.init(color: Theme.space.opacity(0), location: 0),
+                                       .init(color: Theme.space.opacity(0.85), location: 0.35)],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .horizontal)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+private struct PageRoomKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// The height a page has between the top of the screen and the tab bar, whatever is docked
+    /// there; 0 until it's measured, or where nothing measures it.
+    var pageRoom: CGFloat {
+        get { self[PageRoomKey.self] }
+        set { self[PageRoomKey.self] = newValue }
+    }
+}
+
+private struct PageRoomReader: ViewModifier {
+    @State private var room: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.pageRoom, room)
+            .onGeometryChange(for: CGFloat.self) { max($0.size.height - CosmicTabBar.height, 0) } action: { room = $0 }
+    }
+}
+
+extension View {
+    /// Tells a page's content how tall the page is (`pageRoom`). Goes after `clearsTabBar`.
+    func measuresPageRoom() -> some View { modifier(PageRoomReader()) }
 }
 
 struct TabHeader<Trailing: View>: View {

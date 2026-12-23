@@ -21,15 +21,22 @@ extension XCUIApplication {
         return app
     }
 
-    /// A tab's button. Phones show a bottom tab bar; wide layouts (iPad, large or folding
-    /// phones on newer iOS) show the tabs elsewhere, so match the button by its label.
-    func tabButton(_ name: String) -> XCUIElement {
-        let inTabBar = tabBars.buttons[name]
-        if inTabBar.exists { return inTabBar }
-        let types = [XCUIElement.ElementType.button, .tab].map { NSNumber(value: $0.rawValue) }
-        return descendants(matching: .any)
-            .matching(NSPredicate(format: "label == %@ AND elementType IN %@", name, types))
-            .firstMatch
+    /// A tab's button in the app's own tab bar, by its title ("Worlds").
+    func tabButton(_ name: String) -> XCUIElement { buttons["tab-\(name.lowercased())"] }
+
+    /// Where the tab bar starts, or nil while it's hidden. Today rises above this, so measure a
+    /// tab beside it.
+    private var tabBarTop: CGFloat? {
+        let side = tabButton("Worlds")
+        return side.exists ? side.frame.minY : nil
+    }
+
+    /// Where a page's own content must end: at the tab bar, or at Today's Continue bar when that
+    /// is on show above it.
+    private func contentBottom(for element: XCUIElement) -> CGFloat? {
+        let bar = buttons["today-continue"]
+        guard bar.exists, bar.isHittable, element.identifier != bar.identifier else { return tabBarTop }
+        return bar.frame.minY
     }
 
     @MainActor
@@ -63,14 +70,13 @@ extension XCUIApplication {
         pack.tap()
     }
 
-    /// Explore remembers whether League or the Expedition map was open across launches. Closes
-    /// League, and the map too unless `keepMap`, so Explore shows its planets (or the map).
+    /// Opens the Archive the way a player does: Profile, then Archive.
     @MainActor
-    func leaveExploreModes(keepMap: Bool = false) {
-        let league = buttons["league-close"]
-        if league.waitForExistence(timeout: 2) { league.tap() }
-        let map = buttons["expedition-close"]
-        if !keepMap, map.waitForExistence(timeout: 1) { map.tap() }
+    func openArchive(file: StaticString = #filePath, line: UInt = #line) {
+        openTab("Profile", file: file, line: line)
+        let archive = buttons["profile-archive"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 5), "Archive on Profile", file: file, line: line)
+        archive.tap()
     }
 
     /// Opens the sky the way a player does: Profile, Day streak, Your sky. Returns its canvas.
@@ -100,6 +106,16 @@ extension XCUIApplication {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "rules closed", file: file, line: line)
     }
 
+    /// Makes one move on an open number puzzle, which starts its clock.
+    @MainActor
+    func enterOneNumber(file: StaticString = #filePath, line: UInt = #line) {
+        let cell = descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'number-grid-cell-' AND label CONTAINS ', empty'")).firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 30), "an empty cell", file: file, line: line)
+        cell.tap()
+        buttons["number-pad-1"].tap()
+    }
+
     /// Closes the open sheet with its close button and waits for it to go.
     @MainActor
     func closeSheet(file: StaticString = #filePath, line: UInt = #line) {
@@ -118,10 +134,10 @@ extension XCUIApplication {
     /// as `assertOnScreen` does. Lists that grow with the puzzle types scroll; walk them top to bottom.
     func assertReachable(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         // Lazy grids only create a tile once it scrolls near the screen, so scroll before waiting.
-        let tabBar = tabBars.firstMatch
+        let top = element.exists ? contentBottom(for: element) : tabBarTop
         // Worlds lists every pack, so its last one can be twenty-odd slow swipes away on a small phone.
         for _ in 0..<24 {
-            if element.exists && element.isHittable && (!tabBar.exists || element.frame.maxY <= tabBar.frame.minY + 1) { break }
+            if element.exists && element.isHittable && element.frame.maxY <= (top ?? .infinity) + 1 { break }
             swipeUp(velocity: .slow)
         }
         assertOnScreen(element, what, file: file, line: line)
@@ -135,10 +151,10 @@ extension XCUIApplication {
     func assertOnScreen(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(what) exists", file: file, line: line)
         XCTAssertTrue(element.isHittable, "\(what) is on screen", file: file, line: line)
-        let tabBar = tabBars.firstMatch
-        if tabBar.exists {
-            XCTAssertLessThanOrEqual(element.frame.maxY, tabBar.frame.minY + 1,
-                                     "\(what) sits above the tab bar (\(element.frame) vs \(tabBar.frame))", file: file, line: line)
+        let top = contentBottom(for: element)
+        if let top {
+            XCTAssertLessThanOrEqual(element.frame.maxY, top + 1,
+                                     "\(what) ends above the bars at the bottom (\(element.frame) vs \(top))", file: file, line: line)
         }
     }
 }

@@ -1,21 +1,13 @@
 import XCTest
 
-/// Expedition: the map opens from Explore, the ship's planet shows its sites, landing starts a
-/// game, and coming back keeps the map until the player leaves it.
+/// Expedition: the map has its own tab, the ship's planet shows its sites, landing starts a
+/// game, and coming back returns to the map.
 final class ExpeditionUITests: XCTestCase {
     @MainActor
     func testLandingOnAPlanetStartsItsFirstSite() throws {
         let app = XCUIApplication()
         app.launch()
-        app.openTab("Explore")
-        app.leaveExploreModes(keepMap: true)
-
-        // A previous run may have left the map open; the Explore grid has the way in.
-        let entry = app.buttons["explore-expedition"]
-        if !app.buttons["expedition-close"].waitForExistence(timeout: 3) {
-            XCTAssertTrue(entry.waitForExistence(timeout: 10), "Expedition entry on Explore")
-            entry.tap()
-        }
+        app.openTab("Expedition")
 
         let sudoku = app.buttons["expedition-planet-sudoku"]
         XCTAssertTrue(sudoku.waitForExistence(timeout: 10), "the first planet is on the map")
@@ -32,11 +24,9 @@ final class ExpeditionUITests: XCTestCase {
         app.dismissFirstRules()
         app.goBack()
 
-        // Back from the game, the map is still there; leaving it returns to the planets grid.
-        let close = app.buttons["expedition-close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 10))
-        close.tap()
-        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        // Back from the game, the map and the tab bar are still there.
+        XCTAssertTrue(sudoku.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.tabButton("Worlds").waitForExistence(timeout: 5), "the tab bar comes back")
     }
 
     /// A planet past Lumen shows what it takes, opens the Odyssey page, and buying it there (on
@@ -46,13 +36,7 @@ final class ExpeditionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-test-store", "-reset-test-store"]
         app.launch()
-        app.openTab("Explore")
-        app.leaveExploreModes(keepMap: true)
-        let entry = app.buttons["explore-expedition"]
-        if !app.buttons["expedition-close"].waitForExistence(timeout: 3) {
-            XCTAssertTrue(entry.waitForExistence(timeout: 10), "Expedition entry on Explore")
-            entry.tap()
-        }
+        app.openTab("Expedition")
 
         // Zoomed right out with the panel closed, Vesper fits on the screen above Lumen.
         let panelClose = app.buttons["expedition-panel-close"]
@@ -80,7 +64,5 @@ final class ExpeditionUITests: XCTestCase {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: offer)
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "the offer goes once Odyssey is owned")
         XCTAssertFalse(app.buttons["expedition-land"].exists, "Odyssey doesn't skip the route")
-        app.buttons["expedition-close"].tap()
-        XCTAssertTrue(entry.waitForExistence(timeout: 10))
     }
 }

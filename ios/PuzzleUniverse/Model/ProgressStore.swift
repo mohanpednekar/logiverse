@@ -35,8 +35,11 @@ struct SaveData: Codable {
     var stats: [PuzzleKind: KindStats] = [:]
     var dailyCompleted: [String: Set<PuzzleKind>] = [:]
     var inProgress: [String: GameSession] = [:]
-    var lastSessionID: String?
+    /// The ids in `inProgress`, the latest game last.
     var recentIDs: [String] = []
+    /// Games the player waved away from Continue, until they play them again. The games themselves
+    /// stay in `inProgress`. Optional so older saves still decode.
+    var hiddenFromContinue: Set<String>?
     var settings = Settings()
     /// Solved level indices per pack id. Optional so saves from before packs still decode.
     var packsSolved: [String: Set<Int>]?
@@ -891,28 +894,50 @@ final class ProgressStore {
         data.inProgress.values.contains { $0.dailyDay == day && $0.puzzle.kind == kind && $0.puzzle.difficulty == tier }
     }
 
-    var lastSession: GameSession? {
-        guard let id = data.lastSessionID else { return nil }
-        return data.inProgress[id]
+    /// Unfinished games whose clock has started, the latest first. A puzzle that was only looked at
+    /// isn't one, and a league try is picked up from League.
+    private var startedGames: [GameSession] {
+        data.recentIDs.reversed().compactMap { data.inProgress[$0] }
+            .filter { $0.leagueAttempt == nil && ClockStart.isRunning($0) }
+    }
+
+    /// The game Today offers to continue: the latest one played, unless the player waved it away.
+    var gameToContinue: GameSession? {
+        startedGames.first.flatMap { data.hiddenFromContinue?.contains($0.puzzle.id) == true ? nil : $0 }
+    }
+
+    /// Every unfinished game of one puzzle type, wherever it was started, the latest first. This is
+    /// where a game hidden from Continue can always be picked up again.
+    func unfinishedGames(of kind: PuzzleKind) -> [GameSession] { startedGames.filter { $0.puzzle.kind == kind } }
+
+    /// Takes the game off Today's Continue until it's played again; another game shows as usual.
+    /// The saved game isn't touched.
+    func hideFromContinue(id: String) {
+        guard data.inProgress[id] != nil else { return }
+        data.hiddenFromContinue = (data.hiddenFromContinue ?? []).intersection(data.inProgress.keys).union([id])
     }
 
     func save(_ session: GameSession) {
         guard !session.completed else { return }
+        // Only opening a game changes nothing: neither which one was played last, nor whether it's
+        // hidden from Continue. Playing on brings it back.
+        guard data.inProgress[session.puzzle.id] != session else { return }
+        data.hiddenFromContinue?.remove(session.puzzle.id)
         data.inProgress[session.puzzle.id] = session
-        // A league try is picked up from League in Explore, never from Continue.
-        if session.leagueAttempt == nil { data.lastSessionID = session.puzzle.id }
         data.recentIDs.removeAll { $0 == session.puzzle.id }
         data.recentIDs.append(session.puzzle.id)
-        // Keep the save small: drop stale games beyond the most recent dozen.
+        // Keep the save small: beyond a dozen, drop the oldest puzzle that was only opened, or the
+        // oldest game when all of them were played.
         while data.recentIDs.count > 12 {
-            data.inProgress.removeValue(forKey: data.recentIDs.removeFirst())
+            let stale = data.recentIDs.dropLast().firstIndex { id in !(data.inProgress[id].map(ClockStart.isRunning) ?? false) }
+            data.inProgress.removeValue(forKey: data.recentIDs.remove(at: stale ?? 0))
         }
     }
 
     func clearSession(id: String) {
         data.inProgress.removeValue(forKey: id)
         data.recentIDs.removeAll { $0 == id }
-        if data.lastSessionID == id { data.lastSessionID = nil }
+        data.hiddenFromContinue?.remove(id)
     }
 
     func resetAll() {

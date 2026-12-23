@@ -14,7 +14,7 @@ private let plusTint = Color(red: 1.0, green: 0.80, blue: 0.36)
 /// Logiverse Infinity (`plus` in code and product ids): what it adds, the two plans with App Store prices, restore, and the terms.
 /// It buys more of the universe, never an edge, and the screen says so.
 struct PlusView: View {
-    /// Why the screen opened, shown as its first line, e.g. "Older dailies come with Logiverse Infinity."
+    /// Why the screen opened, shown as its first line, e.g. "Older daily challenges come with Logiverse Infinity."
     var reason: String?
     @Environment(Purchases.self) private var purchases
     @Environment(\.dismiss) private var dismiss
@@ -48,7 +48,7 @@ struct PlusView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Benefit(symbol: "square.stack.3d.up.fill", title: "Every pack", detail: "Every pack today and every new one we add.")
                     Benefit(symbol: "location.north.circle.fill", title: "Every expedition", detail: "Logiverse Odyssey is included: every star system, and every new one.")
-                    Benefit(symbol: "calendar", title: "The whole daily archive", detail: "Every daily since launch. The last 7 days stay free for everyone.")
+                    Benefit(symbol: "calendar", title: "The whole daily archive", detail: "Every daily challenge since launch, on Profile. The last 7 days stay free for everyone.")
                     Benefit(symbol: "lightbulb.fill", title: "Hints without ads", detail: "Hints are unlimited for everyone; with Logiverse Infinity there's no ad first.")
                     Benefit(symbol: "flame.fill", title: "Galactic and Cosmic", detail: "The two hardest levels, in every puzzle type and in the daily ladder.")
                     Benefit(symbol: "chart.bar.xaxis", title: "Deeper stats", detail: "Solves, average times and hint-free solves for each difficulty.")

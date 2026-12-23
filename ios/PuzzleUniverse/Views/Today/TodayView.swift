@@ -1,9 +1,10 @@
 import PuzzleCore
 import SwiftUI
 
-/// Today: pick up where you left off, and today's daily ladder (`DailyLadder`): five Lunar
-/// puzzles picked at random for the player; finishing them opens five Solar, then Stellar, then
-/// Galactic and Cosmic (those two in Plus).
+/// Today's daily ladder (`DailyLadder`): five Lunar puzzles picked at random for the player;
+/// finishing them opens five Solar, then Stellar, then Galactic and Cosmic (those two in Plus).
+/// The last game with time on its clock waits in a bar above the tab bar, in reach however far the
+/// page is scrolled, until it's finished or waved away.
 struct TodayView: View {
     let today: DayKey
     @Environment(ProgressStore.self) private var store
@@ -13,7 +14,9 @@ struct TodayView: View {
     var body: some View {
         let summary = store.streak(today: today)
         let streak = summary.current
-        TabScreen {
+        TabScreen(bar: store.gameToContinue.map { last in
+            ContinueBar(session: last) { play(.resume(last.puzzle.id)) } hide: { store.hideFromContinue(id: last.puzzle.id) }
+        }) {
             TabHeader(title: "Logiverse", subtitle: today.date().formatted(date: .complete, time: .omitted)) {
                 if streak > 0 {
                     Label("\(streak)", systemImage: "flame.fill")
@@ -46,10 +49,6 @@ struct TodayView: View {
                 .accessibilityIdentifier("today-repair")
             }
 
-            if let last = store.lastSession {
-                ContinueCard(session: last) { play(.resume(last.puzzle.id)) }
-            }
-
             VStack(alignment: .leading, spacing: 10) {
                 SectionTitle(text: "Daily Challenge")
                 DailyLadder(day: today)
@@ -80,7 +79,7 @@ private struct RepairCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Mend your streak")
                     .font(.subheadline.weight(.semibold))
-                Text("You missed \(day.date().formatted(.dateTime.weekday(.wide))). Clear five of its dailies \(daysLeft == 0 ? "today" : "within \(daysLeft + 1) days") to count it.")
+                Text("You missed \(day.date().formatted(.dateTime.weekday(.wide))). Clear five of its puzzles \(daysLeft == 0 ? "today" : "within \(daysLeft + 1) days") to count it.")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)
@@ -92,39 +91,100 @@ private struct RepairCard: View {
     }
 }
 
-private struct ContinueCard: View {
+/// The game to go back to, in one short row. A swipe to either side or the close button puts it
+/// away; the game itself stays saved (`ProgressStore.hideFromContinue`).
+private struct ContinueBar: View {
     let session: GameSession
-    let action: () -> Void
+    let resume: () -> Void
+    let hide: () -> Void
+    /// How far a finger has pulled it aside.
+    @State private var pull: CGFloat = 0
+    @State private var width: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var name: String { session.puzzle.kind.displayName }
+    private var level: String { session.puzzle.difficulty.displayName }
 
     var body: some View {
-        Button(action: action) {
-            Panel(tint: session.puzzle.kind.color) {
-                HStack(spacing: 12) {
-                    PlanetDot(kind: session.puzzle.kind, size: 40)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Continue")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.6))
-                        Text("\(session.puzzle.kind.displayName) · \(session.puzzle.difficulty.displayName)")
-                            .font(.headline)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        ProgressView(value: session.progress)
-                            .tint(session.puzzle.kind.color)
-                    }
-                    Spacer(minLength: 0)
-                    Text(session.elapsed.clockString)
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.7))
-                    Image(systemName: "play.fill")
-                        .foregroundStyle(session.puzzle.kind.color)
+        let color = session.puzzle.kind.color
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        HStack(spacing: 0) {
+            Button(action: resume) { row }
+                .buttonStyle(PressableStyle())
+                .accessibilityShowsLargeContentViewer { Label("Continue \(name), \(level)", systemImage: "play.fill") }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Continue \(name), \(level), \(session.elapsed.clockString)")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction(named: "Hide", hide)
+                .accessibilityIdentifier("today-continue")
+            // Like closing a sheet, putting it away plays no haptic: nothing is lost.
+            Button { withAnimation(.easeOut(duration: 0.2)) { hide() } } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(minWidth: 44, minHeight: 44, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityShowsLargeContentViewer { Label("Hide Continue", systemImage: "xmark") }
+            .accessibilityLabel("Hide Continue")
+            .accessibilityHint("Your game stays saved")
+            .accessibilityIdentifier("today-continue-hide")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        // Puzzles scroll behind it, so it's more solid than a card on the page.
+        .background(color.opacity(0.14), in: shape)
+        .background(Theme.space.opacity(0.75), in: shape)
+        .background(.ultraThinMaterial, in: shape)
+        .overlay(shape.strokeBorder(Theme.panelStroke))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .offset(x: pull)
+        .opacity(width > 0 ? 1 - min(abs(pull) / width, 1) * 0.8 : 1)
+        // Ahead of the buttons, so letting go of a swipe never opens the game.
+        .highPriorityGesture(swipe)
+        // Past this size it would cover the page: touching and holding it shows it large instead,
+        // as in the tab bar.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    private var row: some View {
+        HStack(spacing: 12) {
+            PlanetDot(kind: session.puzzle.kind, size: 34)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Continue · \(session.elapsed.clockString)")
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.7))
+                Text("\(name) · \(level)")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                ProgressView(value: session.progress)
+                    .tint(session.puzzle.kind.color)
+            }
+            Image(systemName: "play.fill")
+                .foregroundStyle(session.puzzle.kind.color)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+    }
+
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { pull = $0.translation.width }
+            .onEnded { drag in
+                let reach = drag.predictedEndTranslation.width
+                guard width > 0, abs(reach) > width * 0.4, reach * drag.translation.width > 0 else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { pull = 0 }
+                    return
+                }
+                // Reduce Motion: it fades where it is instead of flying off.
+                withAnimation(.easeOut(duration: 0.18)) {
+                    if reduceMotion { hide() } else { pull = (reach < 0 ? -1 : 1) * (width + 40) }
+                } completion: {
+                    if !reduceMotion { hide() }
                 }
             }
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Continue \(session.puzzle.kind.displayName), \(session.puzzle.difficulty.displayName), \(session.elapsed.clockString)")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("today-continue")
     }
 }

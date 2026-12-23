@@ -695,7 +695,7 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(store.league.day(day).bestSeconds, 300)
         XCTAssertNil(store.league.openAttempt(today: day))
         XCTAssertEqual(store.league.triesLeft(today: day), League.asteroid.triesPerDay - 1)
-        XCTAssertNil(store.lastSession, "league tries never appear under Continue")
+        XCTAssertNil(store.gameToContinue, "league tries never appear under Continue")
     }
 
     @MainActor
