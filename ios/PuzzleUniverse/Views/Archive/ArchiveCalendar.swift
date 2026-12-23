@@ -200,7 +200,7 @@ struct ArchiveDateCell: View {
         var parts = [day.archiveDateTitle(template: "EEEE MMMM d")]
         if isToday { parts.append("today") }
         if status.locked {
-            parts.append("comes with Infinity")
+            parts.append("comes with Eternity or Infinity")
         } else {
             parts.append("\(status.solved) of \(status.total) solved")
             switch status.reward {

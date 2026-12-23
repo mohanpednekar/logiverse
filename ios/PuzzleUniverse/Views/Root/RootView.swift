@@ -166,6 +166,8 @@ struct GameStack<Content: View>: View {
     @Binding var path: [GameRoute]
     /// A route the player can't open yet, and what would open it.
     @State private var locked: LockedRoute?
+    @State private var paymentRoute: LockedRoute?
+    @State private var prepaidRoutes: Set<GameRoute> = []
     private let content: Content
 
     init(path: Binding<[GameRoute]>, @ViewBuilder content: () -> Content) {
@@ -177,7 +179,7 @@ struct GameStack<Content: View>: View {
         NavigationStack(path: $path) {
             content
                 .navigationDestination(for: GameRoute.self) { route in
-                    GameView(route: route, store: store) { next in
+                    GameView(route: route, store: store, preserveNewAttempt: prepaidRoutes.contains(route)) { next in
                         // "Next puzzle" from the completion screen replaces the current game.
                         if !path.isEmpty { path.removeLast() }
                         if let next, open(next) { Haptics.shared.play(.confirm, soundTheme: next.soundTheme(in: store)) }
@@ -188,27 +190,91 @@ struct GameStack<Content: View>: View {
             // Every way into a puzzle feels the same; a locked one opens what unlocks it instead.
             if open(route) { Haptics.shared.play(.confirm, soundTheme: route.soundTheme(in: store)) }
         }, adUnlocked: { route in
-            path.append(route)
-            Haptics.shared.play(.confirm, soundTheme: route.soundTheme(in: store))
+            if open(route) { Haptics.shared.play(.confirm, soundTheme: route.soundTheme(in: store)) }
         }))
+        .onChange(of: path) { _, routes in prepaidRoutes.formIntersection(routes) }
         .sheet(item: $locked) { item in
-            UnlockSheet(lock: item.lock, adUnlock: item.lock == .difficulty ? {
-                // An ad paid for this one attempt: open it past the lock.
-                locked = nil
-                path.append(item.route)
-                Haptics.shared.play(.confirm, soundTheme: item.route.soundTheme(in: store))
-            } : nil, attemptDifficulty: item.route.attemptDifficulty)
+            UnlockSheet(lock: item.lock)
                 .presentationDragIndicator(.visible)
                 .presentationBackground(.ultraThinMaterial)
         }
+        .sheet(item: $paymentRoute) { item in
+            let generation = store.saveGeneration
+            AdUnlockView(difficulty: item.route.attemptDifficulty, tokenCost: cost(item.route), allowVoucher: canVoucher(item.route), allowKey: canKey(item.route)) { payment in
+                guard generation == store.saveGeneration, paymentRoute?.id == item.id,
+                      access(item.route).isPlayable, purchases.hasLoaded, path.last != item.route else { return }
+                let tokenCost = cost(item.route)
+                store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
+                let paid: Bool
+                switch payment {
+                case .tokens: paid = store.spendTokens(tokenCost)
+                case .streakAttempt: paid = canVoucher(item.route) && store.spendFreeAttempt(today: DayKey(date: store.now()))
+                case .streakKey:
+                    if case .pack(let ref) = item.route, canKey(item.route) {
+                        paid = store.useKey(on: ref, today: DayKey(date: store.now()))
+                    } else { paid = false }
+                }
+                guard paid else { return }
+                paymentRoute = nil
+                if tokenCost > 0 { prepaidRoutes.insert(item.route) }
+                store.recordAttempt(attempt(item.route)?.key)
+                path.append(item.route)
+                Haptics.shared.play(.confirm, soundTheme: item.route.soundTheme(in: store))
+            }
+            .presentationDragIndicator(.visible)
+            .presentationBackground(.ultraThinMaterial)
+        }
     }
 
-    /// Every way into a game passes through here, so every lock is enforced in one place.
+    private func attempt(_ route: GameRoute) -> (difficulty: Difficulty, retry: Bool, key: String?)? {
+        switch route {
+        case .new(_, let difficulty, _): return (difficulty, false, nil)
+        case .daily(let kind, let day, let tier):
+            guard !store.hasSavedDaily(kind, day: day, tier: tier) else { return nil }
+            let key = "daily|\(day.description)|\(tier.rawValue)|\(kind.rawValue)"
+            return (tier, store.hasAttempted(key) || store.dailyCompleted(day, tier: tier).contains(kind), key)
+        case .pack(let ref), .expedition(let ref):
+            guard !store.hasSavedPack(ref), let level = PackCatalog.bundled.level(ref) ?? Expedition.level(ref) else { return nil }
+            let key = "pack|\(ref.packID)|\(ref.index)"
+            return (level.difficulty, store.hasAttempted(key) || store.solvedLevels(in: ref.packID).contains(ref.index), key)
+        case .resume, .league: return nil
+        }
+    }
+
+    private func cost(_ route: GameRoute) -> Int {
+        guard let attempt = attempt(route) else { return 0 }
+        return purchases.policy(for: store).attemptCost(attempt.difficulty, retry: attempt.retry)
+    }
+
+    private func canVoucher(_ route: GameRoute) -> Bool {
+        guard !purchases.hasPlus, !purchases.ownsOdyssey, let attempt = attempt(route),
+              attempt.difficulty == .hard || attempt.difficulty == .expert else { return false }
+        return store.freeAttemptsLeft(today: DayKey(date: store.now())) > 0
+    }
+
+    /// Existing earned keys now waive one World entry charge rather than buying content.
+    private func canKey(_ route: GameRoute) -> Bool {
+        guard case .pack(let ref) = route, cost(route) > 0, !store.keyedLevels.contains(ref) else { return false }
+        return store.keysAvailable(today: DayKey(date: store.now())) > 0
+    }
+
+    /// A route unlock and its payment are separate. Never spend while viewing a locked route.
     private func open(_ route: GameRoute) -> Bool {
         if case .locked(let lock) = access(route) {
             locked = LockedRoute(lock: lock, route: route)
             return false
         }
+        guard purchases.hasLoaded || attempt(route) == nil else { return false }
+        guard path.last != route else { return false }
+        // Reconcile the observed entitlement immediately, before any charge.
+        if purchases.hasLoaded { store.setTokenPlan(purchases.hasPlus ? .infinity : .standard) }
+        let tokenCost = cost(route)
+        if canVoucher(route) || canKey(route) || !store.spendTokens(tokenCost) {
+            paymentRoute = LockedRoute(lock: .difficulty, route: route)
+            return false
+        }
+        if tokenCost > 0 { prepaidRoutes.insert(route) }
+        store.recordAttempt(attempt(route)?.key)
         path.append(route)
         return true
     }
@@ -216,7 +282,9 @@ struct GameStack<Content: View>: View {
     private func access(_ route: GameRoute) -> Access {
         let policy = purchases.policy(for: store)
         switch route {
-        case .new(_, let difficulty, _): return policy.access(to: difficulty)
+        case .new(let kind, let difficulty, _):
+            if let prior = store.prerequisite(for: kind, difficulty: difficulty) { return .locked(.prerequisite(prior)) }
+            return .free
         case .daily(let kind, let day, let tier):
             let dayAccess = policy.access(toDaily: day, today: DayKey(date: store.now()))
             guard dayAccess.isPlayable else { return dayAccess }
@@ -233,11 +301,22 @@ struct GameStack<Content: View>: View {
             guard tierAccess.isPlayable else { return tierAccess }
             // Types beyond the player's five are Plus extras.
             return store.dailyKinds(day, tier: tier).contains(kind) ? tierAccess : policy.access(to: .dailyExtras)
-        case .pack(let level): return policy.access(to: level)
+        case .pack(let ref):
+            guard store.isWorldLevelOpen(ref), let level = PackCatalog.bundled.level(ref) else { return .locked(.unavailable) }
+            if !store.hasStartedWorldLevel(ref), let prior = store.prerequisite(for: level.kind, difficulty: level.difficulty) {
+                return .locked(.prerequisite(prior))
+            }
+            return policy.access(to: ref)
         // A site on the route needs its system (free, or in Odyssey) and its difficulty.
         case .expedition(let ref):
             guard let site = Expedition.level(ref), store.isExpeditionSiteOpen(ref) else { return .locked(.unavailable) }
-            return policy.access(toSite: site, started: store.hasStartedExpeditionSite(ref))
+            let started = store.hasStartedExpeditionSite(ref)
+            let siteAccess = policy.access(toSite: site, started: started)
+            guard siteAccess.isPlayable else { return siteAccess }
+            if !started, let prior = store.prerequisite(for: site.kind, difficulty: site.difficulty) {
+                return .locked(.prerequisite(prior))
+            }
+            return siteAccess
         // A saved game was open when it started.
         case .resume: return .free
         // League puzzles are free for everyone, so paying never helps a rank.
@@ -253,7 +332,8 @@ private extension GameRoute {
         case .new(_, let difficulty, _): difficulty
         case .daily(_, _, let tier): tier
         case .expedition(let ref): Expedition.level(ref)?.difficulty ?? .hard
-        case .resume, .pack, .league: .hard
+        case .pack(let ref): PackCatalog.bundled.level(ref)?.difficulty ?? .hard
+        case .resume, .league: .hard
         }
     }
 }

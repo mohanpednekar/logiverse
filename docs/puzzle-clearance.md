@@ -76,3 +76,5 @@ Weekly Cosmos generation (2026-12-23): no new puzzle mechanic, branded name, pac
 ## Tiny puzzles on Apple Watch
 
 The 3×3 Latin Square, 4×4 Binary Puzzle, 3×3 Magic Square and 5×5 Five Queens are size variants of the existing cleared generic mechanics above, not new puzzle types or packs. *Five Queens* is the n-queens problem on five squares, named the same way as *Eight Queens*: it always carries the number, never the bare word "Queens" (see the Eight Queens row). All boards are newly generated on device from seeds using the existing engine and validated using the same independent rules and uniqueness checks. No licensed puzzles, puzzle brand names or third-party art are added.
+
+Subsequent World collections retain already cleared puzzle types and themes, use versioned deterministic seeds and generated levels, and introduce no external puzzle content or new branded puzzle name.

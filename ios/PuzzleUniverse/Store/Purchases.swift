@@ -7,7 +7,7 @@ import StoreKit
 struct StoreItem: Identifiable, Hashable {
     enum Kind: Hashable {
         case plusMonthly, plusYearly
-        /// Logiverse Odyssey: every Expedition system, bought once.
+        /// Logiverse Eternity: every Expedition system, bought once.
         case odyssey
         case pack(String)
     }
@@ -31,10 +31,15 @@ protocol PurchaseBackend: AnyObject {
     var isTestStore: Bool { get }
     func loadItems(_ ids: [String], kinds: [String: StoreItem.Kind]) async -> [StoreItem]
     func ownedProductIDs() async -> Set<String>
+    func hasMockPermanentEternity() async -> Bool
     func purchase(_ item: StoreItem) async -> PurchaseOutcome
     /// Returns a message for the player if restoring failed.
     func restore() async -> String?
     func observeUpdates(_ changed: @escaping @MainActor () async -> Void)
+}
+
+extension PurchaseBackend {
+    func hasMockPermanentEternity() async -> Bool { false }
 }
 
 /// What the player owns, and buying more. Every lock in the app asks `policy(for:)`, so the
@@ -46,6 +51,7 @@ final class Purchases {
     private(set) var items: [String: StoreItem] = [:]
     private(set) var owned: Set<String> = []
     private(set) var hasLoaded = false
+    private var annualEternity = false
     @ObservationIgnored private let backend: PurchaseBackend
 
     init(backend: PurchaseBackend, rules: StoreRules = StoreRulesSource.current()) {
@@ -83,8 +89,8 @@ final class Purchases {
 
     var isTestStore: Bool { backend.isTestStore }
     var hasPlus: Bool { devPlus ?? owned.contains { rules.plusProductIDs.contains($0) } }
-    /// Bought Logiverse Odyssey itself. Infinity includes it too: ask `policy(for:)` what's open.
-    var ownsOdyssey: Bool { devOdyssey ?? owned.contains(rules.odysseyProductID) }
+    /// Bought Logiverse Eternity itself. Infinity includes it too: ask `policy(for:)` what's open.
+    var ownsOdyssey: Bool { devOdyssey ?? (owned.contains(rules.odysseyProductID) || annualEternity) }
     var ownedPacks: Set<String> {
         if devAllPacks { return Set(PackCatalog.bundled.packs.map(\.id)) }
         return Set(owned.compactMap { rules.packID(forProduct: $0) })
@@ -105,13 +111,13 @@ final class Purchases {
     }
 
     func load(packs: [PuzzlePack] = PackCatalog.bundled.packs) async {
-        var kinds: [String: StoreItem.Kind] = [rules.products.plusMonthly: .plusMonthly,
+        let kinds: [String: StoreItem.Kind] = [rules.products.plusMonthly: .plusMonthly,
                                                rules.products.plusYearly: .plusYearly,
                                                rules.odysseyProductID: .odyssey]
-        for pack in packs { kinds[rules.productID(forPack: pack.id)] = .pack(pack.id) }
+        // Legacy pack receipts still decode, but collections are not sold separately.
         let loaded = await backend.loadItems(Array(kinds.keys).sorted(), kinds: kinds)
         items = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        owned = await backend.ownedProductIDs()
+        await refreshOwned()
         hasLoaded = true
         backend.observeUpdates { [weak self] in await self?.refreshOwned() }
         await StoreRulesSource.refresh()
@@ -119,6 +125,7 @@ final class Purchases {
 
     func refreshOwned() async {
         owned = await backend.ownedProductIDs()
+        annualEternity = await backend.hasMockPermanentEternity()
     }
 
     @discardableResult
@@ -225,6 +232,7 @@ final class TestStoreBackend: PurchaseBackend {
     let isTestStore = true
     private let defaults: UserDefaults
     private let key = "logiverse.test-purchases"
+    private let annualKey = "logiverse.test-annual-earned"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -236,8 +244,8 @@ final class TestStoreBackend: PurchaseBackend {
             kinds[id].map { kind in
                 let price = switch kind {
                 case .plusMonthly: "$2.99"
-                case .plusYearly: "$19.99"
-                case .odyssey: "$2.99"
+                case .plusYearly: "$24.99"
+                case .odyssey: "$9.99"
                 case .pack: "$0.99"
                 }
                 return StoreItem(id: id, kind: kind, displayPrice: price)
@@ -246,10 +254,23 @@ final class TestStoreBackend: PurchaseBackend {
     }
 
     func ownedProductIDs() async -> Set<String> { Set(defaults.stringArray(forKey: key) ?? []) }
+    func hasMockPermanentEternity() async -> Bool {
+        defaults.bool(forKey: annualKey) || (defaults.stringArray(forKey: key) ?? []).contains(StoreRules.bundled.products.plusYearly)
+    }
+    func expireMockAnnual() {
+        var owned = Set(defaults.stringArray(forKey: key) ?? [])
+        if owned.remove(StoreRules.bundled.products.plusYearly) != nil { defaults.set(true, forKey: annualKey) }
+        defaults.set(owned.sorted(), forKey: key)
+    }
+    func refundMockAnnual() {
+        expireMockAnnual()
+        defaults.removeObject(forKey: annualKey)
+    }
 
     func purchase(_ item: StoreItem) async -> PurchaseOutcome {
         var owned = Set(defaults.stringArray(forKey: key) ?? [])
         owned.insert(item.id)
+        if item.kind == .plusYearly { defaults.set(true, forKey: annualKey) }
         defaults.set(owned.sorted(), forKey: key)
         return .purchased
     }
@@ -258,7 +279,7 @@ final class TestStoreBackend: PurchaseBackend {
 
     func observeUpdates(_ changed: @escaping @MainActor () async -> Void) {}
 
-    func reset() { defaults.removeObject(forKey: key) }
+    func reset() { defaults.removeObject(forKey: key); defaults.removeObject(forKey: annualKey) }
 }
 
 /// The free and paid split: the bundled `store.json`, or a newer copy downloaded on an earlier

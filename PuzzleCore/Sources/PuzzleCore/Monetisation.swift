@@ -3,8 +3,7 @@ import Foundation
 // What's free and what's paid in Logiverse. Pure rules, no store code: the app asks these
 // types what a player may open, and its purchase layer only reports what they own.
 //
-// The fairness rule behind every line here: paying buys more puzzles, looks and stats, never
-// an edge. Hints, timers, scores and competitive play work the same for everyone.
+// Paid access changes solo convenience and puzzle eligibility; competitive play stays equal.
 
 /// The free and paid split. Bundled as `Resources/store.json` and decodable from a downloaded
 /// copy, so the split can change without an app release. Prices live in the App Store.
@@ -26,7 +25,7 @@ public struct StoreRules: Codable, Hashable, Sendable {
     /// Whether the by-difficulty stats are in Plus. Missing means yes.
     public var plusStats: Bool?
     /// Expedition star systems that are free, by id. Every other system, new ones included, is in
-    /// Logiverse Odyssey. Missing means the standard one.
+    /// Logiverse Eternity. Missing means the standard one.
     public var freeSystems: [String]?
     public var streak: StreakRules
     public var products: ProductIDs
@@ -42,10 +41,10 @@ public struct StoreRules: Codable, Hashable, Sendable {
 
     public var plusProductIDs: [String] { [products.plusYearly, products.plusMonthly] }
 
-    /// The product id of Logiverse Odyssey: every Expedition system, bought once.
+    /// The product id of Logiverse Eternity: every Expedition system, bought once.
     public var odysseyProductID: String { products.odyssey ?? Self.standardOdysseyProductID }
 
-    /// Whether an Expedition system is sold in Logiverse Odyssey rather than free.
+    /// Whether an Expedition system is sold in Logiverse Eternity rather than free.
     public func needsOdyssey(_ system: Expedition.StarSystem) -> Bool {
         !(freeSystems ?? Self.standardFreeSystems).contains(system.id)
     }
@@ -101,7 +100,7 @@ public struct StoreRules: Codable, Hashable, Sendable {
         freeArchiveDays: 7,
         freeLevelsPerPack: 3,
         freePacks: [],
-        plusDifficulties: ["hard", "expert"],
+        plusDifficulties: [],
         plusSkies: standardPlusSkies,
         plusStats: true,
         freeSystems: standardFreeSystems,
@@ -118,7 +117,7 @@ public struct Entitlements: Hashable, Sendable {
     /// Has Logiverse Infinity, the subscription. Code, `store.json` keys and product ids keep its
     /// older name, Plus; players never see that name.
     public var hasPlus: Bool
-    /// Bought Logiverse Odyssey, the one-time purchase that opens every Expedition system.
+    /// Bought Logiverse Eternity, the one-time purchase that opens every Expedition system.
     public var ownsOdyssey: Bool
     public var ownedPacks: Set<String>
     /// Single pack levels opened with streak keys.
@@ -131,6 +130,9 @@ public struct Entitlements: Hashable, Sendable {
         self.ownedPacks = ownedPacks
         self.keyedLevels = keyedLevels
     }
+
+    public var tokenPlan: TokenPlan { hasPlus ? .infinity : .standard }
+    public var ownsAllContent: Bool { hasPlus || ownsOdyssey }
 
     public static let none = Entitlements()
 }
@@ -161,9 +163,10 @@ public enum Lock: Hashable, Sendable {
     /// A daily ladder level that isn't open yet that day: clear the level named here first (or
     /// master it on three days in a row).
     case ladder(Difficulty)
+    case prerequisite(Difficulty)
     /// A look or an extra in Plus.
     case feature(PlusFeature)
-    /// An Expedition system in Logiverse Odyssey: buy Odyssey, or have Infinity.
+    /// An Expedition system in Logiverse Eternity: buy Odyssey, or have Infinity.
     case odyssey
 }
 
@@ -187,10 +190,7 @@ public struct AccessPolicy: Sendable {
     }
 
     public func access(to level: PackLevelRef) -> Access {
-        if level.index < rules.freeLevelsPerPack || rules.freePacks.contains(level.packID) { return .free }
-        if entitlements.hasPlus || entitlements.ownedPacks.contains(level.packID)
-            || entitlements.keyedLevels.contains(level) { return .unlocked }
-        return .locked(.pack(level.packID))
+        PackCatalog.bundled.level(level) == nil ? .locked(.unavailable) : .free
     }
 
     /// Whether the whole pack is open to this player.
@@ -200,6 +200,7 @@ public struct AccessPolicy: Sendable {
 
     public func access(to feature: PlusFeature) -> Access {
         guard rules.needsPlus(feature) else { return .free }
+        if feature == .dailyExtras && entitlements.ownsAllContent { return .unlocked }
         return entitlements.hasPlus ? .unlocked : .locked(.feature(feature))
     }
 
@@ -210,16 +211,22 @@ public struct AccessPolicy: Sendable {
         if day == today { return .free }
         guard day < today, day >= rules.launchDay else { return .locked(.unavailable) }
         if day.days(to: today) < rules.freeArchiveDays { return .free }
-        return entitlements.hasPlus ? .unlocked : .locked(.archive)
+        return entitlements.ownsAllContent ? .unlocked : .locked(.archive)
     }
 
     /// Quick play and daily ladder tiers. Lunar to Stellar are free; Galactic and Cosmic are in Plus.
     public func access(to difficulty: Difficulty) -> Access {
-        guard rules.needsPlus(difficulty) else { return .free }
-        return entitlements.hasPlus ? .unlocked : .locked(.difficulty)
+        .free
     }
 
-    /// Expedition systems: the first is free; the rest are in Logiverse Odyssey, which Infinity
+    public func attemptCost(_ difficulty: Difficulty, retry: Bool = false) -> Int {
+        if entitlements.hasPlus && [.beginner, .easy, .medium].contains(difficulty) { return 0 }
+        if entitlements.ownsOdyssey && difficulty == .beginner { return 0 }
+        if retry || entitlements.ownsAllContent { return 1 }
+        return TokenBank.cost(for: difficulty) ?? 1
+    }
+
+    /// Expedition systems: the first is free; the rest are in Logiverse Eternity, which Infinity
     /// includes. This is only whether the player may enter a system. The route
     /// (`Expedition.openSystems`) still has to reach it, and each site keeps its own difficulty gate.
     public func access(to system: Expedition.StarSystem) -> Access {
@@ -237,10 +244,10 @@ public struct AccessPolicy: Sendable {
             let entry = access(to: system)
             guard entry.isPlayable else { return entry }
         }
-        return access(to: site.difficulty)
+        return .free
     }
 
-    /// Hints are unlimited for everyone. Without Plus, each one follows a short ad.
+    /// Whether rewarded ads can replenish the token bank.
     public var hintNeedsAd: Bool { !entitlements.hasPlus }
 
     /// Days in the archive, newest first: every day from launch to today.
@@ -250,10 +257,13 @@ public struct AccessPolicy: Sendable {
     }
 }
 
-/// Tokens for a free player: up to `capacity`, refilling for free one every `refill` (no daily
-/// reset). Spending needs no ad: `cost(for:)` tokens open one Galactic or Cosmic attempt, and
-/// `perHint` or `perCheck` buys a hint or a Check. A player who is short watches an ad for
-/// `perAd` more, still capped at `capacity`. Plus players never need tokens.
+/// Shared solo token bank; Infinity trades ad access for faster, larger refills.
+public enum TokenPlan: String, Codable, Hashable, Sendable {
+    case standard, infinity
+    public var capacity: Int { self == .infinity ? 30 : 10 }
+    public var refill: TimeInterval { self == .infinity ? 1200 : 3600 }
+}
+
 public struct TokenBank: Codable, Hashable, Sendable {
     public static let capacity = 10
     public static let refill: TimeInterval = 3600
@@ -264,55 +274,50 @@ public struct TokenBank: Codable, Hashable, Sendable {
     /// Tokens one ad gives.
     public static let perAd = 5
 
-    /// Tokens for one attempt at `difficulty`: two for Galactic, three for Cosmic. Nil for the
-    /// free levels, which never need any.
+    /// First-attempt cost for a standard free player.
     public static func cost(for difficulty: Difficulty) -> Int? {
         switch difficulty {
         case .hard: 2
         case .expert: 3
-        default: nil
+        default: 1
         }
     }
 
-    /// Tokens held when last settled.
     public var stored: Int
-    /// When the refill under way started (ignored while the bank is full).
     public var since: Date
-
-    /// A full bank.
-    public init(stored: Int = capacity, since: Date) {
-        self.stored = min(max(stored, 0), Self.capacity)
+    private var refillPlan: TokenPlan?
+    public var plan: TokenPlan { refillPlan ?? .standard }
+    public init(stored: Int? = nil, since: Date, plan: TokenPlan = .standard) {
+        self.stored = min(max(stored ?? plan.capacity, 0), TokenPlan.infinity.capacity)
         self.since = since
+        self.refillPlan = plan
     }
-
-    /// The bank at `now`, with every refill earned since added.
     public func settled(at now: Date) -> TokenBank {
-        guard stored < Self.capacity else { return TokenBank(stored: Self.capacity, since: now) }
-        let gained = Int(max(0, now.timeIntervalSince(since)) / Self.refill)
-        let total = min(Self.capacity, stored + gained)
-        return TokenBank(stored: total, since: total == Self.capacity ? now : since.addingTimeInterval(Double(gained) * Self.refill))
+        guard now >= since else { return self }
+        guard stored < plan.capacity else { return TokenBank(stored: stored, since: now, plan: plan) }
+        let gained = min(plan.capacity - stored, Int(min(now.timeIntervalSince(since) / plan.refill, Double(plan.capacity))))
+        let total = stored + gained
+        return TokenBank(stored: total, since: total >= plan.capacity ? now : since.addingTimeInterval(Double(gained) * plan.refill), plan: plan)
     }
-
+    public func changingPlan(to next: TokenPlan, at now: Date) -> TokenBank {
+        let bank = settled(at: now)
+        guard next != plan else { return bank }
+        return TokenBank(stored: bank.stored, since: max(now, bank.since), plan: next)
+    }
     public func available(at now: Date) -> Int { settled(at: now).stored }
-
-    /// When the next token comes back, or nil while the bank is full.
     public func nextRefill(at now: Date) -> Date? {
         let bank = settled(at: now)
-        return bank.stored >= Self.capacity ? nil : bank.since.addingTimeInterval(Self.refill)
+        return bank.stored >= plan.capacity ? nil : bank.since.addingTimeInterval(plan.refill)
     }
-
-    /// The bank after spending `count` tokens at `now`, or nil if too few are left. Spending from
-    /// a full bank starts the refill clock.
     public func spending(_ count: Int = 1, at now: Date) -> TokenBank? {
         let bank = settled(at: now)
         guard count > 0, bank.stored >= count else { return nil }
-        return TokenBank(stored: bank.stored - count, since: bank.stored == Self.capacity ? now : bank.since)
+        return TokenBank(stored: bank.stored-count, since: bank.stored >= plan.capacity ? max(now, bank.since) : bank.since, plan: plan)
     }
-
-    /// The bank after an ad's `perAd` tokens at `now`, never past `capacity`.
     public func addingAdTokens(at now: Date) -> TokenBank {
         let bank = settled(at: now)
-        let total = min(Self.capacity, bank.stored + Self.perAd)
-        return TokenBank(stored: total, since: total == Self.capacity ? now : bank.since)
+        guard plan == .standard, bank.stored < plan.capacity else { return bank }
+        let total = min(plan.capacity, bank.stored + Self.perAd)
+        return TokenBank(stored: total, since: total >= plan.capacity ? max(now, bank.since) : bank.since, plan: plan)
     }
 }

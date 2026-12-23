@@ -10,12 +10,15 @@ struct GameView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showHintAd = false
     @State private var showCheckAd = false
+    @State private var showRetryAd = false
+    @State private var adGeneration: Int?
+    @State private var adPuzzle: String?
     private let onFinish: (GameRoute?) -> Void
 
     /// `clockStart` is `.solo` for every mode today; multiplayer modes pass `.multiplayer`.
-    init(route: GameRoute, store: ProgressStore, clockStart: ClockStart = .solo,
+    init(route: GameRoute, store: ProgressStore, clockStart: ClockStart = .solo, preserveNewAttempt: Bool = false,
          onFinish: @escaping (GameRoute?) -> Void) {
-        _model = State(initialValue: GameModel(route: route, store: store, clockStart: clockStart))
+        _model = State(initialValue: GameModel(route: route, store: store, clockStart: clockStart, preserveNewAttempt: preserveNewAttempt))
         self.onFinish = onFinish
     }
 
@@ -77,27 +80,39 @@ struct GameView: View {
                 // The clock waited while the ad showed, so an ad never costs time. The hint the
                 // player asked for resumes play; without it the game stays paused until Resume.
                 // The ad's tokens land first, then the hint is paid from them like any other.
-                if earned {
+                if earned && validAd && model.hintsAllowed {
+                    adGeneration = nil
                     store.earnAdTokens()
-                    if store.spendTokens(TokenBank.perHint) {
-                        model.isPaused = false
+                    model.isPaused = false
+                    if model.hintAvailable && store.spendTokens(TokenBank.perHint) {
                         model.hint()
-                    }
+                    } else { model.isPaused = true }
                 }
             }
         }
         .fullScreenCover(isPresented: $showCheckAd) {
             HintAdView(message: "\(TokenBank.perAd) tokens are on their way, and your Check uses one. The clock is paused.",
-                       waiting: "Check in", reward: "Check now", plusPitch: "No tokens for checks with Logiverse Infinity",
-                       plusReason: "With Logiverse Infinity, checks and hints come straight away with no ad or token.") { earned in
+                       waiting: "Check in", reward: "Check now", plusPitch: "More tokens, no ads with Logiverse Infinity",
+                       plusReason: "Logiverse Infinity includes a 30-token bank and one refill every 20 minutes. Checks and hints cost one token.") { earned in
                 showCheckAd = false
                 // As for a hint: the Check the player asked for resumes play, otherwise Resume does.
-                if earned {
+                if earned && validAd && model.checkAllowed {
+                    adGeneration = nil
                     store.earnAdTokens()
                     if store.spendTokens(TokenBank.perCheck) {
                         model.isPaused = false
                         runCheck()
                     }
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showRetryAd) {
+            HintAdView(message: "\(TokenBank.perAd) tokens are on their way for your retry.", waiting: "Retry in", reward: "Retry now") { earned in
+                showRetryAd = false
+                if earned && validAd {
+                    adGeneration = nil
+                    store.earnAdTokens()
+                    restart(allowAd: false)
                 }
             }
         }
@@ -184,22 +199,46 @@ struct GameView: View {
     }
 
     private var hintNeedsAd: Bool { purchases.policy(for: store).hintNeedsAd }
+    private var validAd: Bool {
+        hintNeedsAd && adGeneration == store.saveGeneration && adPuzzle == model.puzzle?.id &&
+            model.session?.completed == false
+    }
+    private func markAd() {
+        adGeneration = store.saveGeneration
+        adPuzzle = model.puzzle?.id
+        model.isPaused = true
+    }
+    private func shortOfTokens() {
+        toast = "No tokens left. One refills every \(purchases.hasPlus ? "20 minutes" : "hour")."
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            toast = nil
+        }
+    }
+    private func restart(allowAd: Bool = true) {
+        guard model.canRestart, let session = model.session, !session.completed else { return }
+        store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
+        let cost = purchases.policy(for: store).attemptCost(session.puzzle.difficulty, retry: true)
+        if store.spendTokens(cost) { model.restart(preservePaid: cost > 0); return }
+        if hintNeedsAd && allowAd { markAd(); showRetryAd = true }
+        else { shortOfTokens() }
+    }
 
     /// Hints are unlimited for everyone. A free player's new hint costs a token from the hourly
     /// bank; with none left, a short ad brings five more first. Opening the same hint further
     /// (from where to look to the rule) needs no second token.
     private func requestHint() {
-        guard hintNeedsAd, !model.hintCanOpenFurther else {
+        guard !model.hintCanOpenFurther else {
             model.hint()
             return
         }
         guard model.hintAvailable else { return }
+        store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         if store.spendTokens(TokenBank.perHint) {
             model.hint()
             return
         }
-        model.isPaused = true
-        showHintAd = true
+        if hintNeedsAd { markAd(); showHintAd = true } else { shortOfTokens() }
     }
 
     /// What the hint on show says. It points the way and never gives the answer.
@@ -553,10 +592,10 @@ struct GameView: View {
     /// Check costs a free player one token from the hourly bank, like a hint; with none left, a
     /// short ad brings five more first. Plus players check freely.
     private func check() {
-        guard hintNeedsAd else { return runCheck() }
+        guard model.checkAllowed, model.session?.completed == false, !model.isLocked else { return }
+        store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         if store.spendTokens(TokenBank.perCheck) { return runCheck() }
-        model.isPaused = true
-        showCheckAd = true
+        if hintNeedsAd { markAd(); showCheckAd = true } else { shortOfTokens() }
     }
 
     private func runCheck() {
@@ -596,13 +635,13 @@ struct GameView: View {
                 // help the others don't.
                 if model.checkAllowed && model.clockStart.allowsHints {
                     TopBarTool(title: "Check", symbol: "checkmark.circle", tint: kind.color,
-                               badge: hintNeedsAd && store.tokensNow.stored < TokenBank.perCheck ? "Ad" : nil) { check() }
+                               badge: hintNeedsAd && store.tokensNow.stored < TokenBank.perCheck ? "Ad" : "1") { check() }
                         .disabled(idle)
                 }
                 if model.hintsAllowed {
                     TopBarTool(title: "Hint", symbol: model.shownHint == nil ? "lightbulb" : "lightbulb.fill",
                                tint: kind.color, isOn: model.shownHint != nil,
-                               badge: hintNeedsAd && !model.hintCanOpenFurther && store.tokensNow.stored < TokenBank.perHint ? "Ad" : nil) { requestHint() }
+                               badge: model.hintCanOpenFurther ? nil : (hintNeedsAd && store.tokensNow.stored < TokenBank.perHint ? "Ad" : "1")) { requestHint() }
                         .disabled(idle)
                 }
             }
@@ -613,7 +652,7 @@ struct GameView: View {
             // League tries can't restart, so they have no More menu.
             if model.canRestart {
                 Menu {
-                    Button(role: .destructive) { model.restart() } label: { Label("Restart puzzle", systemImage: "arrow.counterclockwise") }
+                    Button(role: .destructive) { restart() } label: { Label("Restart puzzle", systemImage: "arrow.counterclockwise") }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }

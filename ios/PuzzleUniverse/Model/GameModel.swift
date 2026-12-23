@@ -161,6 +161,7 @@ final class GameModel: SaveWriter {
     /// is still alive, it saves first and then stops writing, so dev progress never lands in the
     /// player's save (or the reverse) and an emptied save stays empty.
     @ObservationIgnored private let saveGeneration: Int
+    @ObservationIgnored private let preserveNewAttempt: Bool
     private var ownsSave: Bool { store.saveGeneration == saveGeneration }
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     @ObservationIgnored private var secondsSinceSave = 0
@@ -181,12 +182,14 @@ final class GameModel: SaveWriter {
     @ObservationIgnored private var celebration: HapticEvent?
 
     init(route: GameRoute, store: ProgressStore, haptics: Haptics? = nil, clockStart: ClockStart = .solo,
+         preserveNewAttempt: Bool = false,
          sleep: @escaping @MainActor (Duration) async -> Void = { duration in _ = try? await Task.sleep(for: duration) }) {
         self.route = route
         self.store = store
         self.haptics = haptics ?? .shared
         saveGeneration = store.saveGeneration
         self.clockStart = clockStart
+        self.preserveNewAttempt = preserveNewAttempt
         self.sleep = sleep
         store.register(self)
     }
@@ -234,8 +237,12 @@ final class GameModel: SaveWriter {
     var nextRoute: GameRoute? {
         guard let s = session, daily == nil, league == nil else { return nil }
         if let level = packLevel {
-            guard let next = pack?.level(level.index + 1) else { return nil }
-            return isExpedition ? .expedition(next.ref) : .pack(next.ref)
+            if let next = pack?.level(level.index + 1) {
+                return isExpedition ? .expedition(next.ref) : .pack(next.ref)
+            }
+            guard !isExpedition, finishedPack, let pack,
+                  let next = store.nextLevel(in: store.activeWorldCollection(pack)) else { return nil }
+            return .pack(next.ref)
         }
         return .new(s.puzzle.kind, s.puzzle.difficulty)
     }
@@ -287,6 +294,7 @@ final class GameModel: SaveWriter {
         settlingConflict?.cancel()
         stepping = nil
         session = s
+        if preserveNewAttempt && isNew && ownsSave && s.leagueAttempt == nil { store.preservePaidAttempt(s) }
         conflicts = s.conflicts
         shownHint = nil
         if isNew, ownsSave, store.isFirstMeeting(s.puzzle.kind) {
@@ -610,12 +618,13 @@ final class GameModel: SaveWriter {
     /// League tries can't restart: a fresh clock on a board already seen would be a free retry.
     var canRestart: Bool { league == nil }
 
-    func restart() {
+    func restart(preservePaid: Bool = false) {
         guard canRestart, let p = session?.puzzle else { return }
         feedback(.destructive)
         if ownsSave { store.clearSession(id: p.id) }
         selected = nil
         begin(GameSession(puzzle: p, dailyDay: daily, packLevel: packLevel), isNew: false)
+        if preservePaid, ownsSave, let session { store.preservePaidAttempt(session) }
     }
 
     /// Applies a change to one cell, then plays the single haptic that best describes it.

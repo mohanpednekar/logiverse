@@ -58,7 +58,7 @@ struct DailyLadder: View {
             chosen = store.currentDailyTier(day)
         }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "With Logiverse Infinity, play every daily type once you clear your five, just for fun, and Galactic and Cosmic with no ads.")
+            OdysseyView(reason: "Eternity or Infinity unlocks the extra daily puzzles after clearing your five.")
                 .presentationBackground(.ultraThinMaterial)
         }
     }
@@ -744,7 +744,7 @@ private struct DailyExtras: View {
             Button { showPlus = true } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "sparkles").foregroundStyle(infinityGold)
-                    Text("\(extras.count) more \(level.displayName) puzzles with Infinity, just for fun")
+                    Text("\(extras.count) more \(level.displayName) puzzles with Eternity or Infinity, just for fun")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.75))
                 }

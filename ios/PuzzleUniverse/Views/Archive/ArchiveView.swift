@@ -51,7 +51,7 @@ struct ArchiveView: View {
 
     private var subtitle: String {
         purchases.hasPlus ? "Every daily challenge since launch, by date or by puzzle."
-            : "The last \(purchases.rules.freeArchiveDays) days are free. Older days come with Infinity."
+            : "The last \(purchases.rules.freeArchiveDays) days are free. Older days come with Eternity or Infinity."
     }
 
     @ViewBuilder
