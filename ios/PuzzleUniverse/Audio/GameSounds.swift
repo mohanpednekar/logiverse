@@ -46,7 +46,7 @@ final class GameSounds {
     private let clock: @MainActor () -> TimeInterval
     private let player: any GameSoundPlaying
     private var gate = HapticGate()
-    private var last: HapticEvent?
+    private var last: (event: HapticEvent, ends: TimeInterval)?
     private struct Key: Hashable { let event: HapticEvent; let theme: SoundTheme }
     private var cache: [Key: Data] = [:]
     private var interrupted = false
@@ -61,6 +61,9 @@ final class GameSounds {
         self.clock = clock
     }
 
+    /// An interruption end notification may be lost while suspended. Re-enable only future cues.
+    func becameActive() { interrupted = false; stopAll() }
+
     func interruption(began: Bool) {
         interrupted = began
         if began { stopAll() }
@@ -68,7 +71,10 @@ final class GameSounds {
 
     func play(_ event: HapticEvent, theme: SoundTheme = .cosmic) {
         guard isEnabled(), isActive(), !interrupted else { stopAll(); return }
-        guard gate.admit(event, at: clock()) else { return }
+        let now = clock()
+        // A one-shot's audible tail may be longer than its matching haptic.
+        if let last, now < last.ends, event.spec.tier < last.event.spec.tier { return }
+        guard gate.admit(event, at: now) else { return }
         if last != nil { player.stop() }
         let key = Key(event: event, theme: theme)
         let data: Data
@@ -78,12 +84,13 @@ final class GameSounds {
             if cache.count >= 64 { cache.removeAll(keepingCapacity: true) }
             cache[key] = data
         }
-        last = event
+        let duration = Double((data.count - 44) / 2) / Double(SoundEffects.sampleRate)
+        last = (event, now + duration)
         player.play(data)
     }
 
     func stop(_ event: HapticEvent) {
-        guard last == event else { return }
+        guard last?.event == event else { return }
         stopAll()
     }
 

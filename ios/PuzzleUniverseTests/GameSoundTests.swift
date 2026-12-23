@@ -65,6 +65,25 @@ final class GameSoundTests: XCTestCase {
     }
 
     @MainActor
+    func testLowerPriorityCueCannotCutOffAudibleTail() {
+        let recorder = SoundRecorder()
+        var now = 0.0
+        let sounds = GameSounds(player: recorder, isEnabled: { true }, isActive: { true }, clock: { now })
+        sounds.play(.place)
+        now = 0.001; sounds.play(.clockTick)
+        XCTAssertEqual(recorder.waves.count, 1, "ambient tick cannot interrupt a placement")
+        now = 0.08; sounds.play(.clockTick)
+        XCTAssertEqual(recorder.waves.count, 2)
+        now = 1.0; sounds.play(.lineComplete)
+        now = 1.13; sounds.play(.place)
+        XCTAssertEqual(recorder.waves.count, 3, "chime survives beyond haptic hold")
+        now = 1.26; sounds.play(.place)
+        XCTAssertEqual(recorder.waves.count, 4)
+        now = 1.27; sounds.play(.conflict)
+        XCTAssertEqual(recorder.waves.count, 5, "higher priority cue may preempt")
+    }
+
+    @MainActor
     func testInterruptionsStopAndNeverAutomaticallyReplay() {
         let recorder = SoundRecorder()
         let sounds = GameSounds(player: recorder, isEnabled: { true }, isActive: { true }, clock: { 1 })
@@ -73,10 +92,29 @@ final class GameSoundTests: XCTestCase {
         XCTAssertEqual(recorder.stops, 1)
         sounds.play(.place)
         XCTAssertEqual(recorder.waves.count, 1)
-        sounds.interruption(began: false)
+        // An end notification is not guaranteed after suspension. Returning active does not replay.
+        sounds.becameActive()
         XCTAssertEqual(recorder.waves.count, 1)
         sounds.play(.place)
         XCTAssertEqual(recorder.waves.count, 2)
+    }
+
+    @MainActor
+    func testActualPackAndResumeAndCosmicRoutesUseMatchingPalettes() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "GameSound-route"))
+        defer { defaults.removePersistentDomain(forName: "GameSound-route") }
+        let store = ProgressStore(defaults: defaults)
+        let pack = try XCTUnwrap(PackCatalog.bundled.packs.first { $0.regionID == "east-asia" })
+        let level = try XCTUnwrap(pack.levels.first)
+        let route = GameRoute.pack(level.ref)
+        XCTAssertEqual(route.soundTheme(in: store), .eastAsia)
+        let puzzle = level.puzzle()
+        store.save(GameSession(puzzle: puzzle, packLevel: level.ref))
+        XCTAssertEqual(GameRoute.resume(puzzle.id).soundTheme(in: store), .eastAsia)
+        XCTAssertEqual(GameRoute.expedition(.init(packID: Expedition.packID(for: .sudoku), index: 0))
+            .soundTheme(in: store), .cosmic)
+        XCTAssertEqual(GameRoute.league(.init(day: DayKey(year: 2026, month: 12, day: 21), number: 1))
+            .soundTheme(in: store), .cosmic)
     }
 
     @MainActor

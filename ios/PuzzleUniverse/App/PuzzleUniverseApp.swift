@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import SwiftUI
 
 @main
@@ -23,12 +24,12 @@ struct PuzzleUniverseApp: App {
                 .onChange(of: store.settings.sounds) { _, enabled in
                     if !enabled { GameSounds.shared.stopAll() }
                 }
-                .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
+                .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: RunLoop.main)) { note in
                     guard let number = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                           let type = AVAudioSession.InterruptionType(rawValue: number) else { return }
                     GameSounds.shared.interruption(began: type == .began)
                 }
-                .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { note in
+                .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification).receive(on: RunLoop.main)) { note in
                     guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                           AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
                     GameSounds.shared.stopAll()
@@ -36,7 +37,8 @@ struct PuzzleUniverseApp: App {
                 .onAppear { dev.attach(store: store, purchases: purchases) }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { GameSounds.shared.stopAll(); store.flush() }
+            if phase == .active { GameSounds.shared.becameActive() }
+            else { GameSounds.shared.stopAll(); store.flush() }
         }
     }
 }
