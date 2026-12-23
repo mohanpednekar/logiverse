@@ -17,10 +17,7 @@ private final class SystemGameSoundPlayer: GameSoundPlaying {
         stop()
         do {
             // Ambient mixes with the player's other audio and respects the hardware Silent switch.
-            let session = AVAudioSession.sharedInstance()
-            if session.category != .ambient || session.mode != .default {
-                try session.setCategory(.ambient, mode: .default, options: [])
-            }
+            try prepareAmbientAudio()
             let player = try AVAudioPlayer(data: data)
             player.prepareToPlay()
             active = player

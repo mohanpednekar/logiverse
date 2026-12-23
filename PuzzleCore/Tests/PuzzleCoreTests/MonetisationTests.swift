@@ -400,6 +400,17 @@ final class TokenBankTests: XCTestCase {
         XCTAssertEqual(spent.available(at: full.since.addingTimeInterval(3599)), 9)
         XCTAssertEqual(spent.available(at: full.since.addingTimeInterval(3600)), 10)
     }
+    func testPaidDailyHeadStartDoesNotChangeAttemptCosts() {
+        let free = AccessPolicy(entitlements: .none)
+        let eternity = AccessPolicy(entitlements: .init(ownsOdyssey: true))
+        let infinity = AccessPolicy(entitlements: .init(hasPlus: true))
+        XCTAssertTrue(free.dailyPreclearedTiers.isEmpty)
+        XCTAssertEqual(eternity.dailyPreclearedTiers, [.beginner])
+        XCTAssertEqual(infinity.dailyPreclearedTiers, [.beginner, .easy])
+        XCTAssertEqual(eternity.attemptCost(.beginner), 0)
+        XCTAssertEqual(infinity.attemptCost(.easy), 0)
+    }
+
     func testCostMatrix() {
         let plans: [Entitlements] = [.none, .init(ownsOdyssey: true), .init(hasPlus: true)]
         let costs = [[1,1,1,2,3],[0,1,1,1,1],[0,0,0,1,1]]

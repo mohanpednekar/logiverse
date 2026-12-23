@@ -19,6 +19,10 @@ struct RootView: View {
                   policy: purchases.policy(for: store))
     }
 
+    private var dailyEntitlementKey: String {
+        "\(store.saveGeneration)-\(today)-\(purchases.hasLoaded)-\(purchases.hasPlus)-\(purchases.ownsOdyssey)-\(store.dailyPreclearedTiers(today).count)"
+    }
+
     var body: some View {
         AppTabs(tab: $tab, today: today)
         // A new save (dev mode switching) starts every tab afresh, so no game from the old save
@@ -54,6 +58,11 @@ struct RootView: View {
         .onChange(of: store.clockRevision) {
             today = DayKey(date: store.now())
             opened()
+        }
+        .onChange(of: dailyEntitlementKey, initial: true) { _, _ in
+            if purchases.hasLoaded {
+                store.applyDailyHeadStart(purchases.policy(for: store), on: DayKey(date: store.now()))
+            }
         }
         .onChange(of: store.unannouncedAchievements) { _, earned in
             if !earned.isEmpty { showToast() }
@@ -95,6 +104,7 @@ private struct AppTabs: View {
 
     var body: some View {
         let isPlaying = !games[tab, default: []].isEmpty
+        let musicRoute = games[tab]?.last
         TabView(selection: $tab) {
             ForEach(AppTab.allCases, id: \.self) { place in
                 ZStack {
@@ -114,6 +124,11 @@ private struct AppTabs: View {
                 }
             }
             .animation(.easeOut(duration: 0.2), value: isPlaying)
+        }
+        // A resumed puzzle's saved session is removed after solving; keep its palette until
+        // the presented route changes, rather than re-resolving its now-missing save.
+        .onChange(of: musicRoute, initial: true) { _, route in
+            GameMusic.shared.setRoute(route, in: store)
         }
         // Settle a finished league week as the app opens, so League can say its result is in.
         // Only for a player who has joined by completing a League puzzle.
@@ -271,6 +286,9 @@ struct GameStack<Content: View>: View {
 
     /// A route unlock and its payment are separate. Never spend while viewing a locked route.
     private func open(_ route: GameRoute) -> Bool {
+        if purchases.hasLoaded {
+            store.applyDailyHeadStart(purchases.policy(for: store), on: DayKey(date: store.now()))
+        }
         if case .locked(let lock) = access(route) {
             locked = LockedRoute(lock: lock, route: route)
             return false

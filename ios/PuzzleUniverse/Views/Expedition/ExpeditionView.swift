@@ -219,7 +219,10 @@ struct ExpeditionView: View {
                 // in a system the player can't enter only if they have started it.
                 return policy.access(toSite: site, started: store.hasStartedExpeditionSite(site.ref)) != .locked(.odyssey)
             },
-            needsUnlock: { !policy.access(to: cosmos.siteDifficulties[$0]).isPlayable },
+            prerequisite: { index in
+                let ref = PackLevelRef(packID: packID, index: index)
+                return store.hasStartedExpeditionSite(ref) ? nil : store.prerequisite(for: kind, difficulty: cosmos.siteDifficulties[index])
+            },
             onOdyssey: { showOdyssey = true },
             onLand: { index in play(.expedition(PackLevelRef(packID: packID, index: index))) },
             onClose: { selected = nil }
@@ -526,8 +529,8 @@ private struct PlanetPanel: View {
     let solved: Set<Int>
     let sitesNeeded: (count: Int, system: Expedition.StarSystem)?
     let siteOpen: (Int) -> Bool
-    /// Whether a site's difficulty needs Plus (landing then shows what unlocks it).
-    let needsUnlock: (Int) -> Bool
+    /// Unmastered prior difficulty. A tap still opens the explanation from the route gate.
+    let prerequisite: (Int) -> Difficulty?
     let onOdyssey: () -> Void
     let onLand: (Int) -> Void
     let onClose: () -> Void
@@ -581,11 +584,13 @@ private struct PlanetPanel: View {
                 siteRow
                 if let next = nextSite {
                     Button { onLand(next) } label: {
-                        Label("Land on site \(next + 1)", systemImage: "arrow.down.circle.fill")
+                        Label(prerequisite(next).map { "Clear \($0.displayName) first" } ?? "Land on site \(next + 1)",
+                              systemImage: prerequisite(next) == nil ? "arrow.down.circle.fill" : "lock.fill")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                             .background(kind.color.opacity(0.9), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(PressableStyle())
                     .accessibilityIdentifier("expedition-land")
@@ -665,7 +670,7 @@ private struct PlanetPanel: View {
         let difficulty = cosmos.siteDifficulties[index]
         let done = solved.contains(index)
         let open = siteOpen(index)
-        let plus = open && !done && needsUnlock(index)
+        let prior = open && !done ? prerequisite(index) : nil
         return Button { onLand(index) } label: {
             VStack(spacing: 4) {
                 ZStack {
@@ -676,14 +681,14 @@ private struct PlanetPanel: View {
                         Image(systemName: "checkmark").font(.caption.weight(.heavy))
                     } else if !open {
                         Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.white.opacity(0.5))
-                    } else if plus {
-                        Image(systemName: "sparkles").font(.caption.weight(.bold))
+                    } else if prior != nil {
+                        Image(systemName: "lock.fill").font(.caption.weight(.bold))
                     } else {
                         Text("\(index + 1)").font(.subheadline.weight(.bold))
                     }
                 }
                 .frame(width: 36, height: 36)
-                Text(plus ? "Infinity" : difficulty.displayName)
+                Text(difficulty.displayName)
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(open ? 0.8 : 0.45))
                     .lineLimit(1)
@@ -692,10 +697,10 @@ private struct PlanetPanel: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(PressableStyle())
-        // A site later on the route can't be pressed yet; one behind Plus opens what unlocks it.
+        // A site later on the route can't be pressed yet; a prerequisite opens its explanation.
         .disabled(!open)
         .accessibilityLabel("Site \(index + 1), \(difficulty.displayName)")
-        .accessibilityValue(done ? "Explored" : !open ? "Locked" : plus ? "Needs Infinity" : "Open")
+        .accessibilityValue(done ? "Explored" : !open ? "Locked" : (prior.map { "Clear \($0.displayName) first" } ?? "Open"))
         .accessibilityIdentifier("expedition-site-\(index + 1)")
     }
 }
