@@ -713,14 +713,16 @@ final class GameModel: SaveWriter {
             let today = DayKey(date: store.now())
             let before = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             let packWasComplete = pack.map { store.isComplete($0) } ?? true
-            let systemsBefore = store.expeditionOpenSystems
+            let solvedCosmos = s.packLevel.flatMap { ExpeditionCosmos.ID.parse(packID: $0.packID)?.id }
+                .map { ExpeditionCosmos(id: $0) }
+            let systemsBefore = solvedCosmos.map { store.expeditionOpenSystems(in: $0) } ?? 0
             let tiersBefore = s.dailyDay.map { store.openDailyTiers($0) } ?? []
             let clearedBefore = s.dailyDay.map { store.dailyTiersCleared($0) } ?? 0
             isNewBest = store.recordSolve(s)
             if s.leagueAttempt != nil { leagueSolveCounted = store.recordLeagueSolve(s) }
             // Landing on enough sites in a system charts the jump to the next one.
-            let systemsAfter = store.expeditionOpenSystems
-            chartedSystem = isExpedition && systemsAfter > systemsBefore ? Expedition.systems[systemsAfter - 1] : nil
+            let systemsAfter = solvedCosmos.map { store.expeditionOpenSystems(in: $0) } ?? 0
+            chartedSystem = systemsAfter > systemsBefore ? solvedCosmos?.systems[systemsAfter - 1] : nil
             let tiersAfter = s.dailyDay.map { store.openDailyTiers($0) } ?? []
             openedTier = tiersAfter.count > tiersBefore.count ? tiersAfter.last : nil
             let clearedAfter = s.dailyDay.map { store.dailyTiersCleared($0) } ?? 0

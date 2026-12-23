@@ -70,6 +70,9 @@ struct SaveData: Codable {
     var league: LeagueState?
     /// The Expedition planet the ship is at. Optional so older saves still decode.
     var expeditionLocation: PuzzleKind?
+    /// Weekly identities and ship locations are separate from the original Expedition.
+    var expeditionCosmosHistory: ExpeditionCosmosHistory?
+    var expeditionCosmosLocations: [String: PuzzleKind]?
     /// Puzzle types whose rules opened by themselves the first time the player met them.
     /// Optional so older saves still decode.
     var rulesSeen: Set<PuzzleKind>?
@@ -116,6 +119,10 @@ final class ProgressStore {
         if let solved = Self.launchSampleDailies() {
             startSampleDailies(solved)
             if ProcessInfo.processInfo.arguments.contains("-sample-promotion") { startSamplePromotion() }
+            if let sample = Self.launchSampleLeague() { startSampleLeague(sample) }
+        }
+        if ProcessInfo.processInfo.arguments.contains("-sample-expedition-complete") {
+            startSampleExpedition()
         }
         if let level = Self.launchReplayedClear() { replayLevelClear(level, day: DayKey(date: now())) }
         if let league = Self.launchReplayedPromotion() { replayLeaguePromotion(from: league) }
@@ -138,6 +145,30 @@ final class ProgressStore {
         }
         data.dailySolvedOn = solved > 0 ? [day.description: day] : [:]
         data.dailyStarOn = hasDailyStar(day) ? [day.description: day] : [:]
+    }
+
+    /// A league of a chosen rank in the isolated UI-test save, for visible paid-gate checks.
+    private static func launchSampleLeague(arguments: [String] = ProcessInfo.processInfo.arguments) -> League? {
+        guard let i = arguments.firstIndex(of: "-sample-league"), i + 1 < arguments.count else { return nil }
+        return League.allCases.first { $0.displayName.lowercased() == arguments[i + 1].lowercased() }
+    }
+
+    private func startSampleLeague(_ league: League) {
+        var state = LeagueState()
+        state.join(today: DayKey(date: now()))
+        state.devSetLeague(league)
+        data.league = state
+    }
+
+    /// Isolated completed original map, to exercise the real next-Cosmos action in UI tests.
+    private func startSampleExpedition() {
+        saveKey = "puzzle-universe.save.sample-expedition"
+        var save = SaveData()
+        save.playerSeed = data.playerSeed
+        save.packsSolved = Dictionary(uniqueKeysWithValues: Expedition.kinds.map {
+            (Expedition.packID(for: $0), Set(Expedition.siteDifficulties.indices))
+        })
+        data = save
     }
 
     /// A real pending promotion in the isolated UI-test save.
@@ -380,7 +411,7 @@ final class ProgressStore {
         if daily != nil {
             recordAchievement(.streak(streak(today: DayKey(date: solvedAt))))
         }
-        if let level = session.packLevel, Expedition.isExpedition(level.packID) {
+        if let level = session.packLevel, ExpeditionCosmos.ID.parse(packID: level.packID)?.id == .curated {
             recordExpeditionLanding(kind, on: DayKey(date: solvedAt))
         }
         return isBest
@@ -428,33 +459,75 @@ final class ProgressStore {
         return { all[$0] ?? [] }
     }
 
-    var expeditionOpenSystems: Int { Expedition.openSystems(solved: expeditionSolved) }
+    var expeditionHistory: ExpeditionCosmosHistory { data.expeditionCosmosHistory ?? .init() }
+    var expeditionCosmos: ExpeditionCosmos { .init(id: expeditionHistory.current) }
+    var expeditionCosmosIDs: [ExpeditionCosmos.ID] { [.curated] + expeditionHistory.activated }
 
-    var expeditionSitesSolved: Int {
-        Expedition.kinds.reduce(0) { $0 + solvedLevels(in: Expedition.packID(for: $1)).count }
+    func expeditionCanAdvance(today: DayKey) -> Bool {
+        var history = expeditionHistory
+        return history.advanceIfEligible(today: today, solved: expeditionSolved) != nil
     }
 
-    func isExpeditionOpen(_ kind: PuzzleKind) -> Bool { Expedition.isOpen(kind, solved: expeditionSolved) }
+    /// Advance is deliberate and atomic: older maps and sessions remain playable.
+    @discardableResult
+    func advanceExpedition() -> Bool {
+        var history = expeditionHistory
+        guard history.advanceIfEligible(today: DayKey(date: now()), solved: expeditionSolved) != nil else { return false }
+        data.expeditionCosmosHistory = history
+        flush()
+        return true
+    }
 
-    func isExpeditionSiteOpen(_ ref: PackLevelRef) -> Bool { Expedition.isOpen(ref, solved: expeditionSolved) }
+    var expeditionOpenSystems: Int { expeditionOpenSystems(in: expeditionCosmos) }
+    var expeditionSitesSolved: Int { expeditionSitesSolved(in: expeditionCosmos) }
+
+    func expeditionOpenSystems(in cosmos: ExpeditionCosmos) -> Int {
+        cosmos.openSystems(solved: expeditionSolved)
+    }
+
+    func expeditionSitesSolved(in cosmos: ExpeditionCosmos) -> Int {
+        cosmos.sitesSolved(solved: expeditionSolved)
+    }
+
+    func isExpeditionOpen(_ kind: PuzzleKind, in cosmos: ExpeditionCosmos? = nil) -> Bool {
+        (cosmos ?? expeditionCosmos).isOpen(kind, solved: expeditionSolved)
+    }
+
+    func isExpeditionSiteOpen(_ ref: PackLevelRef) -> Bool {
+        guard let parsed = ExpeditionCosmos.ID.parse(packID: ref.packID),
+              expeditionCosmosIDs.contains(parsed.id) else { return false }
+        return ExpeditionCosmos(id: parsed.id).isOpen(ref, solved: expeditionSolved)
+    }
 
     /// Whether the player has explored this site or has a game under way on it.
     func hasStartedExpeditionSite(_ ref: PackLevelRef) -> Bool {
         solvedLevels(in: ref.packID).contains(ref.index) || data.inProgress.values.contains { $0.packLevel == ref }
     }
 
-    /// Where the ship is: the last planet travelled to while the player can still go there,
-    /// otherwise the planet the route suggests in the systems `policy` lets them enter.
-    func expeditionLocation(policy: AccessPolicy) -> PuzzleKind {
+    /// The last reachable planet in this map, independently of the current Cosmos.
+    func expeditionLocation(policy: AccessPolicy, in selected: ExpeditionCosmos? = nil) -> PuzzleKind {
+        let cosmos = selected ?? expeditionCosmos
         let canEnter: (Expedition.StarSystem) -> Bool = { policy.access(to: $0).isPlayable }
-        if let kind = data.expeditionLocation, isExpeditionOpen(kind),
-           Expedition.system(of: kind).map(canEnter) == true { return kind }
-        return Expedition.suggestedPlanet(solved: expeditionSolved, canEnter: canEnter)
+        let stored = cosmos.id == .curated ? data.expeditionLocation
+            : data.expeditionCosmosLocations?[cosmos.packID(for: .sudoku)]
+        if let kind = stored, isExpeditionOpen(kind, in: cosmos),
+           cosmos.system(of: kind).map(canEnter) == true { return kind }
+        return cosmos.suggestedPlanet(solved: expeditionSolved, canEnter: canEnter)
     }
 
-    func travel(to kind: PuzzleKind) {
-        guard isExpeditionOpen(kind), data.expeditionLocation != kind else { return }
-        data.expeditionLocation = kind
+    func travel(to kind: PuzzleKind, in selected: ExpeditionCosmos? = nil) {
+        let cosmos = selected ?? expeditionCosmos
+        guard expeditionCosmosIDs.contains(cosmos.id), isExpeditionOpen(kind, in: cosmos) else { return }
+        if cosmos.id == .curated {
+            guard data.expeditionLocation != kind else { return }
+            data.expeditionLocation = kind
+        } else {
+            let key = cosmos.packID(for: .sudoku)
+            var locations = data.expeditionCosmosLocations ?? [:]
+            guard locations[key] != kind else { return }
+            locations[key] = kind
+            data.expeditionCosmosLocations = locations
+        }
     }
 
     // MARK: Daily
@@ -780,15 +853,17 @@ final class ProgressStore {
 
     /// Settled weeks count toward Promoted, Event Horizon and Retrograde.
     private func reportLeagueResults(_ results: [LeagueResult]) {
-        let top = League.allCases.count - 1
         for result in results {
             let move: LeagueMove = switch result.outcome {
             case .up: .promoted
             case .stay: .stayed
             case .down: .demoted
             }
-            let tier = League.allCases.firstIndex(of: result.next) ?? 0
-            recordAchievement(.leagueWeekSettled(week: result.week.monday, move: move, tier: tier, topTier: top))
+            let tier = result.version.rank(result.next) - 1
+            let top = result.version.order.count - 1
+            let previous = league.results.first { $0.week.next == result.week }
+            recordAchievement(.leagueWeekSettled(week: result.week.monday, move: move, tier: tier, topTier: top,
+                                                  regainedPreviousLeague: result.regainsLeague(after: previous)))
         }
     }
 

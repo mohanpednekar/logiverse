@@ -99,7 +99,7 @@ jobs:
           set -o pipefail
           xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
             -destination 'generic/platform=iOS Simulator' -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO build | tail -n 60
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/ios-build.log" | tail -n 60
       - name: Test iOS session persistence and visible gameplay
         # A passing run took 28 minutes on a slow hosted Mac, so 30 left no room for one more test.
         timeout-minutes: 45
@@ -116,7 +116,12 @@ jobs:
       - name: Show UI test failures
         if: failure()
         run: |
-          grep -E 'error: |XCTAssert|Assertion Failure|failed \(' "$RUNNER_TEMP/ios-test.log" | head -n 60 || true
+          for log in "$RUNNER_TEMP/ios-build.log" "$RUNNER_TEMP/ios-test.log"; do
+            if [ -f "$log" ]; then
+              echo "Diagnostics from $(basename "$log"):"
+              grep -E 'error: |XCTAssert|Assertion Failure|failed \(' "$log" | head -n 80 || true
+            fi
+          done
       # Build, boot and test are separate steps so the step times show which one stalls, and each
       # command is killed by its own clock: the job has hung past its step limit before, with no log.
       - name: Build tiny puzzles for Apple Watch testing
@@ -126,7 +131,7 @@ jobs:
           perl -e 'alarm shift; exec @ARGV' 840 \
             xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
             -destination 'generic/platform=watchOS Simulator' -configuration Debug \
-            -derivedDataPath "$RUNNER_TEMP/watch-dd" CODE_SIGNING_ALLOWED=NO build-for-testing | tail -n 40
+            -derivedDataPath "$RUNNER_TEMP/watch-dd" CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee "$RUNNER_TEMP/watch-build.log" | tail -n 40
       - name: Boot an Apple Watch simulator
         timeout-minutes: 6
         run: |
@@ -162,7 +167,13 @@ jobs:
           watch_tests
       - name: Show Watch test output
         if: failure()
-        run: tail -n 150 "$RUNNER_TEMP/watch-test.log" || true
+        run: |
+          for log in "$RUNNER_TEMP/watch-build.log" "$RUNNER_TEMP/watch-test.log"; do
+            if [ -f "$log" ]; then
+              grep -E 'error: |XCTAssert|Assertion Failure|failed \(' "$log" | head -n 80 || true
+              tail -n 60 "$log" || true
+            fi
+          done
       - name: Export native Watch screenshots
         if: always()
         run: |

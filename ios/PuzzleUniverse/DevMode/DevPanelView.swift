@@ -244,7 +244,7 @@ struct DevPanelView: View {
             Button("Show last week's result again") { dev.showLastLeagueResult() }
             Menu("Replay a promotion flight") {
                 ForEach(League.allCases.filter { $0 < .singularity }, id: \.self) { league in
-                    let next = League(rawValue: league.rawValue + 1) ?? league
+                    let next = league.up ?? league
                     Button("\(league.displayName) to \(next.displayName)") {
                         store.replayLeaguePromotion(from: league)
                         dev.status = "It flies when you close this panel, on League."
@@ -272,9 +272,9 @@ struct DevPanelView: View {
             Button("Explore every site") { dev.exploreEverySite() }
             Button("Back to the start", role: .destructive) { dev.resetExpedition() }
         } header: {
-            Text("Expedition (\(store.expeditionOpenSystems)/\(Expedition.systems.count) systems charted)")
+            Text("Expedition (\(store.expeditionOpenSystems)/\(store.expeditionCosmos.systems.count) systems charted)")
         } footer: {
-            Text("To see the locked systems, pick Not owned here and turn Infinity off above.")
+            Text("Explore every site, then use the real next-Cosmos button in Expedition. Use the clock controls to test another week.")
         }
     }
 

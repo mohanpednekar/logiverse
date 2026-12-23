@@ -24,7 +24,7 @@ final class LeagueTests: XCTestCase {
     // MARK: Ladder
 
     private func bands(_ league: League) -> [Int] {
-        let b = LeagueRules.bands(in: league)
+        let b = LeagueRules.bands(in: league, version: .classic)
         return [b.up, b.stay, b.down]
     }
 
@@ -33,36 +33,36 @@ final class LeagueTests: XCTestCase {
         XCTAssertEqual(bands(.planet), [50, 13, 37])
         XCTAssertEqual(bands(.quasar), [12, 13, 75])
         XCTAssertEqual(bands(.singularity), [0, 13, 87])
-        for league in League.allCases {
-            let b = LeagueRules.bands(in: league)
+        for league in LeagueRulesVersion.classic.order {
+            let b = LeagueRules.bands(in: league, version: .classic)
             XCTAssertEqual(b.up + b.stay + b.down, LeagueRules.groupSize, "\(league)")
             XCTAssertGreaterThanOrEqual(b.stay, LeagueRules.groupSize / 8, "\(league)")
         }
     }
 
     func testRankDecidesTheNextLeague() {
-        XCTAssertEqual(LeagueRules.league(after: 1, in: .asteroid), .comet)
-        XCTAssertEqual(LeagueRules.league(after: 87, in: .asteroid), .comet)
-        XCTAssertEqual(LeagueRules.league(after: 100, in: .asteroid), .asteroid)
-        XCTAssertEqual(LeagueRules.league(after: 50, in: .planet), .magnetar)
-        XCTAssertEqual(LeagueRules.league(after: 63, in: .planet), .planet)
-        XCTAssertEqual(LeagueRules.league(after: 64, in: .planet), .moon)
-        XCTAssertEqual(LeagueRules.league(after: 1, in: .singularity), .singularity)
-        XCTAssertEqual(LeagueRules.league(after: 14, in: .singularity), .quasar)
+        XCTAssertEqual(LeagueRules.league(after: 1, in: .asteroid, version: .classic), .comet)
+        XCTAssertEqual(LeagueRules.league(after: 87, in: .asteroid, version: .classic), .comet)
+        XCTAssertEqual(LeagueRules.league(after: 100, in: .asteroid, version: .classic), .asteroid)
+        XCTAssertEqual(LeagueRules.league(after: 50, in: .planet, version: .classic), .magnetar)
+        XCTAssertEqual(LeagueRules.league(after: 63, in: .planet, version: .classic), .planet)
+        XCTAssertEqual(LeagueRules.league(after: 64, in: .planet, version: .classic), .moon)
+        XCTAssertEqual(LeagueRules.league(after: 1, in: .singularity, version: .classic), .singularity)
+        XCTAssertEqual(LeagueRules.league(after: 14, in: .singularity, version: .classic), .quasar)
     }
 
     func testTriesShrinkAsYouClimb() {
-        XCTAssertEqual(League.allCases.map(\.triesPerDay), [8, 7, 6, 5, 4, 3, 2, 1])
-        XCTAssertEqual(League.allCases.map(\.displayName),
+        XCTAssertEqual(LeagueRulesVersion.classic.order.map { LeagueRulesVersion.classic.tries(in: $0) }, [8, 7, 6, 5, 4, 3, 2, 1])
+        XCTAssertEqual(LeagueRulesVersion.classic.order.map(\.displayName),
                        ["Asteroid", "Comet", "Moon", "Planet", "Magnetar", "Pulsar", "Quasar", "Singularity"])
     }
 
     func testSingularityIsTheTopOneIn128() {
-        let total = League.allCases.reduce(0) { $0 + LeagueRules.stationaryShare($1) }
+        let total = LeagueRulesVersion.classic.order.reduce(0) { $0 + LeagueRules.stationaryShare($1, version: .classic) }
         XCTAssertEqual(total, 1, accuracy: 1e-12)
-        XCTAssertEqual(LeagueRules.stationaryShare(.singularity), 1.0 / 128, accuracy: 1e-12)
-        XCTAssertEqual(LeagueRules.skillBand(.singularity).upperBound, 1, accuracy: 1e-12)
-        XCTAssertEqual(LeagueRules.skillBand(.asteroid).lowerBound, 0)
+        XCTAssertEqual(LeagueRules.stationaryShare(.singularity, version: .classic), 1.0 / 128, accuracy: 1e-12)
+        XCTAssertEqual(LeagueRules.skillBand(.singularity, version: .classic).upperBound, 1, accuracy: 1e-12)
+        XCTAssertEqual(LeagueRules.skillBand(.asteroid, version: .classic).lowerBound, 0)
     }
 
     func testTimeIsCappedPerDay() {
@@ -92,7 +92,7 @@ final class LeagueTests: XCTestCase {
         let second = LeagueRound.puzzle(for: LeagueAttempt(day: today, number: 2))
         XCTAssertEqual(first.kind, kind)
         XCTAssertEqual(second.kind, kind)
-        XCTAssertEqual(first.difficulty, LeagueRound.difficulty)
+        XCTAssertEqual(first.difficulty, .medium)
         XCTAssertNotEqual(first.id, second.id)
         XCTAssertEqual(first, LeagueRound.puzzle(for: LeagueAttempt(day: today, number: 1)))
         // League boards never collide with the day's daily of the same kind.
@@ -100,8 +100,163 @@ final class LeagueTests: XCTestCase {
         XCTAssertGreaterThan(LeagueRound.referenceSeconds(for: first), 0)
     }
 
-    func testLeaguePuzzlesAreFree() {
-        XCTAssertFalse(StoreRules.standard.needsPlus(LeagueRound.difficulty))
+    func testExpandedLadderAndDifficulty() {
+        let order: [League] = [.asteroid, .comet, .moon, .planet, .protostar, .hypergiant, .pulsar, .magnetar, .quasar, .singularity]
+        let expected: [Difficulty] = [.beginner, .beginner, .easy, .easy, .medium, .medium, .hard, .hard, .expert, .expert]
+        XCTAssertEqual(League.allCases, order)
+        XCTAssertEqual(order.sorted(), order)
+        XCTAssertEqual(order.map(\.rawValue), [1, 2, 3, 4, 9, 10, 6, 5, 7, 8])
+        XCTAssertEqual(order.map(\.triesPerDay), Array((1...10).reversed()))
+        XCTAssertEqual(order.map { LeagueRulesVersion.expanded.difficulty(in: $0) }, expected)
+        for (index, league) in order.enumerated() {
+            let b = LeagueRules.bands(in: league)
+            XCTAssertEqual([b.up, b.stay, b.down], [90 - 10 * index, 10, 10 * index])
+            XCTAssertEqual(league.up, index == 9 ? nil : order[index + 1])
+            XCTAssertEqual(league.down, index == 0 ? nil : order[index - 1])
+            XCTAssertEqual(LeagueRules.league(after: 1, in: league), league.up ?? league)
+            XCTAssertEqual(LeagueRules.league(after: 100, in: league), league.down ?? league)
+        }
+        XCTAssertEqual(LeagueRules.stationaryShare(.singularity), 1.0 / 512, accuracy: 1e-12)
+        XCTAssertEqual(order.reduce(0) { $0 + LeagueRules.stationaryShare($1) }, 1, accuracy: 1e-12)
+    }
+
+    func testExpandedLeagueActuallyExhaustsItsOwnAttempts() {
+        let today = LeagueRulesVersion.expansionMonday
+        for league in League.allCases {
+            var state = LeagueState()
+            state.join(today: today)
+            state.devSetLeague(league)
+            for number in 1...league.triesPerDay {
+                XCTAssertEqual(state.nextAttempt(today: today)?.number, number)
+                XCTAssertEqual(state.startAttempt(today: today)?.league, league)
+            }
+            XCTAssertEqual(state.triesLeft(today: today), 0)
+            XCTAssertNil(state.nextAttempt(today: today))
+            XCTAssertNil(state.startAttempt(today: today))
+        }
+    }
+
+    func testRetrogradeRegainsSameIdentityNotJustAdjacentRank() {
+        let firstWeek = LeagueWeek(containing: LeagueRulesVersion.expansionMonday.offset(by: -7))
+        let dropped = LeagueResult(week: firstWeek, league: .magnetar, rank: 100, seconds: 1000,
+                                   next: .planet, rulesVersion: .classic)
+        let promoted = LeagueResult(week: firstWeek.next, league: .planet, rank: 1, seconds: 100,
+                                    next: .protostar, rulesVersion: .expanded)
+        XCTAssertEqual(dropped.outcome, .down)
+        XCTAssertEqual(promoted.outcome, .up)
+        XCTAssertFalse(promoted.regainsLeague(after: dropped))
+        let droppedAgain = LeagueResult(week: firstWeek.next.next, league: .protostar,
+            rank: 100, seconds: 1000, next: .planet, rulesVersion: .expanded)
+        let regained = LeagueResult(week: firstWeek.next.next.next, league: .planet,
+            rank: 1, seconds: 100, next: .protostar, rulesVersion: .expanded)
+        XCTAssertTrue(regained.regainsLeague(after: droppedAgain))
+    }
+
+    func testClassicSeedAndStoredAttemptStayUnchanged() throws {
+        let today = day(2026, 12, 27)
+        let old = LeagueAttempt(day: today, number: 3)
+        let data = try JSONEncoder().encode(old)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(object["league"], "old attempt needs no new field")
+        let decoded = try JSONDecoder().decode(LeagueAttempt.self, from: data)
+        XCTAssertEqual(decoded, old)
+        let kind = LeagueRound.kind(on: today)
+        let legacySeed = Seeds.combine(0x4C45_4147_5545, Seeds.code(for: kind), UInt64(bitPattern: Int64(today.dayNumber)), 3)
+        XCTAssertEqual(LeagueRound.seed(for: decoded), legacySeed)
+        XCTAssertEqual(legacySeed, 12_854_240_287_962_228_937)
+        XCTAssertEqual(kind, .takuzu)
+        XCTAssertEqual(LeagueRound.puzzle(for: decoded), PuzzleGenerator.generate(kind: kind, difficulty: .medium,
+            seed: legacySeed, version: DailyChallenge.generatorVersion(on: today)))
+        XCTAssertEqual(LeagueRound.puzzleID(for: decoded), LeagueRound.puzzle(for: decoded).id)
+    }
+
+    func testExpandedBoardsAndRivalReferencesUseLeagueDifficulty() throws {
+        let today = LeagueRulesVersion.expansionMonday
+        XCTAssertEqual(LeagueRound.seed(for: LeagueAttempt(day: today, number: 1, league: .asteroid)), 8_282_497_809_105_490_837)
+        XCTAssertEqual(LeagueRound.seed(for: LeagueAttempt(day: today, number: 1, league: .singularity)), 872_425_052_867_314_954)
+        var seeds = Set<UInt64>()
+        for league in League.allCases {
+            let attempt = LeagueAttempt(day: today, number: 1, league: league)
+            let retry = LeagueAttempt(day: today, number: 2, league: league)
+            let puzzle = LeagueRound.puzzle(for: attempt)
+            XCTAssertEqual(puzzle.difficulty, LeagueRulesVersion.expanded.difficulty(in: league))
+            XCTAssertTrue(PuzzleValidator.validate(puzzle).isValid, "\(league)")
+            XCTAssertEqual(puzzle, LeagueRound.puzzle(for: attempt))
+            XCTAssertEqual(puzzle.id, LeagueRound.puzzleID(for: attempt))
+            XCTAssertNotEqual(puzzle.id, LeagueRound.puzzleID(for: retry))
+            XCTAssertTrue(seeds.insert(LeagueRound.seed(for: attempt)).inserted)
+            XCTAssertEqual(LeagueRound.referenceSeconds(on: today, league: league, version: .expanded),
+                           LeagueRound.referenceSeconds(for: puzzle))
+            XCTAssertEqual(try JSONDecoder().decode(LeagueAttempt.self, from: JSONEncoder().encode(attempt)), attempt)
+        }
+        // The same day and difficulty has the same cohort regardless of the viewer.
+        let week = LeagueWeek(containing: today)
+        let refs = week.days.map { LeagueRound.referenceSeconds(on: $0, league: .singularity, version: .expanded) }
+        let field = LeagueField.rivals(week: week, league: .singularity, version: .expanded)
+        XCTAssertEqual(field, LeagueField.rivals(week: week, league: .singularity, version: .expanded, references: refs))
+        XCTAssertTrue(field.flatMap(\.days).allSatisfy { $0 > 0 && $0 <= LeagueRules.dayCapSeconds })
+    }
+
+    func testEachLeaguePuzzleKindValidAcrossAllFiveTiers() throws {
+        let start = LeagueRulesVersion.expansionMonday
+        var daysByKind: [PuzzleKind: DayKey] = [:]
+        for offset in 0..<120 {
+            let day = start.offset(by: offset)
+            let kind = LeagueRound.kind(on: day)
+            if daysByKind[kind] == nil { daysByKind[kind] = day }
+        }
+        for kind in LeagueRound.pool {
+            let today = try XCTUnwrap(daysByKind[kind], "\(kind)")
+            for league in [League.asteroid, .moon, .protostar, .pulsar, .singularity] {
+                let attempt = LeagueAttempt(day: today, number: 1, league: league)
+                let puzzle = LeagueRound.puzzle(for: attempt)
+                XCTAssertEqual(puzzle.kind, kind)
+                XCTAssertEqual(puzzle.difficulty, attempt.difficulty)
+                XCTAssertTrue(PuzzleValidator.validate(puzzle).isValid, "\(league)/\(kind)")
+                XCTAssertGreaterThan(LeagueRound.referenceSeconds(for: puzzle), 0)
+                XCTAssertEqual(LeagueRound.puzzleID(for: attempt), puzzle.id)
+            }
+        }
+    }
+
+    func testOldWeekRulesStayFrozenUntilNextMonday() throws {
+        // Simulate an old build's save already playing AFTER the v2 cutover.
+        let today = LeagueRulesVersion.expansionMonday
+        var original = LeagueState()
+        original.join(today: today.offset(by: -7))
+        original.devSetLeague(.magnetar)
+        let oldData = try JSONEncoder().encode(original)
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: oldData) as? [String: Any])
+        old.removeValue(forKey: "rulesVersion")
+        old["week"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(LeagueWeek(containing: today)))
+        old["joinedDay"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(today))
+        var state = try JSONDecoder().decode(LeagueState.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual(state.rulesVersion, .classic)
+        XCTAssertEqual(state.league, .magnetar)
+        XCTAssertEqual(state.triesPerDay, 4)
+        for offset in 0..<7 {
+            let date = today.offset(by: offset)
+            let attempt = try XCTUnwrap(state.open(today: date))
+            XCTAssertNil(attempt.league)
+            XCTAssertEqual(attempt.difficulty, .medium)
+            XCTAssertTrue(state.recordSolve(attempt, seconds: 100, aided: false, today: date))
+        }
+        let result = try XCTUnwrap(state.settle(today: today.offset(by: 7), rivals: rivals(at: 300)).first)
+        XCTAssertEqual(result.league, .magnetar)
+        XCTAssertEqual(result.next, .pulsar)
+        XCTAssertEqual(result.outcome, .up)
+        XCTAssertEqual(result.version, .classic)
+        XCTAssertEqual(state.rulesVersion, .expanded)
+        XCTAssertEqual(state.league, .pulsar)
+        XCTAssertEqual(state.difficulty, .hard)
+        XCTAssertEqual(state.triesPerDay, 4)
+        let newDay = today.offset(by: 7)
+        let opened = try XCTUnwrap(state.open(today: newDay))
+        XCTAssertEqual(opened.league, .pulsar)
+        XCTAssertFalse(state.recordSolve(LeagueAttempt(day: newDay, number: opened.number, league: .magnetar),
+                                         seconds: 100, aided: false, today: newDay))
+        XCTAssertTrue(state.recordSolve(opened, seconds: 100, aided: false, today: newDay))
+        XCTAssertEqual(try JSONDecoder().decode(LeagueState.self, from: JSONEncoder().encode(state)), state)
     }
 
     func testTheWeekCoversSeveralKinds() {
@@ -288,7 +443,7 @@ final class LeagueTests: XCTestCase {
         let results = state.settle(today: later, rivals: rivals(at: 300))
         XCTAssertEqual(state.league, .asteroid)
         XCTAssertLessThanOrEqual(results.count, 3)
-        XCTAssertEqual(state.triesLeft(today: later), 8)
+        XCTAssertEqual(state.triesLeft(today: later), 10)
         XCTAssertLessThanOrEqual(state.results.count, LeagueRules.resultHistory)
     }
 

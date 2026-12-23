@@ -465,6 +465,26 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Up to Comet!"].exists)
     }
 
+    @MainActor
+    func testCosmicLeagueIsFreeAndLimitedToOneTry() {
+        let app = launchLeague(["-sample-dailies", "0", "-sample-league", "singularity"])
+        let current = app.descendants(matching: .any)["league-current"]
+        XCTAssertTrue(current.waitForExistence(timeout: 10))
+        XCTAssertTrue(current.label.contains("Singularity"))
+        XCTAssertTrue(current.label.contains("Cosmic"))
+        XCTAssertTrue(current.label.contains("1 try a day"))
+        app.assertReachable(app.buttons["league-play"], "Cosmic league play is free")
+        app.buttons["league-play"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["league-game-label"].waitForExistence(timeout: 30))
+        app.dismissFirstRules()
+        XCTAssertFalse(app.buttons["game-tool-hint"].exists)
+        XCTAssertFalse(app.buttons["game-tool-check"].exists)
+        let start = app.buttons["league-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        XCTAssertTrue(start.waitForNonExistence(timeout: 5))
+    }
+
     /// Opens League: its own tab where there is one, otherwise from the top of Explore.
     @MainActor
     private func launchLeague(_ extra: [String]) -> XCUIApplication {
