@@ -47,6 +47,9 @@ test('The conductor starts the next chain only after the last one ends, and re-r
   assert.match(c, /MAX_ATTEMPTS: \d+/);
   assert.match(c, /git\/refs\/heads\/testflight/);
   assert.match(c, /workflows\/testflight\.yml\/dispatches/);
+  // GitHub sends no workflow_run for token-dispatched runs, so each chain wakes the conductor itself.
+  assert.match(workflow('testflight'), /hand-back:\n[\s\S]*if: \$\{\{ always\(\)[\s\S]*testflight-conductor\.yml\/dispatches[\s\S]*inputs\[after\]=\$GITHUB_RUN_ID/);
+  assert.match(c, /inputs\.after/);
 });
 test('Screenshots wait on Linux while a TestFlight chain is in flight', () => {
   const s = workflow('screenshots');
