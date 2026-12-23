@@ -15,13 +15,17 @@ permissions:
 jobs:
   admission:
     runs-on: ubuntu-latest
+    outputs:
+      attempt: ${{ steps.admit.outputs.attempt }}
     steps:
-      - uses: mohanpednekar/.github/actions/mac-admission@main
+      - id: admit
+        uses: mohanpednekar/.github/actions/mac-admission@main
         with:
           queue-id: ${{ inputs.queue_id }}
           expected-sha: ${{ inputs.expected_sha }}
   swift:
     needs: admission
+    if: needs.admission.outputs.attempt == format('{0}', github.run_attempt)
     uses: ./.github/workflows/codeql.yml
     with:
       swift-only: true

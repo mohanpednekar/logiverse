@@ -17,6 +17,8 @@ test('all native dispatch entrypoints have an exact Linux admission prerequisite
     assert.match(w,/^  workflow_dispatch:/m);
     assert.doesNotMatch(w,/^  (pull_request|push|schedule|workflow_run):/m);
     assert.match(w,/admission:\n    runs-on: ubuntu-latest[\s\S]*actions\/mac-admission@main/);
+    assert.match(w,/attempt: \$\{\{ steps\.admit\.outputs\.attempt \}\}/);
+    assert.match(w,/needs\.admission\.outputs\.attempt == format\('\{0\}', github\.run_attempt\)/);
     assert.match(w,/expected-sha: \$\{\{ inputs\.expected_sha \}\}/);
   }
   for(const [file,job] of [['testflight','preflight'],['native-validation','pin'],['swift-review','swift'],['screenshots','ios-screenshots']]){
@@ -27,8 +29,8 @@ test('all native dispatch entrypoints have an exact Linux admission prerequisite
 test('fast Dev waits exact Linux checks only; candidate retains full native and Swift gates',()=>{
   const tf=workflow('testflight');
   assert.match(tf,/for workflow in ci\.yml codeql\.yml/);
-  assert.match(tf,/native-tests:\n    needs: preflight\n    if: needs\.preflight\.outputs\.ship == 'true' && !inputs\.internal_only/);
-  assert.match(tf,/swift-codeql:\n[\s\S]*needs: native-tests[\s\S]*!inputs\.internal_only/);
+  assert.match(tf,/native-tests:\n    needs: \[admission, preflight\]\n    if: .*needs\.preflight\.outputs\.ship == 'true' && !inputs\.internal_only/);
+  assert.match(tf,/swift-codeql:\n[\s\S]*needs: \[admission, native-tests\][\s\S]*!inputs\.internal_only/);
   assert.match(tf,/inputs\.internal_only \|\| \(needs\.native-tests\.result == 'success' && needs\.swift-codeql\.result == 'success'\)/);
   assert.match(tf,/pinned-sha: \$\{\{ inputs\.expected_sha \}\}/);
   assert.match(tf,/verify-watch-companion: true/);
@@ -47,7 +49,7 @@ test('native suite is one reusable job, exact checkout, full iPhone and Watch te
   assert.match(n,/^  workflow_call:/m);
   assert.doesNotMatch(n,/^  (push|schedule|workflow_dispatch|pull_request):/m);
   assert.equal((n.match(/runs-on:.*macos/g)||[]).length,1);
-  assert.match(n,/ref: \$\{\{ inputs\.source_sha \}\}/);
+  assert.match(n,/git merge-base --is-ancestor/); assert.match(n,/git checkout --detach/);
   assert.match(n,/Test iOS session persistence and visible gameplay/);
   assert.match(n,/Test tiny puzzles on Apple Watch/);
   assert.match(n,/Export native Watch screenshots on request\n        if: inputs\.capture_watch && always\(\)/);

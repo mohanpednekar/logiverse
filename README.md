@@ -111,7 +111,7 @@ One-time setup:
 How builds ship (the same flow as Tens, TestFlight only, never the App Store):
 
 - **Dev:** after exact-commit Linux CI and CodeQL pass, the shared Mac queue archives, verifies the Watch companion, uploads and confirms internal Dev distribution. One admitted chain finishes before the next is selected.
-- **Nightly:** daily queue work pins an already-distributed Dev receipt, runs the full iPhone and Watch native suites at that exact SHA, then promotes only that version/build. A failure leaves Nightly unchanged; no archive or rebuild.
+- **Nightly:** daily queue work pins an already-distributed Dev receipt, runs the full iPhone and Watch native suites at that exact SHA, then promotes only that version/build. A failure leaves Nightly unchanged; no archive or rebuild, and an unchanged successfully promoted receipt skips repeat validation.
 - **Weekly:** separate Swift CodeQL review. Screenshots are on demand. Request any manual Mac work through the shared queue in the account's `.github` repo, never by rerunning an old job directly.
 - **Candidate:** a centrally requested `internal_only=false` build requires exact native and Swift checks before archive; external distribution/submission remains manual.
 

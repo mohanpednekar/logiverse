@@ -21,13 +21,17 @@ permissions:
 jobs:
   admission:
     runs-on: ubuntu-latest
+    outputs:
+      attempt: ${{ steps.admit.outputs.attempt }}
     steps:
-      - uses: mohanpednekar/.github/actions/mac-admission@main
+      - id: admit
+        uses: mohanpednekar/.github/actions/mac-admission@main
         with:
           queue-id: ${{ inputs.queue_id }}
           expected-sha: ${{ inputs.expected_sha }}
   preflight:
     needs: admission
+    if: needs.admission.outputs.attempt == format('{0}', github.run_attempt)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     outputs:
@@ -63,16 +67,16 @@ jobs:
             sleep 30
           done
   native-tests:
-    needs: preflight
-    if: needs.preflight.outputs.ship == 'true' && !inputs.internal_only
+    needs: [admission, preflight]
+    if: needs.admission.outputs.attempt == format('{0}', github.run_attempt) && needs.preflight.outputs.ship == 'true' && !inputs.internal_only
     uses: ./.github/workflows/native-tests.yml
     with:
       source_sha: ${{ github.sha }}
 
   swift-codeql:
     name: Swift CodeQL
-    needs: native-tests
-    if: ${{ !inputs.internal_only && needs.native-tests.result == 'success' }}
+    needs: [admission, native-tests]
+    if: ${{ needs.admission.outputs.attempt == format('{0}', github.run_attempt) && !inputs.internal_only && needs.native-tests.result == 'success' }}
     uses: ./.github/workflows/codeql.yml
     with:
       swift-only: true
@@ -83,8 +87,8 @@ jobs:
       packages: read
 
   testflight:
-    needs: [preflight, native-tests, swift-codeql]
-    if: ${{ !cancelled() && needs.preflight.outputs.ship == 'true' && (inputs.internal_only || (needs.native-tests.result == 'success' && needs.swift-codeql.result == 'success')) }}
+    needs: [admission, preflight, native-tests, swift-codeql]
+    if: ${{ !cancelled() && needs.admission.outputs.attempt == format('{0}', github.run_attempt) && needs.preflight.outputs.ship == 'true' && (inputs.internal_only || (needs.native-tests.result == 'success' && needs.swift-codeql.result == 'success')) }}
     uses: mohanpednekar/.github/.github/workflows/ios-testflight.yml@main
     with:
       project: ios/PuzzleUniverse.xcodeproj

@@ -19,34 +19,46 @@ permissions:
 jobs:
   admission:
     runs-on: ubuntu-latest
+    outputs:
+      attempt: ${{ steps.admit.outputs.attempt }}
     steps:
-      - uses: mohanpednekar/.github/actions/mac-admission@main
+      - id: admit
+        uses: mohanpednekar/.github/actions/mac-admission@main
         with:
           queue-id: ${{ inputs.queue_id }}
           expected-sha: ${{ inputs.expected_sha }}
   pin:
     needs: admission
+    if: needs.admission.outputs.attempt == format('{0}', github.run_attempt)
     runs-on: ubuntu-latest
     outputs:
-      sha: ${{ steps.pin.outputs.sha }}
+      sha: ${{ steps.pin.outputs.sha || steps.capture.outputs.sha }}
       version: ${{ steps.pin.outputs.version }}
       build: ${{ steps.pin.outputs.build }}
+      run_id: ${{ steps.pin.outputs.run-id }}
     steps:
       - id: pin
+        if: ${{ !inputs.capture_watch }}
         uses: mohanpednekar/.github/actions/pin-dev-receipt@main
         with:
           workflow: testflight.yml
+          validation-workflow: native-validation.yml
+      - id: capture
+        if: inputs.capture_watch
+        env:
+          SHA: ${{ inputs.expected_sha }}
+        run: echo "sha=$SHA" >> "$GITHUB_OUTPUT"
   native-tests:
-    needs: pin
-    if: needs.pin.outputs.sha != ''
+    needs: [admission, pin]
+    if: needs.admission.outputs.attempt == format('{0}', github.run_attempt) && needs.pin.outputs.sha != ''
     uses: ./.github/workflows/native-tests.yml
     with:
       source_sha: ${{ needs.pin.outputs.sha }}
       capture_watch: ${{ inputs.capture_watch }}
 
   promote:
-    needs: [pin, native-tests]
-    if: needs.native-tests.result == 'success' && !inputs.capture_watch
+    needs: [admission, pin, native-tests]
+    if: needs.admission.outputs.attempt == format('{0}', github.run_attempt) && needs.native-tests.result == 'success' && !inputs.capture_watch
     runs-on: ubuntu-latest
     steps:
       - name: Promote this exact tested Dev build, never newest
@@ -62,3 +74,18 @@ jobs:
           nightly-group: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Logiverse Nightly' }}
           version: ${{ needs.pin.outputs.version }}
           build: ${{ needs.pin.outputs.build }}
+      - name: Record exact successful native validation and Nightly assignment
+        env:
+          SOURCE_SHA: ${{ needs.pin.outputs.sha }}
+          VERSION: ${{ needs.pin.outputs.version }}
+          BUILD: ${{ needs.pin.outputs.build }}
+          DEV_RUN_ID: ${{ needs.pin.outputs.run_id }}
+        run: |
+          jq -n --arg repo "$GITHUB_REPOSITORY" --arg sha "$SOURCE_SHA" --arg version "$VERSION" --arg build "$BUILD" --arg run_id "$DEV_RUN_ID" --arg validation_run_id "$GITHUB_RUN_ID" '{repo:$repo,sha:$sha,version:$version,build:$build,run_id:$run_id,validation_run_id:$validation_run_id}' > validated-dev-receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validated-dev-receipt
+          path: validated-dev-receipt.json
+          retention-days: 90
+          if-no-files-found: error
+          overwrite: true
