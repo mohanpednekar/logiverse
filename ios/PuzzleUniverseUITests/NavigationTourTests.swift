@@ -181,6 +181,39 @@ final class NavigationTourTests: XCTestCase {
         }
     }
 
+    /// Clearing a level flies to the next: pictures along the way, then a real flight that lands
+    /// on the next level, and one that is skipped.
+    @MainActor
+    func testClearingALevelFliesToTheNext() throws {
+        continueAfterFailure = true
+        for (name, at) in [("takeoff", "0.24"), ("passing", "0.45"), ("arriving", "0.72"), ("landing", "0.92")] {
+            let app = launchDailies(solved: 5, ["-replay-clear", "beginner", "-flight-at", at])
+            XCTAssertTrue(app.descendants(matching: .any)["space-flight"].waitForExistence(timeout: 5), name)
+            attachScreenshot(app, "30-flight-\(name)")
+        }
+        let locked = launchDailies(solved: 15, ["-replay-clear", "medium", "-flight-at", "0.72"])
+        XCTAssertTrue(locked.descendants(matching: .any)["space-flight"].waitForExistence(timeout: 5))
+        attachScreenshot(locked, "31-flight-arrives-locked")
+        let finale = launchDailies(solved: 25, ["-replay-clear", "expert", "-flight-at", "0.6", "-sample-infinity"])
+        XCTAssertTrue(finale.descendants(matching: .any)["space-flight"].waitForExistence(timeout: 5))
+        attachScreenshot(finale, "32-flight-finale")
+
+        let app = launchDailies(solved: 5, ["-replay-clear", "beginner"])
+        let flight = app.descendants(matching: .any)["space-flight"]
+        XCTAssertTrue(flight.waitForExistence(timeout: 5))
+        XCTAssertTrue(flight.waitForNonExistence(timeout: 10), "the flight lands by itself")
+        XCTAssertTrue(app.buttons["daily-level-easy"].isSelected, "on Solar")
+        settle()
+        attachScreenshot(app, "33-flight-landed")
+
+        let skipped = launchDailies(solved: 5, ["-replay-clear", "beginner", "-flight-at", "0.3"])
+        let held = skipped.descendants(matching: .any)["space-flight"]
+        XCTAssertTrue(held.waitForExistence(timeout: 5))
+        held.tap()
+        XCTAssertTrue(held.waitForNonExistence(timeout: 5), "a tap skips the flight")
+        XCTAssertTrue(skipped.buttons["daily-level-easy"].isSelected, "and still ends on Solar")
+    }
+
     /// Larger text: still in orbit up to the largest ordinary size, then a list.
     @MainActor
     func testDailiesAtLargerTextSizes() throws {

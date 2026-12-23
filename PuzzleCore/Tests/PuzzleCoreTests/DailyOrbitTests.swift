@@ -12,7 +12,9 @@ final class DailyOrbitTests: XCTestCase {
     private func eachOrbit(_ check: (DailyOrbit, _ planet: Double, _ sun: Double, _ names: [Double], String) -> Void) {
         for width in [280.0, 335, 350, 362, 390, 400, 420] {
             for names in [[16.0, 16, 16, 16, 16], [34, 16, 16, 34, 16], [34, 34, 34, 34, 34], [16, 50, 16, 16, 34], [50, 50, 50, 50, 50]] {
-                for (planet, sun) in [(60.0, 80.0), (60, 100)] {
+                for (planet, sun) in [(60.0, 80.0), (60, 100), (60, 110)] {
+                    // The biggest body is only for rings with room for it.
+                    if sun > 100, width < 345 { continue }
                     let orbit = DailyOrbit(width: width, planet: planet, sun: sun, cells: names.map { planet + 4 + $0 })
                     check(orbit, planet, sun, names, "\(width) wide, planet \(planet), names \(names)")
                 }

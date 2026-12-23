@@ -39,7 +39,7 @@ final class HapticVocabularyTests: XCTestCase {
         for e in [HapticEvent.place, .clear, .undo, .hint, .confirm, .destructive, .move] {
             XCTAssertEqual(e.spec.tier, .feedback, "\(e)")
         }
-        for e in [HapticEvent.conflict, .lineComplete, .checkClean, .mistakesRemoved, .reward, .stuck, .countdownGo, .relegated] {
+        for e in [HapticEvent.conflict, .lineComplete, .checkClean, .mistakesRemoved, .reward, .stuck, .countdownGo, .relegated, .launch, .arrive] {
             XCTAssertEqual(e.spec.tier, .signal, "\(e)")
         }
         for e in [HapticEvent.solved, .streakExtended, .personalBest, .unlock, .promoted] {
@@ -60,6 +60,7 @@ final class HapticVocabularyTests: XCTestCase {
             "move", "stuck",
             "countdownTick", "countdownGo", "clockTick",
             "promoted", "relegated",
+            "launch", "arrive",
         ])
     }
 
