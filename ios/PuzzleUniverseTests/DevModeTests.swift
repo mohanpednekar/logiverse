@@ -318,4 +318,39 @@ final class DevModeTests: XCTestCase {
         XCTAssertFalse(game.isNewBest, "A dev solve never sets a best time")
         XCTAssertEqual(store.dailyCompleted(realToday), [.sudoku])
     }
+
+    // MARK: Contextual panel
+
+    func testEachTabShowsItsOwnControlsAndTheAlwaysOnes() {
+        for tab in AppTab.allCases {
+            let context = DevScreen.context(tab: tab, game: nil)
+            XCTAssertEqual(context, [DevScreen(tab)])
+            XCTAssertTrue(DevSection.save.isShown(in: context, showAll: false))
+            XCTAssertTrue(DevSection.time.isShown(in: context, showAll: false))
+            XCTAssertFalse(DevSection.openPuzzle.isShown(in: context, showAll: false))
+            XCTAssertFalse(DevSection.rawSave.isShown(in: context, showAll: false))
+        }
+        let league = DevScreen.context(tab: .league, game: nil)
+        XCTAssertTrue(DevSection.league.isShown(in: league, showAll: false))
+        XCTAssertFalse(DevSection.ladder.isShown(in: league, showAll: false))
+        XCTAssertFalse(DevSection.expedition.isShown(in: league, showAll: false))
+    }
+
+    func testAGameShowsThePuzzleAndWhereItBelongs() {
+        let daily = DevScreen.context(tab: .worlds, game: .daily(.sudoku, DayKey(year: 2026, month: 12, day: 23)))
+        XCTAssertEqual(daily, [.puzzle, .today])
+        XCTAssertTrue(DevSection.openPuzzle.isShown(in: daily, showAll: false))
+        XCTAssertTrue(DevSection.ladder.isShown(in: daily, showAll: false))
+        XCTAssertFalse(DevSection.collections.isShown(in: daily, showAll: false))
+        let pack = DevScreen.context(tab: .today, game: .pack(PackLevelRef(packID: "x", index: 0)))
+        XCTAssertEqual(pack, [.puzzle, .worlds])
+    }
+
+    func testShowAllShowsEverySection() {
+        let context = DevScreen.context(tab: .profile, game: nil)
+        for section in DevSection.allCases {
+            XCTAssertTrue(section.isShown(in: context, showAll: true), "\(section)")
+        }
+        XCTAssertTrue(DevSection.allCases.contains { !$0.isShown(in: context, showAll: false) })
+    }
 }

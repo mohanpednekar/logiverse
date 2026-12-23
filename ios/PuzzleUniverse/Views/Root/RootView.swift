@@ -29,7 +29,7 @@ struct RootView: View {
         // stays open.
         .id(store.saveGeneration)
         .onAppear { today = DayKey(date: store.now()) }
-        .devModeButton()
+        .devModeButton(tab: tab)
         .overlay {
             if let flight = deck.flight { SpaceFlightView(flight: flight).id(flight.id) }
         }

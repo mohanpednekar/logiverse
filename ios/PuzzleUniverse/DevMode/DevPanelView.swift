@@ -37,34 +37,58 @@ struct DevPanelView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var rawSave = ""
     @State private var showRaw = false
+    /// Off: only the controls for the screen in view (`DevSection.screens`). On: the whole panel.
+    @State private var showAll = false
+    /// The screens in view when the panel opened.
+    @State private var context: Set<DevScreen> = []
+
+    private func shows(_ section: DevSection) -> Bool { section.isShown(in: context, showAll: showAll) }
+
+    private var contextTitle: String {
+        DevScreen.allCases.filter(context.contains).map(\.title).joined(separator: " and ")
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 saveSection
                 if dev.isActive {
-                    if dev.canSolveOpenPuzzle {
+                    Section {
+                        Picker("Controls", selection: $showAll) {
+                            Text("This screen").tag(false)
+                            Text("Show all").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("dev-show-all")
+                    } footer: {
+                        Text(showAll
+                             ? "Every control, the raw save included."
+                             : "Controls for \(contextTitle.isEmpty ? "this screen" : contextTitle). Show all lists every control.")
+                    }
+                    if shows(.openPuzzle), dev.canSolveOpenPuzzle {
                         Section("Open puzzle") {
                             Button("Solve it") {
                                 if dev.solveOpenPuzzle() { dismiss() }
                             }
                         }
                     }
-                    timeSection
-                    dailySection
-                    streakSection
-                    flightSection
-                    Section {
-                        NavigationLink("Feel every haptic") { DevHapticsView() }
+                    if shows(.time) { timeSection }
+                    if shows(.ladder) { dailySection }
+                    if shows(.streak) { streakSection }
+                    if shows(.flights) { flightSection }
+                    if shows(.haptics) {
+                        Section {
+                            NavigationLink("Feel every haptic") { DevHapticsView() }
+                        }
                     }
-                    skySection
-                    tokenSection
-                    plusSection
-                    packSection
-                    achievementSection
-                    leagueSection
-                    expeditionSection
-                    rawSection
+                    if shows(.sky) { skySection }
+                    if shows(.photons) { tokenSection }
+                    if shows(.infinity) { plusSection }
+                    if shows(.collections) { packSection }
+                    if shows(.achievements) { achievementSection }
+                    if shows(.league) { leagueSection }
+                    if shows(.expedition) { expeditionSection }
+                    if shows(.rawSave) { rawSection }
                 }
                 if !dev.status.isEmpty {
                     Section { Text(dev.status).font(.footnote).foregroundStyle(.secondary) }
@@ -77,7 +101,10 @@ struct DevPanelView: View {
             }
         }
         // A daily level cleared or replayed from here flies on once the panel is out of the way.
-        .onAppear { store.holdFlights(true) }
+        .onAppear {
+            store.holdFlights(true)
+            context = dev.context
+        }
         .onDisappear {
             store.holdFlights(false)
             store.cueLevelClear()
@@ -305,11 +332,12 @@ extension View {
         modifier(DevTracksGame(model: model))
     }
 
-    /// The floating 🧪 Dev button, in builds that have dev mode.
+    /// The floating 🧪 Dev button, in builds that have dev mode. `tab` is the tab in view, so the
+    /// panel opens on that screen's controls.
     @ViewBuilder
-    func devModeButton() -> some View {
+    func devModeButton(tab: AppTab) -> some View {
         if DevMode.isAvailable {
-            overlay(alignment: .bottomLeading) { DevButtonPlacement() }
+            overlay(alignment: .bottomLeading) { DevButtonPlacement(tab: tab) }
         } else {
             self
         }
@@ -319,10 +347,12 @@ extension View {
 /// Above the tab bar on the tabs; in a game, down in the home indicator's strip, clear of the
 /// board and the number pad.
 private struct DevButtonPlacement: View {
+    let tab: AppTab
     @Environment(DevModeController.self) private var dev
 
     var body: some View {
         DevButton()
+            .onChange(of: tab, initial: true) { dev.tab = tab }
             .padding(.leading, 12)
             .padding(.bottom, dev.gameOnScreen ? 2 : CosmicTabBar.height + 8)
             .ignoresSafeArea(.container, edges: dev.gameOnScreen ? Edge.Set.bottom : Edge.Set())
