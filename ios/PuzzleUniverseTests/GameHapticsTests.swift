@@ -7,10 +7,13 @@ import XCTest
 @MainActor
 final class RecordingHapticPlayer: HapticPlaying {
     private(set) var events: [HapticEvent] = []
+    /// How many patterns were cut short.
+    private(set) var stops = 0
     private var now: TimeInterval = 0
 
     func prepare() {}
     func play(_ event: HapticEvent, pattern: HapticPattern) { events.append(event) }
+    func stop() { stops += 1 }
 
     /// A clock that moves a full second per action, so repeat limits never hide an event.
     func tick() -> TimeInterval {
@@ -55,6 +58,7 @@ final class GameHapticsTests: XCTestCase {
         let clash = try XCTUnwrap((0..<n).lazy.compactMap { puzzle.givens[(cell / n) * n + $0] }.first)
 
         model.tap(cell)
+        model.tap(cell) // Already in focus: nothing moves, nothing plays.
         model.toggleNoteMode()
         model.enter(puzzle.solution[cell])
         model.toggleNoteMode()
@@ -131,12 +135,15 @@ final class GameHapticsTests: XCTestCase {
         model.paint(0, isFirst: true)
         model.paint(1, isFirst: false)
         model.endPaint()
+        // The first cell lands like a tap on it; the ones dragged over tick.
         XCTAssertEqual(haptics.events.count, 2)
-        XCTAssertTrue(haptics.events.allSatisfy { [.paint, .lineComplete, .conflict].contains($0) }, "\(haptics.events)")
+        XCTAssertTrue([HapticEvent.place, .lineComplete, .conflict].contains(haptics.events[0]), "\(haptics.events)")
+        XCTAssertTrue([HapticEvent.paint, .lineComplete, .conflict].contains(haptics.events[1]), "\(haptics.events)")
 
         haptics.clear()
         model.setPaintMode(.cross)
-        model.tap(2)
+        model.paint(2, isFirst: true)
+        model.endPaint()
         XCTAssertEqual(haptics.events.first, .toggle)
         XCTAssertTrue([HapticEvent.mark, .lineComplete, .conflict].contains(haptics.events.last), "\(haptics.events)")
     }
@@ -152,7 +159,7 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
-    func testFinishingAPackIsAnUnlockAndOtherLevelsAreSolves() async throws {
+    func testFinishingAPackIsAFanfareAndOtherLevelsAreSolves() async throws {
         let pack = try XCTUnwrap(PackCatalog.bundled.pack(id: "lo-shu"))
         let last = try XCTUnwrap(pack.levels.last)
 
@@ -166,7 +173,7 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertFalse(firstStore.isUnlocked(pack.levels[2].ref))
         XCTAssertEqual(first.nextRoute, .pack(pack.levels[1].ref))
 
-        // The last unsolved level completes the pack: that moment unlocks, once.
+        // The last unsolved level completes the pack: that moment plays the pack fanfare, once (HAPTICS.md).
         let (model, store, haptics) = try await makeGame(.pack(last.ref), suite: "GameHaptics-pack-last") { store in
             for level in pack.levels.dropLast() { store.markPackLevelSolved(level.ref) }
         }
@@ -174,12 +181,12 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(model.puzzle?.kind, .magicSquare)
         XCTAssertEqual(model.session?.packLevel, last.ref)
         try solve(model)
-        XCTAssertEqual(haptics.events.last, .unlock)
+        XCTAssertEqual(haptics.events.last, .packFinished)
         XCTAssertEqual(haptics.events.filter { $0.spec.tier == .celebration }.count, 1)
         XCTAssertTrue(model.finishedPack)
         XCTAssertTrue(store.isComplete(pack))
         XCTAssertNil(store.nextLevel(in: pack))
-        XCTAssertNil(model.nextRoute, "the last level has nowhere to go next")
+        XCTAssertEqual(model.nextRoute, .pack(PackLevelRef(packID: "world-v1/lo-shu/1", index: 0)), "the next collection opens on completion")
     }
 
     @MainActor
@@ -257,11 +264,11 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
-    func testReachingAStreakMilestoneIsAnUnlockOnce() async throws {
+    func testAWeekOfStarsCelebratesOnce() async throws {
         let start = DayKey(year: 2027, month: 1, day: 1)
         let seventh = start.offset(by: 6)
-        // Six days in a row, then the seventh daily reaches the 7-day milestone: it unlocks, and
-        // that one celebration leads any personal best or streak extension.
+        // Six days in a row, then the seventh reaches the 7-day milestone and completes a
+        // constellation: one celebration leads any badge, personal best or star.
         let seventhLast = try XCTUnwrap(DailyChallenge.kinds(on: seventh, player: Self.player).last)
         let (model, store, haptics) = try await makeGame(.daily(seventhLast, seventh), suite: "GameHaptics-milestone") { store in
             store.playerSeed = Self.player
@@ -273,7 +280,8 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(store.streak(today: seventh).milestonesReached, [])
         try solve(model)
         XCTAssertEqual(store.streak(today: seventh).milestonesReached, [7])
-        XCTAssertEqual(haptics.events.last, .unlock)
+        XCTAssertTrue(model.earnedMeteorShower)
+        XCTAssertEqual(haptics.events.last, .meteorShower, "the shower on screen leads the badge")
         XCTAssertEqual(haptics.events.filter { $0.spec.tier == .celebration }.count, 1, "\(haptics.events)")
 
         // The next day extends the streak but earns no second badge. Lunar was mastered
@@ -295,11 +303,12 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(nextStore.openDailyTiers(eighth), [.beginner, .easy])
         XCTAssertEqual(nextStore.streak(today: eighth).current, 8)
         XCTAssertEqual(nextStore.streak(today: eighth).milestonesReached, [7])
-        XCTAssertEqual(nextHaptics.events.last, next.isNewBest ? .personalBest : .streakExtended)
+        XCTAssertEqual(nextHaptics.events.last, .streakExtended)
         XCTAssertEqual(nextHaptics.events.filter { $0.spec.tier == .celebration }.count, 1, "\(nextHaptics.events)")
     }
 
-    /// Solving the last Lunar daily of a day opens its Solar tier: an unlock, once.
+    /// Solving the last Lunar daily of a day earns the day's star and opens its Solar tier: felt
+    /// once, as the star.
     @MainActor
     func testFinishingADailyTierUnlocksTheNext() async throws {
         // The tests' player's last Lunar type that day is a number grid.
@@ -318,8 +327,71 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(model.openedTier, .easy)
         XCTAssertTrue(model.earnedStar, "clearing the first five is the day's streak star")
         XCTAssertFalse(model.earnedTierReward)
-        XCTAssertEqual(haptics.events.last, .unlock)
+        XCTAssertEqual(haptics.events.last, .streakExtended)
+        XCTAssertEqual(haptics.events.filter { $0.spec.tier == .celebration }.count, 1, "\(haptics.events)")
         XCTAssertEqual(store.dailySolvedCount(day), kinds.count)
+    }
+
+    /// Clearing Solar opens Stellar with no star to its name; clearing Stellar earns the Nebula.
+    @MainActor
+    func testLaterTiersUnlockAndTheThirdEarnsItsReward() async throws {
+        let day = DayKey(year: 2027, month: 3, day: 18)
+        let tiers = DailyChallenge.tiers
+        for (index, expected) in [(1, HapticEvent.unlock), (2, .tierReward)] {
+            let kinds = DailyChallenge.kinds(on: day, tier: tiers[index], player: Self.player)
+            let last = try XCTUnwrap(kinds.last)
+            let (model, _, haptics) = try await makeGame(.daily(last, day, tier: tiers[index]), suite: "GameHaptics-tier-\(index)") { store in
+                store.playerSeed = Self.player
+                store.now = { day.date() }
+                for tier in tiers.prefix(index) { store.clearDailySet(day, tier: tier) }
+                for kind in kinds.dropLast() {
+                    store.recordSolve(.finished(DailyChallenge.puzzle(for: kind, day: day, tier: tiers[index]), dailyDay: day))
+                }
+            }
+            defer { model.stop() }
+            XCTAssertTrue(model.solveForDev())
+            XCTAssertEqual(model.earnedTierReward, index == 2)
+            XCTAssertEqual(haptics.events.last, expected, "\(haptics.events)")
+            XCTAssertEqual(haptics.events.filter { $0.spec.tier == .celebration }.count, 1, "\(haptics.events)")
+        }
+    }
+
+    // MARK: The service
+
+    @MainActor
+    func testLeavingACelebrationEndsItAndFreesTheNextHaptic() {
+        let recorder = RecordingHapticPlayer()
+        var now: TimeInterval = 0
+        let haptics = Haptics(player: recorder, isEnabled: { true }, reduceMotion: { false }, clock: { now })
+        haptics.play(.fullClearGroup)
+        now = 0.5
+        haptics.play(.confirm)
+        XCTAssertEqual(recorder.events, [.fullClearGroup], "nothing smaller plays over it")
+        haptics.stop(.solved)
+        XCTAssertEqual(recorder.stops, 0, "only the event that is playing can be ended")
+        haptics.stop(.fullClearGroup)
+        haptics.play(.confirm)
+        XCTAssertEqual(recorder.stops, 1)
+        XCTAssertEqual(recorder.events, [.fullClearGroup, .confirm])
+        haptics.stop(.fullClearGroup)
+        XCTAssertEqual(recorder.stops, 1)
+    }
+
+    @MainActor
+    func testALandingReplacesWhatIsLeftOfItsFlight() {
+        let recorder = RecordingHapticPlayer()
+        var now: TimeInterval = 0
+        let haptics = Haptics(player: recorder, isEnabled: { true }, reduceMotion: { false }, clock: { now })
+        haptics.play(.launch)
+        now = 1
+        haptics.play(.arrive)
+        XCTAssertEqual(recorder.stops, 1, "skipped mid-flight: the rumble gives way")
+        now = 10
+        haptics.play(.launch)
+        now = 10 + FlightPath.duration
+        haptics.play(.arrive)
+        XCTAssertEqual(recorder.stops, 1, "flown to the end: the rumble was already over")
+        XCTAssertEqual(recorder.events, [.launch, .arrive, .launch, .arrive])
     }
 
     /// Clearing an old day's first tier after its repair window opens the next tier but adds no
@@ -377,7 +449,8 @@ final class GameHapticsTests: XCTestCase {
         model.endPaint()
         XCTAssertEqual(model.session?.entries[path[1]], 1)
         XCTAssertEqual(haptics.events.count, 2)
-        XCTAssertTrue(haptics.events.allSatisfy { [.paint, .conflict].contains($0) }, "\(haptics.events)")
+        XCTAssertTrue([HapticEvent.place, .conflict].contains(haptics.events[0]), "\(haptics.events)")
+        XCTAssertTrue([HapticEvent.paint, .conflict].contains(haptics.events[1]), "\(haptics.events)")
 
         // Marking the rest of the route solves it, with one celebration.
         for cell in path.dropFirst(2) { model.tap(cell) }
@@ -463,10 +536,85 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertNil(model.session?.entries[right])
         XCTAssertEqual(haptics.events.last, .clear)
 
-        // A queen beside a given queen is attacked.
+        // A queen beside a given queen is attacked: felt once the player leaves it there.
         let given = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == 1 })
-        model.tap(given % n == 0 ? given + 1 : given - 1)
+        let attacked = given % n == 0 ? given + 1 : given - 1
+        haptics.clear()
+        model.tap(attacked)
+        XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
+        await model.settlingConflict?.value
         XCTAssertEqual(haptics.events.last, .conflict)
+
+        // Passing through on the way to a cross never warns.
+        model.tap(attacked)
+        model.tap(attacked)
+        haptics.clear()
+        model.tap(attacked)
+        model.tap(attacked)
+        await model.settlingConflict?.value
+        XCTAssertEqual(model.session?.entries[attacked], 0)
+        XCTAssertEqual(haptics.events.last, .mark)
+        XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
+
+        // Pausing before it is felt drops it; resuming doesn't bring it back.
+        model.tap(attacked)
+        haptics.clear()
+        model.tap(attacked)
+        let pending = try XCTUnwrap(model.settlingConflict)
+        model.togglePause()
+        await pending.value
+        model.togglePause()
+        XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
+
+        // Rules, ads and background use the direct pause property, not togglePause.
+        model.tap(attacked)
+        model.tap(attacked)
+        haptics.clear()
+        model.tap(attacked)
+        let directPause = try XCTUnwrap(model.settlingConflict)
+        model.isPaused = true
+        model.isPaused = false
+        await directPause.value
+        XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
+    }
+
+    /// Binary Puzzle steps sun, moon, empty: a moon that breaks a rule is on the way to an empty
+    /// cell as often as not, so it waits like a sun does.
+    @MainActor
+    func testAMoonWarnsOnlyWhenLeftThere() async throws {
+        // This fixed seed has no immediately conflicting moon beside its givens. Build
+        // our own conflict via three consecutive editable cells instead of assuming one.
+        let puzzle = PuzzleGenerator.generate(kind: .takuzu, difficulty: .medium, seed: 108)
+        let (model, _, haptics) = try await makeGame(.resume(puzzle.id), suite: "GameHaptics-moon") {
+            $0.save(GameSession(puzzle: puzzle))
+        }
+        defer { model.stop() }
+        if model.isPaused { model.togglePause() }
+        let n = puzzle.size
+        let start = try XCTUnwrap((0..<n).flatMap { r in
+            (0..<(n - 2)).map { r * n + $0 }
+        }.first { i in (i...i + 2).allSatisfy { puzzle.givens[$0] == nil } })
+        for other in start...start + 1 {
+            model.tap(other)
+            model.tap(other)
+        }
+        let cell = start + 2
+        model.tap(cell) // sun
+        haptics.clear()
+        model.tap(cell) // moon
+        XCTAssertEqual(model.session?.entries[cell], 0)
+        XCTAssertTrue(model.conflicts.contains(cell))
+        XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
+        let pending = try XCTUnwrap(model.settlingConflict)
+        model.tap(cell) // empty, before it was felt
+        await pending.value
+        await model.settlingConflict?.value
+        XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
+
+        model.tap(cell)
+        model.tap(cell)
+        await model.settlingConflict?.value
+        XCTAssertEqual(haptics.events.last, .conflict, "left on the moon")
     }
 
     @MainActor
@@ -636,7 +784,7 @@ final class GameHapticsTests: XCTestCase {
         let clock = TestClock(day.date().addingTimeInterval(3600 * 12))
         store.now = { clock.now }
         await store.settleLeague(today: day)
-        let attempt = try XCTUnwrap(store.startLeagueAttempt(today: day))
+        let attempt = try XCTUnwrap(store.nextLeagueAttempt(today: day))
         let recorder = RecordingHapticPlayer()
         let haptics = Haptics(player: recorder, isEnabled: { true }, reduceMotion: { false }, clock: { recorder.tick() })
         let model = GameModel(route: .league(attempt), store: store, haptics: haptics)
@@ -644,14 +792,24 @@ final class GameHapticsTests: XCTestCase {
         defer { model.stop() }
 
         XCTAssertEqual(model.league, attempt)
-        // Meeting this puzzle type for the first time opens How to play, which costs no league time:
-        // the clock starts once the rules close.
+        // The board waits behind Start: no clock, no try spent, however long the player looks
+        // (How to play opens by itself here, the first meeting with this puzzle type).
         XCTAssertTrue(model.rulesDue)
+        XCTAssertTrue(model.leagueAwaitingStart)
+        XCTAssertTrue(model.isLocked)
+        XCTAssertFalse(model.clockRunning)
         clock.now += 60
-        XCTAssertNil(store.leagueElapsed(attempt), "reading the first-meeting rules costs no league time")
-        model.rulesClosed()
+        XCTAssertNil(store.leagueElapsed(attempt), "opening the board starts no clock")
+        XCTAssertEqual(store.league.triesLeft(today: day), League.asteroid.triesPerDay, "opening the board spends no try")
+        model.suspend()
+        XCTAssertNil(store.savedSession(id: LeagueRound.puzzleID(for: attempt)), "an unstarted board isn't saved")
+
+        model.startLeagueTry()
+        XCTAssertFalse(model.leagueAwaitingStart)
         XCTAssertEqual(store.leagueElapsed(attempt), 0)
-        XCTAssertTrue(model.clockRunning, "a league try's clock runs from the moment the board shows")
+        XCTAssertTrue(model.clockRunning, "Start starts the clock")
+        XCTAssertEqual(store.league.triesLeft(today: day), League.asteroid.triesPerDay - 1)
+        XCTAssertEqual(recorder.events, [.countdownGo], "Start is the starting gun")
         XCTAssertFalse(model.hintsAllowed)
         XCTAssertFalse(model.checkAllowed)
         XCTAssertFalse(model.canRestart)
@@ -660,7 +818,7 @@ final class GameHapticsTests: XCTestCase {
         model.hint()
         XCTAssertEqual(model.clearMistakes(), 0)
         model.restart()
-        XCTAssertEqual(recorder.events, [], "Hint, Check and Restart do nothing in a league game")
+        XCTAssertEqual(recorder.events, [.countdownGo], "Hint, Check and Restart do nothing in a league game")
 
         let puzzle = try XCTUnwrap(model.puzzle)
         let open = (0..<puzzle.cellCount).filter { puzzle.givens[$0] == nil }
@@ -668,7 +826,7 @@ final class GameHapticsTests: XCTestCase {
             model.tap(c)
             model.enter(puzzle.solution[c])
             if i == 0 {
-                // Pausing doesn't stop a league clock: the real time since the board opened counts.
+                // Pausing doesn't stop a league clock: the real time since Start counts.
                 model.togglePause()
                 clock.now += 300
                 model.secondPassed()
@@ -685,7 +843,7 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(store.league.day(day).bestSeconds, 300)
         XCTAssertNil(store.league.openAttempt(today: day))
         XCTAssertEqual(store.league.triesLeft(today: day), League.asteroid.triesPerDay - 1)
-        XCTAssertNil(store.lastSession, "league tries never appear under Continue")
+        XCTAssertNil(store.gameToContinue, "league tries never appear under Continue")
     }
 
     @MainActor
@@ -697,10 +855,11 @@ final class GameHapticsTests: XCTestCase {
         let store = ProgressStore(defaults: defaults)
         store.now = { day.date().addingTimeInterval(3600 * 12) }
         await store.settleLeague(today: day)
-        let first = try XCTUnwrap(store.startLeagueAttempt(today: day))
-        let model = GameModel(route: .league(first), store: store, haptics: Haptics(player: RecordingHapticPlayer(),
-                              isEnabled: { false }, reduceMotion: { false }, clock: { 0 }))
+        let quiet = { Haptics(player: RecordingHapticPlayer(), isEnabled: { false }, reduceMotion: { false }, clock: { 0 }) }
+        let first = try XCTUnwrap(store.nextLeagueAttempt(today: day))
+        let model = GameModel(route: .league(first), store: store, haptics: quiet())
         await model.load()
+        model.startLeagueTry()
         let puzzle = try XCTUnwrap(model.puzzle)
         let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
         model.tap(cell)
@@ -709,17 +868,90 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertNotNil(store.savedSession(id: puzzle.id))
         XCTAssertEqual(store.league.openAttempt(today: day), first)
 
-        let second = try XCTUnwrap(store.startLeagueAttempt(today: day))
+        let second = try XCTUnwrap(store.nextLeagueAttempt(today: day))
         XCTAssertEqual(second.number, 2)
+        let next = GameModel(route: .league(second), store: store, haptics: quiet())
+        await next.load()
+        defer { next.stop() }
+        XCTAssertEqual(store.league.openAttempt(today: day), first, "opening the next board gives up nothing")
+        XCTAssertNotNil(store.savedSession(id: puzzle.id))
+        next.startLeagueTry()
+        XCTAssertEqual(store.league.openAttempt(today: day), second)
         XCTAssertNil(store.savedSession(id: puzzle.id), "the abandoned board is dropped")
         XCTAssertNotEqual(LeagueRound.puzzle(for: second).id, puzzle.id, "each try is a new board")
     }
 
     @MainActor
+    func testAnOlderTryWithNoClockStartsWithoutSpendingAnother() async throws {
+        let day = try numberPadLeagueDay()
+        let suite = "GameHaptics-league-older-try"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        let store = ProgressStore(defaults: defaults)
+        store.now = { day.date().addingTimeInterval(3600 * 12) }
+        await store.settleLeague(today: day)
+        // An older version spent the try before its board showed, and never started its clock.
+        var state = store.league
+        let open = try XCTUnwrap(state.startAttempt(today: day))
+        store.editSave { $0.league = state }
+        XCTAssertFalse(store.leagueTryStarted(open))
+
+        let model = GameModel(route: .league(open), store: store, haptics: Haptics(player: RecordingHapticPlayer(),
+                              isEnabled: { false }, reduceMotion: { false }, clock: { 0 }))
+        await model.load()
+        defer { model.stop() }
+        XCTAssertTrue(model.leagueAwaitingStart)
+        model.startLeagueTry()
+        XCTAssertFalse(model.leagueStartFailed)
+        XCTAssertTrue(model.clockRunning)
+        XCTAssertEqual(store.leagueElapsed(open), 0)
+        XCTAssertEqual(store.league.triesLeft(today: day), League.asteroid.triesPerDay - 1, "no second try spent")
+    }
+
+    @MainActor
+    func testStartAfterMidnightSpendsNothing() async throws {
+        let day = try numberPadLeagueDay()
+        let suite = "GameHaptics-league-midnight"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        let store = ProgressStore(defaults: defaults)
+        let clock = TestClock(day.date().addingTimeInterval(3600 * 23.9))
+        store.now = { clock.now }
+        await store.settleLeague(today: day)
+        let attempt = try XCTUnwrap(store.nextLeagueAttempt(today: day))
+        let model = GameModel(route: .league(attempt), store: store, haptics: Haptics(player: RecordingHapticPlayer(),
+                              isEnabled: { false }, reduceMotion: { false }, clock: { 0 }))
+        await model.load()
+        defer { model.stop() }
+        clock.now = day.offset(by: 1).date().addingTimeInterval(60)
+        model.startLeagueTry()
+        XCTAssertTrue(model.leagueStartFailed)
+        XCTAssertTrue(model.leagueAwaitingStart, "the board stays hidden")
+        XCTAssertFalse(model.clockRunning)
+        XCTAssertNil(store.league.openAttempt(today: day))
+    }
+
+    @MainActor
     func testOnwardFeelsTheWeeksOutcome() {
-        XCTAssertEqual(LeagueView.haptic(for: .up), .promoted)
+        XCTAssertNil(LeagueView.haptic(for: .up), "a climb is felt when its flight lands, not again on Onward")
         XCTAssertEqual(LeagueView.haptic(for: .down), .relegated)
         XCTAssertNil(LeagueView.haptic(for: .stay), "staying is navigation")
+    }
+
+    @MainActor
+    func testDevModeReplaysAPromotionFlightOnce() throws {
+        let suite = "GameHaptics-league-replay"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        let store = ProgressStore(defaults: defaults)
+        store.replayLeaguePromotion(from: .singularity)
+        XCTAssertNil(store.takeLeagueFlightReplay(), "nothing is above Singularity")
+        let cue = store.leagueFlightCue
+        store.replayLeaguePromotion(from: .quasar)
+        store.cueLeagueFlight()
+        XCTAssertEqual(store.leagueFlightCue, cue + 1)
+        XCTAssertEqual(store.takeLeagueFlightReplay(), .quasar)
+        XCTAssertNil(store.takeLeagueFlightReplay(), "a replay plays once")
     }
 }
 

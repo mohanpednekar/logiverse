@@ -157,13 +157,8 @@ final class PublicSkyTests: XCTestCase {
         XCTAssertEqual(sky.constellations[1], (7..<14).map { d.offset(by: $0) })
     }
 
-    func testStarsSitInTheSamePlaceEverywhere() throws {
+    func testASkySurvivesPublishing() throws {
         let d = DayKey(year: 2027, month: 1, day: 1)
-        for offset in 0..<50 {
-            let p = PublicSky.position(of: d.offset(by: offset))
-            XCTAssertTrue((0..<1).contains(p.x) && (0..<1).contains(p.y))
-            XCTAssertEqual(p.x, PublicSky.position(of: d.offset(by: offset)).x)
-        }
         let sky = PublicSky(stars: [d.offset(by: 2), d], nebulae: [], supernovae: [d])
         XCTAssertEqual(sky.stars, [d, d.offset(by: 2)])
         XCTAssertEqual(try JSONDecoder().decode(PublicSky.self, from: JSONEncoder().encode(sky)), sky)

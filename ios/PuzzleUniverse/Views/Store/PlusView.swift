@@ -14,7 +14,7 @@ private let plusTint = Color(red: 1.0, green: 0.80, blue: 0.36)
 /// Logiverse Infinity (`plus` in code and product ids): what it adds, the two plans with App Store prices, restore, and the terms.
 /// It buys more of the universe, never an edge, and the screen says so.
 struct PlusView: View {
-    /// Why the screen opened, shown as its first line, e.g. "Older dailies come with Logiverse Infinity."
+    /// Why the screen opened, shown as its first line, e.g. "Older daily challenges come with Logiverse Infinity."
     var reason: String?
     @Environment(Purchases.self) private var purchases
     @Environment(\.dismiss) private var dismiss
@@ -46,18 +46,17 @@ struct PlusView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
-                    Benefit(symbol: "square.stack.3d.up.fill", title: "Every pack", detail: "Every pack today and every new one we add.")
-                    Benefit(symbol: "location.north.circle.fill", title: "Every expedition", detail: "Logiverse Odyssey is included: every star system, and every new one.")
-                    Benefit(symbol: "calendar", title: "The whole daily archive", detail: "Every daily since launch. The last 7 days stay free for everyone.")
-                    Benefit(symbol: "lightbulb.fill", title: "Hints without ads", detail: "Hints are unlimited for everyone; with Logiverse Infinity there's no ad first.")
-                    Benefit(symbol: "flame.fill", title: "Galactic and Cosmic", detail: "The two hardest levels, in every puzzle type and in the daily ladder.")
+                    Benefit(symbol: "location.north.circle.fill", title: "Every expedition", detail: "Logiverse Eternity is included: every star system, and every new one.")
+                    Benefit(symbol: "calendar", title: "The whole daily archive", detail: "Every daily challenge since launch, on Profile. The last 7 days stay free for everyone.")
+                    Benefit(symbol: "lightbulb.fill", title: "30 photons, no ads", detail: "One photon returns every 20 minutes; Hint and Check cost one.")
+                    Benefit(symbol: "flame.fill", title: "Galactic and Cosmic", detail: "Galactic and Cosmic cost one photon. Lunar, Solar and Stellar attempts are free.")
                     Benefit(symbol: "chart.bar.xaxis", title: "Deeper stats", detail: "Solves, average times and hint-free solves for each difficulty.")
                     Benefit(symbol: "paintpalette.fill", title: "Three more skies", detail: "Deep Ocean, Ember and Eclipse. Streak skies stay free to earn.")
                 }
                 .padding(16)
                 .cosmicCard(plusTint, radius: 18)
 
-                Label("Logiverse Infinity never buys an edge: hints, timers, scores and streaks work the same for everyone.",
+                Label("League play stays free and unaided for everyone.",
                       systemImage: "scalemass.fill")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.7))
@@ -105,7 +104,7 @@ struct PlusView: View {
 
     @ViewBuilder private var plans: some View {
         let options: [Plan] = [
-            purchases.plusYearly.map { Plan(item: $0, name: "Yearly", period: "per year", badge: "Best value") },
+            purchases.plusYearly.map { Plan(item: $0, name: "Yearly", period: "per year", badge: purchases.isTestStore ? "Includes Eternity permanently" : "Best value") },
             purchases.plusMonthly.map { Plan(item: $0, name: "Monthly", period: "per month", badge: nil) },
         ].compactMap { $0 }
         if options.isEmpty {
@@ -205,7 +204,7 @@ struct Benefit: View {
 struct FinePrint: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Logiverse Infinity renews automatically at the price shown until you cancel. Payment is charged to your Apple Account. Cancel at least 24 hours before the end of a period in your Apple Account's subscription settings. Packs and Logiverse Odyssey are one-time purchases and stay yours.")
+            Text("Logiverse Infinity renews automatically at the price shown until you cancel. Payment is charged to your Apple Account. Cancel at least 24 hours before the end of a period in your Apple Account's subscription settings. Logiverse Eternity is a one-time purchase and stays yours.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)

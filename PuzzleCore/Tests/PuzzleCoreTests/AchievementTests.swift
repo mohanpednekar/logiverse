@@ -57,11 +57,12 @@ final class AchievementTests: XCTestCase {
         XCTAssertTrue(earned.isSuperset(of: [AchievementID.nightOwl, .piInTheSky]))
     }
 
-    func testPlusOnlySolvesCountForNothing() {
+    func testHighDifficultySolvesCountNowThatEveryoneCanPlayThem() {
         var progress = AchievementProgress()
-        XCTAssertEqual(progress.record(solve(.sudoku, .expert, seconds: 20, typical: 300, hour: 3, minute: 14, hints: 1,
-                                             mistakes: 0), at: date, context: context), [])
-        XCTAssertEqual(progress.kindsSolvedCount, 0)
+        let earned = Set(progress.record(solve(.sudoku, .expert, seconds: 20, typical: 300, hour: 3, minute: 14, hints: 1,
+                                             mistakes: 0), at: date, context: context))
+        XCTAssertEqual(earned, Set([.firstLight, .clockwork, .nightOwl, .piInTheSky, .houstonNoProblem, .gravityAssist]))
+        XCTAssertEqual(progress.kindsSolvedCount, 1)
     }
 
     func testGravityAssistNeedsExactlyOneHint() {
@@ -77,8 +78,9 @@ final class AchievementTests: XCTestCase {
         // Lunar never counts for Clockwork, however big.
         XCTAssertFalse(progress.record(solve(.sudoku, .beginner, seconds: 40, typical: 300), at: date, context: context)
             .contains(.clockwork))
-        // Plus-only Expert never counts.
-        XCTAssertFalse(progress.record(solve(.sudoku, .expert, seconds: 40, typical: 300), at: date, context: context)
+        // Expert is attainable for free now and obeys exactly the same relative threshold.
+        var expert = AchievementProgress()
+        XCTAssertTrue(expert.record(solve(.sudoku, .expert, seconds: 40, typical: 300), at: date, context: context)
             .contains(.clockwork))
         XCTAssertTrue(progress.record(solve(seconds: 59, typical: 120), at: date, context: context).contains(.clockwork))
     }
@@ -122,7 +124,8 @@ final class AchievementTests: XCTestCase {
         XCTAssertEqual(progress.record(.dailyLevelCleared(level: 0, assisted: false), at: date), [.liftoff])
         // Unaided skips Lunar, needs no help, and never counts the Plus levels.
         XCTAssertEqual(progress.record(.dailyLevelCleared(level: 1, assisted: true), at: date), [])
-        XCTAssertEqual(progress.record(.dailyLevelCleared(level: 3, assisted: false), at: date), [])
+        var highTier = AchievementProgress()
+        XCTAssertTrue(highTier.record(.dailyLevelCleared(level: 3, assisted: false), at: date).contains(.unaided))
         XCTAssertEqual(progress.record(.dailyLevelCleared(level: 2, assisted: false), at: date), [.unaided])
     }
 
@@ -188,25 +191,40 @@ final class AchievementTests: XCTestCase {
             solved[pack.id] = Set(pack.levels.filter { policy.access(toSite: $0, started: false).isPlayable }.map(\.ref.index))
         }
         let explored = Expedition.freeLevelSitesSolved { solved[$0] ?? [] }
-        XCTAssertEqual(explored, 20)
+        XCTAssertEqual(explored, 25)
         XCTAssertGreaterThanOrEqual(explored, Achievements.cartographerSites)
-        // A Galactic site needs Infinity or tokens, so it never counts.
-        for pack in lumen.kinds.map(Expedition.packID(for:)) { solved[pack]?.insert(4) }
-        XCTAssertEqual(Expedition.freeLevelSitesSolved { solved[$0] ?? [] }, 20)
+        // Lumen alone already meets every achievement threshold. Additional eligible sites also count.
+        for system in Expedition.systems where system.id != "lumen" {
+            for kind in system.kinds { solved[Expedition.packID(for: kind)] = Set(0..<5) }
+        }
+        XCTAssertEqual(Expedition.freeLevelSitesSolved { solved[$0] ?? [] }, 115)
     }
 
     func testLeagues() {
         var progress = AchievementProgress()
         let monday = day(3, 1)
-        XCTAssertEqual(progress.record(.leagueWeekSettled(week: monday, move: .demoted, tier: 0, topTier: 7), at: date), [])
+        XCTAssertEqual(progress.record(.leagueWeekSettled(week: monday, move: .demoted, tier: 0, topTier: 7, regainedPreviousLeague: true), at: date), [])
         // Two weeks later is not "the next week".
         var late = progress
-        XCTAssertEqual(late.record(.leagueWeekSettled(week: monday.offset(by: 14), move: .promoted, tier: 1, topTier: 7),
+        XCTAssertEqual(late.record(.leagueWeekSettled(week: monday.offset(by: 14), move: .promoted, tier: 1, topTier: 7, regainedPreviousLeague: true),
                                    at: date), [.promoted])
-        XCTAssertEqual(progress.record(.leagueWeekSettled(week: monday.offset(by: 7), move: .promoted, tier: 1, topTier: 7),
+        XCTAssertEqual(progress.record(.leagueWeekSettled(week: monday.offset(by: 7), move: .promoted, tier: 1, topTier: 7, regainedPreviousLeague: true),
                                        at: date), [.promoted, .retrograde])
-        XCTAssertEqual(progress.record(.leagueWeekSettled(week: monday.offset(by: 14), move: .promoted, tier: 7, topTier: 7),
+        XCTAssertEqual(progress.record(.leagueWeekSettled(week: monday.offset(by: 14), move: .promoted, tier: 7, topTier: 7, regainedPreviousLeague: true),
                                        at: date), [.eventHorizon])
+    }
+
+    func testRetrogradeNeedsSameLeagueAfterMigration() {
+        var progress = AchievementProgress()
+        let week = day(12, 21)
+        _ = progress.record(.leagueWeekSettled(week: week, move: .demoted, tier: 3, topTier: 7,
+                                                regainedPreviousLeague: false), at: date)
+        XCTAssertEqual(progress.record(.leagueWeekSettled(week: week.offset(by: 7), move: .promoted,
+            tier: 4, topTier: 9, regainedPreviousLeague: false), at: date), [.promoted])
+        _ = progress.record(.leagueWeekSettled(week: week.offset(by: 14), move: .demoted,
+            tier: 3, topTier: 9, regainedPreviousLeague: false), at: date)
+        XCTAssertEqual(progress.record(.leagueWeekSettled(week: week.offset(by: 21), move: .promoted,
+            tier: 4, topTier: 9, regainedPreviousLeague: true), at: date), [.retrograde])
     }
 
     func testSpacedOut() {

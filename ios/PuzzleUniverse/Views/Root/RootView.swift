@@ -1,12 +1,6 @@
 import PuzzleCore
 import SwiftUI
 
-/// The five places in Logiverse. Each tab is short enough to take in at a glance on any
-/// iPhone; deeper content (a pack's levels, a planet's records, settings) opens on demand.
-enum AppTab: Hashable {
-    case today, archive, worlds, explore, profile
-}
-
 struct RootView: View {
     @State private var tab: AppTab = .today
     @State private var today = DayKey(date: .now)
@@ -15,6 +9,8 @@ struct RootView: View {
     @Environment(Purchases.self) private var purchases
     /// Achievements earned outside a game, shown briefly at the top.
     @State private var toast: [AchievementID] = []
+    /// The space flight on screen, if any (see `SpaceFlight`).
+    @State private var deck = FlightDeck()
 
     /// The chosen sky while the player still has it: a Plus sky ends with Plus; a streak sky,
     /// once earned, stays.
@@ -23,32 +19,22 @@ struct RootView: View {
                   policy: purchases.policy(for: store))
     }
 
+    private var dailyEntitlementKey: String {
+        "\(store.saveGeneration)-\(today)-\(purchases.hasLoaded)-\(purchases.hasPlus)-\(purchases.ownsOdyssey)-\(store.dailyPreclearedTiers(today).count)"
+    }
+
     var body: some View {
-        // Switching tabs is navigation, so it deliberately plays no haptic (see HAPTICS.md).
-        TabView(selection: $tab) {
-            GameStack { TodayView(today: today) }
-                .tabItem { Label("Today", systemImage: "sun.horizon.fill") }
-                .tag(AppTab.today)
-            GameStack { ArchiveView(today: today) }
-                .tabItem { Label("Archive", systemImage: "calendar") }
-                .tag(AppTab.archive)
-            GameStack { WorldsView() }
-                .tabItem { Label("Worlds", systemImage: "globe.asia.australia.fill") }
-                .tag(AppTab.worlds)
-            GameStack { ExploreView(today: today) }
-                .tabItem { Label("Explore", systemImage: "sparkles") }
-                .tag(AppTab.explore)
-            GameStack { ProfileView(today: today) }
-                .tabItem { Label("Profile", systemImage: "person.crop.circle.fill") }
-                .tag(AppTab.profile)
-        }
+        AppTabs(tab: $tab, today: today)
         // A new save (dev mode switching) starts every tab afresh, so no game from the old save
         // stays open.
         .id(store.saveGeneration)
-        .environment(\.sky, currentSky)
         .onAppear { today = DayKey(date: store.now()) }
-        .environment(\.selectTab, SelectTabAction { tab = $0 })
         .devModeButton()
+        .overlay {
+            if let flight = deck.flight { SpaceFlightView(flight: flight).id(flight.id) }
+        }
+        .environment(deck)
+        .environment(\.sky, currentSky)
         .overlay(alignment: .top) {
             if !toast.isEmpty {
                 AchievementToast(ids: toast)
@@ -57,6 +43,11 @@ struct RootView: View {
             }
         }
         .task { opened() }
+        .task(id: today) {
+            let next = today.offset(by: 1).date()
+            try? await Task.sleep(for: .seconds(max(1, next.timeIntervalSince(store.now()) + 1)))
+            if !Task.isCancelled { today = DayKey(date: store.now()) }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 today = DayKey(date: store.now())
@@ -68,9 +59,18 @@ struct RootView: View {
             today = DayKey(date: store.now())
             opened()
         }
+        .onChange(of: dailyEntitlementKey, initial: true) { _, _ in
+            if purchases.hasLoaded {
+                store.applyDailyHeadStart(purchases.policy(for: store), on: DayKey(date: store.now()))
+            }
+        }
         .onChange(of: store.unannouncedAchievements) { _, earned in
             if !earned.isEmpty { showToast() }
         }
+        // Full screen, as a game: no status bar, and the home indicator fades until it's needed.
+        // Pages still keep to the safe area, clear of the notch, the island and the indicator.
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
     }
 
     /// Counts the visit (for Spaced Out) and shows anything it earned.
@@ -90,20 +90,75 @@ struct RootView: View {
     }
 }
 
-/// Switches tabs from inside one: `@Environment(\.selectTab) var selectTab; selectTab(.archive)`.
-struct SelectTabAction {
-    let run: (AppTab) -> Void
-    func callAsFunction(_ tab: AppTab) { run(tab) }
-}
+/// The five tabs with the tab bar over them. The system tab view keeps each tab's place while the
+/// player looks at another; its own bar stays hidden in favour of `CosmicTabBar`.
+private struct AppTabs: View {
+    @Binding var tab: AppTab
+    let today: DayKey
+    @Environment(ProgressStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The game open in each tab, if any. The bar hides while the tab on show has one.
+    @State private var games: [AppTab: [GameRoute]] = [:]
+    /// Bumped when the current tab is tapped again, which takes it back to its first page.
+    @State private var visits: [AppTab: Int] = [:]
 
-private struct SelectTabKey: EnvironmentKey {
-    static let defaultValue = SelectTabAction { _ in }
-}
+    var body: some View {
+        let isPlaying = !games[tab, default: []].isEmpty
+        let musicRoute = games[tab]?.last
+        TabView(selection: $tab) {
+            ForEach(AppTab.allCases, id: \.self) { place in
+                ZStack {
+                    GameStack(path: path(in: place)) { screen(place) }
+                        .id(visits[place, default: 0])
+                }
+                .toolbar(.hidden, for: .tabBar)
+                .tag(place)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            ZStack(alignment: .bottom) {
+                if !isPlaying {
+                    CosmicTabBar(selection: tab, level: store.currentDailyTier(today),
+                                 leagueNews: store.league.unseenResult != nil) { choose($0) }
+                        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: isPlaying)
+        }
+        // A resumed puzzle's saved session is removed after solving; keep its palette until
+        // the presented route changes, rather than re-resolving its now-missing save.
+        .onChange(of: musicRoute, initial: true) { _, route in
+            GameMusic.shared.setRoute(route, in: store)
+        }
+        // Settle a finished league week as the app opens, so League can say its result is in.
+        // Only for a player who has joined by completing a League puzzle.
+        .task(id: today) {
+            if store.league.hasJoined { await store.settleLeague(today: DayKey(date: store.now())) }
+        }
+    }
 
-extension EnvironmentValues {
-    var selectTab: SelectTabAction {
-        get { self[SelectTabKey.self] }
-        set { self[SelectTabKey.self] = newValue }
+    @ViewBuilder
+    private func screen(_ place: AppTab) -> some View {
+        switch place {
+        case .worlds: WorldsView()
+        case .expedition: ExpeditionView()
+        case .today: TodayView(today: today)
+        case .league: LeagueView(today: today)
+        case .profile: ProfileView(today: today)
+        }
+    }
+
+    private func path(in place: AppTab) -> Binding<[GameRoute]> {
+        Binding { games[place, default: []] } set: { games[place] = $0 }
+    }
+
+    /// Switching tabs, and going back to a tab's first page, is navigation: no haptic.
+    private func choose(_ place: AppTab) {
+        if place == tab {
+            visits[place, default: 0] += 1
+        } else {
+            tab = place
+        }
     }
 }
 
@@ -126,17 +181,22 @@ extension EnvironmentValues {
     }
 }
 
-/// A tab's navigation stack. Games push full screen over it, with the tab bar hidden so the
+/// A tab's navigation stack. Games push full screen over it, and the tab bar hides so the
 /// board has the whole screen.
 struct GameStack<Content: View>: View {
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
-    @State private var path: [GameRoute] = []
+    /// The game open over the tab's pages, if any.
+    @Binding var path: [GameRoute]
     /// A route the player can't open yet, and what would open it.
     @State private var locked: LockedRoute?
+    @State private var paymentRoute: LockedRoute?
+    @State private var pendingAttempts: [GameRoute: PendingAttempt] = [:]
+    @State private var routeOwners: [GameRoute: UUID] = [:]
     private let content: Content
 
-    init(@ViewBuilder content: () -> Content) {
+    init(path: Binding<[GameRoute]>, @ViewBuilder content: () -> Content) {
+        _path = path
         self.content = content()
     }
 
@@ -144,52 +204,159 @@ struct GameStack<Content: View>: View {
         NavigationStack(path: $path) {
             content
                 .navigationDestination(for: GameRoute.self) { route in
-                    GameView(route: route, store: store) { next in
+                    let ticket = pendingAttempts[route]
+                    let owner = routeOwners[route]
+                    GameView(route: route, store: store, authorizeNewAttempt: { session in
+                        guard let ticket else { return false }
+                        return authorize(route, ticket: ticket, session: session)
+                    }, isRouteCurrent: { owner != nil && routeOwners[route] == owner && path.last == route }) { next in
                         // "Next puzzle" from the completion screen replaces the current game.
                         if !path.isEmpty { path.removeLast() }
-                        if let next { open(next) }
+                        if let next, open(next) { Haptics.shared.play(.confirm, soundTheme: next.soundTheme(in: store)) }
                     }
-                    .toolbar(.hidden, for: .tabBar)
                 }
         }
         .environment(\.playGame, PlayGameAction(run: { route in
             // Every way into a puzzle feels the same; a locked one opens what unlocks it instead.
-            if open(route) { Haptics.shared.play(.confirm) }
+            if open(route) { Haptics.shared.play(.confirm, soundTheme: route.soundTheme(in: store)) }
         }, adUnlocked: { route in
-            path.append(route)
-            Haptics.shared.play(.confirm)
+            if open(route) { Haptics.shared.play(.confirm, soundTheme: route.soundTheme(in: store)) }
         }))
+        .onChange(of: path) { _, routes in
+            pendingAttempts = pendingAttempts.filter { routes.contains($0.key) }
+            routeOwners = routeOwners.filter { routes.contains($0.key) }
+        }
         .sheet(item: $locked) { item in
-            UnlockSheet(lock: item.lock, adUnlock: item.lock == .difficulty ? {
-                // An ad paid for this one attempt: open it past the lock.
-                locked = nil
-                path.append(item.route)
-                Haptics.shared.play(.confirm)
-            } : nil, attemptDifficulty: item.route.attemptDifficulty)
+            UnlockSheet(lock: item.lock)
                 .presentationDragIndicator(.visible)
                 .presentationBackground(.ultraThinMaterial)
         }
+        .sheet(item: $paymentRoute) { item in
+            let generation = store.saveGeneration
+            AdUnlockView(difficulty: item.route.attemptDifficulty, tokenCost: cost(item.route), allowVoucher: canVoucher(item.route), allowKey: canKey(item.route)) { payment in
+                guard generation == store.saveGeneration, paymentRoute?.id == item.id,
+                      access(item.route).isPlayable, purchases.hasLoaded, store.walletReady, path.last != item.route else { return }
+                let affordable: Bool
+                switch payment {
+                case .tokens: affordable = store.tokensNow.stored >= cost(item.route)
+                case .streakAttempt: affordable = canVoucher(item.route)
+                case .streakKey: affordable = canKey(item.route)
+                }
+                guard affordable else { return }
+                paymentRoute = nil
+                enqueue(item.route, payment: payment)
+                Haptics.shared.play(.confirm, soundTheme: item.route.soundTheme(in: store))
+            }
+            .presentationDragIndicator(.visible)
+            .presentationBackground(.ultraThinMaterial)
+        }
     }
 
-    /// Every way into a game passes through here, so every lock is enforced in one place.
-    @discardableResult
+    private func attempt(_ route: GameRoute) -> (difficulty: Difficulty, retry: Bool, key: String?)? {
+        switch route {
+        case .new(_, let difficulty, _): return (difficulty, false, nil)
+        case .daily(let kind, let day, let tier):
+            guard !store.hasSavedDaily(kind, day: day, tier: tier) else { return nil }
+            let key = "daily|\(day.description)|\(tier.rawValue)|\(kind.rawValue)"
+            return (tier, store.hasAttempted(key) || store.dailyCompleted(day, tier: tier).contains(kind), key)
+        case .pack(let ref), .expedition(let ref):
+            guard !store.hasSavedPack(ref), let level = PackCatalog.bundled.level(ref) ?? Expedition.level(ref) else { return nil }
+            let key = "pack|\(ref.packID)|\(ref.index)"
+            return (level.difficulty, store.hasAttempted(key) || store.solvedLevels(in: ref.packID).contains(ref.index), key)
+        case .resume, .league: return nil
+        }
+    }
+
+    private func cost(_ route: GameRoute) -> Int {
+        guard let attempt = attempt(route) else { return 0 }
+        return purchases.policy(for: store).attemptCost(attempt.difficulty, retry: attempt.retry)
+    }
+
+    private func canVoucher(_ route: GameRoute) -> Bool {
+        guard let attempt = attempt(route),
+              attempt.difficulty == .hard || attempt.difficulty == .expert else { return false }
+        return store.freeAttemptsLeft(today: DayKey(date: store.now())) > 0
+    }
+
+    /// Existing earned keys now waive one World entry charge rather than buying content.
+    private func canKey(_ route: GameRoute) -> Bool {
+        guard case .pack(let ref) = route, cost(route) > 0, !store.keyedLevels.contains(ref) else { return false }
+        return store.keysAvailable(today: DayKey(date: store.now())) > 0
+    }
+
+    /// A route unlock and its payment are separate. Never spend while viewing a locked route.
     private func open(_ route: GameRoute) -> Bool {
+        if purchases.hasLoaded {
+            store.applyDailyHeadStart(purchases.policy(for: store), on: DayKey(date: store.now()))
+        }
         if case .locked(let lock) = access(route) {
             locked = LockedRoute(lock: lock, route: route)
             return false
         }
+        guard (purchases.hasLoaded && store.walletReady) || attempt(route) == nil else { return false }
+        guard path.last != route else { return false }
+        // Reconcile the observed entitlement immediately, before any charge.
+        if purchases.hasLoaded { store.setTokenPlan(purchases.hasPlus ? .infinity : .standard) }
+        let tokenCost = cost(route)
+        if canVoucher(route) || canKey(route) || store.tokensNow.stored < tokenCost {
+            paymentRoute = LockedRoute(lock: .difficulty, route: route)
+            return false
+        }
+        enqueue(route, payment: .tokens)
+        return true
+    }
+
+    /// Debit only once a valid board is actually generated. The ticket is unique even when
+    /// a fixed route is closed and then reopened while its first generation is still running.
+    private func enqueue(_ route: GameRoute, payment: AttemptPayment) {
+        if attempt(route) != nil {
+            pendingAttempts[route] = PendingAttempt(payment: payment, generation: store.saveGeneration)
+        }
+        routeOwners[route] = UUID()
         path.append(route)
+    }
+
+    private func authorize(_ route: GameRoute, ticket: PendingAttempt, session: GameSession) -> Bool {
+        guard pendingAttempts[route]?.id == ticket.id, path.last == route,
+              ticket.generation == store.saveGeneration, purchases.hasLoaded, store.walletReady, access(route).isPlayable,
+              let entry = attempt(route) else { return false }
+        store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
+        let tokenCost = purchases.policy(for: store).attemptCost(entry.difficulty, retry: entry.retry)
+        let paid: Bool
+        switch ticket.payment {
+        case .tokens: paid = store.spendTokens(tokenCost)
+        case .streakAttempt: paid = canVoucher(route) && store.spendFreeAttempt(today: DayKey(date: store.now()))
+        case .streakKey:
+            if case .pack(let ref) = route, canKey(route) {
+                paid = store.useKey(on: ref, today: DayKey(date: store.now()))
+            } else { paid = false }
+        }
+        guard paid else { return false }
+        pendingAttempts.removeValue(forKey: route)
+        store.recordAttempt(entry.key)
+        // These mutations and the flush run synchronously together, before exposing the board.
+        if tokenCost > 0 {
+            store.preservePaidAttempt(session)
+        } else {
+            store.save(session)
+            store.flush()
+        }
         return true
     }
 
     private func access(_ route: GameRoute) -> Access {
         let policy = purchases.policy(for: store)
         switch route {
-        case .new(_, let difficulty, _): return policy.access(to: difficulty)
+        case .new(let kind, let difficulty, _):
+            if let prior = store.prerequisite(for: kind, difficulty: difficulty) { return .locked(.prerequisite(prior)) }
+            return .free
         case .daily(let kind, let day, let tier):
             let dayAccess = policy.access(toDaily: day, today: DayKey(date: store.now()))
-            guard dayAccess.isPlayable else { return dayAccess }
+            // A previously started valid puzzle remains resumable after entitlement expiry.
+            guard dayAccess != .locked(.unavailable) else { return dayAccess }
             let saved = store.hasSavedDaily(kind, day: day, tier: tier)
+            if saved { return .free }
+            guard dayAccess.isPlayable else { return dayAccess }
             // The ladder: a level opens once the one below is cleared that day, or mastered.
             // Every way in (Today, a past day, the archive by puzzle) goes through here.
             if !saved, !store.openDailyTiers(day).contains(tier),
@@ -202,13 +369,24 @@ struct GameStack<Content: View>: View {
             guard tierAccess.isPlayable else { return tierAccess }
             // Types beyond the player's five are Plus extras.
             return store.dailyKinds(day, tier: tier).contains(kind) ? tierAccess : policy.access(to: .dailyExtras)
-        case .pack(let level): return policy.access(to: level)
+        case .pack(let ref):
+            guard store.isWorldLevelOpen(ref), let level = PackCatalog.bundled.level(ref) else { return .locked(.unavailable) }
+            if !store.hasStartedWorldLevel(ref), let prior = store.prerequisite(for: level.kind, difficulty: level.difficulty) {
+                return .locked(.prerequisite(prior))
+            }
+            return policy.access(to: ref)
         // A site on the route needs its system (free, or in Odyssey) and its difficulty.
         case .expedition(let ref):
             guard let site = Expedition.level(ref), store.isExpeditionSiteOpen(ref) else { return .locked(.unavailable) }
-            return policy.access(toSite: site, started: store.hasStartedExpeditionSite(ref))
+            let started = store.hasStartedExpeditionSite(ref)
+            let siteAccess = policy.access(toSite: site, started: started)
+            guard siteAccess.isPlayable else { return siteAccess }
+            if !started, let prior = store.prerequisite(for: site.kind, difficulty: site.difficulty) {
+                return .locked(.prerequisite(prior))
+            }
+            return siteAccess
         // A saved game was open when it started.
-        case .resume: return .free
+        case .resume(let id): return store.savedSession(id: id) == nil ? .locked(.unavailable) : .free
         // League puzzles are free for everyone, so paying never helps a rank.
         case .league: return .free
         }
@@ -222,9 +400,16 @@ private extension GameRoute {
         case .new(_, let difficulty, _): difficulty
         case .daily(_, _, let tier): tier
         case .expedition(let ref): Expedition.level(ref)?.difficulty ?? .hard
-        case .resume, .pack, .league: .hard
+        case .pack(let ref): PackCatalog.bundled.level(ref)?.difficulty ?? .hard
+        case .resume, .league: .hard
         }
     }
+}
+
+private struct PendingAttempt {
+    let payment: AttemptPayment
+    let generation: Int
+    let id = UUID()
 }
 
 private struct LockedRoute: Identifiable {
@@ -235,10 +420,17 @@ private struct LockedRoute: Identifiable {
 
 /// A tab's root screen: a compact header and its content. It scrolls when the content is longer
 /// than the screen (the puzzle lists grow with every type), and doesn't bounce when it fits.
-struct TabScreen<Content: View>: View {
+/// With a `title` it is a page opened from a tab: the navigation bar shows it and the way back.
+///
+/// A `bar` stays put just above the tab bar while the content scrolls behind it.
+struct TabScreen<Bar: View, Content: View>: View {
+    private let title: String?
+    private let bar: Bar?
     private let content: Content
 
-    init(@ViewBuilder content: () -> Content) {
+    init(title: String? = nil, bar: Bar?, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.bar = bar
         self.content = content()
     }
 
@@ -248,14 +440,135 @@ struct TabScreen<Content: View>: View {
                 content
             }
             .padding(.horizontal, 20)
-            .padding(.bottom, 20)
+            // The last row scrolls clear of Today, which rises out of the tab bar, or of the bar.
+            .padding(.bottom, bar == nil ? CosmicTabBar.rise + 4 : 8)
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .background { StarfieldBackground() }
-        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if title == nil {
+                HStack {
+                    Spacer(minLength: 0)
+                    TokenStatus()
+                }
+                .padding(.horizontal, 20)
+                // With no status bar, a phone with a square screen has nothing above this.
+                .padding(.top, 8)
+                .padding(.bottom, 2)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let bar { DockedBar(bar: bar).transition(.opacity) }
+        }
+        .clearsTabBar()
+        .measuresPageRoom()
+        .toolbar(title == nil ? .hidden : .automatic, for: .navigationBar)
+        .navigationTitle(title ?? "")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if title != nil { ToolbarItem(placement: .topBarTrailing) { TokenStatus(compact: true) } }
+        }
+    }
+}
+
+extension TabScreen where Bar == Never {
+    init(title: String? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title: title, bar: nil, content: content)
+    }
+}
+
+/// Places a page's bar above the tab bar, clear of Today, over a fade that quiets whatever
+/// scrolls behind it.
+private struct DockedBar<Bar: View>: View {
+    let bar: Bar
+
+    var body: some View {
+        bar
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, CosmicTabBar.rise + 6)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+            .background {
+                LinearGradient(stops: [.init(color: Theme.space.opacity(0), location: 0),
+                                       .init(color: Theme.space.opacity(0.85), location: 0.35)],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .horizontal)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+private struct PageRoomKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// The height a page has between the top of the screen and the tab bar, whatever is docked
+    /// there; 0 until it's measured, or where nothing measures it.
+    var pageRoom: CGFloat {
+        get { self[PageRoomKey.self] }
+        set { self[PageRoomKey.self] = newValue }
+    }
+}
+
+private struct PageRoomReader: ViewModifier {
+    @State private var room: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.pageRoom, room)
+            .onGeometryChange(for: CGFloat.self) { max($0.size.height - CosmicTabBar.height, 0) } action: { room = $0 }
+    }
+}
+
+extension View {
+    /// Tells a page's content how tall the page is (`pageRoom`). Goes after `clearsTabBar`.
+    func measuresPageRoom() -> some View { modifier(PageRoomReader()) }
+}
+
+/// Small resource HUD at the top of the safe content area, not drawn over the status bar.
+struct TokenStatus: View {
+    var compact = false
+    @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { _ in
+            let _ = store.clockRevision
+            let bank = store.tokensNow
+            let remaining = bank.nextRefill(at: store.now()).map {
+                max(1, Int(($0.timeIntervalSince(store.now()) / 60).rounded(.up)))
+            }
+            HStack(spacing: 4) {
+                Image(systemName: "sun.max.fill")
+                    .foregroundStyle(Theme.hint)
+                    .accessibilityHidden(true)
+                Text((purchases.hasLoaded && store.walletReady) ? (compact ? "\(bank.stored)" : "\(bank.stored)/\(bank.capacity)") : "…")
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                if !compact, purchases.hasLoaded, store.walletReady, bank.reserve > 0 {
+                    Text("+\(bank.reserve.formatted()) Vault")
+                        .foregroundStyle(.white.opacity(0.75))
+                        .monospacedDigit()
+                }
+                if !compact, let remaining, purchases.hasLoaded, store.walletReady {
+                    Text("+1 in \(remaining)m")
+                        .foregroundStyle(.white.opacity(0.65))
+                        .monospacedDigit()
+                }
+            }
+            .font(.caption2)
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel((purchases.hasLoaded && store.walletReady) ? "\(bank.stored) of \(bank.capacity) photons" + (bank.reserve > 0 ? ", \(bank.reserve) in Vault" : "") : "Loading photons")
+            .accessibilityHint((purchases.hasLoaded && store.walletReady) ? (remaining.map { "One more in \($0) minutes" } ?? "Photon bank full") : "")
+            .accessibilityIdentifier("token-bank")
+        }
     }
 }
 
@@ -287,7 +600,7 @@ struct TabHeader<Trailing: View>: View {
             Spacer(minLength: 0)
             trailing
         }
-        .padding(.top, 8)
+        .padding(.top, 2)
     }
 }
 

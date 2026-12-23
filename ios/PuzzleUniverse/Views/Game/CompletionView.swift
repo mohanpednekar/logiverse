@@ -12,10 +12,12 @@ struct CompletionView: View {
     var earnedStar = false
     var earnedTierReward = false
     var earnedFullClear = false
+    var earnedGalaxy = false
+    var earnedStarburst = false
     var earnedMeteorShower = false
     /// Expedition: the star system this solve opened the route to.
     var chartedSystem: Expedition.StarSystem? = nil
-    /// Whether that system is in Odyssey and the player doesn't have it.
+    /// Whether that system is in Eternity and the player doesn't have it.
     var chartedSystemNeedsOdyssey = false
     /// Achievements this solve earned.
     var achievements: [AchievementID] = []
@@ -29,7 +31,7 @@ struct CompletionView: View {
     private var isExpedition: Bool { pack.map { Expedition.isExpedition($0.id) } ?? false }
 
     private var headline: String {
-        if finishedPack { return isExpedition ? "Planet explored!" : "Pack complete!" }
+        if finishedPack { return isExpedition ? "Planet explored!" : "Collection complete!" }
         return isDaily ? "Daily complete!" : "Solved!"
     }
 
@@ -61,7 +63,7 @@ struct CompletionView: View {
                         .accessibilityIdentifier("league-solve-note")
                 }
                 if let chartedSystem {
-                    Label("Route charted to the \(chartedSystem.name) system\(chartedSystemNeedsOdyssey ? ", part of Odyssey" : "")",
+                    Label("Route charted to the \(chartedSystem.name) system\(chartedSystemNeedsOdyssey ? ", part of Eternity" : "")",
                           systemImage: "location.north.line.fill")
                         .font(.headline)
                         .foregroundStyle(Theme.hint)
@@ -75,11 +77,24 @@ struct CompletionView: View {
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("completion-meteor-shower")
                 }
-                if earnedFullClear {
+                // A week of rewards says more than the day's own, so it takes the line.
+                if earnedStarburst {
+                    Label("\(DailyRewards.fullClearGroup): seven \(DailyRewards.fullClearRewardPlural.lowercased()) in a row", systemImage: "burst.fill")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("completion-starburst")
+                } else if earnedFullClear {
                     Label("\(DailyRewards.fullClearReward): all \(DailyChallenge.tiers.count * DailyChallenge.setSize) today", systemImage: "circle.circle.fill")
                         .font(.headline)
                         .foregroundStyle(.yellow)
                         .accessibilityIdentifier("completion-full-clear")
+                } else if earnedGalaxy {
+                    Label("\(DailyRewards.tierRewardGroup): seven \(DailyRewards.tierRewardPlural.lowercased()) in a row", systemImage: "hurricane")
+                        .font(.headline)
+                        .foregroundStyle(.yellow)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("completion-galaxy")
                 } else if earnedTierReward {
                     Label("\(DailyRewards.tierReward) earned", systemImage: "sparkles")
                         .font(.headline)
@@ -92,7 +107,7 @@ struct CompletionView: View {
                         .accessibilityIdentifier("completion-star")
                 }
                 if let openedTier {
-                    Label("\(openedTier.displayName) dailies unlocked", systemImage: "lock.open.fill")
+                    Label("\(openedTier.displayName) daily challenges unlocked", systemImage: "lock.open.fill")
                         .font(.headline)
                         .foregroundStyle(Theme.difficultyTint)
                         .accessibilityIdentifier("completion-opened-tier")
@@ -127,7 +142,7 @@ struct CompletionView: View {
                 VStack(spacing: 10) {
                     if hasNext && !isDaily {
                         Button(action: onNext) {
-                            Text(isExpedition ? "Next site" : pack != nil ? "Next level" : "Next puzzle")
+                            Text(isExpedition ? "Next site" : finishedPack ? "Next collection" : pack != nil ? "Next level" : "Next puzzle")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)

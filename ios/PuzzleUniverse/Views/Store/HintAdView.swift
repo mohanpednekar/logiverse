@@ -11,15 +11,23 @@ import SwiftUI
 struct HintAdView: View {
     /// What the ad pays for, in the words on screen. Hints by default; an ad-unlocked Galactic or
     /// Cosmic attempt uses the same flow.
-    var message = "\(TokenBank.perAd) tokens are on their way, and your hint uses one. The clock is paused."
+    var message = "\(TokenBank.perAd) photons are on their way, and your hint uses one. The clock is paused."
     var waiting = "Hint in"
     var reward = "See your hint"
-    var plusPitch = "No tokens for hints with Logiverse Infinity"
-    var plusReason = "With Logiverse Infinity, hints come straight away with no ad or token. They're unlimited either way."
+    var plusPitch = "More photons, no ads with Logiverse Infinity"
+    var plusReason = "Logiverse Infinity has a bank of 30 photons with one refill every 20 minutes. Hints cost one photon."
     /// Called with true when the player sat through the ad and earned the reward.
     let finish: (Bool) -> Void
     @State private var secondsLeft = 5
+    @State private var musicSuppression = UUID()
     @State private var showPlus = false
+    @State private var finished = false
+
+    private func finishOnce(_ earned: Bool) {
+        guard !finished else { return }
+        finished = true
+        finish(earned)
+    }
 
     var body: some View {
         ZStack {
@@ -32,7 +40,7 @@ struct HintAdView: View {
                         .padding(.vertical, 3)
                         .background(.white.opacity(0.15), in: Capsule())
                     Spacer()
-                    Button("Not now") { finish(false) }
+                    Button("Not now") { finishOnce(false) }
                         .font(.subheadline.weight(.semibold))
                         .accessibilityIdentifier("hint-ad-cancel")
                 }
@@ -45,7 +53,7 @@ struct HintAdView: View {
                     .multilineTextAlignment(.center)
                 Spacer()
 
-                Button { finish(true) } label: {
+                Button { finishOnce(true) } label: {
                     Text(secondsLeft > 0 ? "\(waiting) \(secondsLeft)…" : reward)
                         .font(.headline.monospacedDigit())
                         .frame(maxWidth: .infinity)
@@ -66,6 +74,8 @@ struct HintAdView: View {
             }
             .padding(24)
         }
+        .onAppear { GameMusic.shared.suppress(musicSuppression, true) }
+        .onDisappear { GameMusic.shared.suppress(musicSuppression, false) }
         .task {
             while secondsLeft > 0 {
                 try? await Task.sleep(for: .seconds(1))
@@ -77,6 +87,9 @@ struct HintAdView: View {
             PlusView(reason: plusReason)
                 .presentationBackground(.ultraThinMaterial)
         }
+        // A full-screen cover doesn't take these from the page under it.
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
     }
 }
 

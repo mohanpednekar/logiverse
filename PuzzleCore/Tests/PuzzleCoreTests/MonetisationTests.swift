@@ -57,29 +57,19 @@ final class MonetisationTests: XCTestCase {
         XCTAssertNil(rules.packID(forProduct: rules.products.plusMonthly))
     }
 
-    func testFirstThreeLevelsOfEveryPackAreFree() {
-        let free = AccessPolicy(rules: rules, entitlements: .none)
-        for pack in PackCatalog.bundled.packs {
-            for level in pack.levels {
-                let access = free.access(to: level.ref)
-                if level.ref.index < 3 {
-                    XCTAssertEqual(access, .free)
-                } else {
-                    XCTAssertEqual(access, .locked(.pack(pack.id)))
+    func testEveryWorldCollectionIsFreeRegardlessOfEntitlement() {
+        let plans: [Entitlements] = [.none, .init(ownsOdyssey: true), .init(hasPlus: true),
+                                    .init(ownedPacks: ["lo-shu"])]
+        for entitlements in plans {
+            let policy = AccessPolicy(rules: rules, entitlements: entitlements)
+            for pack in PackCatalog.bundled.packs {
+                for level in pack.levels { XCTAssertEqual(policy.access(to: level.ref), .free) }
+                if let generated = PackCatalog.bundled.collection(baseID: pack.id, cycle: 1) {
+                    for level in generated.levels { XCTAssertEqual(policy.access(to: level.ref), .free) }
                 }
             }
+            XCTAssertEqual(policy.access(to: PackLevelRef(packID: "unknown", index: 0)), .locked(.unavailable))
         }
-    }
-
-    func testPackPurchasePlusAndKeysOpenLevels() {
-        let level = PackLevelRef(packID: "lo-shu", index: 5)
-        XCTAssertEqual(AccessPolicy(rules: rules, entitlements: .init(ownedPacks: ["lo-shu"])).access(to: level), .unlocked)
-        XCTAssertEqual(AccessPolicy(rules: rules, entitlements: .init(hasPlus: true)).access(to: level), .unlocked)
-        let keyed = AccessPolicy(rules: rules, entitlements: .init(keyedLevels: [level]))
-        XCTAssertEqual(keyed.access(to: level), .unlocked)
-        XCTAssertEqual(keyed.access(to: PackLevelRef(packID: "lo-shu", index: 6)), .locked(.pack("lo-shu")))
-        XCTAssertEqual(AccessPolicy(rules: rules, entitlements: .init(ownedPacks: ["choi-squares"])).access(to: level),
-                       .locked(.pack("lo-shu")))
     }
 
     // MARK: Odyssey
@@ -101,8 +91,8 @@ final class MonetisationTests: XCTestCase {
         // Packs don't open systems, and Odyssey opens nothing else.
         let packs = AccessPolicy(rules: rules, entitlements: .init(ownedPacks: Set(PackCatalog.bundled.packs.map(\.id))))
         XCTAssertEqual(packs.access(to: Expedition.systems[1]), .locked(.odyssey))
-        XCTAssertEqual(odyssey.access(to: Difficulty.hard), .locked(.difficulty))
-        XCTAssertEqual(odyssey.access(to: PackLevelRef(packID: "lo-shu", index: 5)), .locked(.pack("lo-shu")))
+        XCTAssertEqual(odyssey.access(to: Difficulty.hard), .free)
+        XCTAssertEqual(odyssey.access(to: PackLevelRef(packID: "lo-shu", index: 5)), .free)
         XCTAssertTrue(odyssey.hintNeedsAd)
     }
 
@@ -114,14 +104,31 @@ final class MonetisationTests: XCTestCase {
         for site in vesper.levels {
             XCTAssertEqual(free.access(toSite: site, started: false), .locked(.odyssey))
             // The last site is Galactic, which Odyssey doesn't include.
-            let hard = site.difficulty == .hard
-            XCTAssertEqual(odyssey.access(toSite: site, started: false), hard ? .locked(.difficulty) : .free)
-            XCTAssertEqual(infinity.access(toSite: site, started: false), hard ? .unlocked : .free)
+            XCTAssertEqual(odyssey.access(toSite: site, started: false), .free)
+            XCTAssertEqual(infinity.access(toSite: site, started: false), .free)
             // Progress from before Odyssey is kept.
-            XCTAssertEqual(free.access(toSite: site, started: true), hard ? .locked(.difficulty) : .free)
+            XCTAssertEqual(free.access(toSite: site, started: true), .free)
         }
         XCTAssertEqual(free.access(toSite: lumen.levels[0], started: false), .free)
-        XCTAssertEqual(free.access(toSite: lumen.levels[4], started: false), .locked(.difficulty))
+        XCTAssertEqual(free.access(toSite: lumen.levels[4], started: false), .free)
+    }
+
+    func testGeneratedSiteAccessUsesItsOwnSystem() throws {
+        var moved = rules
+        moved.freeSystems = ["lumen", "vesper"]
+        let policy = AccessPolicy(rules: moved, entitlements: .none)
+        let cosmos = ExpeditionCosmos(id: .weekly(containing: day(12, 21)))
+        for system in cosmos.systems {
+            for kind in system.kinds {
+                let pack = try XCTUnwrap(cosmos.pack(for: kind))
+                let freeSystem = ["lumen", "vesper"].contains(system.id)
+                XCTAssertEqual(policy.access(toSite: pack.levels[0], started: false),
+                               freeSystem ? .free : .locked(.odyssey))
+                XCTAssertEqual(policy.access(toSite: pack.levels[4], started: false),
+                               freeSystem ? .free : .locked(.odyssey))
+                XCTAssertEqual(policy.access(toSite: pack.levels[0], started: true), .free)
+            }
+        }
     }
 
     func testTheOdysseySplitCanMoveAndOlderFilesKeepIt() throws {
@@ -151,6 +158,7 @@ final class MonetisationTests: XCTestCase {
         XCTAssertEqual(free.access(toDaily: day(12, 25), today: today), .free)       // 6 days ago
         XCTAssertEqual(free.access(toDaily: day(12, 24), today: today), .locked(.archive)) // 7 days ago
         XCTAssertEqual(plus.access(toDaily: day(12, 24), today: today), .unlocked)
+        XCTAssertEqual(AccessPolicy(rules: rules, entitlements: .init(ownsOdyssey: true)).access(toDaily: day(12, 24), today: today), .unlocked)
         XCTAssertEqual(plus.access(toDaily: day(12, 21), today: today), .unlocked)  // launch day
         XCTAssertEqual(plus.access(toDaily: day(12, 20), today: today), .locked(.unavailable))
         XCTAssertEqual(plus.access(toDaily: day(1, 1, 2027), today: today), .locked(.unavailable))
@@ -162,14 +170,14 @@ final class MonetisationTests: XCTestCase {
         XCTAssertEqual(free.access(toDaily: day(12, 1), today: day(12, 1)), .free)
     }
 
-    func testTopTwoLevelsNeedPlusAndPlusSkipsHintAds() {
+    func testAllDifficultiesAvailableAndInfinitySkipsAds() {
         let free = AccessPolicy(rules: rules, entitlements: .none)
         let plus = AccessPolicy(rules: rules, entitlements: .init(hasPlus: true))
         // Lunar, Solar and Stellar are free; Galactic and Cosmic are in Plus.
         for difficulty in Difficulty.allCases where difficulty <= .medium { XCTAssertEqual(free.access(to: difficulty), .free) }
         for difficulty in [Difficulty.hard, .expert] {
-            XCTAssertEqual(free.access(to: difficulty), .locked(.difficulty))
-            XCTAssertEqual(plus.access(to: difficulty), .unlocked)
+            XCTAssertEqual(free.access(to: difficulty), .free)
+            XCTAssertEqual(plus.access(to: difficulty), .free)
         }
         XCTAssertTrue(free.hintNeedsAd)
         XCTAssertFalse(AccessPolicy(rules: rules, entitlements: .init(hasPlus: true)).hintNeedsAd)
@@ -285,6 +293,142 @@ final class StreakTests: XCTestCase {
 }
 
 final class TokenBankTests: XCTestCase {
+    func testLeagueBonusExtendsSpendableCoreAndRetainsExcess() throws {
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        let start = TokenBank(stored: 9, since: t, purchased: 50, leagueBonus: 10)
+        XCTAssertEqual(start.capacity, 20)
+        let full = start.settled(at: t.addingTimeInterval(11 * 3600))
+        XCTAssertEqual(full.stored, 20)
+        XCTAssertEqual(full.reserve, 50)
+        XCTAssertNil(full.nextRefill(at: t.addingTimeInterval(11 * 3600)))
+        let withoutLeague = full.changingLeagueBonus(to: 0, at: t.addingTimeInterval(11 * 3600))
+        XCTAssertEqual(withoutLeague.capacity, 10)
+        XCTAssertEqual(withoutLeague.stored, 20, "dropout retains excess directly spendable")
+        XCTAssertNil(withoutLeague.nextRefill(at: withoutLeague.since))
+        let spent = try XCTUnwrap(withoutLeague.spending(20, at: withoutLeague.since))
+        XCTAssertEqual(spent.stored, 0)
+        XCTAssertNil(spent.spending(1, at: spent.since), "Vault is never spent automatically")
+        XCTAssertFalse(spent.canOfferAd(for: 1, at: spent.since))
+        let refill = try XCTUnwrap(spent.refillingFromReserve(at: spent.since))
+        XCTAssertEqual(refill.stored, 10)
+        XCTAssertEqual(refill.purchased, 40)
+    }
+
+    func testWeeklyAwardGoesToVaultAndOfflineCapacityChangesApplyAtBoundary() throws {
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        let base = TokenBank(stored: 10, since: t, leagueBonus: 10)
+        let boundary = t.addingTimeInterval(20 * 3600)
+        let promoted = base.changingLeagueBonus(to: 20, at: boundary).addingLeagueReward(40, at: boundary)
+        XCTAssertEqual(promoted.stored, 20, "new league does not instantly grant Core Photons")
+        XCTAssertEqual(promoted.earned, 40)
+        XCTAssertEqual(promoted.capacity, 30)
+        let dropped = promoted.changingLeagueBonus(to: 0, at: boundary).settled(at: boundary.addingTimeInterval(100 * 3600))
+        XCTAssertEqual(dropped.stored, 20, "over-cap Core survives without extra refills")
+        XCTAssertEqual(dropped.reserve, 40, "Vault is untouched")
+        let infinity = TokenBank(stored: 30, since: t, plan: .infinity, leagueBonus: 20)
+        XCTAssertEqual(infinity.settled(at: t.addingTimeInterval(1200 * 5)).stored, 35)
+        let paid = TokenBank(stored: 0, since: t, purchased: 50, earned: 8, leagueBonus: 10)
+        let refill = try XCTUnwrap(paid.refillingFromReserve(at: t))
+        XCTAssertEqual(refill.stored, 20)
+        XCTAssertEqual(refill.earned, 0)
+        XCTAssertEqual(refill.purchased, 38)
+    }
+
+    func testCoreCapacityIncreaseNeverClampsLegacyPaidVault() throws {
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        let legacyPaid = Int.max - 30
+        let bank = TokenBank(stored: 10, since: t, purchased: legacyPaid)
+        let upgraded = bank.changingLeagueBonus(to: 100, at: t).settled(at: t.addingTimeInterval(3600 * 100))
+        XCTAssertEqual(upgraded.purchased, legacyPaid)
+        XCTAssertEqual(upgraded.stored, 110)
+        XCTAssertEqual(upgraded.total, Int.max)
+        XCTAssertNil(upgraded.addingPurchased(31, at: t))
+    }
+
+    func testPurchasedPhotonsAreASeparateManualReserve() throws {
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        let full = try XCTUnwrap(TokenBank(since: t).addingPurchased(1_000, at: t))
+        XCTAssertEqual(full.stored, 10)
+        XCTAssertEqual(full.purchased, 1_000)
+        XCTAssertEqual(full.available(at: t), 10)
+        XCTAssertEqual(full.total, 1_010)
+        XCTAssertNil(full.refillingFromReserve(at: t), "full active bank never consumes reserve")
+        let empty = try XCTUnwrap(full.spending(10, at: t))
+        XCTAssertEqual(empty.purchased, 1_000)
+        XCTAssertNil(empty.spending(at: t), "reserve is never spent automatically")
+        XCTAssertFalse(empty.canOfferAd(for: 1, at: t), "manual refill replaces the ad")
+        let refill = try XCTUnwrap(empty.refillingFromReserve(at: t))
+        XCTAssertEqual(refill.stored, 10)
+        XCTAssertEqual(refill.purchased, 990)
+        let upgraded = refill.changingPlan(to: .infinity, at: t)
+        let infinity = try XCTUnwrap(upgraded.refillingFromReserve(at: t))
+        XCTAssertEqual(infinity.stored, 30)
+        XCTAssertEqual(infinity.purchased, 970)
+        let expired = infinity.changingPlan(to: .standard, at: t)
+        XCTAssertNil(expired.refillingFromReserve(at: t))
+        XCTAssertEqual(expired.settled(at: t.addingTimeInterval(86400 * 365)).purchased, 970)
+    }
+
+    func testAdOnlyWhenCombinedBalanceCannotCoverCost() throws {
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        let partial = TokenBank(stored: 1, since: t, purchased: 1)
+        XCTAssertFalse(partial.canOfferAd(for: 2, at: t))
+        XCTAssertTrue(partial.canOfferAd(for: 3, at: t))
+        let refill = try XCTUnwrap(partial.refillingFromReserve(at: t))
+        XCTAssertEqual(refill.stored, 2)
+        XCTAssertEqual(refill.purchased, 0)
+        XCTAssertTrue(refill.canOfferAd(for: 3, at: t))
+        let infinity = TokenBank(stored: 0, since: t, plan: .infinity)
+        XCTAssertFalse(infinity.canOfferAd(for: 1, at: t))
+        XCTAssertNil(infinity.refillingFromReserve(at: t))
+    }
+
+    func testPlanTransitionPreservesExcessAndUsesNewInterval() throws {
+        let t = Date(timeIntervalSince1970: 100000)
+        let initial = TokenBank(stored: 9, since: t)
+        let plus = initial.changingPlan(to: .infinity, at: t.addingTimeInterval(3600))
+        XCTAssertEqual(plus.stored, 10)
+        XCTAssertEqual(plus.available(at: t.addingTimeInterval(4800)), 11)
+        let full = plus.settled(at: t.addingTimeInterval(3600 + 20*1200))
+        XCTAssertEqual(full.stored, 30)
+        let downgraded = full.changingPlan(to: .standard, at: full.since)
+        XCTAssertEqual(downgraded.stored, 30)
+        XCTAssertEqual(downgraded.addingAdTokens(at: full.since).stored, 30)
+        XCTAssertNil(downgraded.nextRefill(at: full.since))
+        let spent = try XCTUnwrap(downgraded.spending(21, at: full.since))
+        XCTAssertEqual(spent.stored, 9)
+        XCTAssertEqual(spent.available(at: full.since.addingTimeInterval(3599)), 9)
+        XCTAssertEqual(spent.available(at: full.since.addingTimeInterval(3600)), 10)
+    }
+    func testPaidDailyHeadStartDoesNotChangeAttemptCosts() {
+        let free = AccessPolicy(entitlements: .none)
+        let eternity = AccessPolicy(entitlements: .init(ownsOdyssey: true))
+        let infinity = AccessPolicy(entitlements: .init(hasPlus: true))
+        XCTAssertTrue(free.dailyPreclearedTiers.isEmpty)
+        XCTAssertEqual(eternity.dailyPreclearedTiers, [.beginner])
+        XCTAssertEqual(infinity.dailyPreclearedTiers, [.beginner, .easy])
+        XCTAssertEqual(eternity.attemptCost(.beginner), 0)
+        XCTAssertEqual(infinity.attemptCost(.easy), 0)
+    }
+
+    func testCostMatrix() {
+        let plans: [Entitlements] = [.none, .init(ownsOdyssey: true), .init(hasPlus: true)]
+        let costs = [[1,1,1,2,3],[0,1,1,1,1],[0,0,0,1,1]]
+        for (p,row) in zip(plans,costs) {
+            let policy = AccessPolicy(entitlements: p)
+            XCTAssertEqual(Difficulty.allCases.map { policy.attemptCost($0) }, row)
+            XCTAssertEqual(Difficulty.allCases.map { policy.attemptCost($0, retry: true) }, row.map { min($0,1) })
+        }
+    }
+    func testOldTokenBankDecodesWithoutPlan() throws {
+        let old = Data("{\"stored\":9,\"since\":0}".utf8)
+        let bank = try JSONDecoder().decode(TokenBank.self, from: old)
+        XCTAssertEqual(bank.plan, .standard)
+        XCTAssertEqual(bank.stored, 9)
+        XCTAssertEqual(bank.purchased, 0)
+        XCTAssertEqual(try JSONDecoder().decode(TokenBank.self, from: JSONEncoder().encode(bank)).stored, 9)
+    }
+
     func testTenChargesRefillOneAnHour() throws {
         let t0 = Date(timeIntervalSince1970: 1_000_000)
         var bank = TokenBank(since: t0)
@@ -315,7 +459,7 @@ final class TokenBankTests: XCTestCase {
         XCTAssertEqual(TokenBank.perCheck, 1)
         XCTAssertEqual(TokenBank.cost(for: .hard), 2, "Galactic")
         XCTAssertEqual(TokenBank.cost(for: .expert), 3, "Cosmic")
-        for free in [Difficulty.beginner, .easy, .medium] { XCTAssertNil(TokenBank.cost(for: free)) }
+        for tier in [Difficulty.beginner, .easy, .medium] { XCTAssertEqual(TokenBank.cost(for: tier), 1) }
         let t0 = Date(timeIntervalSince1970: 3_000_000)
         let two = try XCTUnwrap(TokenBank(stored: 5, since: t0).spending(3, at: t0))
         XCTAssertEqual(two.available(at: t0), 2)

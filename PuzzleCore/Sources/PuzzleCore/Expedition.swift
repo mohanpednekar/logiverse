@@ -111,8 +111,7 @@ public enum Expedition {
     public static func isExpedition(_ packID: String) -> Bool { packID.hasPrefix(packPrefix) }
 
     public static func kind(ofPack packID: String) -> PuzzleKind? {
-        guard isExpedition(packID) else { return nil }
-        return PuzzleKind(rawValue: String(packID.dropFirst(packPrefix.count)))
+        ExpeditionCosmos.ID.parse(packID: packID)?.kind
     }
 
     private static let packs: [PuzzleKind: PuzzlePack] = {
@@ -143,7 +142,10 @@ public enum Expedition {
     /// A planet's landing sites, as a pack.
     public static func pack(for kind: PuzzleKind) -> PuzzlePack? { packs[kind] }
 
-    public static func pack(id: String) -> PuzzlePack? { kind(ofPack: id).flatMap { packs[$0] } }
+    public static func pack(id: String) -> PuzzlePack? {
+        guard let parsed = ExpeditionCosmos.ID.parse(packID: id) else { return nil }
+        return ExpeditionCosmos(id: parsed.id).pack(for: parsed.kind)
+    }
 
     public static func level(_ ref: PackLevelRef) -> PackLevel? { pack(id: ref.packID)?.level(ref.index) }
 
@@ -184,10 +186,8 @@ public enum Expedition {
     /// A site is open when its planet is reachable and it is the first site, already solved,
     /// or the one after a solved site.
     public static func isOpen(_ ref: PackLevelRef, solved: (String) -> Set<Int>) -> Bool {
-        guard let kind = kind(ofPack: ref.packID), siteDifficulties.indices.contains(ref.index),
-              isOpen(kind, solved: solved) else { return false }
-        let done = solved(ref.packID)
-        return ref.index == 0 || done.contains(ref.index) || done.contains(ref.index - 1)
+        guard let parsed = ExpeditionCosmos.ID.parse(packID: ref.packID) else { return false }
+        return ExpeditionCosmos(id: parsed.id).isOpen(ref, solved: solved)
     }
 
     /// The planet the route suggests next: the first reachable planet with an unsolved site, in

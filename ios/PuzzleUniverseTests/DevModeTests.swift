@@ -31,6 +31,86 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
+    func testLeagueEnrollmentRequiresCompletedRankedPuzzle() async throws {
+        let store = ProgressStore(defaults: defaults)
+        let monday = LeagueRulesVersion.expansionMonday
+        store.now = { monday.date().addingTimeInterval(12 * 3600) }
+        await store.settleLeague(today: monday)
+        XCTAssertFalse(store.league.hasJoined)
+        XCTAssertEqual(store.tokensNow.leagueBonus, 0)
+        let attempt = try XCTUnwrap(store.nextLeagueAttempt(today: monday))
+        XCTAssertTrue(store.startLeagueAttempt(attempt))
+        XCTAssertFalse(store.league.hasJoined)
+        let puzzle = LeagueRound.puzzle(for: attempt)
+        var session = GameSession(puzzle: puzzle, leagueAttempt: attempt)
+        XCTAssertFalse(store.recordLeagueSolve(session))
+        XCTAssertFalse(store.league.hasJoined)
+        for cell in 0..<puzzle.cellCount where puzzle.givens[cell] == nil {
+            session.set(cell, to: puzzle.solution[cell])
+        }
+        XCTAssertTrue(session.completed)
+        XCTAssertTrue(store.recordLeagueSolve(session))
+        XCTAssertTrue(store.league.hasJoined)
+        XCTAssertEqual(store.tokensNow.leagueBonus, 10)
+        let restored = ProgressStore(defaults: defaults)
+        restored.now = store.now
+        XCTAssertTrue(restored.league.hasJoined)
+        XCTAssertEqual(restored.tokensNow.leagueBonus, 10)
+        XCTAssertFalse(restored.recordLeagueSolve(session), "the same completion cannot count twice")
+    }
+
+    @MainActor
+    func testOfflineAsteroidDropoutSettlesBeforeWalletActions() async throws {
+        let store = ProgressStore(defaults: defaults)
+        let monday = LeagueRulesVersion.expansionMonday
+        var league = LeagueState()
+        league.join(today: monday)
+        league.devSetLeague(.asteroid)
+        store.editSave {
+            $0.league = league
+            $0.tokens = TokenBank(stored: 10, since: monday.date(), purchased: 50, leagueBonus: 10)
+        }
+        let later = monday.offset(by: 21)
+        store.now = { later.date() }
+        XCTAssertFalse(store.walletReady)
+        XCTAssertFalse(store.spendTokens(1), "wallet must not use an unsettled league cap")
+        await store.settleLeague(today: later)
+        XCTAssertTrue(store.walletReady)
+        XCTAssertFalse(store.league.hasJoined)
+        XCTAssertEqual(store.tokensNow.leagueBonus, 0)
+        XCTAssertEqual(store.tokensNow.stored, 20, "old Core refills before leaving, then retains excess")
+        XCTAssertEqual(store.tokensNow.purchased, 50)
+        XCTAssertTrue(store.spendTokens(20))
+        XCTAssertTrue(store.refillFromReserve())
+        XCTAssertEqual(store.tokensNow.purchased, 40)
+        XCTAssertEqual(store.tokensNow.earned, 0)
+        let restored = ProgressStore(defaults: defaults)
+        restored.now = store.now
+        await restored.settleLeague(today: later)
+        XCTAssertFalse(restored.league.hasJoined)
+        XCTAssertEqual(restored.tokensNow.reserve, 40, "settlement cannot replay rewards")
+    }
+
+    @MainActor
+    func testProgressResetRetainsLazilyRegeneratedCoreAndVault() {
+        let store = ProgressStore(defaults: defaults)
+        let monday = LeagueRulesVersion.expansionMonday
+        var league = LeagueState()
+        league.join(today: monday)
+        league.devSetLeague(.asteroid)
+        store.editSave {
+            $0.league = league
+            $0.tokens = TokenBank(stored: 10, since: monday.date(), purchased: 50, earned: 8, leagueBonus: 10)
+        }
+        store.now = { monday.date().addingTimeInterval(12 * 3600) }
+        XCTAssertEqual(store.tokensNow.stored, 20)
+        store.resetAll()
+        XCTAssertEqual(store.tokensNow.stored, 20)
+        XCTAssertEqual(store.tokensNow.reserve, 58)
+        XCTAssertTrue(store.league.hasJoined)
+    }
+
+    @MainActor
     func testDevSaveLeavesThePlayersProgressAlone() async {
         let (dev, store, _) = makeDev()
         XCTAssertEqual(store.saveKey, ProgressStore.playerSaveKey)
@@ -126,6 +206,32 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
+    func testFillingTheSkyEarnsTheSampleRewards() {
+        let (dev, store, _) = makeDev()
+        dev.fillSky(days: 31)
+        XCTAssertTrue(store.publicSky(today: realToday).stars.isEmpty, "only the dev save can be filled")
+        dev.setActive(true)
+        dev.fillSky(days: 31)
+        XCTAssertEqual(store.publicSky(today: realToday), .sample(days: 31, endingOn: realToday.offset(by: -1)))
+        dev.clearStreak()
+        XCTAssertTrue(store.publicSky(today: realToday).stars.isEmpty)
+    }
+
+    @MainActor
+    func testOneMorePerfectDayMakesAGalaxyAndAStarburst() async {
+        let (dev, store, _) = makeDev()
+        dev.setActive(true)
+        dev.oneDayShortOfGroups()
+        let before = store.publicSky(today: realToday)
+        XCTAssertEqual(before.supernovae.count, 6)
+        XCTAssertTrue(before.galaxies.isEmpty && before.starbursts.isEmpty)
+        await dev.solveAllDailies()
+        let after = store.publicSky(today: realToday)
+        XCTAssertEqual(after.galaxies.count, 1)
+        XCTAssertEqual(after.starbursts.count, 1)
+    }
+
+    @MainActor
     func testMissingYesterdaySpendsAFreeze() {
         let (dev, store, _) = makeDev()
         dev.setActive(true)
@@ -160,10 +266,11 @@ final class DevModeTests: XCTestCase {
         dev.setActive(true)
         let game = GameModel(route: .daily(.sudoku, realToday), store: store)
         await game.load()
+        let puzzle = try XCTUnwrap(game.puzzle)
         dev.setActive(false)
         game.stop()
         game.solveForDev()
-        XCTAssertNil(store.lastSession, "The dev game must not be saved into the player's save")
+        XCTAssertNil(store.savedSession(id: puzzle.id), "The dev game must not be saved into the player's save")
         XCTAssertTrue(store.dailyCompleted(realToday).isEmpty)
     }
 
@@ -179,7 +286,7 @@ final class DevModeTests: XCTestCase {
         game.enter(puzzle.solution[cell])
         dev.resetDevSave()
         game.stop()
-        XCTAssertNil(store.lastSession, "An emptied dev save stays empty")
+        XCTAssertNil(store.savedSession(id: puzzle.id), "An emptied dev save stays empty")
     }
 
     @MainActor
@@ -194,7 +301,7 @@ final class DevModeTests: XCTestCase {
         dev.setActive(true)
         game.stop()
         dev.setActive(false)
-        XCTAssertEqual(store.lastSession?.entries[cell], puzzle.solution[cell])
+        XCTAssertEqual(store.gameToContinue?.entries[cell], puzzle.solution[cell])
     }
 
     @MainActor

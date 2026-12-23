@@ -12,6 +12,8 @@ extension League {
         case .pulsar: "dot.radiowaves.left.and.right"
         case .quasar: "rays"
         case .singularity: "smallcircle.filled.circle.fill"
+        case .protostar: "sparkle"
+        case .hypergiant: "sun.max.fill"
         }
     }
 
@@ -25,19 +27,25 @@ extension League {
         case .pulsar: Color(red: 1.0, green: 0.50, blue: 0.70)
         case .quasar: Color(red: 0.70, green: 0.55, blue: 1.0)
         case .singularity: Color(red: 0.95, green: 0.95, blue: 1.0)
+        case .protostar: Color(red: 1.0, green: 0.58, blue: 0.30)
+        case .hypergiant: Color(red: 0.48, green: 0.74, blue: 1.0)
         }
     }
 }
 
-/// The weekly league: today's league puzzle, this week's standings and the ladder. League play
+/// The League tab: today's league puzzle, this week's standings and the ladder. League play
 /// starts only here, so a player always knows when a solve counts (and that it has no Hint or
 /// Check). Everything shown comes from `LeagueState` and the seeded field in PuzzleCore.
 struct LeagueView: View {
     let today: DayKey
-    /// Back to Explore's planets.
-    var onClose: () -> Void = {}
     @Environment(ProgressStore.self) private var store
     @Environment(\.playGame) private var play
+    @Environment(FlightDeck.self) private var deck
+    /// Where the week's result shows its league, for the promotion flight to land on.
+    @State private var resultEmblem: CGRect?
+    @State private var isOnScreen = false
+    /// Whether a promotion flight from this screen is in the air.
+    @State private var isFlying = false
     /// This week's rivals, built off the main thread (each day's reference needs its puzzle).
     @State private var field: [LeagueRival] = []
     @State private var fieldKey = ""
@@ -51,36 +59,37 @@ struct LeagueView: View {
     private var day: DayKey { max(today, DayKey(date: store.now())) }
 
     var body: some View {
-        let state = store.league
+        let state = { var snapshot = store.league; snapshot.join(today: day); return snapshot }()
         let _ = midnightTick
         let _ = store.clockRevision // dev mode's time skips move the day
         let today = day
         let week = state.week ?? LeagueWeek(containing: today)
+        let version = state.rulesVersion
         TabScreen {
-            // Leaving the league is navigation: no haptic.
-            Button(action: onClose) {
-                Label("Planets", systemImage: "chevron.left")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 36)
-                    .background(Theme.panel, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Theme.panelStroke))
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityIdentifier("league-close")
             TabHeader(title: "League", subtitle: subtitle(week))
             if let result = state.unseenResult {
-                ResultCard(result: result) { acknowledge(result) }
+                // Until its flight hides the screen, a promotion still shows the league it leaves.
+                ResultCard(result: result, shown: state.promotionToFly == result ? result.league : result.next,
+                           emblemFrame: $resultEmblem) { acknowledge(result) }
             }
-            LeagueCard(league: state.league)
+            LeagueCard(league: state.league, version: version, joined: state.hasJoined)
             RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
-            StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league) ? field : nil)
-            LadderCard(current: state.league)
+            if state.hasJoined {
+                StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league, version) ? field : nil)
+            }
+            LadderCard(current: state.hasJoined ? state.league : nil, version: version)
             Text("Time is the score. Your best time each day adds up over the week, and a day without a solve counts as \(LeagueRules.dayCapSeconds.clockString). League puzzles are free for everyone and have no Hint or Check. Each try is a new board. The week ends on Sunday at midnight.")
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.6))
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .onAppear {
+            isOnScreen = true
+            flyIfPromoted()
+        }
+        .onDisappear { isOnScreen = false }
+        .onChange(of: store.leagueFlightCue) { flyIfPromoted() }
+        .onChange(of: store.league.promotionToFly?.week) { flyIfPromoted() }
         .task(id: day) {
             LeagueGameCenter.authenticate()
             await store.settleLeague(today: day)
@@ -89,17 +98,19 @@ struct LeagueView: View {
             try? await Task.sleep(for: .seconds(max(1, wait + 1)))
             if !Task.isCancelled { midnightTick += 1 }
         }
-        .task(id: key(week, state.league)) {
+        .task(id: key(week, state.league, version) + "-\(state.hasJoined)") {
+            guard state.hasJoined else { return }
             let league = state.league
             let built = await Task.detached(priority: .userInitiated) {
-                LeagueField.rivals(week: week, league: league)
+                LeagueField.rivals(week: week, league: league, version: version)
             }.value
+            guard !Task.isCancelled else { return }
             field = built
-            fieldKey = key(week, league)
+            fieldKey = key(week, league, version)
         }
     }
 
-    private func key(_ week: LeagueWeek, _ league: League) -> String { "\(week)-\(league.rawValue)" }
+    private func key(_ week: LeagueWeek, _ league: League, _ version: LeagueRulesVersion) -> String { "\(week)-\(league.rawValue)-\(version.rawValue)" }
 
     private func subtitle(_ week: LeagueWeek) -> String {
         let left = day.days(to: week.sunday)
@@ -107,8 +118,9 @@ struct LeagueView: View {
         return "Week of \(week.monday.date().formatted(.dateTime.month(.abbreviated).day())) · \(ends)"
     }
 
-    /// A new try: any try under way is given up (the button says so first). Settles first in
-    /// case midnight passed since the screen was drawn.
+    /// Opens the next try's board, hidden behind Start. Nothing is spent until the player taps
+    /// Start there, which also gives up any try under way. Settles first in case midnight passed
+    /// since the screen was drawn.
     private func start() {
         guard !starting else { return }
         starting = true
@@ -117,23 +129,75 @@ struct LeagueView: View {
             defer { starting = false }
             // A save switch meanwhile (dev mode on or off) ends this tap: its day was the old save's.
             guard await store.settleLeague(today: now) else { return }
-            guard let attempt = store.startLeagueAttempt(today: now) else { return }
+            guard let attempt = store.nextLeagueAttempt(today: now) else { return }
             play(.league(attempt))
         }
     }
 
-    /// What tapping Onward on a week's result feels like: a climb or a drop. Staying is
-    /// navigation and plays nothing.
+    /// What tapping Onward on a week's result feels like. A climb was already felt when its
+    /// flight landed (`promoted`); a drop is felt here; staying is navigation and plays nothing.
     nonisolated static func haptic(for outcome: LeagueResult.Outcome) -> HapticEvent? {
         switch outcome {
-        case .up: .promoted
         case .down: .relegated
-        case .stay: nil
+        case .up, .stay: nil
         }
+    }
+
+    // MARK: The promotion flight
+
+    /// A week that ended in promotion flies the player through space from the old league's body
+    /// to the new one, the first time its result shows (and when dev mode replays one). A tap
+    /// skips it; Reduce Motion gets a cross-fade inside `SpaceFlightView`.
+    private func flyIfPromoted() {
+        guard isOnScreen, !isFlying, !store.flightsHeld else { return }
+        if let from = store.takeLeagueFlightReplay(), let to = from.up {
+            fly(from: from, to: to, subtitle: "A replay from dev mode", landing: nil, onHidden: {})
+            return
+        }
+        guard let result = store.league.promotionToFly else { return }
+        let generation = store.saveGeneration
+        Task {
+            // Let the screen settle first, so the flight lifts off from the result as it shows.
+            try? await Task.sleep(for: .seconds(0.6))
+            guard isOnScreen, !isFlying, !store.flightsHeld, store.saveGeneration == generation,
+                  store.league.promotionToFly == result else { return }
+            // The emblem draws its body a quarter larger than its frame (`LeagueEmblem`).
+            let landing = resultEmblem.map { $0.insetBy(dx: -$0.width / 8, dy: -$0.height / 8) }
+            fly(from: result.league, to: result.next,
+                subtitle: "You finished \(ordinal(result.rank)) in \(result.league.displayName)", landing: landing) {
+                // Hidden behind the flight, the result changes to the new league's body.
+                store.markLeaguePromotionFlown(result, generation: generation)
+            }
+        }
+    }
+
+    private func fly(from: League, to: League, subtitle: String, landing: CGRect?, onHidden: @escaping () -> Void) {
+        isFlying = true
+        let generation = store.saveGeneration
+        // Drawn as `LeagueEmblem` draws them, so nothing changes as the flight lands.
+        deck.fly(SpaceFlight(route: .travel(from: FlightBody { LeagueBody(league: from, size: $0) },
+                                            to: FlightBody { LeagueBody(league: to, size: $0) }),
+                             title: "Promoted to \(to.displayName)", subtitle: subtitle,
+                             departure: .launch, arrival: .promoted,
+                             onHidden: onHidden,
+                             onFinish: {
+                                 isFlying = false
+                                 // Let the deck finish updating its current flight before trying
+                                 // the next pending promotion.
+                                 Task { @MainActor in
+                                     guard store.saveGeneration == generation else { return }
+                                     flyIfPromoted()
+                                 }
+                             }), from: landing)
     }
 
     /// Feeling the week's outcome is the player's own tap, never a surprise on opening League.
     private func acknowledge(_ result: LeagueResult) {
+        // Onward tapped before the flight took off: the climb is still felt, once.
+        if store.league.promotionToFly == result {
+            store.markLeaguePromotionFlown(result, generation: store.saveGeneration)
+            Haptics.shared.play(.promoted)
+        }
         store.acknowledgeLeagueResult()
         if let event = Self.haptic(for: result.outcome) { Haptics.shared.play(event) }
     }
@@ -141,10 +205,14 @@ struct LeagueView: View {
 
 private struct ResultCard: View {
     let result: LeagueResult
+    /// The league whose body the card shows.
+    let shown: League
+    @Binding var emblemFrame: CGRect?
     let onDone: () -> Void
 
     private var headline: String {
-        switch result.outcome {
+        if result.leftLeague == true { return "Out of the league" }
+        return switch result.outcome {
         case .up: "Up to \(result.next.displayName)!"
         case .down: "Down to \(result.next.displayName)"
         case .stay: "Staying in \(result.next.displayName)"
@@ -155,7 +223,9 @@ private struct ResultCard: View {
         Panel(tint: result.next.color) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
-                    LeagueEmblem(league: result.next, size: 44)
+                    LeagueEmblem(league: shown, size: 44)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { emblemFrame = $0 }
+                        .onDisappear { emblemFrame = nil }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Last week")
                             .font(.caption.weight(.semibold))
@@ -164,10 +234,16 @@ private struct ResultCard: View {
                             .font(.title3.bold())
                     }
                 }
-                Text("You finished \(ordinal(result.rank)) of \(LeagueRules.groupSize) in \(result.league.displayName), with \(result.seconds.clockString) in all.")
+                Text(result.leftLeague == true ? "No completed League puzzle last week. Complete one to rejoin Asteroid." : "You finished \(ordinal(result.rank)) of \(LeagueRules.groupSize) in \(result.league.displayName), with \(result.seconds.clockString) in all.")
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.8))
                     .fixedSize(horizontal: false, vertical: true)
+                if let reward = result.photonReward, reward > 0 {
+                    Label("+\(reward) Photons to Vault", systemImage: "sun.max.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.hint)
+                        .accessibilityIdentifier("league-photon-reward")
+                }
                 Button(action: onDone) {
                     Text("Onward")
                         .font(.headline)
@@ -185,22 +261,30 @@ private struct ResultCard: View {
 
 private struct LeagueCard: View {
     let league: League
+    let version: LeagueRulesVersion
+    let joined: Bool
 
     var body: some View {
-        let bands = LeagueRules.bands(in: league)
+        let bands = LeagueRules.bands(in: league, version: version)
+        let tries = version.tries(in: league)
         Panel(tint: league.color) {
             HStack(spacing: 14) {
                 LeagueEmblem(league: league, size: 56)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(league.displayName)
                         .font(.title2.bold())
-                    Text(movement(bands))
+                    Text(joined ? movement(bands) : "Complete a League puzzle to join Asteroid.")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.75))
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("\(league.triesPerDay) \(league.triesPerDay == 1 ? "try" : "tries") a day")
+                    Text("\(version.difficulty(in: league).displayName) · \(tries) \(tries == 1 ? "try" : "tries") a day")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(league.color)
+                    if joined {
+                        Text("\(LeagueState.basePhotonReward(in: league)) extra Core capacity")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -234,9 +318,17 @@ private struct RoundCard: View {
                 HStack(spacing: 12) {
                     PlanetDot(kind: kind, size: 40)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Today's league puzzle · \(LeagueRound.difficulty.displayName)")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.6))
+                        // One line when it fits; on a small screen the difficulty goes on its own
+                        // line rather than wrapping after the separator.
+                        ViewThatFits(in: .horizontal) {
+                            Text("Today's league puzzle · \(state.difficulty.displayName)")
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text("Today's league puzzle")
+                                Text(state.difficulty.displayName)
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.6))
                         Text(kind.displayName)
                             .font(.headline)
                     }
@@ -258,7 +350,7 @@ private struct RoundCard: View {
                     primary("Continue try \(open.number)", color: kind.color, id: "league-continue") { resume(open) }
                         .disabled(starting)
                     if left > 0 {
-                        secondary("Give it up and start a new try", id: "league-new-try", action: start)
+                        secondary("Start a new try instead", id: "league-new-try", action: start)
                             .disabled(starting)
                     }
                 } else if left > 0 {
@@ -271,13 +363,13 @@ private struct RoundCard: View {
     }
 
     private func status(day: LeagueDay, left: Int, open: LeagueAttempt?) -> String {
-        let tries = "\(left) of \(state.league.triesPerDay) \(state.league.triesPerDay == 1 ? "try" : "tries") left"
-        if open != nil { return "A try is under way, and its clock keeps running until you finish it. \(tries)." }
+        let tries = "\(left) of \(state.triesPerDay) \(state.triesPerDay == 1 ? "try" : "tries") left"
+        if open != nil { return "A try is under way. Once started, its clock keeps running until you finish it. \(tries)." }
         if left == 0 {
             return day.bestSeconds == nil ? "No tries left today. A new league puzzle comes at midnight."
                 : "That's all your tries for today. A new league puzzle comes at midnight."
         }
-        return "No Hint or Check. The clock starts as soon as the board opens and keeps running until you finish, even if you pause or leave. Finish before midnight for it to count. Your best try counts. \(tries)."
+        return "No Hint or Check. The clock starts when you tap Start and keeps running until you finish, even if you pause or leave. Finish before midnight for it to count. Your best try counts. \(tries)."
     }
 
     private func primary(_ title: String, color: Color, id: String, action: @escaping () -> Void) -> some View {
@@ -377,7 +469,7 @@ private struct StandingsCard: View {
     }
 
     private func rowView(_ row: Row) -> some View {
-        let bands = LeagueRules.bands(in: state.league)
+        let bands = LeagueRules.bands(in: state.league, version: state.rulesVersion)
         let zone: Color? = row.rank <= bands.up ? Theme.lineDone : row.rank > bands.up + bands.stay ? Theme.conflict : nil
         return HStack(spacing: 10) {
             Text("\(row.rank)")
@@ -404,16 +496,17 @@ private struct StandingsCard: View {
 }
 
 private struct LadderCard: View {
-    let current: League
+    let current: League?
+    let version: LeagueRulesVersion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(text: "The ladder")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                ForEach(League.allCases) { league in
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: version == .expanded ? 5 : 4), spacing: 8) {
+                ForEach(version.order) { league in
                     VStack(spacing: 6) {
                         LeagueEmblem(league: league, size: 34)
-                            .opacity(league <= current ? 1 : 0.45)
+                            .opacity(current.map { version.rank(league) <= version.rank($0) } == true ? 1 : 0.45)
                         Text(league.displayName)
                             .font(.caption2.weight(league == current ? .bold : .medium))
                             .lineLimit(1)
@@ -423,30 +516,22 @@ private struct LadderCard: View {
                     .padding(.vertical, 10)
                     .cosmicCard(league.color, radius: 14, emphasis: league == current ? 1.4 : 0.5)
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel(league == current ? "\(league.displayName), your league" : league.displayName)
+                    .accessibilityLabel("\(league.displayName), \(version.difficulty(in: league).displayName)\(league == current ? ", your league" : "")")
                 }
             }
         }
     }
 }
 
-/// A league's mark: its symbol on a glowing disc.
+/// A league's body, drawn a little larger than its frame so its glow reaches past the edge.
 struct LeagueEmblem: View {
     let league: League
     var size: CGFloat = 44
 
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(RadialGradient(colors: [league.color.opacity(0.9), league.color.opacity(0.35)],
-                                     center: UnitPoint(x: 0.35, y: 0.3), startRadius: 1, endRadius: size * 0.7))
-                .shadow(color: league.color.opacity(0.5), radius: size * 0.12)
-            Image(systemName: league.symbol)
-                .font(.system(size: size * 0.45, weight: .bold))
-                .foregroundStyle(.black.opacity(0.7))
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        LeagueBody(league: league, size: size * 1.25)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 

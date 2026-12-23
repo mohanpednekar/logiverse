@@ -3,7 +3,8 @@ import SwiftUI
 
 // Dev mode's screens (see `DevMode`). Plain system controls, no theming: this is a test bench.
 // Dev controls play no haptic of their own; Solve plays the real completion haptics because it
-// goes through the real game (see HAPTICS.md).
+// goes through the real game (see HAPTICS.md). The one exception is the Haptics page, which is
+// there to feel them (`DevHapticsView`).
 
 /// The 🧪 Dev button, floating above the tabs. It reads DEV SAVE while the dev save is in use.
 struct DevButton: View {
@@ -52,6 +53,11 @@ struct DevPanelView: View {
                     timeSection
                     dailySection
                     streakSection
+                    flightSection
+                    Section {
+                        NavigationLink("Feel every haptic") { DevHapticsView() }
+                    }
+                    skySection
                     tokenSection
                     plusSection
                     packSection
@@ -69,6 +75,13 @@ struct DevPanelView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
+        }
+        // A daily level cleared or replayed from here flies on once the panel is out of the way.
+        .onAppear { store.holdFlights(true) }
+        .onDisappear {
+            store.holdFlights(false)
+            store.cueLevelClear()
+            store.cueLeagueFlight()
         }
     }
 
@@ -130,15 +143,51 @@ struct DevPanelView: View {
         }
     }
 
+    private var flightSection: some View {
+        Section {
+            ForEach(DailyChallenge.tiers) { level in
+                Button("Clear of \(level.displayName)") {
+                    store.replayLevelClear(level, day: dev.today)
+                    dismiss()
+                }
+            }
+        } header: { Text("Space flights") } footer: {
+            Text("Replays the flight to the next level on Today, without solving anything. Galactic arrives locked unless pretend Infinity is on.")
+        }
+    }
+
+    private var skySection: some View {
+        let sky = store.publicSky(today: dev.today)
+        return Section {
+            LabeledContent("Stars", value: "\(sky.stars.count)")
+            LabeledContent("Constellations", value: "\(sky.constellations.count)")
+            LabeledContent(DailyRewards.tierRewardPlural, value: "\(sky.nebulae.count)")
+            LabeledContent(DailyRewards.fullClearRewardPlural, value: "\(sky.supernovae.count)")
+            LabeledContent(DailyRewards.tierRewardGroupPlural, value: "\(sky.galaxies.count)")
+            LabeledContent(DailyRewards.fullClearGroupPlural, value: "\(sky.starbursts.count)")
+            HStack {
+                Button("A week") { dev.fillSky(days: 7) }
+                Spacer()
+                Button("A month") { dev.fillSky(days: 31) }
+                Spacer()
+                Button("A year") { dev.fillSky(days: 365) }
+            }
+            .buttonStyle(.bordered)
+            Button("One day short of a \(DailyRewards.tierRewardGroup) and a \(DailyRewards.fullClearGroup)") { dev.oneDayShortOfGroups() }
+        } header: { Text("Sky") } footer: {
+            Text("Fills the sky and the Archive calendar with sample rewards up to yesterday, replacing the daily challenges solved so far. Clear the streak above for an empty sky.")
+        }
+    }
+
     private var tokenSection: some View {
         Section {
-            LabeledContent("Tokens", value: "\(store.tokensNow.stored) of \(TokenBank.capacity)")
+            LabeledContent("Core", value: "\(store.tokensNow.stored) of \(store.tokensNow.capacity)")
             LabeledContent("Streak attempts today", value: "\(store.freeAttemptsLeft(today: dev.today))")
-            Button("Empty the tokens") { dev.setTokens(0) }
-            Button("One token") { dev.setTokens(1) }
-            Button("Fill the tokens") { dev.setTokens(TokenBank.capacity) }
-        } header: { Text("Tokens") } footer: {
-            Text("Galactic takes 2, Cosmic 3, a hint or a Check 1. An ad gives 5, up to 10.")
+            Button("Empty the Core") { dev.setTokens(0) }
+            Button("One photon") { dev.setTokens(1) }
+            Button("Fill the Core") { dev.setTokens(store.tokensNow.capacity) }
+        } header: { Text("Photons") } footer: {
+            Text("First hard attempts cost 2/3 for free players. Infinity refills in 20 minutes, standard in an hour. Hints and Check cost 1.")
         }
     }
 
@@ -157,10 +206,9 @@ struct DevPanelView: View {
     }
 
     private var packSection: some View {
-        Section("Packs") {
-            Toggle("Own every pack (pretend)", isOn: Binding(get: { dev.allPacks }, set: { dev.setAllPacks($0) }))
-            Button("Solve every pack level") { dev.completeAllPacks() }
-            Button("Unsolve every pack level", role: .destructive) { dev.clearPacks() }
+        Section("World collections") {
+            Button("Solve every current collection") { dev.completeAllPacks() }
+            Button("Reset collections", role: .destructive) { dev.clearPacks() }
         }
     }
 
@@ -193,15 +241,24 @@ struct DevPanelView: View {
             .buttonStyle(.bordered)
             Button("Skip to next Monday (ends the week)") { dev.skipToNextLeagueWeek() }
             Button("Show last week's result again") { dev.showLastLeagueResult() }
+            Menu("Replay a promotion flight") {
+                ForEach(League.allCases.filter { $0 < .singularity }, id: \.self) { league in
+                    let next = league.up ?? league
+                    Button("\(league.displayName) to \(next.displayName)") {
+                        store.replayLeaguePromotion(from: league)
+                        dev.status = "It flies when you close this panel, on League."
+                    }
+                }
+            }
             Button("Leave the league", role: .destructive) { dev.leaveLeague() }
         } header: { Text("League") } footer: {
-            Text("A league try plays for real: open one from League in Explore and use Solve it. Its time is the real time since the board opened.")
+            Text("A league try plays for real: open one from League and use Solve it. Tap Start first; its time is the real time since Start.")
         }
     }
 
     private var expeditionSection: some View {
         Section {
-            Picker("Odyssey", selection: Binding(get: { dev.odyssey }, set: { dev.setOdyssey($0) })) {
+            Picker("Eternity", selection: Binding(get: { dev.odyssey }, set: { dev.setOdyssey($0) })) {
                 Text("As bought").tag(Bool?.none)
                 Text("Owned").tag(Bool?.some(true))
                 Text("Not owned").tag(Bool?.some(false))
@@ -214,9 +271,9 @@ struct DevPanelView: View {
             Button("Explore every site") { dev.exploreEverySite() }
             Button("Back to the start", role: .destructive) { dev.resetExpedition() }
         } header: {
-            Text("Expedition (\(store.expeditionOpenSystems)/\(Expedition.systems.count) systems charted)")
+            Text("Expedition (\(store.expeditionOpenSystems)/\(store.expeditionCosmos.systems.count) systems charted)")
         } footer: {
-            Text("To see the locked systems, pick Not owned here and turn Infinity off above.")
+            Text("Explore every site, then use the real next-Cosmos button in Expedition. Use the clock controls to test another week.")
         }
     }
 
@@ -267,7 +324,7 @@ private struct DevButtonPlacement: View {
     var body: some View {
         DevButton()
             .padding(.leading, 12)
-            .padding(.bottom, dev.gameOnScreen ? 2 : 58)
+            .padding(.bottom, dev.gameOnScreen ? 2 : CosmicTabBar.height + 8)
             .ignoresSafeArea(.container, edges: dev.gameOnScreen ? Edge.Set.bottom : Edge.Set())
     }
 }

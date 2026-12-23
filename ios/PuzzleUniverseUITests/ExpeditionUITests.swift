@@ -1,21 +1,18 @@
 import XCTest
 
-/// Expedition: the map opens from Explore, the ship's planet shows its sites, landing starts a
-/// game, and coming back keeps the map until the player leaves it.
+/// Expedition: the map has its own tab, the ship's planet shows its sites, landing starts a
+/// game, and coming back returns to the map.
 final class ExpeditionUITests: XCTestCase {
     @MainActor
     func testLandingOnAPlanetStartsItsFirstSite() throws {
+        continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments += ["-sample-expedition-mastery", "-test-store", "-reset-test-store"]
         app.launch()
-        app.openTab("Explore")
-        app.leaveExploreModes(keepMap: true)
-
-        // A previous run may have left the map open; the Explore grid has the way in.
-        let entry = app.buttons["explore-expedition"]
-        if !app.buttons["expedition-close"].waitForExistence(timeout: 3) {
-            XCTAssertTrue(entry.waitForExistence(timeout: 10), "Expedition entry on Explore")
-            entry.tap()
-        }
+        let bank = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(bank.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10 of 10"), object: bank)], timeout: 10)
+        app.openTab("Expedition")
 
         let sudoku = app.buttons["expedition-planet-sudoku"]
         XCTAssertTrue(sudoku.waitForExistence(timeout: 10), "the first planet is on the map")
@@ -26,17 +23,42 @@ final class ExpeditionUITests: XCTestCase {
 
         let land = app.buttons["expedition-land"]
         XCTAssertTrue(land.waitForExistence(timeout: 5))
+        XCTAssertTrue(land.isHittable)
+        XCTAssertTrue(land.label.contains("Land on site 1"))
         land.tap()
         XCTAssertTrue(app.descendants(matching: .any)["number-grid-cell-0"].waitForExistence(timeout: 30),
                       "landing opens the site's puzzle")
         app.dismissFirstRules()
         app.goBack()
 
-        // Back from the game, the map is still there; leaving it returns to the planets grid.
-        let close = app.buttons["expedition-close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 10))
-        close.tap()
-        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        // Back from the game, the map and the tab bar are still there.
+        XCTAssertTrue(sudoku.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.tabButton("Worlds").waitForExistence(timeout: 5), "the tab bar comes back")
+    }
+
+    @MainActor
+    func testUnmasteredExpeditionSiteExplainsPriorDifficulty() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-sample-expedition-fresh", "-test-store", "-reset-test-store"]
+        app.launch()
+        let bank = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(bank.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10 of 10"), object: bank)], timeout: 10)
+        app.openTab("Expedition")
+        let sudoku = app.buttons["expedition-planet-sudoku"]
+        XCTAssertTrue(sudoku.waitForExistence(timeout: 10))
+        sudoku.tap()
+        let site = app.buttons["expedition-site-1"]
+        XCTAssertTrue(site.waitForExistence(timeout: 5))
+        XCTAssertEqual(site.value as? String, "Clear Lunar first")
+        let land = app.buttons["expedition-land"]
+        XCTAssertTrue(land.waitForExistence(timeout: 5))
+        XCTAssertTrue(land.isHittable)
+        XCTAssertTrue(land.label.contains("Clear Lunar first"))
+        land.tap()
+        XCTAssertTrue(app.staticTexts["Clear Lunar for this puzzle first."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["number-grid-cell-0"].exists)
     }
 
     /// A planet past Lumen shows what it takes, opens the Odyssey page, and buying it there (on
@@ -44,15 +66,9 @@ final class ExpeditionUITests: XCTestCase {
     @MainActor
     func testALockedSystemOffersOdyssey() throws {
         let app = XCUIApplication()
-        app.launchArguments += ["-test-store", "-reset-test-store"]
+        app.launchArguments += ["-sample-expedition-fresh", "-test-store", "-reset-test-store"]
         app.launch()
-        app.openTab("Explore")
-        app.leaveExploreModes(keepMap: true)
-        let entry = app.buttons["explore-expedition"]
-        if !app.buttons["expedition-close"].waitForExistence(timeout: 3) {
-            XCTAssertTrue(entry.waitForExistence(timeout: 10), "Expedition entry on Explore")
-            entry.tap()
-        }
+        app.openTab("Expedition")
 
         // Zoomed right out with the panel closed, Vesper fits on the screen above Lumen.
         let panelClose = app.buttons["expedition-panel-close"]
@@ -80,7 +96,26 @@ final class ExpeditionUITests: XCTestCase {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: offer)
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "the offer goes once Odyssey is owned")
         XCTAssertFalse(app.buttons["expedition-land"].exists, "Odyssey doesn't skip the route")
-        app.buttons["expedition-close"].tap()
-        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+    }
+    @MainActor
+    func testCompletedCosmosOpensNextAndKeepsOriginal() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-sample-expedition-complete", "-today", "2026-12-23"]
+        app.launch()
+        app.openTab("Expedition")
+        let next = app.buttons["expedition-next-cosmos"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        next.tap()
+        XCTAssertTrue(app.staticTexts["expedition-cosmos-name"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["0 of 115 sites explored"].exists)
+        XCTAssertFalse(next.exists)
+        let history = app.buttons["expedition-cosmos-history"]
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        history.tap()
+        let original = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Original Cosmos")).firstMatch
+        XCTAssertTrue(original.waitForExistence(timeout: 5))
+        original.tap()
+        XCTAssertTrue(app.staticTexts["115 of 115 sites explored"].waitForExistence(timeout: 5))
+        XCTAssertFalse(next.exists, "a completed historic Cosmos cannot generate another")
     }
 }

@@ -2,8 +2,8 @@ import Foundation
 
 // Achievements: badges for things a player did, all earnable for free.
 //
-// - Nothing here can be bought or is gated by Plus. Plus-only play (the top daily levels,
-//   Expert quick play) never counts toward an achievement, so paying is never a shortcut.
+// - Achievements are attainable without purchases. All five difficulties are accessible; paid solo
+//   convenience cannot change competitive scoring.
 // - The engine is event-driven and platform-neutral. Every mode reports what happened
 //   (`AchievementEvent`) and `AchievementProgress.record(_:at:)` answers with what was just
 //   earned. The app owns saving and showing; the Android port can reuse the same rules.
@@ -68,7 +68,7 @@ public enum AchievementEvent: Sendable {
     /// replays of an already solved daily are not reported.
     case solved(AchievementSolve)
     /// A whole daily level cleared. `level` counts from 0 (Lunar, then Solar, Stellar, then the
-    /// Plus levels). `assisted` is true if any puzzle in it used a hint or a check.
+    /// Galactic and Cosmic). `assisted` is true if any puzzle in it used a hint or a check.
     case dailyLevelCleared(level: Int, assisted: Bool)
     /// The streak as it stands now, after a daily counted (see `Streak.summary`).
     case streak(StreakSummary)
@@ -79,7 +79,7 @@ public enum AchievementEvent: Sendable {
     case expeditionLanding(systemID: String, planet: String, planetsInSystem: Set<String>, day: DayKey)
     /// A league week settled. `week` is that week's first day; `tier` is the tier the player is
     /// in afterwards, counted from 0 (the lowest), and `topTier` the highest tier's index.
-    case leagueWeekSettled(week: DayKey, move: LeagueMove, tier: Int, topTier: Int)
+    case leagueWeekSettled(week: DayKey, move: LeagueMove, tier: Int, topTier: Int, regainedPreviousLeague: Bool)
     /// The app was opened on the player's local `day`.
     case opened(day: DayKey)
 }
@@ -208,9 +208,8 @@ public enum Achievements {
 
     // MARK: Thresholds
 
-    /// Daily levels free for everyone (Lunar, Solar, Stellar). Higher levels are in Plus and
-    /// never count.
-    public static let freeDailyLevels = 3
+    /// All five daily levels are now attainable without a purchase.
+    public static let freeDailyLevels = DailyChallenge.tiers.count
     /// Clockwork: under this many seconds, on a puzzle that usually takes at least `clockworkTypical`.
     public static let clockworkSeconds: TimeInterval = 60
     public static let clockworkTypical: TimeInterval = 120
@@ -232,7 +231,7 @@ public enum Achievements {
         difficulty == Difficulty.allCases.min()
     }
 
-    /// Quick-play tiers that only Plus can open never count, so paying is never a shortcut.
+    /// All currently accessible difficulty tiers are achievement-eligible.
     public static func counts(_ difficulty: Difficulty) -> Bool {
         !StoreRules.bundled.needsPlus(difficulty)
     }
@@ -321,11 +320,11 @@ public struct AchievementProgress: Codable, Hashable, Sendable {
             if !planets.isEmpty, landings[system, default: []].isSuperset(of: planets) {
                 earned.insert(.planetaryAlignment)
             }
-        case .leagueWeekSettled(let week, let move, let tier, let topTier):
+        case .leagueWeekSettled(let week, let move, let tier, let topTier, let regainedPreviousLeague):
             switch move {
             case .promoted:
                 earned.insert(.promoted)
-                if let dropped = lastDemotion, dropped.days(to: week) == 7 { earned.insert(.retrograde) }
+                if regainedPreviousLeague, let dropped = lastDemotion, dropped.days(to: week) == 7 { earned.insert(.retrograde) }
             case .demoted:
                 lastDemotion = week
             case .stayed:
@@ -363,7 +362,7 @@ public struct AchievementProgress: Codable, Hashable, Sendable {
     // MARK: Rules
 
     private mutating func solved(_ solve: AchievementSolve, context: AchievementContext) -> Set<AchievementID> {
-        // Plus-only tiers count for nothing, so paying is never a shortcut to any achievement.
+        // Achievement eligibility uses the same access matrix for every player.
         guard Achievements.counts(solve.difficulty) else { return [] }
         var earned: Set<AchievementID> = [.firstLight]
         kindsSolved.insert(solve.kind.rawValue)

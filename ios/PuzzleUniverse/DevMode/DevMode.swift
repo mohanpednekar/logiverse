@@ -132,6 +132,7 @@ final class DevModeController {
         purchases?.devPlus = on ? plus : nil
         purchases?.devOdyssey = on ? odyssey : nil
         purchases?.devAllPacks = on && allPacks
+        if let purchases, purchases.hasLoaded || purchases.devPlus != nil { store.setTokenPlan(purchases.hasPlus ? .infinity : .standard) }
     }
 
     // MARK: Time
@@ -246,7 +247,7 @@ final class DevModeController {
         guard isActive, let store else { return }
         let day = today
         store.editSave { Self.unsolve(day, in: &$0) }
-        status = "Today's dailies are unsolved."
+        status = "Today's puzzles are unsolved."
     }
 
     /// A streak one day short of `length`, ending yesterday, so clearing today's first level
@@ -268,6 +269,44 @@ final class DevModeController {
         status = "Streak set to \(length - 1). Clear today's first level to reach \(length)."
     }
 
+    /// Fills the sky with `days` days of rewards ending yesterday (`PublicSky.sample`): a star
+    /// each day, with Nebulae and Supernovae among them. Clearing today's first level adds the next.
+    func fillSky(days: Int) {
+        guard isActive, days > 0 else { return }
+        earn(.sample(days: days, endingOn: today.offset(by: -1)))
+        status = "The sky has \(days) days of rewards. See it in Profile, Day streak, Your sky."
+    }
+
+    /// Six perfect days ending yesterday, so clearing three of today's levels makes a Galaxy and
+    /// clearing all five a Superbubble, through the real game.
+    func oneDayShortOfGroups() {
+        guard isActive else { return }
+        let days = (1..<DailyRewards.starsPerConstellation).map { today.offset(by: -$0) }
+        earn(PublicSky(stars: days, nebulae: days, supernovae: days))
+        status = "Six perfect days. Clear three of today's levels for a \(DailyRewards.tierRewardGroup), all five for a \(DailyRewards.fullClearGroup)."
+    }
+
+    /// Replaces the dailies solved so far with the ones that earn `sample`.
+    private func earn(_ sample: PublicSky) {
+        guard isActive, let store else { return }
+        let seed = store.playerSeed
+        let nebulae = Set(sample.nebulae), supernovae = Set(sample.supernovae)
+        store.editSave { save in
+            save.dailyCompleted = [:]
+            save.dailySolvedOn = [:]
+            save.dailyStarOn = [:]
+            for day in sample.stars {
+                let cleared = supernovae.contains(day) ? DailyChallenge.tiers.count
+                    : nebulae.contains(day) ? ProgressStore.tierRewardTiers : 1
+                for tier in DailyChallenge.tiers.prefix(cleared) {
+                    for kind in DailyChallenge.kinds(on: day, tier: tier, player: seed) {
+                        Self.markSolved(kind, tier: tier, day: day, in: &save)
+                    }
+                }
+            }
+        }
+    }
+
     /// Unsolves yesterday, to try freezes and repairs.
     func missYesterday() {
         guard isActive, let store else { return }
@@ -284,7 +323,7 @@ final class DevModeController {
             $0.dailyStarOn = [:]
             $0.keyedLevels = []
         }
-        status = "No dailies solved, no streak."
+        status = "No daily challenges solved, no streak."
     }
 
     // MARK: Tokens
@@ -294,8 +333,10 @@ final class DevModeController {
     func setTokens(_ count: Int) {
         guard isActive, let store else { return }
         let now = store.now()
-        store.editSave { $0.tokens = TokenBank(stored: count, since: now) }
-        status = "Tokens set to \(min(max(count, 0), TokenBank.capacity))."
+        let plan = store.tokenPlan
+        let wallet = store.tokensNow
+        store.editSave { $0.tokens = TokenBank(stored: min(count, wallet.capacity), since: now, plan: plan, purchased: wallet.purchased, earned: wallet.earned, leagueBonus: wallet.leagueBonus) }
+        status = "Photons set to \(min(max(count, 0), wallet.capacity))."
     }
 
     /// Records a daily solved on its own day, and the day's star once a whole level is cleared.
@@ -358,18 +399,28 @@ final class DevModeController {
 
     func completeAllPacks() {
         guard isActive, let store else { return }
+        let packs = PackCatalog.bundled.packs.map { store.activeWorldCollection($0) }
         store.editSave { save in
             var solved = save.packsSolved ?? [:]
-            for pack in PackCatalog.bundled.packs { solved[pack.id] = Set(pack.levels.map(\.ref.index)) }
+            for pack in packs { solved[pack.id] = Set(pack.levels.map(\.ref.index)) }
             save.packsSolved = solved
         }
-        status = "Every pack level is solved."
+        status = "Every current collection is solved; new collections are ready."
     }
 
     func clearPacks() {
         guard isActive, let store else { return }
         // Expedition sites share the solved-levels store: leave them to their own controls.
-        store.editSave { save in save.packsSolved = save.packsSolved?.filter { Expedition.isExpedition($0.key) } }
+        store.editSave { save in
+            save.packsSolved = save.packsSolved?.filter { Expedition.isExpedition($0.key) }
+            let worlds = Set(save.inProgress.compactMap { id, game in
+                game.packLevel.flatMap { PackCatalog.bundled.pack(id: $0.packID) } == nil ? nil : id
+            })
+            save.inProgress = save.inProgress.filter { !worlds.contains($0.key) }
+            save.recentIDs.removeAll { worlds.contains($0) }
+            save.hiddenFromContinue?.subtract(worlds)
+            save.paidSessionIDs?.subtract(worlds)
+        }
         status = "No pack levels solved."
     }
 
@@ -398,7 +449,7 @@ final class DevModeController {
         guard isActive, let store else { return }
         var state = store.league
         state.join(today: today)
-        guard let next = League(rawValue: state.league.rawValue + step) else { return }
+        guard let next = state.rulesVersion.neighbor(of: state.league, step: step) else { return }
         state.devSetLeague(next)
         store.editSave { $0.league = state }
         status = "Now in \(next.displayName)."
@@ -418,7 +469,7 @@ final class DevModeController {
     func skipToNextLeagueWeek() {
         guard isActive else { return }
         skip(days: 8 - today.isoWeekday)
-        status = "Skipped to Monday. Open League in Explore to see last week's result."
+        status = "Skipped to Monday. Open League to see last week's result."
     }
 
     func showLastLeagueResult() {
@@ -440,31 +491,33 @@ final class DevModeController {
     /// Lands on just enough sites in the last charted system to chart the next one.
     func chartNextSystem() {
         guard isActive, let store else { return }
+        let cosmos = store.expeditionCosmos
         let open = store.expeditionOpenSystems
-        guard open < Expedition.systems.count else {
+        guard open < cosmos.systems.count else {
             status = "Every star system is charted."
             return
         }
         store.editSave { save in
             var solved = save.packsSolved ?? [:]
             let lookup: (String) -> Set<Int> = { solved[$0] ?? [] }
-            for kind in Expedition.systems[open - 1].kinds {
-                for site in Expedition.siteDifficulties.indices
-                where Expedition.sitesSolved(inSystem: open - 1, solved: lookup) < Expedition.sitesToChartNextSystem {
-                    solved[Expedition.packID(for: kind), default: []].insert(site)
+            for kind in cosmos.systems[open - 1].kinds {
+                for site in cosmos.siteDifficulties.indices
+                where cosmos.sitesSolved(inSystem: open - 1, solved: lookup) < Expedition.sitesToChartNextSystem {
+                    solved[cosmos.packID(for: kind), default: []].insert(site)
                 }
             }
             save.packsSolved = solved
         }
-        status = "Charted the route to \(Expedition.systems[open].name)."
+        status = "Charted the route to \(cosmos.systems[open].name)."
     }
 
     func exploreEverySite() {
         guard isActive, let store else { return }
+        let cosmos = store.expeditionCosmos
         store.editSave { save in
             var solved = save.packsSolved ?? [:]
-            for kind in Expedition.kinds {
-                solved[Expedition.packID(for: kind)] = Set(Expedition.siteDifficulties.indices)
+            for kind in cosmos.kinds {
+                solved[cosmos.packID(for: kind)] = Set(cosmos.siteDifficulties.indices)
             }
             save.packsSolved = solved
         }
@@ -476,6 +529,15 @@ final class DevModeController {
         store.editSave { save in
             save.packsSolved = save.packsSolved?.filter { !Expedition.isExpedition($0.key) }
             save.expeditionLocation = nil
+            save.expeditionCosmosLocations = nil
+            save.expeditionCosmosHistory = nil
+            let expeditionSessions = Set(save.inProgress.values.compactMap { session -> String? in
+                guard let ref = session.packLevel, Expedition.isExpedition(ref.packID) else { return nil }
+                return session.puzzle.id
+            })
+            save.inProgress = save.inProgress.filter { !expeditionSessions.contains($0.key) }
+            save.recentIDs.removeAll { expeditionSessions.contains($0) }
+            save.hiddenFromContinue?.subtract(expeditionSessions)
         }
         status = "Expedition is back at the start."
     }

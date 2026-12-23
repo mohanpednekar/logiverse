@@ -1,7 +1,8 @@
 import PuzzleCore
 import SwiftUI
 
-/// Worlds: "Puzzles of the World". Every pack in one scrolling grid, grouped under a header per
+/// Worlds: free play on any puzzle in one swipeable row (`FreePlayShelf`), then "Puzzles of the
+/// World": every pack in one scrolling grid, grouped under a header per
 /// region, so the player sees the whole catalogue without tapping through regions that hold only a
 /// pack or two. Driven entirely by `PackCatalog`: a new pack or region in packs.json shows up here
 /// with no view changes.
@@ -12,16 +13,19 @@ struct WorldsView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var openPack: PuzzlePack?
+    @State private var selectedLevel: PackLevelRef?
 
     var body: some View {
-        let complete = catalog.packs.filter { store.isComplete($0) }.count
+        let complete = catalog.packs.reduce(0) { $0 + (WorldCollectionID.parse(store.activeWorldCollection($1, catalog: catalog).id)?.cycle ?? 0) }
         TabScreen {
-            TabHeader(title: "Worlds", subtitle: "Puzzle packs from where each puzzle was born.") {
-                Label("\(complete)/\(catalog.packs.count)", systemImage: "rosette")
+            TabHeader(title: "Worlds", subtitle: "Any puzzle, any time. Endless collections from around the world.") {
+                Label("\(complete)", systemImage: "rosette")
                     .font(.subheadline.monospacedDigit().weight(.semibold))
                     .foregroundStyle(.white.opacity(0.75))
-                    .accessibilityLabel("\(complete) of \(catalog.packs.count) packs complete")
+                    .accessibilityLabel("\(complete) collections complete")
             }
+
+            FreePlayShelf()
 
             // Scrolling the list is navigation: no haptic (see HAPTICS.md).
             LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize, spacing: 12),
@@ -31,21 +35,27 @@ struct WorldsView: View {
                     if !packs.isEmpty {
                         Section {
                             ForEach(packs) { pack in
-                                PackCard(pack: pack, solved: store.solvedLevels(in: pack.id).count) { openPack = pack }
+                                let active = store.activeWorldCollection(pack, catalog: catalog)
+                                PackCard(pack: active, solved: store.solvedLevels(in: active.id).count) { openPack = pack }
                             }
                         } header: {
                             RegionHeader(region: region,
-                                         done: packs.filter { store.isComplete($0) }.count,
+                                         done: packs.filter { store.activeWorldCollection($0, catalog: catalog).id != $0.id }.count,
                                          total: packs.count)
                         }
                     }
                 }
             }
         }
-        .sheet(item: $openPack) { pack in
+        .sheet(item: $openPack, onDismiss: {
+            if let ref = selectedLevel {
+                selectedLevel = nil
+                play(.pack(ref))
+            }
+        }) { pack in
             PackSheet(pack: pack) { level in
+                selectedLevel = level.ref
                 openPack = nil
-                play(.pack(level.ref))
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
@@ -85,7 +95,7 @@ private struct RegionHeader: View {
 
 /// A pack as a postcard from where its puzzle was born: a cover in the pack's own colours with
 /// the place's flag and a big puzzle glyph, then its name and progress. Deliberately unlike the
-/// planet tiles on Explore and the daily tiles on Today, so a pack never reads as a puzzle type.
+/// free play planets above and the daily tiles on Today, so a pack never reads as a puzzle type.
 private struct PackCard: View {
     let pack: PuzzlePack
     let solved: Int
@@ -111,6 +121,9 @@ private struct PackCard: View {
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.6))
                         .lineLimit(1)
+                    if let cycle = WorldCollectionID.parse(pack.id)?.cycle {
+                        Text("Collection \(cycle + 1)").font(.caption2.weight(.semibold)).foregroundStyle(kind.color)
+                    }
                     HStack(spacing: 6) {
                         ProgressView(value: Double(done), total: Double(total))
                             .tint(kind.color)
@@ -128,7 +141,7 @@ private struct PackCard: View {
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel("\(pack.name), \(pack.origin), \(complete ? "complete" : "\(solved) of \(total) levels solved")")
-        .accessibilityIdentifier("pack-\(pack.id)")
+        .accessibilityIdentifier("pack-\(WorldCollectionID.parse(pack.id)?.baseID ?? pack.id)")
     }
 }
 
@@ -202,20 +215,26 @@ extension PuzzlePack {
 /// A pack's story and its levels. Levels open in order; solved ones stay replayable.
 /// The story starts folded to a few lines so the level grid is on screen straight away.
 struct PackSheet: View {
-    let pack: PuzzlePack
+    let base: PuzzlePack
     let start: (PackLevel) -> Void
     @Environment(ProgressStore.self) private var store
-    @Environment(Purchases.self) private var purchases
     @State private var showWholeStory = false
+    @State private var archiveCycle: Int?
+
+    init(pack: PuzzlePack, start: @escaping (PackLevel) -> Void) {
+        self.base = pack
+        self.start = start
+    }
+
+    private var active: PuzzlePack { store.activeWorldCollection(base) }
+    private var pack: PuzzlePack { archiveCycle.flatMap { PackCatalog.bundled.collection(baseID: base.id, cycle: $0) } ?? active }
 
     private var kind: PuzzleKind { pack.kinds.first ?? .sudoku }
 
     var body: some View {
         let solved = store.solvedLevels(in: pack.id)
-        let policy = purchases.policy(for: store)
-        let isOpen = { (level: PackLevel) in policy.access(to: level.ref).isPlayable }
-        // Free levels are tagged only while the pack also has levels to buy.
-        let selling = pack.levels.contains { !isOpen($0) }
+        let currentCycle = WorldCollectionID.parse(active.id)?.cycle ?? 0
+        let shownCycle = WorldCollectionID.parse(pack.id)?.cycle ?? 0
         let mixed = Set(pack.levels.map(\.kind)).count > 1
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -238,10 +257,26 @@ struct PackSheet: View {
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("\(min(solved.count, pack.levels.count)) of \(pack.levels.count) levels solved")
+                        .accessibilityIdentifier("pack-collection-progress")
                     }
                 }
                 .padding(.top, 24)
                 .padding(.trailing, 36)
+
+                if currentCycle > 0 {
+                    Menu {
+                        Button("Collection \(currentCycle + 1) · Current") { archiveCycle = nil }
+                        ForEach((0..<currentCycle).reversed(), id: \.self) { cycle in
+                            Button("Collection \(cycle + 1) · Complete") { archiveCycle = cycle }
+                                .accessibilityIdentifier("pack-archive-\(cycle + 1)")
+                        }
+                    } label: {
+                        Label("Collection \(shownCycle + 1)\(archiveCycle == nil ? " · Current" : " · Complete")", systemImage: "square.stack")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .accessibilityIdentifier("pack-collection-menu")
+                    .foregroundStyle(kind.color)
+                }
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(pack.blurb)
@@ -258,11 +293,14 @@ struct PackSheet: View {
                     .accessibilityIdentifier("pack-story-toggle")
                 }
 
-                if let next = store.nextLevel(in: pack), !isOpen(next) {
-                    PackUnlockPanel(pack: pack, today: DayKey(date: store.now())) { level in start(level) }
-                } else if let next = store.nextLevel(in: pack) {
+                if let next = store.nextLevel(in: pack) {
+                    let prior = store.hasStartedWorldLevel(next.ref) ? nil : store.prerequisite(for: next.kind, difficulty: next.difficulty)
+                    if let prior {
+                        Text("Solve \(prior.displayName) \(next.kind.displayName) to continue.")
+                            .font(.caption).foregroundStyle(.white.opacity(0.75))
+                    }
                     Button { start(next) } label: {
-                        Label(solved.isEmpty ? "Start level 1" : "Play level \(next.number)", systemImage: "play.fill")
+                        Label(prior == nil ? (solved.isEmpty ? "Start level 1" : "Play level \(next.number)") : "Unlock \(next.difficulty.displayName)", systemImage: prior == nil ? "play.fill" : "lock.fill")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
@@ -279,18 +317,13 @@ struct PackSheet: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 12) {
                     ForEach(pack.levels) { level in
                         LevelTile(level: level, solved: solved.contains(level.ref.index),
-                                  unlocked: store.isUnlocked(level.ref), forSale: !isOpen(level),
-                                  freeTag: selling && policy.access(to: level.ref) == .free,
+                                  unlocked: store.isUnlocked(level.ref), forSale: false,
+                                  freeTag: false,
                                   showsKind: mixed) { start(level) }
                     }
                 }
                 .padding(.top, 4)
 
-                // Players who own the pack never see the panel; others see it once they reach
-                // the paid levels, after the free opening.
-                if let next = store.nextLevel(in: pack), isOpen(next), pack.levels.contains(where: { !isOpen($0) }) {
-                    PackUnlockPanel(pack: pack, today: DayKey(date: store.now())) { level in start(level) }
-                }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
