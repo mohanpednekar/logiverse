@@ -141,9 +141,12 @@ struct GameView: View {
                     .accessibilityIdentifier("magic-total")
             }
             ZStack {
+                // A locked board (behind Start, paused or counting down) is hidden from VoiceOver
+                // too, so it can't be read while no clock runs.
                 board(session)
                     .blur(radius: model.isLocked ? 18 : 0)
                     .allowsHitTesting(!model.isLocked)
+                    .accessibilityHidden(model.isLocked)
                 if model.leagueAwaitingStart {
                     leagueStartCard(color: puzzle.kind.color)
                 } else if let left = model.countdown, !model.isPaused {
