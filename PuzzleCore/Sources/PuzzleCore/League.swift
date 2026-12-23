@@ -1,6 +1,6 @@
 import Foundation
 
-// Weekly leagues: a ladder of eight leagues ported from the Tens Hackathon ladder (groups of
+// Weekly leagues: a ladder of ten leagues ported from the Tens Hackathon ladder (groups of
 // 100, the top moves up, the bottom drops, fewer tries the higher you climb).
 //
 // - League puzzles are their own puzzles, apart from the dailies: one round a day, the same for
@@ -12,7 +12,7 @@ import Foundation
 // - Until there are enough real players, each group is filled with seeded rivals drawn from the
 //   ladder's long-run distribution, as in Tens. Everything here is pure and deterministic.
 
-/// The eight leagues, lowest first. Raw values are stable (saved and shared); never renumber.
+/// Stable league identities. Raw values are saved and shared; never renumber or use them as ranks.
 public enum League: Int, Codable, CaseIterable, Comparable, Identifiable, Sendable {
     case asteroid = 1
     case comet
@@ -22,6 +22,10 @@ public enum League: Int, Codable, CaseIterable, Comparable, Identifiable, Sendab
     case pulsar
     case quasar
     case singularity
+    case protostar = 9
+    case hypergiant = 10
+
+    public static let allCases: [League] = [.asteroid, .comet, .moon, .planet, .protostar, .hypergiant, .pulsar, .magnetar, .quasar, .singularity]
 
     public var id: Int { rawValue }
 
@@ -35,17 +39,52 @@ public enum League: Int, Codable, CaseIterable, Comparable, Identifiable, Sendab
         case .pulsar: "Pulsar"
         case .quasar: "Quasar"
         case .singularity: "Singularity"
+        case .protostar: "Protostar"
+        case .hypergiant: "Hypergiant"
         }
     }
 
-    public static func < (a: League, b: League) -> Bool { a.rawValue < b.rawValue }
+    public static func < (a: League, b: League) -> Bool {
+        LeagueRulesVersion.expanded.rank(a) < LeagueRulesVersion.expanded.rank(b)
+    }
 
-    public var up: League? { League(rawValue: rawValue + 1) }
-    public var down: League? { League(rawValue: rawValue - 1) }
+    public var up: League? { LeagueRulesVersion.expanded.neighbor(of: self, step: 1) }
+    public var down: League? { LeagueRulesVersion.expanded.neighbor(of: self, step: -1) }
+    public var triesPerDay: Int { LeagueRulesVersion.expanded.tries(in: self) }
+}
 
-    /// Tries allowed on each day's league puzzle: 8 in Asteroid down to 1 in Singularity, so
-    /// consistency counts most where the competition is fiercest.
-    public var triesPerDay: Int { LeagueRules.leagueCount + 1 - rawValue }
+/// A week's rules are frozen, including order, boards and rival pace. Missing version fields
+/// in old saves are classic, even for a week started on an older build after the cutover.
+public enum LeagueRulesVersion: Int, Codable, Hashable, Sendable {
+    case classic = 1
+    case expanded = 2
+
+    /// First Monday for the ten-league ladder. No week already in play changes its rules.
+    public static let expansionMonday = DayKey(year: 2026, month: 12, day: 28)
+
+    public static func starting(_ week: LeagueWeek) -> Self {
+        week.monday < expansionMonday ? .classic : .expanded
+    }
+
+    public var order: [League] {
+        switch self {
+        case .classic: [.asteroid, .comet, .moon, .planet, .magnetar, .pulsar, .quasar, .singularity]
+        case .expanded: League.allCases
+        }
+    }
+
+    /// One-based rank within this ruleset, not the persisted enum ID.
+    public func rank(_ league: League) -> Int { (order.firstIndex(of: league) ?? 0) + 1 }
+    public func neighbor(of league: League, step: Int) -> League? {
+        guard let index = order.firstIndex(of: league), order.indices.contains(index + step) else { return nil }
+        return order[index + step]
+    }
+    public func tries(in league: League) -> Int { order.count + 1 - rank(league) }
+    public func difficulty(in league: League) -> Difficulty {
+        if self == .classic { return .medium }
+        let tiers: [Difficulty] = [.beginner, .easy, .medium, .hard, .expert]
+        return tiers[(rank(league) - 1) / 2]
+    }
 }
 
 /// The ladder's numbers. Provisional balance: change them here, never ad hoc.
@@ -71,37 +110,36 @@ public enum LeagueRules {
     /// Settled weeks kept for the history.
     public static let resultHistory = 10
 
-    /// Movement after a week in league n: the top (8 - n) eighths of the group move up, the bottom
-    /// (n - 1) eighths drop, and the rest stay (at least an eighth). Asteroid has no drop and
-    /// Singularity no climb.
-    public static func bands(in league: League) -> (up: Int, stay: Int, down: Int) {
-        let n = league.rawValue
-        let up = groupSize * (leagueCount - n) / leagueCount
-        let down = groupSize * (n - 1) / leagueCount
+    /// Movement after a week in rank n: the top (count - n) shares move up, the bottom
+    /// (n - 1) shares drop, the remaining share stays. Classic eighths are frozen.
+    public static func bands(in league: League, version: LeagueRulesVersion = .expanded) -> (up: Int, stay: Int, down: Int) {
+        let n = version.rank(league), count = version.order.count
+        let up = groupSize * (count - n) / count
+        let down = groupSize * (n - 1) / count
         return (up, groupSize - up - down, down)
     }
 
     /// Where a week finished at `rank` (1 = best) in `league` leads.
-    public static func league(after rank: Int, in league: League) -> League {
-        let (up, stay, _) = bands(in: league)
-        if rank <= up { return league.up ?? league }
+    public static func league(after rank: Int, in league: League, version: LeagueRulesVersion = .expanded) -> League {
+        let (up, stay, _) = bands(in: league, version: version)
+        if rank <= up { return version.neighbor(of: league, step: 1) ?? league }
         if rank <= up + stay { return league }
-        return league.down ?? league
+        return version.neighbor(of: league, step: -1) ?? league
     }
 
-    /// Long-run share of players in a league if ranks were random: Binomial(7, 1/2), so
-    /// Singularity settles at the top 1 in 128.
-    public static func stationaryShare(_ league: League) -> Double {
-        let n = leagueCount - 1, k = league.rawValue - 1
+    /// Long-run share for random ranks: Binomial(count - 1, 1/2), so expanded
+    /// Singularity settles at the top 1 in 512 (classic: 1 in 128).
+    public static func stationaryShare(_ league: League, version: LeagueRulesVersion = .expanded) -> Double {
+        let n = version.order.count - 1, k = version.rank(league) - 1
         var c = 1.0
         for i in 0..<k { c = c * Double(n - i) / Double(i + 1) }
         return c / pow(2, Double(n))
     }
 
     /// The skill band [low, high) a league's rivals come from (0 = slowest, 1 = fastest).
-    public static func skillBand(_ league: League) -> ClosedRange<Double> {
-        let low = League.allCases.filter { $0 < league }.reduce(0) { $0 + stationaryShare($1) }
-        return low...(low + stationaryShare(league))
+    public static func skillBand(_ league: League, version: LeagueRulesVersion = .expanded) -> ClosedRange<Double> {
+        let low = version.order.prefix(version.rank(league) - 1).reduce(0) { $0 + stationaryShare($1, version: version) }
+        return low...(low + stationaryShare(league, version: version))
     }
 
     /// Solve time as a multiple of the reference for a skill quantile.
@@ -144,17 +182,21 @@ public struct LeagueAttempt: Codable, Hashable, Sendable {
     public let day: DayKey
     /// 1-based.
     public let number: Int
+    /// Nil means a classic attempt; its old encoded identity and seed stay unchanged.
+    public let league: League?
 
-    public init(day: DayKey, number: Int) {
+    public init(day: DayKey, number: Int, league: League? = nil) {
         self.day = day
         self.number = max(1, number)
+        self.league = league
     }
+
+    public var version: LeagueRulesVersion { league == nil ? .classic : .expanded }
+    public var difficulty: Difficulty { version.difficulty(in: league ?? .asteroid) }
 }
 
-/// The league puzzles: one kind a day, picked from a frozen pool, at a free difficulty.
+/// The league puzzles: one kind a day, picked from a frozen pool, at the league's free difficulty.
 public enum LeagueRound {
-    /// Free for everyone, before and after the daily tiers.
-    public static let difficulty: Difficulty = .medium
     /// Grid puzzles where every open cell needs an answer, so solve times compare fairly.
     /// Frozen: append only, and only from a day nobody has played (it changes the pick).
     public static let pool: [PuzzleKind] = [
@@ -165,25 +207,27 @@ public enum LeagueRound {
 
     private static func dayCode(_ day: DayKey) -> UInt64 { UInt64(bitPattern: Int64(day.dayNumber)) }
 
-    /// The day's kind, the same for every try and every league.
+    /// The day's kind, the same for every try and league; the board and difficulty depend on the attempt's rules.
     public static func kind(on day: DayKey) -> PuzzleKind {
         pool[Int(Seeds.combine(salt, dayCode(day)) % UInt64(pool.count))]
     }
 
     public static func seed(for attempt: LeagueAttempt) -> UInt64 {
-        Seeds.combine(salt, Seeds.code(for: kind(on: attempt.day)), dayCode(attempt.day), UInt64(attempt.number))
+        let classic = Seeds.combine(salt, Seeds.code(for: kind(on: attempt.day)), dayCode(attempt.day), UInt64(attempt.number))
+        guard let league = attempt.league else { return classic }
+        return Seeds.combine(classic, UInt64(LeagueRulesVersion.expanded.rawValue), UInt64(league.rawValue))
     }
 
     /// The board for a try. Uses the dailies' generator history so every app version builds the
     /// same board on the same day.
     public static func puzzle(for attempt: LeagueAttempt) -> Puzzle {
-        PuzzleGenerator.generate(kind: kind(on: attempt.day), difficulty: difficulty, seed: seed(for: attempt),
+        PuzzleGenerator.generate(kind: kind(on: attempt.day), difficulty: attempt.difficulty, seed: seed(for: attempt),
                                  version: DailyChallenge.generatorVersion(on: attempt.day))
     }
 
     /// The board's id without building it (the same as `puzzle(for:).id`).
     public static func puzzleID(for attempt: LeagueAttempt) -> String {
-        "\(kind(on: attempt.day).rawValue)-\(difficulty.rawValue)-\(seed(for: attempt))"
+        "\(kind(on: attempt.day).rawValue)-\(attempt.difficulty.rawValue)-\(seed(for: attempt))"
     }
 
     /// A typical solve time for a board (see `LeagueRules.secondsPerOpenCell`).
@@ -193,8 +237,8 @@ public enum LeagueRound {
     }
 
     /// The day's reference time (its first board's).
-    public static func referenceSeconds(on day: DayKey) -> Double {
-        referenceSeconds(for: puzzle(for: LeagueAttempt(day: day, number: 1)))
+    public static func referenceSeconds(on day: DayKey, league: League, version: LeagueRulesVersion) -> Double {
+        referenceSeconds(for: puzzle(for: LeagueAttempt(day: day, number: 1, league: version == .classic ? nil : league)))
     }
 }
 
@@ -203,6 +247,12 @@ public struct LeagueRival: Hashable, Sendable {
     public let name: String
     /// Each day's counted seconds, Monday first.
     public let days: [Double]
+
+    /// Used by the app's deterministic promotion UI fixture as well as the engine.
+    public init(name: String, days: [Double]) {
+        self.name = name
+        self.days = days
+    }
 
     /// The total over days `from` (0 = Monday) up to, not including, `count`.
     public func seconds(from first: Int = 0, throughDay count: Int) -> Double {
@@ -223,12 +273,14 @@ public enum LeagueField {
     /// across the league's band; each rival plays most days at its pace with a little wobble.
     /// `references` gives each day's reference seconds (Monday first); it defaults to the real
     /// league puzzles.
-    public static func rivals(week: LeagueWeek, league: League, references: [Double]? = nil) -> [LeagueRival] {
-        let refs = references ?? week.days.map(LeagueRound.referenceSeconds(on:))
-        let band = LeagueRules.skillBand(league)
+    public static func rivals(week: LeagueWeek, league: League, version: LeagueRulesVersion? = nil,
+                              references: [Double]? = nil) -> [LeagueRival] {
+        let rules = version ?? LeagueRulesVersion.starting(week)
+        let refs = references ?? week.days.map { LeagueRound.referenceSeconds(on: $0, league: league, version: rules) }
+        let band = LeagueRules.skillBand(league, version: rules)
         let count = LeagueRules.groupSize - 1
-        var rng = SeededRandom(seed: Seeds.combine(LeagueRound.salt, UInt64(bitPattern: Int64(week.monday.dayNumber)),
-                                                   UInt64(league.rawValue)))
+        let classic = Seeds.combine(LeagueRound.salt, UInt64(bitPattern: Int64(week.monday.dayNumber)), UInt64(league.rawValue))
+        var rng = SeededRandom(seed: rules == .classic ? classic : Seeds.combine(classic, UInt64(rules.rawValue)))
         return (0..<count).map { i in
             let skill = band.lowerBound + (Double(i) + 0.5) / Double(count) * (band.upperBound - band.lowerBound)
             let pace = LeagueRules.timeMultiplier(skill: skill)
@@ -282,13 +334,29 @@ public struct LeagueResult: Codable, Hashable, Sendable {
     public let rank: Int
     public let seconds: Double
     public let next: League
+    /// Nil in old results, whose historical ordering is the classic one.
+    public var rulesVersion: LeagueRulesVersion? = nil
 
-    public var outcome: Outcome { next > league ? .up : next < league ? .down : .stay }
+    public var version: LeagueRulesVersion { rulesVersion ?? .classic }
+    public var outcome: Outcome {
+        let before = version.rank(league), after = version.rank(next)
+        return after > before ? .up : after < before ? .down : .stay
+    }
+
+    /// Retrograde means regaining the same league, not merely promoting after a demotion
+    /// when the ladder order changes between those two weeks.
+    public func regainsLeague(after previous: LeagueResult?) -> Bool {
+        guard let previous, previous.outcome == .down, previous.week.next == week else { return false }
+        return outcome == .up && previous.next == league && previous.league == next
+    }
 }
 
 /// The player's place on the ladder. A pure value: the app saves it and passes `today` in.
 public struct LeagueState: Codable, Hashable, Sendable {
     public private(set) var league: League = .asteroid
+    public private(set) var rulesVersion: LeagueRulesVersion = .classic
+    public var triesPerDay: Int { rulesVersion.tries(in: league) }
+    public var difficulty: Difficulty { rulesVersion.difficulty(in: league) }
     /// The week being played; every earlier week is settled. Nil until the player joins.
     /// It only moves forward, so a clock set back never reopens or resettles a week.
     public private(set) var week: LeagueWeek?
@@ -309,12 +377,13 @@ public struct LeagueState: Codable, Hashable, Sendable {
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case league, week, days, results, seenResult, joinedDay, latestDay, flownResult }
+    private enum CodingKeys: String, CodingKey { case league, rulesVersion, week, days, results, seenResult, joinedDay, latestDay, flownResult }
 
     /// Lenient, so a field added later never makes an older save unreadable.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         league = try c.decodeIfPresent(League.self, forKey: .league) ?? .asteroid
+        rulesVersion = try c.decodeIfPresent(LeagueRulesVersion.self, forKey: .rulesVersion) ?? .classic
         week = try c.decodeIfPresent(LeagueWeek.self, forKey: .week)
         days = try c.decodeIfPresent([String: LeagueDay].self, forKey: .days) ?? [:]
         results = try c.decodeIfPresent([LeagueResult].self, forKey: .results) ?? []
@@ -340,7 +409,9 @@ public struct LeagueState: Codable, Hashable, Sendable {
     /// Joins in Asteroid the first time, in the week of `today`.
     public mutating func join(today: DayKey) {
         guard week == nil else { return }
-        week = LeagueWeek(containing: today)
+        let joining = LeagueWeek(containing: today)
+        week = joining
+        rulesVersion = LeagueRulesVersion.starting(joining)
         joinedDay = today
         see(today)
     }
@@ -349,7 +420,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
     /// `rivals` is replaceable in tests.
     @discardableResult
     public mutating func settle(today: DayKey,
-                                rivals: (LeagueWeek, League) -> [LeagueRival] = { LeagueField.rivals(week: $0, league: $1) }) -> [LeagueResult] {
+                                rivals: ((LeagueWeek, League) -> [LeagueRival])? = nil) -> [LeagueResult] {
         guard var playing = week else { return [] }
         let current = LeagueWeek(containing: today)
         guard playing < current else {
@@ -363,17 +434,19 @@ public struct LeagueState: Codable, Hashable, Sendable {
             let seconds = weekSeconds(playing, from: first)
             // A week without a solve finishes last, without building the rivals.
             let rank = played
-                ? LeagueField.rank(seconds: seconds, among: rivals(playing, league).map { $0.seconds(from: first, throughDay: 7) })
+                ? LeagueField.rank(seconds: seconds, among: (rivals?(playing, league) ?? LeagueField.rivals(week: playing, league: league, version: rulesVersion)).map { $0.seconds(from: first, throughDay: 7) })
                 : LeagueRules.groupSize
-            let next = LeagueRules.league(after: rank, in: league)
-            added.append(LeagueResult(week: playing, league: league, rank: rank, seconds: seconds, next: next))
+            let next = LeagueRules.league(after: rank, in: league, version: rulesVersion)
+            added.append(LeagueResult(week: playing, league: league, rank: rank, seconds: seconds, next: next, rulesVersion: rulesVersion == .classic ? nil : rulesVersion))
             league = next
             playing = playing.next
+            rulesVersion = LeagueRulesVersion.starting(playing)
             // Only the first week can hold solves; once an empty week reaches Asteroid, the
             // rest of a long absence changes nothing.
             if !played && league == .asteroid { break }
         }
         week = current
+        rulesVersion = LeagueRulesVersion.starting(current)
         see(today)
         days = days.filter { key, _ in DayKey(leagueKey: key).map(current.contains) ?? false }
         results = Array((results + added).suffix(LeagueRules.resultHistory))
@@ -385,20 +458,24 @@ public struct LeagueState: Codable, Hashable, Sendable {
     /// Tries left on `today`'s puzzle (none while a past week is unsettled or before joining).
     public func triesLeft(today: DayKey) -> Int {
         guard isPlayable(today) else { return 0 }
-        return max(0, league.triesPerDay - day(today).triesUsed)
+        return max(0, triesPerDay - day(today).triesUsed)
+    }
+
+    private func attempt(day: DayKey, number: Int) -> LeagueAttempt {
+        LeagueAttempt(day: day, number: number, league: rulesVersion == .classic ? nil : league)
     }
 
     /// The try under way today, if any.
     public func openAttempt(today: DayKey) -> LeagueAttempt? {
         guard isPlayable(today), let n = day(today).openTry else { return nil }
-        return LeagueAttempt(day: today, number: n)
+        return attempt(day: today, number: n)
     }
 
     /// The try that starting a new one would spend (its board can be shown before it's spent),
     /// or nil when none are left. Changes nothing.
     public func nextAttempt(today: DayKey) -> LeagueAttempt? {
         guard triesLeft(today: today) > 0 else { return nil }
-        return LeagueAttempt(day: today, number: day(today).triesUsed + 1)
+        return attempt(day: today, number: day(today).triesUsed + 1)
     }
 
     /// Spends a try on today's puzzle and returns it, or nil when none are left. A try under way
@@ -411,14 +488,14 @@ public struct LeagueState: Codable, Hashable, Sendable {
         record.openedAt = nil
         days[today.description] = record
         see(today)
-        return LeagueAttempt(day: today, number: record.triesUsed)
+        return attempt(day: today, number: record.triesUsed)
     }
 
     /// Starts the open try's clock at `time` (seconds since 1970), when the player taps Start.
     /// Later calls change nothing, so reopening the board never restarts the clock.
     public mutating func markOpened(_ attempt: LeagueAttempt, at time: Double) {
         var record = day(attempt.day)
-        guard record.openTry == attempt.number, record.openedAt == nil else { return }
+        guard openAttempt(today: attempt.day) == attempt, record.openedAt == nil else { return }
         record.openedAt = time
         days[attempt.day.description] = record
     }
@@ -426,7 +503,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
     /// Seconds the open try has run at `time`, on the real clock (0 before it opened).
     public func elapsed(_ attempt: LeagueAttempt, at time: Double) -> Double? {
         let record = day(attempt.day)
-        guard record.openTry == attempt.number, let opened = record.openedAt else { return nil }
+        guard openAttempt(today: attempt.day) == attempt, let opened = record.openedAt else { return nil }
         return max(0, (time - opened).rounded(.down))
     }
 
@@ -441,7 +518,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
     public mutating func recordSolve(_ attempt: LeagueAttempt, at time: Double, played: Double, aided: Bool,
                                      today: DayKey) -> Bool {
         var record = day(today)
-        guard attempt.day == today, isPlayable(today), !aided, record.openTry == attempt.number else { return false }
+        guard attempt.day == today, isPlayable(today), !aided, openAttempt(today: today) == attempt else { return false }
         if let opened = record.openedAt, time < opened { return false }
         let wall = record.openedAt.map { (time - $0).rounded(.down) } ?? 0
         let seconds = max(wall, played.isFinite ? played : 0, 1)
@@ -473,7 +550,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
         guard let week, week.contains(today) else { return 7 }
         let index = week.monday.days(to: today) // 0 = Monday
         let record = day(today)
-        let todayDone = record.bestSeconds != nil || (record.triesUsed >= league.triesPerDay && record.openTry == nil)
+        let todayDone = record.bestSeconds != nil || (record.triesUsed >= triesPerDay && record.openTry == nil)
         return index + (todayDone ? 1 : 0)
     }
 
@@ -507,6 +584,7 @@ extension LeagueState {
     /// Dev mode only: moves straight to another league, settling nothing.
     public mutating func devSetLeague(_ league: League) {
         self.league = league
+        if !rulesVersion.order.contains(league) { rulesVersion = .expanded }
     }
 
     /// Dev mode only: sets a day's best time (nil clears it), as if it had been solved.

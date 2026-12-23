@@ -116,6 +116,7 @@ final class ProgressStore {
         if let solved = Self.launchSampleDailies() {
             startSampleDailies(solved)
             if ProcessInfo.processInfo.arguments.contains("-sample-promotion") { startSamplePromotion() }
+            if let sample = Self.launchSampleLeague() { startSampleLeague(sample) }
         }
         if ProcessInfo.processInfo.arguments.contains("-sample-expedition-complete") {
             startSampleExpedition()
@@ -141,6 +142,19 @@ final class ProgressStore {
         }
         data.dailySolvedOn = solved > 0 ? [day.description: day] : [:]
         data.dailyStarOn = hasDailyStar(day) ? [day.description: day] : [:]
+    }
+
+    /// A league of a chosen rank in the isolated UI-test save, for visible paid-gate checks.
+    private static func launchSampleLeague(arguments: [String] = ProcessInfo.processInfo.arguments) -> League? {
+        guard let i = arguments.firstIndex(of: "-sample-league"), i + 1 < arguments.count else { return nil }
+        return League.allCases.first { $0.displayName.lowercased() == arguments[i + 1].lowercased() }
+    }
+
+    private func startSampleLeague(_ league: League) {
+        var state = LeagueState()
+        state.join(today: DayKey(date: now()))
+        state.devSetLeague(league)
+        data.league = state
     }
 
     /// Isolated completed original map, to exercise the real next-Cosmos action in UI tests.
@@ -836,15 +850,17 @@ final class ProgressStore {
 
     /// Settled weeks count toward Promoted, Event Horizon and Retrograde.
     private func reportLeagueResults(_ results: [LeagueResult]) {
-        let top = League.allCases.count - 1
         for result in results {
             let move: LeagueMove = switch result.outcome {
             case .up: .promoted
             case .stay: .stayed
             case .down: .demoted
             }
-            let tier = League.allCases.firstIndex(of: result.next) ?? 0
-            recordAchievement(.leagueWeekSettled(week: result.week.monday, move: move, tier: tier, topTier: top))
+            let tier = result.version.rank(result.next) - 1
+            let top = result.version.order.count - 1
+            let previous = league.results.first { $0.week.next == result.week }
+            recordAchievement(.leagueWeekSettled(week: result.week.monday, move: move, tier: tier, topTier: top,
+                                                  regainedPreviousLeague: result.regainsLeague(after: previous)))
         }
     }
 

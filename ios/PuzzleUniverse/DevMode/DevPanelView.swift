@@ -244,7 +244,7 @@ struct DevPanelView: View {
             Button("Show last week's result again") { dev.showLastLeagueResult() }
             Menu("Replay a promotion flight") {
                 ForEach(League.allCases.filter { $0 < .singularity }, id: \.self) { league in
-                    let next = League(rawValue: league.rawValue + 1) ?? league
+                    let next = league.up ?? league
                     Button("\(league.displayName) to \(next.displayName)") {
                         store.replayLeaguePromotion(from: league)
                         dev.status = "It flies when you close this panel, on League."

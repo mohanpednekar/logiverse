@@ -436,7 +436,7 @@ final class DevModeController {
         guard isActive, let store else { return }
         var state = store.league
         state.join(today: today)
-        guard let next = League(rawValue: state.league.rawValue + step) else { return }
+        guard let next = state.rulesVersion.neighbor(of: state.league, step: step) else { return }
         state.devSetLeague(next)
         store.editSave { $0.league = state }
         status = "Now in \(next.displayName)."

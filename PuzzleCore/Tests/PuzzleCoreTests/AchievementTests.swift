@@ -198,15 +198,28 @@ final class AchievementTests: XCTestCase {
     func testLeagues() {
         var progress = AchievementProgress()
         let monday = day(3, 1)
-        XCTAssertEqual(progress.record(.leagueWeekSettled(week: monday, move: .demoted, tier: 0, topTier: 7), at: date), [])
+        XCTAssertEqual(progress.record(.leagueWeekSettled(week: monday, move: .demoted, tier: 0, topTier: 7, regainedPreviousLeague: true), at: date), [])
         // Two weeks later is not "the next week".
         var late = progress
-        XCTAssertEqual(late.record(.leagueWeekSettled(week: monday.offset(by: 14), move: .promoted, tier: 1, topTier: 7),
+        XCTAssertEqual(late.record(.leagueWeekSettled(week: monday.offset(by: 14), move: .promoted, tier: 1, topTier: 7, regainedPreviousLeague: true),
                                    at: date), [.promoted])
-        XCTAssertEqual(progress.record(.leagueWeekSettled(week: monday.offset(by: 7), move: .promoted, tier: 1, topTier: 7),
+        XCTAssertEqual(progress.record(.leagueWeekSettled(week: monday.offset(by: 7), move: .promoted, tier: 1, topTier: 7, regainedPreviousLeague: true),
                                        at: date), [.promoted, .retrograde])
-        XCTAssertEqual(progress.record(.leagueWeekSettled(week: monday.offset(by: 14), move: .promoted, tier: 7, topTier: 7),
+        XCTAssertEqual(progress.record(.leagueWeekSettled(week: monday.offset(by: 14), move: .promoted, tier: 7, topTier: 7, regainedPreviousLeague: true),
                                        at: date), [.eventHorizon])
+    }
+
+    func testRetrogradeNeedsSameLeagueAfterMigration() {
+        var progress = AchievementProgress()
+        let week = day(12, 21)
+        _ = progress.record(.leagueWeekSettled(week: week, move: .demoted, tier: 3, topTier: 7,
+                                                regainedPreviousLeague: false), at: date)
+        XCTAssertEqual(progress.record(.leagueWeekSettled(week: week.offset(by: 7), move: .promoted,
+            tier: 4, topTier: 9, regainedPreviousLeague: false), at: date), [.promoted])
+        _ = progress.record(.leagueWeekSettled(week: week.offset(by: 14), move: .demoted,
+            tier: 3, topTier: 9, regainedPreviousLeague: false), at: date)
+        XCTAssertEqual(progress.record(.leagueWeekSettled(week: week.offset(by: 21), move: .promoted,
+            tier: 4, topTier: 9, regainedPreviousLeague: true), at: date), [.retrograde])
     }
 
     func testSpacedOut() {
