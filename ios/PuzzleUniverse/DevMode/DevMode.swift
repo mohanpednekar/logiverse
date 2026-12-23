@@ -271,8 +271,24 @@ final class DevModeController {
     /// Fills the sky with `days` days of rewards ending yesterday (`PublicSky.sample`): a star
     /// each day, with Nebulae and Supernovae among them. Clearing today's first level adds the next.
     func fillSky(days: Int) {
-        guard isActive, let store, days > 0 else { return }
-        let sample = PublicSky.sample(days: days, endingOn: today.offset(by: -1)), seed = store.playerSeed
+        guard isActive, days > 0 else { return }
+        earn(.sample(days: days, endingOn: today.offset(by: -1)))
+        status = "The sky has \(days) days of rewards. See it in Profile, Day streak, Your sky."
+    }
+
+    /// Six perfect days ending yesterday, so clearing three of today's levels makes a Galaxy and
+    /// clearing all five a Starburst, through the real game.
+    func oneDayShortOfGroups() {
+        guard isActive else { return }
+        let days = (1..<DailyRewards.starsPerConstellation).map { today.offset(by: -$0) }
+        earn(PublicSky(stars: days, nebulae: days, supernovae: days))
+        status = "Six perfect days. Clear three of today's levels for a \(DailyRewards.tierRewardGroup), all five for a \(DailyRewards.fullClearGroup)."
+    }
+
+    /// Replaces the dailies solved so far with the ones that earn `sample`.
+    private func earn(_ sample: PublicSky) {
+        guard isActive, let store else { return }
+        let seed = store.playerSeed
         let nebulae = Set(sample.nebulae), supernovae = Set(sample.supernovae)
         store.editSave { save in
             save.dailyCompleted = [:]
@@ -288,7 +304,6 @@ final class DevModeController {
                 }
             }
         }
-        status = "The sky has \(days) days of rewards. See it in Profile, Day streak, Your sky."
     }
 
     /// Unsolves yesterday, to try freezes and repairs.
