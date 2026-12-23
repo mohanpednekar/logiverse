@@ -299,6 +299,41 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(caption.label.contains("25 dailies"), caption.label)
     }
 
+    /// A week that ends in promotion flies from the old league's body to the new one when League
+    /// opens: pictures along the way, then a flight that lands by itself on the result.
+    @MainActor
+    func testAPromotionFliesToTheNextLeague() throws {
+        continueAfterFailure = true
+        for (name, at) in [("takeoff", "0.24"), ("passing", "0.45"), ("arriving", "0.72")] {
+            let app = launchLeague(["-replay-promotion", "moon", "-flight-at", at])
+            XCTAssertTrue(app.descendants(matching: .any)["space-flight"].waitForExistence(timeout: 8), name)
+            attachScreenshot(app, "40-promotion-\(name)")
+        }
+        let app = launchLeague(["-replay-promotion", "quasar"])
+        let flight = app.descendants(matching: .any)["space-flight"]
+        XCTAssertTrue(flight.waitForExistence(timeout: 8))
+        XCTAssertTrue(flight.waitForNonExistence(timeout: 10), "the flight lands by itself")
+        settle()
+        attachScreenshot(app, "41-promotion-landed")
+    }
+
+    /// Opens League: its own tab where there is one, otherwise from the top of Explore.
+    @MainActor
+    private func launchLeague(_ extra: [String]) -> XCUIApplication {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += extra
+        app.launch()
+        if app.tabButton("League").waitForExistence(timeout: 5) {
+            app.tabButton("League").tap()
+        } else {
+            app.openTab("Explore")
+            app.leaveExploreModes()
+            app.scrollToTop()
+            app.buttons["explore-league"].tap()
+        }
+        return app
+    }
+
     /// Lets a flight through the sky finish.
     private func settle() { Thread.sleep(forTimeInterval: 2.5) }
 }

@@ -109,6 +109,7 @@ final class ProgressStore {
         #if DEBUG
         if let solved = Self.launchSampleDailies() { startSampleDailies(solved) }
         if let level = Self.launchReplayedClear() { replayLevelClear(level, day: DayKey(date: now())) }
+        if let league = Self.launchReplayedPromotion() { replayLeaguePromotion(from: league) }
         #endif
         catchUpAchievements()
     }
@@ -128,6 +129,13 @@ final class ProgressStore {
         }
         data.dailySolvedOn = solved > 0 ? [day.description: day] : [:]
         data.dailyStarOn = hasDailyStar(day) ? [day.description: day] : [:]
+    }
+
+    /// Launched with `-replay-promotion <league>` (its name, like `moon`): the promotion flight
+    /// from that league plays when League opens.
+    private static func launchReplayedPromotion(arguments: [String] = ProcessInfo.processInfo.arguments) -> League? {
+        guard let i = arguments.firstIndex(of: "-replay-promotion"), i + 1 < arguments.count else { return nil }
+        return League.allCases.first { $0.displayName.lowercased() == arguments[i + 1].lowercased() }
     }
 
     /// Launched with `-replay-clear <level>`: the flight from that level plays at once.
