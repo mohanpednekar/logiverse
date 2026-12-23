@@ -190,9 +190,6 @@ struct TinyPuzzleView: View {
             .padding(.horizontal, 2)
         }
         .navigationTitle("Tiny puzzles")
-        // Inline, the title sits in the clock row. watchOS 26 otherwise shows it as a large title
-        // under the clock, which pushed the first puzzle 42% down a 40 mm screen.
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func progressText(_ session: GameSession) -> String {
