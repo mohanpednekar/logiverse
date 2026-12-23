@@ -630,10 +630,9 @@ final class GameModel: SaveWriter {
             earnedTierReward = clearedBefore < ProgressStore.tierRewardTiers
                 && clearedAfter >= ProgressStore.tierRewardTiers
             earnedFullClear = clearedBefore < DailyChallenge.tiers.count && clearedAfter == DailyChallenge.tiers.count
-            if let day = s.dailyDay {
-                earnedGalaxy = earnedTierReward && DailyRewards.completesGroup(day, among: store.tierRewardDays)
-                earnedStarburst = earnedFullClear && DailyRewards.completesGroup(day, among: store.fullClearDays)
-            }
+            // Both are false away from the dailies, where neither reward can be earned.
+            earnedGalaxy = earnedTierReward && (s.dailyDay.map { DailyRewards.completesGroup($0, among: store.tierRewardDays) } ?? false)
+            earnedStarburst = earnedFullClear && (s.dailyDay.map { DailyRewards.completesGroup($0, among: store.fullClearDays) } ?? false)
             let after = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             // Only a star the streak accepts counts: a tier cleared after the repair window earns none.
             earnedStar = s.dailyDay.map { !before.stars.contains($0) && after.stars.contains($0) } ?? false
