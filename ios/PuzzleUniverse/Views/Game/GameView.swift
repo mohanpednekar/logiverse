@@ -602,7 +602,7 @@ struct GameView: View {
                 if model.hintsAllowed {
                     TopBarTool(title: "Hint", symbol: model.shownHint == nil ? "lightbulb" : "lightbulb.fill",
                                tint: kind.color, isOn: model.shownHint != nil,
-                               badge: hintNeedsAd && !model.hintCanOpenFurther && store.tokensNow.stored < TokenBank.perHint ? "Ad" : nil) { requestHint() }
+                               badge: hintNeedsAd && !model.hintCanOpenFurther && !model.hintFullyOpen && store.tokensNow.stored < TokenBank.perHint ? "Ad" : nil) { requestHint() }
                         .disabled(idle)
                 }
             }

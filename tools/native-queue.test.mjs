@@ -20,6 +20,16 @@ test('TestFlight owns one latest-pending native build and does not run on PRs', 
   assert.match(tf, /testflight:\n    needs: \[preflight, native-tests, swift-codeql\]/);
   assert.match(tf, /needs\.native-tests\.result == 'success' && needs\.swift-codeql\.result == 'success'/);
 });
+test('No other Mac work can evict the pending TestFlight build', () => {
+  assert.match(workflow('screenshots'), /group: logiverse-macos-screenshots\n/);
+  assert.match(workflow('codeql'), /'logiverse-macos-codeql'/);
+  for (const name of ['screenshots', 'codeql']) {
+    assert.doesNotMatch(workflow(name), /group:.*logiverse-macos(?!-)/);
+  }
+});
+test('A Swift scan called by TestFlight cannot wait on a standalone CodeQL run', () => {
+  assert.match(workflow('codeql'), /group: codeql-.*inputs\.swift-only && format\('call-\{0\}', github\.run_id\)/);
+});
 test('Dropped Mac jobs are retried from Linux, only for the newest main commit', () => {
   const retry = workflow('mac-retry');
   assert.match(retry, /workflow_run:\n    workflows: \[TestFlight\]/);

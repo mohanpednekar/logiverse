@@ -14,8 +14,10 @@ jobs:
   ios-screenshots:
     name: iOS screenshots on the smallest and largest iPhone
     runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
+    # Not TestFlight's lock: there a newer pending entry replaces the waiting one, so asking for
+    # screenshots could drop the newest build.
     concurrency:
-      group: logiverse-macos
+      group: logiverse-macos-screenshots
       queue: single
       cancel-in-progress: false
     steps:

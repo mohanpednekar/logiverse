@@ -25,8 +25,10 @@ on:
 permissions:
   contents: read
 
+# A call from TestFlight keeps the caller's event, so it gets a key of its own: sharing one with a
+# standalone run of the same event could leave each waiting for the other.
 concurrency:
-  group: codeql-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || github.event_name }}
+  group: codeql-${{ github.ref }}-${{ inputs.swift-only && format('call-{0}', github.run_id) || github.event_name == 'push' && github.sha || github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -34,8 +36,10 @@ jobs:
     name: Analyze (${{ matrix.language }})
     runs-on: ${{ matrix.language == 'swift' && 'macos-15' || 'ubuntu-latest' }}
     concurrency:
-      # TestFlight already holds the Mac lock on a Swift-only call. Do not acquire it twice.
-      group: ${{ matrix.language == 'swift' && !inputs.swift-only && 'logiverse-macos' || format('codeql-{0}-{1}', github.run_id, matrix.language) }}
+      # Standalone Swift scans queue among themselves, never in TestFlight's lock: there a newer
+      # pending entry replaces the waiting one, so a scan could drop the newest build. A Swift-only
+      # call is already inside TestFlight's lock.
+      group: ${{ matrix.language == 'swift' && !inputs.swift-only && 'logiverse-macos-codeql' || format('codeql-{0}-{1}', github.run_id, matrix.language) }}
       queue: single
       cancel-in-progress: false
     permissions:
