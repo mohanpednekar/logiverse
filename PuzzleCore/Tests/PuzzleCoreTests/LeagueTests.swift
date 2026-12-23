@@ -227,6 +227,12 @@ final class LeagueTests: XCTestCase {
         XCTAssertEqual(results[0].outcome, .up)
         XCTAssertEqual(state.league, .comet)
         XCTAssertEqual(state.unseenResult, results[0])
+        XCTAssertEqual(state.promotionToFly, results[0], "a promotion flies the player up")
+        state.markPromotionFlown()
+        XCTAssertNil(state.promotionToFly, "the flight plays once")
+        XCTAssertEqual(state.unseenResult, results[0], "the result itself still shows")
+        let saved = try! JSONDecoder().decode(LeagueState.self, from: JSONEncoder().encode(state))
+        XCTAssertNil(saved.promotionToFly, "flown stays flown across launches")
         state.markResultSeen()
         XCTAssertNil(state.unseenResult)
 
@@ -235,6 +241,7 @@ final class LeagueTests: XCTestCase {
         XCTAssertEqual(empty.map(\.rank), [LeagueRules.groupSize])
         XCTAssertEqual(state.league, .asteroid)
         XCTAssertEqual(state.unseenResult?.outcome, .down)
+        XCTAssertNil(state.promotionToFly, "a drop has no flight")
     }
 
     func testALongAbsenceEndsInAsteroidQuickly() {

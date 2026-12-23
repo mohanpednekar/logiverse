@@ -36,6 +36,12 @@ struct LeagueView: View {
     let today: DayKey
     @Environment(ProgressStore.self) private var store
     @Environment(\.playGame) private var play
+    @Environment(FlightDeck.self) private var deck
+    /// Where the week's result shows its league, for the promotion flight to land on.
+    @State private var resultEmblem: CGRect?
+    @State private var isOnScreen = false
+    /// Whether a promotion flight from this screen is in the air.
+    @State private var isFlying = false
     /// This week's rivals, built off the main thread (each day's reference needs its puzzle).
     @State private var field: [LeagueRival] = []
     @State private var fieldKey = ""
@@ -57,7 +63,9 @@ struct LeagueView: View {
         TabScreen {
             TabHeader(title: "League", subtitle: subtitle(week))
             if let result = state.unseenResult {
-                ResultCard(result: result) { acknowledge(result) }
+                // Until its flight hides the screen, a promotion still shows the league it leaves.
+                ResultCard(result: result, shown: state.promotionToFly == result ? result.league : result.next,
+                           emblemFrame: $resultEmblem) { acknowledge(result) }
             }
             LeagueCard(league: state.league)
             RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
@@ -68,6 +76,13 @@ struct LeagueView: View {
                 .foregroundStyle(.white.opacity(0.6))
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .onAppear {
+            isOnScreen = true
+            flyIfPromoted()
+        }
+        .onDisappear { isOnScreen = false }
+        .onChange(of: store.leagueFlightCue) { flyIfPromoted() }
+        .onChange(of: store.league.promotionToFly?.week) { flyIfPromoted() }
         .task(id: day) {
             LeagueGameCenter.authenticate()
             await store.settleLeague(today: day)
@@ -110,18 +125,59 @@ struct LeagueView: View {
         }
     }
 
-    /// What tapping Onward on a week's result feels like: a climb or a drop. Staying is
-    /// navigation and plays nothing.
+    /// What tapping Onward on a week's result feels like. A climb was already felt when its
+    /// flight landed (`promoted`); a drop is felt here; staying is navigation and plays nothing.
     nonisolated static func haptic(for outcome: LeagueResult.Outcome) -> HapticEvent? {
         switch outcome {
-        case .up: .promoted
         case .down: .relegated
-        case .stay: nil
+        case .up, .stay: nil
         }
+    }
+
+    // MARK: The promotion flight
+
+    /// A week that ended in promotion flies the player through space from the old league's body
+    /// to the new one, the first time its result shows (and when dev mode replays one). A tap
+    /// skips it; Reduce Motion gets a cross-fade inside `SpaceFlightView`.
+    private func flyIfPromoted() {
+        guard isOnScreen, !isFlying, !store.flightsHeld else { return }
+        if let from = store.takeLeagueFlightReplay(), let to = League(rawValue: from.rawValue + 1) {
+            fly(from: from, to: to, subtitle: "A replay from dev mode", landing: nil, onHidden: {})
+            return
+        }
+        guard let result = store.league.promotionToFly else { return }
+        Task {
+            // Let the screen settle first, so the flight lifts off from the result as it shows.
+            try? await Task.sleep(for: .seconds(0.6))
+            guard isOnScreen, !isFlying, !store.flightsHeld, store.league.promotionToFly == result else { return }
+            // The emblem draws its body a quarter larger than its frame (`LeagueEmblem`).
+            let landing = resultEmblem.map { $0.insetBy(dx: -$0.width / 8, dy: -$0.height / 8) }
+            fly(from: result.league, to: result.next,
+                subtitle: "You finished \(ordinal(result.rank)) in \(result.league.displayName)", landing: landing) {
+                // Hidden behind the flight, the result changes to the new league's body.
+                store.markLeaguePromotionFlown()
+            }
+        }
+    }
+
+    private func fly(from: League, to: League, subtitle: String, landing: CGRect?, onHidden: @escaping () -> Void) {
+        isFlying = true
+        // Drawn as `LeagueEmblem` draws them, so nothing changes as the flight lands.
+        deck.fly(SpaceFlight(route: .travel(from: FlightBody { LeagueBody(league: from, size: $0) },
+                                            to: FlightBody { LeagueBody(league: to, size: $0) }),
+                             title: "Promoted to \(to.displayName)", subtitle: subtitle,
+                             departure: .launch, arrival: .promoted,
+                             onHidden: onHidden,
+                             onFinish: { isFlying = false }), from: landing)
     }
 
     /// Feeling the week's outcome is the player's own tap, never a surprise on opening League.
     private func acknowledge(_ result: LeagueResult) {
+        // Onward tapped before the flight took off: the climb is still felt, once.
+        if store.league.promotionToFly == result {
+            store.markLeaguePromotionFlown()
+            Haptics.shared.play(.promoted)
+        }
         store.acknowledgeLeagueResult()
         if let event = Self.haptic(for: result.outcome) { Haptics.shared.play(event) }
     }
@@ -129,6 +185,9 @@ struct LeagueView: View {
 
 private struct ResultCard: View {
     let result: LeagueResult
+    /// The league whose body the card shows.
+    let shown: League
+    @Binding var emblemFrame: CGRect?
     let onDone: () -> Void
 
     private var headline: String {
@@ -143,7 +202,9 @@ private struct ResultCard: View {
         Panel(tint: result.next.color) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
-                    LeagueEmblem(league: result.next, size: 44)
+                    LeagueEmblem(league: shown, size: 44)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { emblemFrame = $0 }
+                        .onDisappear { emblemFrame = nil }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Last week")
                             .font(.caption.weight(.semibold))
@@ -426,23 +487,15 @@ private struct LadderCard: View {
     }
 }
 
-/// A league's mark: its symbol on a glowing disc.
+/// A league's body, drawn a little larger than its frame so its glow reaches past the edge.
 struct LeagueEmblem: View {
     let league: League
     var size: CGFloat = 44
 
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(RadialGradient(colors: [league.color.opacity(0.9), league.color.opacity(0.35)],
-                                     center: UnitPoint(x: 0.35, y: 0.3), startRadius: 1, endRadius: size * 0.7))
-                .shadow(color: league.color.opacity(0.5), radius: size * 0.12)
-            Image(systemName: league.symbol)
-                .font(.system(size: size * 0.45, weight: .bold))
-                .foregroundStyle(.black.opacity(0.7))
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        LeagueBody(league: league, size: size * 1.25)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 
