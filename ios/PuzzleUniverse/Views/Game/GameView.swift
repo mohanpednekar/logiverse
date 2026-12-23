@@ -4,8 +4,6 @@ import SwiftUI
 struct GameView: View {
     @State private var model: GameModel
     @State private var showRules = false
-    /// Whether opening the rules paused a running clock, so closing them resumes it.
-    @State private var rulesPausedClock = false
     @State private var toast: String?
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
@@ -76,12 +74,15 @@ struct GameView: View {
         .fullScreenCover(isPresented: $showHintAd) {
             HintAdView { earned in
                 showHintAd = false
-                // The clock waited while the ad showed, so an ad never costs time.
-                model.isPaused = false
+                // The clock waited while the ad showed, so an ad never costs time. The hint the
+                // player asked for resumes play; without it the game stays paused until Resume.
                 // The ad's tokens land first, then the hint is paid from them like any other.
                 if earned {
                     store.earnAdTokens()
-                    if store.spendTokens(TokenBank.perHint) { model.hint() }
+                    if store.spendTokens(TokenBank.perHint) {
+                        model.isPaused = false
+                        model.hint()
+                    }
                 }
             }
         }
@@ -90,20 +91,18 @@ struct GameView: View {
                        waiting: "Check in", reward: "Check now", plusPitch: "No tokens for checks with Logiverse Infinity",
                        plusReason: "With Logiverse Infinity, checks and hints come straight away with no ad or token.") { earned in
                 showCheckAd = false
-                model.isPaused = false
+                // As for a hint: the Check the player asked for resumes play, otherwise Resume does.
                 if earned {
                     store.earnAdTokens()
-                    if store.spendTokens(TokenBank.perCheck) { runCheck() }
+                    if store.spendTokens(TokenBank.perCheck) {
+                        model.isPaused = false
+                        runCheck()
+                    }
                 }
             }
         }
-        .sheet(isPresented: $showRules, onDismiss: {
-            model.rulesClosed()
-            if rulesPausedClock {
-                rulesPausedClock = false
-                model.isPaused = false
-            }
-        }) {
+        // A clock that How to play paused stays paused until the player taps Resume.
+        .sheet(isPresented: $showRules) {
             if let kind = model.puzzle?.kind ?? model.route.kind {
                 RulesSheet(kind: kind)
                     .presentationDetents([.medium, .large])
@@ -142,10 +141,15 @@ struct GameView: View {
                     .accessibilityIdentifier("magic-total")
             }
             ZStack {
+                // A locked board (behind Start, paused or counting down) is hidden from VoiceOver
+                // too, so it can't be read while no clock runs.
                 board(session)
                     .blur(radius: model.isLocked ? 18 : 0)
                     .allowsHitTesting(!model.isLocked)
-                if let left = model.countdown, !model.isPaused {
+                    .accessibilityHidden(model.isLocked)
+                if model.leagueAwaitingStart {
+                    leagueStartCard(color: puzzle.kind.color)
+                } else if let left = model.countdown, !model.isPaused {
                     countdownBadge(left, color: puzzle.kind.color)
                 } else if model.isPaused {
                     Button {
@@ -274,13 +278,55 @@ struct GameView: View {
                 .background(Theme.panel, in: Capsule())
             }
             .buttonStyle(PressableStyle())
+            .disabled(model.leagueAwaitingStart)
             .accessibilityLabel(clockLabel(session))
         }
         .padding(.horizontal, 8)
     }
 
+    /// A league try's board stays hidden until the player taps Start: the clock never starts by
+    /// itself, and opening the board spends no try. Starting plays `confirm`, like opening a game.
+    private func leagueStartCard(color: Color) -> some View {
+        VStack(spacing: 12) {
+            if model.leagueStartFailed {
+                Text("This try is no longer available. Go back to see today's league puzzle.")
+                    .font(.subheadline.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("league-start-failed")
+            } else {
+                Text(leagueStartText)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    model.startLeagueTry()
+                } label: {
+                    Label("Start", systemImage: "flag.checkered")
+                        .font(.title3.bold())
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 14)
+                        .background(color, in: Capsule())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("league-start")
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: 320)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private var leagueStartText: String {
+        let base = "The board shows and the clock starts when you tap Start. It keeps running until you finish, even if you pause or leave."
+        guard let attempt = model.league, let open = store.league.openAttempt(today: attempt.day),
+              open != attempt else { return base }
+        return base + " Starting gives up try \(open.number)."
+    }
+
     private func clockLabel(_ session: GameSession) -> String {
         if model.isPaused { return "Resume, \(model.shownElapsed.clockString)" }
+        if model.leagueAwaitingStart { return "The clock starts when you tap Start" }
         if model.countdown != nil { return "Pause, the clock starts after the countdown" }
         if !model.clockRunning { return "Pause, the clock starts with your first move" }
         return "Pause, \(model.shownElapsed.clockString)"
@@ -527,14 +573,13 @@ struct GameView: View {
         }
     }
 
-    /// Opens How to play. Reading the rules isn't playing: a running clock (or countdown) waits
-    /// while they're open and carries on when they close. A league try's real-time clock keeps
-    /// running, except when the rules open by themselves before its board was ever shown: then it
-    /// starts once they close. Opening them plays no haptic.
+    /// Opens How to play. Reading the rules isn't playing: a running clock (or countdown) pauses,
+    /// and stays paused until the player taps Resume. A league try's real-time clock keeps
+    /// running once started, and before Start there's no clock to stop. Opening them plays no
+    /// haptic.
     private func openRules() {
         if (model.clockRunning || model.countdown != nil), !model.isPaused {
             model.isPaused = true
-            rulesPausedClock = true
         }
         showRules = true
     }

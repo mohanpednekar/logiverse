@@ -32,8 +32,8 @@ public enum ClockStart: Hashable, Sendable {
     /// the others don't.
     public var allowsHints: Bool { !isCompetitive }
 
-    /// Whether the clock of a game in this state should already be running: a game that has
-    /// been played (time on the clock, any move made, or a hint opened) keeps running when it's resumed.
+    /// Whether a game in this state has been played (time on the clock, any move made, or a hint
+    /// opened). Its clock has started, so a reopened one opens paused and carries on with Resume.
     public static func isRunning(_ session: GameSession) -> Bool {
         session.elapsed > 0 || !session.history.isEmpty || session.hintsUsed > 0
     }

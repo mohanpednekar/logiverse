@@ -93,7 +93,13 @@ final class NavigationTourTests: XCTestCase {
         app.dismissFirstRules()
         XCTAssertFalse(app.buttons["game-tool-hint"].exists, "league games have no Hint")
         XCTAssertFalse(app.buttons["game-tool-check"].exists, "league games have no Check")
-        attachScreenshot(app, "13-league-game")
+        // The board stays hidden, with no clock, until Start.
+        let start = app.buttons["league-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5), "a league try waits for Start")
+        attachScreenshot(app, "13-league-start")
+        start.tap()
+        XCTAssertTrue(start.waitForNonExistence(timeout: 5), "Start shows the board")
+        attachScreenshot(app, "14-league-game")
         app.goBack()
         app.assertReachable(app.buttons["league-continue"], "continue the league try")
         app.scrollToTop()
