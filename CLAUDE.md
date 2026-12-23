@@ -85,3 +85,7 @@ Internal TestFlight builds have a dev mode (`ios/PuzzleUniverse/DevMode/`), comp
 ### Shipping
 
 Merging to `main` ships to internal TestFlight only. Nothing in this repository submits to the App Store; production releases are a manual decision by the owner.
+
+### Mock Photon consumables
+
+Glimmer (50/$0.99), Beam (250/$3.99), Flare (1,000/$9.99) are repeatable, device-local test-store offers only. Purchased Photons go into a non-expiring reserve outside the 10/30 active cap. **Never spend reserve automatically:** a deliberate refill transfers only what fits in the active bank. Solo attempts, hints and Check spend active Photons only. Offer the reserve refill first; a non-Infinity ad is offered only if the active balance plus reserve cannot cover the requested cost. Infinity never sees ads. Durable mock receipt IDs target a specific save, and credit ID and balance are flushed together before finishing a receipt; retries are idempotent. Normal progress reset and copy do not erase or duplicate purchased reserve. Explicit mock purchase reset may clear it. Real StoreKit consumable products/receipt/restore reconciliation remain pre-production work; competitive modes never use Photons.

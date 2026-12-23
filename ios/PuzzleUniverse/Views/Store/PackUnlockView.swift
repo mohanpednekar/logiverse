@@ -58,6 +58,7 @@ struct AdUnlockView: View {
     @Environment(Purchases.self) private var purchases
     @State private var showAd = false
     @State private var showPlus = false
+    @State private var showPhotons = false
     @State private var generation: Int?
 
     var body: some View {
@@ -76,17 +77,36 @@ struct AdUnlockView: View {
                 }
                 unlockButton(tokens >= cost ? "Play for \(cost) photon\(cost == 1 ? "" : "s")" : "Need \(cost) photon\(cost == 1 ? "" : "s")",
                              tint: Theme.difficultyTint, enabled: tokens >= cost, id: "ad-unlock-tokens") { onUnlock(.tokens) }
-                Label("\(tokens) / \(bank.plan.capacity) photons", systemImage: "sun.max.fill")
+                Label("\(tokens) / \(bank.plan.capacity) active", systemImage: "sun.max.fill")
                     .font(.headline.monospacedDigit()).accessibilityIdentifier("ad-unlock-charges")
                 if let next = bank.nextRefill(at: store.now()) {
                     Text("One more comes back \(next.formatted(.relative(presentation: .named))).")
                         .font(.caption).foregroundStyle(.white.opacity(0.6)).accessibilityIdentifier("ad-unlock-next")
                 }
-                if tokens < cost && !purchases.hasPlus {
-                    Button { generation = store.saveGeneration; showAd = true } label: {
+                if bank.purchased > 0 {
+                    Text("\(bank.purchased) Photons in reserve")
+                        .font(.caption).foregroundStyle(.white.opacity(0.75))
+                    let refill = min(bank.purchased, max(0, bank.plan.capacity - tokens))
+                    if refill > 0 {
+                        unlockButton("Refill \(refill) from reserve", tint: .cyan, id: "photon-refill") {
+                            if store.refillFromReserve() { Haptics.shared.play(.confirm) }
+                        }
+                    }
+                }
+                if tokens < cost && !purchases.hasPlus && bank.canOfferAd(for: cost, at: store.now()) {
+                    Button {
+                        guard !purchases.hasPlus, store.tokensNow.canOfferAd(for: cost, at: store.now()) else { return }
+                        generation = store.saveGeneration
+                        showAd = true
+                    } label: {
                         Label("Watch an ad for \(TokenBank.perAd) photons and play", systemImage: "play.rectangle.fill")
                             .font(.footnote.weight(.semibold))
                     }.accessibilityIdentifier("ad-unlock-watch")
+                }
+                if purchases.isTestStore {
+                    Button { showPhotons = true } label: {
+                        Label("Get Photons", systemImage: "sun.max.fill").font(.footnote.weight(.semibold))
+                    }.accessibilityIdentifier("ad-unlock-shop")
                 }
                 if !purchases.hasPlus {
                     Button { showPlus = true } label: {
@@ -108,6 +128,7 @@ struct AdUnlockView: View {
             }
         }
         .sheet(isPresented: $showPlus) { PlusView() }
+        .sheet(isPresented: $showPhotons) { PhotonShopView() }
     }
 
     private func unlockButton(_ title: String, tint: Color, enabled: Bool = true, id: String,
@@ -123,5 +144,111 @@ struct AdUnlockView: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .accessibilityIdentifier(id)
+    }
+}
+
+
+/// Active balance and manually refillable reserve are deliberately separate.
+struct PhotonShopView: View {
+    @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+    @State private var message: String?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { _ in
+            let bank = store.tokensNow
+            let refill = min(bank.purchased, max(0, bank.plan.capacity - bank.stored))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Label("Photons", systemImage: "sun.max.fill")
+                        .font(.system(.title, design: .rounded, weight: .heavy))
+                        .foregroundStyle(Theme.hint)
+                        .padding(.trailing, 36)
+                    HStack(spacing: 12) {
+                        balance("Active", "\(bank.stored)/\(bank.plan.capacity)", id: "photons-active")
+                        balance("Reserve", "\(bank.purchased)", id: "photons-reserve")
+                    }
+                    if let next = bank.nextRefill(at: store.now()) {
+                        Text("Next Photon \(next.formatted(.relative(presentation: .named)))")
+                            .font(.caption).foregroundStyle(.white.opacity(0.7))
+                    }
+                    Text("Puzzles and help use only active Photons. Manually refill from your reserve whenever you need to; it never expires.")
+                        .font(.footnote).foregroundStyle(.white.opacity(0.8))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        if store.refillFromReserve() { Haptics.shared.play(.confirm) }
+                    } label: {
+                        Label(refill > 0 ? "Refill \(refill) from reserve" : (bank.stored >= bank.plan.capacity ? "Active balance full" : "Reserve empty"),
+                              systemImage: "arrow.down.circle.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(PressableStyle())
+                    .disabled(refill == 0 || !purchases.hasLoaded)
+                    .accessibilityIdentifier("photons-refill")
+
+                    if purchases.isTestStore {
+                        SectionTitle(text: "Get Photons")
+                        ForEach(PhotonPack.allCases, id: \.self) { pack in
+                            if let item = purchases.items[pack.productID] {
+                                Button { buy(pack) } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: pack.symbol).font(.title2).foregroundStyle(Theme.hint)
+                                            .frame(width: 32)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(pack.name).font(.headline)
+                                            Text("\(pack.amount.formatted()) Photons").font(.caption)
+                                        }
+                                        Spacer()
+                                        Text(item.displayPrice).font(.headline.monospacedDigit())
+                                    }
+                                    .padding(14)
+                                    .cosmicCard(Theme.hint)
+                                }
+                                .buttonStyle(PressableStyle())
+                                .disabled(purchases.buyingPhotons)
+                                .accessibilityLabel("\(pack.name), \(pack.amount) Photons, mock price \(item.displayPrice)")
+                                .accessibilityIdentifier("photons-buy-\(pack.rawValue)")
+                            }
+                        }
+                        Label("Test store: no charge. Purchases remain on this device.", systemImage: "testtube.2")
+                            .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                    }
+                    if let message {
+                        Text(message).font(.footnote).accessibilityIdentifier("photons-store-message")
+                    }
+                }
+                .padding(24)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .overlay(alignment: .topTrailing) { SheetCloseButton() }
+        .presentationBackground(.ultraThinMaterial)
+    }
+
+    private func balance(_ title: String, _ value: String, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.65))
+            Text(value).font(.title2.bold()).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .cosmicCard(Theme.hint)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(id)
+    }
+
+    private func buy(_ pack: PhotonPack) {
+        Task {
+            switch await purchases.buyPhotons(pack, store: store) {
+            case .purchased: message = "\(pack.amount.formatted()) Photons added to reserve."
+            case .pending: message = "Your mock purchase is saved and awaiting credit."
+            case .cancelled: message = nil
+            case .failed(let text): message = text
+            }
+        }
     }
 }

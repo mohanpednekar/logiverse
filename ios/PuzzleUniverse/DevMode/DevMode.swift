@@ -334,7 +334,8 @@ final class DevModeController {
         guard isActive, let store else { return }
         let now = store.now()
         let plan = store.tokenPlan
-        store.editSave { $0.tokens = TokenBank(stored: min(count, plan.capacity), since: now, plan: plan) }
+        let purchased = store.tokensNow.purchased
+        store.editSave { $0.tokens = TokenBank(stored: min(count, plan.capacity), since: now, plan: plan, purchased: purchased) }
         status = "Photons set to \(min(max(count, 0), plan.capacity))."
     }
 

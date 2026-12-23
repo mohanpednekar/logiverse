@@ -9,6 +9,7 @@ struct ProfileView: View {
     @Environment(Purchases.self) private var purchases
     @State private var showPlus = false
     @State private var showEternity = false
+    @State private var showPhotonShop = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -62,6 +63,18 @@ struct ProfileView: View {
                 SummaryTile(title: "Collections", value: "\(packsDone)", symbol: "rosette",
                             tint: Color(red: 0.78, green: 0.70, blue: 1.0))
             }
+
+            Button { showPhotonShop = true } label: {
+                HStack {
+                    Label("Photon reserve", systemImage: "sun.max.fill")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(store.tokensNow.purchased.formatted()).font(.subheadline.monospacedDigit())
+                    Image(systemName: "chevron.right").font(.caption)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("profile-photons")
 
             Button { showEternity = true } label: {
                 Label(purchases.ownsOdyssey ? "Eternity · Owned" : "Eternity · One-time unlock", systemImage: "infinity")
@@ -120,6 +133,7 @@ struct ProfileView: View {
             OdysseyView()
                 .presentationBackground(.ultraThinMaterial)
         }
+        .sheet(isPresented: $showPhotonShop) { PhotonShopView() }
     }
 
     private var plusGold: Color { Color(red: 1.0, green: 0.80, blue: 0.36) }
@@ -333,7 +347,7 @@ struct SettingsView: View {
                 if purchases.isTestStore {
                     Button("Reset test purchases", role: .destructive) {
                         Haptics.shared.play(.destructive)
-                        Task { await purchases.resetTestPurchases() }
+                        Task { await purchases.resetTestPurchases(store: store) }
                     }
                 }
             } header: {
