@@ -189,7 +189,9 @@ struct FlightScreen: ViewModifier {
             let pose = carrying ? FlightPath.screen(at: moment.p) : FlightPath.ScreenPose()
             GeometryReader { geo in
                 content
-                    .clipShape(RoundedRectangle(cornerRadius: pose.corner, style: .continuous))
+                    // Clipped to a card only in flight: at rest nothing is cut, safe areas included.
+                    .clipShape(RoundedRectangle(cornerRadius: pose.corner, style: .continuous).inset(by: carrying ? 0 : -10_000))
+                    .compositingGroup()
                     .shadow(color: .white.opacity(carrying ? 0.25 * (1 - pose.scale) : 0), radius: carrying ? 30 : 0)
                     .rotation3DEffect(.degrees(pose.tilt), axis: (x: 1, y: 0, z: 0), anchor: .center, perspective: 0.6)
                     .scaleEffect(pose.scale)
@@ -218,7 +220,7 @@ private struct SpaceBackdrop: View {
         GeometryReader { geo in
             ZStack {
                 Theme.space
-                RadialGradient(colors: [sky.glow.opacity(g.glow * (1 + 0.2 * calm * sin(moment.waited * 2))), .clear],
+                RadialGradient(colors: [sky.glow.opacity(g.glow * (1 + (reduceMotion ? 0 : 0.2) * calm * sin(moment.waited * 2))), .clear],
                                center: UnitPoint(x: 0.5, y: SpaceFlightView.eyeLine), startRadius: 0,
                                endRadius: max(geo.size.width, geo.size.height) * (0.5 + 0.2 * g.level))
                 if !reduceMotion {
@@ -272,9 +274,12 @@ struct SpaceFlightView: View {
             }
         }
         .task(id: deck.landingAt) {
-            guard deck.landingAt != nil, Self.frozenAt == nil else { return }
-            try? await Task.sleep(for: .seconds(flight.duration(reduceMotion: reduceMotion) * (1 - FlightPath.held)))
-            guard !Task.isCancelled else { return }
+            guard deck.landingAt != nil else { return }
+            // A still picture has no landing to watch: the tap lands it at once.
+            if Self.frozenAt == nil {
+                try? await Task.sleep(for: .seconds(flight.duration(reduceMotion: reduceMotion) * (1 - FlightPath.held)))
+                guard !Task.isCancelled else { return }
+            }
             deck.finish(flight.id)
         }
     }
@@ -297,7 +302,7 @@ struct SpaceFlightView: View {
         let g = flight.grandeur
         // On a journey space is drawn behind the flying screen, not over it.
         let carries = deck.carriesScreen(reduceMotion: reduceMotion)
-        let cover = carries ? 1 : FlightPath.cover(at: p)
+        let cover = FlightPath.cover(at: p)
         let calm = Self.settling(m, flight: flight)
         ZStack {
             if !carries {
@@ -369,7 +374,11 @@ struct SpaceFlightView: View {
                 show(from, FlightPath.departing(at: p), size: size, origin: origin, cover: cover)
             }
         case .gather(let middle, let others):
+            // On a journey the middle body leaves inside the screen too, and shows here once the
+            // screen has gone.
+            let inside = journey && p < FlightPath.hidden ? 1 - FlightPath.screen(at: p).opacity : 1
             show(middle, FlightPath.gathering(at: p), size: size, origin: origin, cover: cover, breathe: breathe)
+                .opacity(inside)
             // While it waits, the others keep circling slowly.
             let drift = 0.25 * m.waited
             ForEach(others.indices, id: \.self) { index in

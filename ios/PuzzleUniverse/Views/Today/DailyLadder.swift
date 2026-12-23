@@ -38,6 +38,9 @@ struct DailyLadder: View {
         VStack(spacing: 14) {
             LevelPicker(states: states, state: state) { pick($0) }
             LevelOrbit(day: day, state: state, settled: settled) { frame in
+                // While a journey carries the screen, its frame moves with it: keep the place it
+                // will land back in.
+                guard deck.flight?.journey != true else { return }
                 middle = frame
                 if isFlying { deck.place = frame }
             }
@@ -110,7 +113,10 @@ struct DailyLadder: View {
         // The first flight to a level, or to all five together, is a journey: the whole screen
         // flies into space and back. Later ones are the ordinary flight.
         let key = ProgressStore.journeyKey(daily: clear.next)
-        let journey = store.isFirstJourney(to: key, replay: clear.isReplay)
+        // All five gathered is a journey only when every level is cleared, not when the ladder
+        // simply ends with some left below.
+        let everyLevel = clear.next != nil || DailyChallenge.tiers.allSatisfy { store.dailyProgressionCleared(day, tier: $0) }
+        let journey = everyLevel && store.isFirstJourney(to: key, replay: clear.isReplay)
         let flown = {
             if journey, !clear.isReplay { store.markJourneyFlown(key) }
         }

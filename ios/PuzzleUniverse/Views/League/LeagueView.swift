@@ -70,7 +70,10 @@ struct LeagueView: View {
             if let result = state.unseenResult {
                 // Until its flight hides the screen, a promotion still shows the league it leaves.
                 ResultCard(result: result, shown: state.promotionToFly == result ? result.league : result.next,
-                           emblemFrame: $resultEmblem) { acknowledge(result) }
+                           // While a journey carries the screen, keep the place it lands back in.
+                           emblemFrame: Binding(get: { resultEmblem }, set: { if deck.flight?.journey != true { resultEmblem = $0 } })) {
+                    acknowledge(result)
+                }
             }
             LeagueCard(league: state.league, version: version, joined: state.hasJoined)
             RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
@@ -146,8 +149,9 @@ struct LeagueView: View {
     // MARK: The promotion flight
 
     /// A week that ended in promotion flies the player through space from the old league's body
-    /// to the new one, the first time its result shows (and when dev mode replays one). A tap
-    /// skips it; Reduce Motion gets a cross-fade inside `SpaceFlightView`.
+    /// to the new one, the first time its result shows (and when dev mode replays one), and
+    /// stays on the arrival until the player taps; a tap before then skips to it. The first
+    /// promotion to a league is a journey. Reduce Motion gets a cross-fade inside `SpaceFlightView`.
     private func flyIfPromoted() {
         guard isOnScreen, !isFlying, !store.flightsHeld else { return }
         if let from = store.takeLeagueFlightReplay(), let to = from.up {
