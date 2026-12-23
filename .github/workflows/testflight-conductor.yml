@@ -144,8 +144,17 @@ jobs:
             fi
             # It picked up the old commit: stop that run before it takes a Mac, and dispatch again.
             echo "::warning::Run $(jq -r .id <<< "$new") picked up $(jq -r .head_sha <<< "$new") instead of $head; dispatching again."
-            gh api -X POST "repos/$repo/actions/runs/$(jq -r .id <<< "$new")/cancel" > /dev/null || true
-            sleep 20
+            wrong="$(jq -r .id <<< "$new")"
+            gh api -X POST "repos/$repo/actions/runs/$wrong/cancel" > /dev/null || true
+            # Dispatch again only once that run has really stopped, so two chains never run at once.
+            for _ in $(seq 1 24); do
+              [[ "$(gh api "repos/$repo/actions/runs/$wrong" --jq .status)" == completed ]] && break
+              sleep 5
+            done
+            if [[ "$(gh api "repos/$repo/actions/runs/$wrong" --jq .status)" != completed ]]; then
+              echo "::error::Run $wrong hasn't stopped; the next conductor looks again once it has."
+              exit 0
+            fi
             since="$(date -u -d '-5 seconds' +%Y-%m-%dT%H:%M:%SZ)"
           done
           echo "::error::Three dispatches picked up the wrong commit; the next conductor tries again."
