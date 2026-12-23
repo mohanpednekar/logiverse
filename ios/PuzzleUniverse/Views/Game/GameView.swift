@@ -207,7 +207,7 @@ struct GameView: View {
 
     private var hintNeedsAd: Bool { purchases.policy(for: store).hintNeedsAd }
     private var validAd: Bool {
-        hintNeedsAd && adGeneration == store.saveGeneration && adPuzzle == model.puzzle?.id &&
+        purchases.hasLoaded && hintNeedsAd && adGeneration == store.saveGeneration && adPuzzle == model.puzzle?.id &&
             model.session?.completed == false
     }
     private func markAd() {
@@ -223,7 +223,7 @@ struct GameView: View {
         }
     }
     private func restart(allowAd: Bool = true) {
-        guard model.canRestart, let session = model.session, !session.completed else { return }
+        guard purchases.hasLoaded, model.canRestart, let session = model.session, !session.completed else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         let cost = purchases.policy(for: store).attemptCost(session.puzzle.difficulty, retry: true)
         if store.spendTokens(cost) { model.restart(preservePaid: cost > 0); return }
@@ -239,7 +239,7 @@ struct GameView: View {
             model.hint()
             return
         }
-        guard model.hintAvailable else { return }
+        guard purchases.hasLoaded, model.hintAvailable else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         if store.spendTokens(TokenBank.perHint) {
             model.hint()
@@ -599,7 +599,7 @@ struct GameView: View {
     /// Check costs a free player one token from the hourly bank, like a hint; with none left, a
     /// short ad brings five more first. Plus players check freely.
     private func check() {
-        guard model.checkAllowed, model.session?.completed == false, !model.isLocked else { return }
+        guard purchases.hasLoaded, model.checkAllowed, model.session?.completed == false, !model.isLocked else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         if store.spendTokens(TokenBank.perCheck) { return runCheck() }
         if hintNeedsAd { markAd(); showCheckAd = true } else { shortOfTokens() }
@@ -637,7 +637,7 @@ struct GameView: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if let session = model.session {
                 let kind = session.puzzle.kind
-                let idle = model.isLocked || session.completed
+                let idle = model.isLocked || session.completed || !purchases.hasLoaded
                 // Competitive rounds and league games offer neither Check nor Hint, so nobody gets
                 // help the others don't.
                 if model.checkAllowed && model.clockStart.allowsHints {
@@ -648,7 +648,7 @@ struct GameView: View {
                 if model.hintsAllowed {
                     TopBarTool(title: "Hint", symbol: model.shownHint == nil ? "lightbulb" : "lightbulb.fill",
                                tint: kind.color, isOn: model.shownHint != nil,
-                               badge: model.hintCanOpenFurther ? nil : (hintNeedsAd && store.tokensNow.stored < TokenBank.perHint ? "Ad" : "1")) { requestHint() }
+                               badge: (model.hintCanOpenFurther || model.hintFullyOpen) ? nil : (hintNeedsAd && store.tokensNow.stored < TokenBank.perHint ? "Ad" : "1")) { requestHint() }
                         .disabled(idle)
                 }
             }
@@ -664,7 +664,7 @@ struct GameView: View {
                     Image(systemName: "ellipsis.circle")
                 }
                 .accessibilityLabel("More")
-                .disabled(model.session == nil)
+                .disabled(model.session == nil || !purchases.hasLoaded)
             }
         }
     }

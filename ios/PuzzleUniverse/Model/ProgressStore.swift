@@ -877,9 +877,8 @@ final class ProgressStore {
         AchievementGameCenter.report(earned)
     }
 
-    /// Whether a puzzle type's record holds a solve that achievements count: Plus-only tiers
-    /// never do. Solves from before they were kept by difficulty (the total beyond what
-    /// `byDifficulty` holds) predate the Plus tiers, so they count.
+    /// Whether a puzzle type's record holds an achievement-eligible solve. All difficulty
+    /// levels are now attainable without an entitlement; older unclassified solves count too.
     static func hasFreeSolve(_ stats: KindStats) -> Bool {
         let levels = stats.byDifficulty ?? [:]
         let tracked = levels.values.reduce(0) { $0 + $1.solved }

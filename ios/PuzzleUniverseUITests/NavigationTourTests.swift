@@ -73,7 +73,8 @@ final class NavigationTourTests: XCTestCase {
         // A type no other test leaves unfinished: those top the sheet.
         app.buttons["free-play-latinSquare"].tap()
         let hard = app.buttons["new-game-hard"]
-        XCTAssertTrue(hard.waitForExistence(timeout: 5) && hard.isHittable, "the free tiers, Beginner to Hard, fit")
+        XCTAssertTrue(hard.waitForExistence(timeout: 5), "the harder tier still fits")
+        XCTAssertFalse(hard.isEnabled, "prior mastery must be earned before checking out a harder puzzle")
         XCTAssertTrue(app.buttons["new-game-beginner"].isHittable, "Beginner tops the list")
         attachScreenshot(app, "06-new-game")
         app.closeSheet()

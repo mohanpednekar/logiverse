@@ -353,7 +353,7 @@ struct GameStack<Content: View>: View {
             }
             return siteAccess
         // A saved game was open when it started.
-        case .resume: return .free
+        case .resume(let id): return store.savedSession(id: id) == nil ? .locked(.unavailable) : .free
         // League puzzles are free for everyone, so paying never helps a rank.
         case .league: return .free
         }

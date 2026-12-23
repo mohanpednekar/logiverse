@@ -124,7 +124,8 @@ final class AchievementTests: XCTestCase {
         XCTAssertEqual(progress.record(.dailyLevelCleared(level: 0, assisted: false), at: date), [.liftoff])
         // Unaided skips Lunar, needs no help, and never counts the Plus levels.
         XCTAssertEqual(progress.record(.dailyLevelCleared(level: 1, assisted: true), at: date), [])
-        XCTAssertEqual(progress.record(.dailyLevelCleared(level: 3, assisted: false), at: date), [])
+        var highTier = AchievementProgress()
+        XCTAssertTrue(highTier.record(.dailyLevelCleared(level: 3, assisted: false), at: date).contains(.unaided))
         XCTAssertEqual(progress.record(.dailyLevelCleared(level: 2, assisted: false), at: date), [.unaided])
     }
 
@@ -192,11 +193,11 @@ final class AchievementTests: XCTestCase {
         let explored = Expedition.freeLevelSitesSolved { solved[$0] ?? [] }
         XCTAssertEqual(explored, 25)
         XCTAssertGreaterThanOrEqual(explored, Achievements.cartographerSites)
-        // Hard sites in the free system count, but a paid system is still never required.
+        // Lumen alone already meets every achievement threshold. Additional eligible sites also count.
         for system in Expedition.systems where system.id != "lumen" {
             for kind in system.kinds { solved[Expedition.packID(for: kind)] = Set(0..<5) }
         }
-        XCTAssertEqual(Expedition.freeLevelSitesSolved { solved[$0] ?? [] }, 25)
+        XCTAssertEqual(Expedition.freeLevelSitesSolved { solved[$0] ?? [] }, 115)
     }
 
     func testLeagues() {

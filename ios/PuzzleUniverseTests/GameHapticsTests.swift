@@ -159,7 +159,7 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
-    func testFinishingAPackIsAnUnlockAndOtherLevelsAreSolves() async throws {
+    func testFinishingAPackIsAFanfareAndOtherLevelsAreSolves() async throws {
         let pack = try XCTUnwrap(PackCatalog.bundled.pack(id: "lo-shu"))
         let last = try XCTUnwrap(pack.levels.last)
 
@@ -173,7 +173,7 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertFalse(firstStore.isUnlocked(pack.levels[2].ref))
         XCTAssertEqual(first.nextRoute, .pack(pack.levels[1].ref))
 
-        // The last unsolved level completes the pack: that moment unlocks, once.
+        // The last unsolved level completes the pack: that moment plays the pack fanfare, once (HAPTICS.md).
         let (model, store, haptics) = try await makeGame(.pack(last.ref), suite: "GameHaptics-pack-last") { store in
             for level in pack.levels.dropLast() { store.markPackLevelSolved(level.ref) }
         }
@@ -181,7 +181,7 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertEqual(model.puzzle?.kind, .magicSquare)
         XCTAssertEqual(model.session?.packLevel, last.ref)
         try solve(model)
-        XCTAssertEqual(haptics.events.last, .unlock)
+        XCTAssertEqual(haptics.events.last, .packFinished)
         XCTAssertEqual(haptics.events.filter { $0.spec.tier == .celebration }.count, 1)
         XCTAssertTrue(model.finishedPack)
         XCTAssertTrue(store.isComplete(pack))

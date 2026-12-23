@@ -146,13 +146,15 @@ final class GameModel: SaveWriter {
     var hintText: String? { shownHint.map { $0.hint.text(at: $0.depth) } }
     /// Whether tapping Hint again would open the hint further (from where to look to the rule).
     var hintCanOpenFurther: Bool { shownHint?.depth == .look }
+    /// Whether the hint already names the rule, so another tap would add nothing.
+    var hintFullyOpen: Bool { shownHint?.depth == .rule }
     /// Competitive rounds and league games have no hints.
     var hintsAllowed: Bool { clockStart.allowsHints && league == nil }
     /// League games have no Check: the time is the score, and nobody gets help the others don't.
     var checkAllowed: Bool { league == nil }
     /// Whether a hint can be shown right now (so a free player never sits through an ad for nothing).
     var hintAvailable: Bool {
-        guard hintsAllowed, let s = session, !s.completed, !isLocked else { return false }
+        guard hintsAllowed, !hintFullyOpen, let s = session, !s.completed, !isLocked else { return false }
         return s.nextHint != nil
     }
 
