@@ -112,7 +112,8 @@ $('rulesClose').onclick=()=>$('rules').close()
 $('check').onclick=()=>command('check')
 $('refill').onclick=()=>command('refill')
 document.addEventListener('keydown',e=>{
-  if(e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.defaultPrevented) return
+  // How to play holds the game: no board edits behind it.
+  if($('rules').open || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.defaultPrevented) return
   if(/^[1-9]$/.test(e.key)){e.preventDefault();move(Number(e.key))}
   else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();move(null)}
 })
@@ -122,7 +123,8 @@ window.addEventListener('pagehide',persistPaused)
 window.addEventListener('storage',e=>{
   if(e.key===saveKey&&e.newValue!==saved){stale=true;stop();render();status('Another tab changed your save. Reload to continue.')}
 })
-setInterval(()=>{updateClock();if(running&&model&&!busy&&!stale)command('tick',{},false)},5000)
+setInterval(updateClock,1000)
+setInterval(()=>{if(running&&model&&!busy&&!stale)command('tick',{},false)},5000)
 setInterval(()=>{if(model&&!running&&!busy&&!stale)command('view',{},false)},60000)
 // A private preview can provide a test-only, already initialized H5 function.
 // Production has no publisher tag, no SDK network traffic and no ad button.

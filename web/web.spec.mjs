@@ -129,9 +129,16 @@ test('How to play opens on the first puzzle and reopens from above the board',as
   const boardTop=(await page.locator('#board').boundingBox()).y
   for(const name of ['How to play',/^Hint/,/^Check/]) expect((await page.getByRole('button',{name}).boundingBox()).y).toBeLessThan(boardTop)
   for(const name of ['Undo','Erase','Notes']) expect((await page.getByRole('button',{name,exact:true}).boundingBox()).y).toBeGreaterThan(boardTop)
+  // Number keys do nothing to the board while How to play is open.
+  const empty=page.getByRole('button',{name:/^Row \d+, column \d+, empty$/})
+  const blanks=await empty.count()
+  await empty.first().click()
   await page.getByRole('button',{name:'How to play'}).click()
   await expect(rules).toBeVisible()
+  await page.keyboard.press('5')
   await page.getByRole('button',{name:'Got it'}).click()
+  await expect(empty).toHaveCount(blanks)
+  await expect(page.locator('#clock')).toHaveText('0:00')
   await page.reload()
   await expect(page.getByRole('button',{name:'How to play'})).toBeEnabled({timeout:30000})
   await expect(rules).toBeHidden()
