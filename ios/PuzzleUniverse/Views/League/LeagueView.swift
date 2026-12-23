@@ -12,6 +12,8 @@ extension League {
         case .pulsar: "dot.radiowaves.left.and.right"
         case .quasar: "rays"
         case .singularity: "smallcircle.filled.circle.fill"
+        case .protostar: "sparkle"
+        case .hypergiant: "sun.max.fill"
         }
     }
 
@@ -25,6 +27,8 @@ extension League {
         case .pulsar: Color(red: 1.0, green: 0.50, blue: 0.70)
         case .quasar: Color(red: 0.70, green: 0.55, blue: 1.0)
         case .singularity: Color(red: 0.95, green: 0.95, blue: 1.0)
+        case .protostar: Color(red: 1.0, green: 0.58, blue: 0.30)
+        case .hypergiant: Color(red: 0.48, green: 0.74, blue: 1.0)
         }
     }
 }
@@ -55,11 +59,12 @@ struct LeagueView: View {
     private var day: DayKey { max(today, DayKey(date: store.now())) }
 
     var body: some View {
-        let state = store.league
+        let state = { var snapshot = store.league; snapshot.join(today: day); return snapshot }()
         let _ = midnightTick
         let _ = store.clockRevision // dev mode's time skips move the day
         let today = day
         let week = state.week ?? LeagueWeek(containing: today)
+        let version = state.rulesVersion
         TabScreen {
             TabHeader(title: "League", subtitle: subtitle(week))
             if let result = state.unseenResult {
@@ -67,10 +72,10 @@ struct LeagueView: View {
                 ResultCard(result: result, shown: state.promotionToFly == result ? result.league : result.next,
                            emblemFrame: $resultEmblem) { acknowledge(result) }
             }
-            LeagueCard(league: state.league)
+            LeagueCard(league: state.league, version: version)
             RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
-            StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league) ? field : nil)
-            LadderCard(current: state.league)
+            StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league, version) ? field : nil)
+            LadderCard(current: state.league, version: version)
             Text("Time is the score. Your best time each day adds up over the week, and a day without a solve counts as \(LeagueRules.dayCapSeconds.clockString). League puzzles are free for everyone and have no Hint or Check. Each try is a new board. The week ends on Sunday at midnight.")
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.6))
@@ -91,17 +96,17 @@ struct LeagueView: View {
             try? await Task.sleep(for: .seconds(max(1, wait + 1)))
             if !Task.isCancelled { midnightTick += 1 }
         }
-        .task(id: key(week, state.league)) {
+        .task(id: key(week, state.league, version)) {
             let league = state.league
             let built = await Task.detached(priority: .userInitiated) {
-                LeagueField.rivals(week: week, league: league)
+                LeagueField.rivals(week: week, league: league, version: version)
             }.value
             field = built
-            fieldKey = key(week, league)
+            fieldKey = key(week, league, version)
         }
     }
 
-    private func key(_ week: LeagueWeek, _ league: League) -> String { "\(week)-\(league.rawValue)" }
+    private func key(_ week: LeagueWeek, _ league: League, _ version: LeagueRulesVersion) -> String { "\(week)-\(league.rawValue)-\(version.rawValue)" }
 
     private func subtitle(_ week: LeagueWeek) -> String {
         let left = day.days(to: week.sunday)
@@ -141,7 +146,7 @@ struct LeagueView: View {
     /// skips it; Reduce Motion gets a cross-fade inside `SpaceFlightView`.
     private func flyIfPromoted() {
         guard isOnScreen, !isFlying, !store.flightsHeld else { return }
-        if let from = store.takeLeagueFlightReplay(), let to = League(rawValue: from.rawValue + 1) {
+        if let from = store.takeLeagueFlightReplay(), let to = from.up {
             fly(from: from, to: to, subtitle: "A replay from dev mode", landing: nil, onHidden: {})
             return
         }
@@ -245,9 +250,11 @@ private struct ResultCard: View {
 
 private struct LeagueCard: View {
     let league: League
+    let version: LeagueRulesVersion
 
     var body: some View {
-        let bands = LeagueRules.bands(in: league)
+        let bands = LeagueRules.bands(in: league, version: version)
+        let tries = version.tries(in: league)
         Panel(tint: league.color) {
             HStack(spacing: 14) {
                 LeagueEmblem(league: league, size: 56)
@@ -258,7 +265,7 @@ private struct LeagueCard: View {
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.75))
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("\(league.triesPerDay) \(league.triesPerDay == 1 ? "try" : "tries") a day")
+                    Text("\(version.difficulty(in: league).displayName) · \(tries) \(tries == 1 ? "try" : "tries") a day")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(league.color)
                 }
@@ -297,10 +304,10 @@ private struct RoundCard: View {
                         // One line when it fits; on a small screen the difficulty goes on its own
                         // line rather than wrapping after the separator.
                         ViewThatFits(in: .horizontal) {
-                            Text("Today's league puzzle · \(LeagueRound.difficulty.displayName)")
+                            Text("Today's league puzzle · \(state.difficulty.displayName)")
                             VStack(alignment: .leading, spacing: 0) {
                                 Text("Today's league puzzle")
-                                Text(LeagueRound.difficulty.displayName)
+                                Text(state.difficulty.displayName)
                             }
                         }
                         .font(.caption.weight(.semibold))
@@ -339,7 +346,7 @@ private struct RoundCard: View {
     }
 
     private func status(day: LeagueDay, left: Int, open: LeagueAttempt?) -> String {
-        let tries = "\(left) of \(state.league.triesPerDay) \(state.league.triesPerDay == 1 ? "try" : "tries") left"
+        let tries = "\(left) of \(state.triesPerDay) \(state.triesPerDay == 1 ? "try" : "tries") left"
         if open != nil { return "A try is under way. Once started, its clock keeps running until you finish it. \(tries)." }
         if left == 0 {
             return day.bestSeconds == nil ? "No tries left today. A new league puzzle comes at midnight."
@@ -445,7 +452,7 @@ private struct StandingsCard: View {
     }
 
     private func rowView(_ row: Row) -> some View {
-        let bands = LeagueRules.bands(in: state.league)
+        let bands = LeagueRules.bands(in: state.league, version: state.rulesVersion)
         let zone: Color? = row.rank <= bands.up ? Theme.lineDone : row.rank > bands.up + bands.stay ? Theme.conflict : nil
         return HStack(spacing: 10) {
             Text("\(row.rank)")
@@ -473,15 +480,16 @@ private struct StandingsCard: View {
 
 private struct LadderCard: View {
     let current: League
+    let version: LeagueRulesVersion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(text: "The ladder")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                ForEach(League.allCases) { league in
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: version == .expanded ? 5 : 4), spacing: 8) {
+                ForEach(version.order) { league in
                     VStack(spacing: 6) {
                         LeagueEmblem(league: league, size: 34)
-                            .opacity(league <= current ? 1 : 0.45)
+                            .opacity(version.rank(league) <= version.rank(current) ? 1 : 0.45)
                         Text(league.displayName)
                             .font(.caption2.weight(league == current ? .bold : .medium))
                             .lineLimit(1)
@@ -491,7 +499,7 @@ private struct LadderCard: View {
                     .padding(.vertical, 10)
                     .cosmicCard(league.color, radius: 14, emphasis: league == current ? 1.4 : 0.5)
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel(league == current ? "\(league.displayName), your league" : league.displayName)
+                    .accessibilityLabel("\(league.displayName), \(version.difficulty(in: league).displayName)\(league == current ? ", your league" : "")")
                 }
             }
         }

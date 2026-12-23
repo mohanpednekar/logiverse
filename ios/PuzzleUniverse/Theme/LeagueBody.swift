@@ -2,7 +2,7 @@ import PuzzleCore
 import SwiftUI
 
 /// The body in the sky that stands for a league, from a tumbling asteroid up to a black hole:
-/// Asteroid, Comet, Moon, Planet, Magnetar, Pulsar, Quasar and Singularity. Each has its own
+/// Asteroid, Comet, Moon, Planet, Protostar, Hypergiant, Pulsar, Magnetar, Quasar and Singularity. Each has its own
 /// outline as well as its own colours. Moon is the daily Lunar moon (`LevelBody`), so the two
 /// read as the same body. The promotion flight travels from one to the next.
 ///
@@ -33,6 +33,8 @@ struct LeagueBody: View {
                 case .pulsar: brush.pulsar()
                 case .quasar: brush.quasar()
                 case .singularity: brush.singularity()
+                case .protostar: brush.protostar()
+                case .hypergiant: brush.hypergiant()
                 }
             }
             .frame(width: size, height: size)
@@ -115,6 +117,38 @@ private struct LeagueBrush {
         front.clip(to: Path(CGRect(x: -1.2, y: 0, width: 2.4, height: 1.2)))
         front.stroke(circle(0, 0, 0.88), with: .linearGradient(ringColor, startPoint: CGPoint(x: -1, y: 0), endPoint: CGPoint(x: 1, y: 0)),
                      lineWidth: 0.13)
+    }
+
+    // MARK: Protostar
+
+    /// A young star gathering matter through a tilted, dusty disc.
+    func protostar() {
+        let amber = tone(1.0, 0.56, 0.28)
+        disc(0, 0, 1, [(amber.opacity(0.35 * halo), 0), (amber.opacity(0), 1)])
+        var tilted = ctx
+        tilted.rotate(by: .radians(-0.45))
+        tilted.scaleBy(x: 1, y: 0.35)
+        for (r, width) in [(0.82, 0.10), (0.58, 0.15), (0.37, 0.08)] {
+            tilted.stroke(circle(0, 0, r), with: .color(amber.opacity(0.65)), lineWidth: width)
+        }
+        disc(0, 0, 0.22, [(.white, 0), (tone(1, 0.90, 0.60), 0.35), (amber, 1)])
+    }
+
+    // MARK: Hypergiant
+
+    /// A vast blue-white star, with a broad halo and irregular surface arcs.
+    func hypergiant() {
+        let blue = tone(0.48, 0.74, 1)
+        disc(0, 0, 1, [(blue.opacity(0.65 * halo), 0), (blue.opacity(0.25 * halo), 0.65), (blue.opacity(0), 1)])
+        disc(0, 0, 0.64, [(.white, 0), (tone(0.82, 0.91, 1), 0.55), (blue, 1)],
+             from: CGPoint(x: -0.18, y: -0.18), reach: 0.85)
+        for index in 0..<5 {
+            let angle = Double(index) * 2 * Double.pi / 5
+            var arc = Path()
+            arc.addArc(center: .zero, radius: 0.71, startAngle: .radians(angle),
+                       endAngle: .radians(angle + 0.55), clockwise: false)
+            ctx.stroke(arc, with: .color(blue.opacity(0.7)), lineWidth: 0.045)
+        }
     }
 
     // MARK: Magnetar

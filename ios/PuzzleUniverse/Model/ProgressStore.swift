@@ -113,6 +113,7 @@ final class ProgressStore {
         if let solved = Self.launchSampleDailies() {
             startSampleDailies(solved)
             if ProcessInfo.processInfo.arguments.contains("-sample-promotion") { startSamplePromotion() }
+            if let sample = Self.launchSampleLeague() { startSampleLeague(sample) }
         }
         if let level = Self.launchReplayedClear() { replayLevelClear(level, day: DayKey(date: now())) }
         if let league = Self.launchReplayedPromotion() { replayLeaguePromotion(from: league) }
@@ -135,6 +136,19 @@ final class ProgressStore {
         }
         data.dailySolvedOn = solved > 0 ? [day.description: day] : [:]
         data.dailyStarOn = hasDailyStar(day) ? [day.description: day] : [:]
+    }
+
+    /// A league of a chosen rank in the isolated UI-test save, for visible paid-gate checks.
+    private static func launchSampleLeague(arguments: [String] = ProcessInfo.processInfo.arguments) -> League? {
+        guard let i = arguments.firstIndex(of: "-sample-league"), i + 1 < arguments.count else { return nil }
+        return League.allCases.first { $0.displayName.lowercased() == arguments[i + 1].lowercased() }
+    }
+
+    private func startSampleLeague(_ league: League) {
+        var state = LeagueState()
+        state.join(today: DayKey(date: now()))
+        state.devSetLeague(league)
+        data.league = state
     }
 
     /// A real pending promotion in the isolated UI-test save.
@@ -777,14 +791,14 @@ final class ProgressStore {
 
     /// Settled weeks count toward Promoted, Event Horizon and Retrograde.
     private func reportLeagueResults(_ results: [LeagueResult]) {
-        let top = League.allCases.count - 1
         for result in results {
             let move: LeagueMove = switch result.outcome {
             case .up: .promoted
             case .stay: .stayed
             case .down: .demoted
             }
-            let tier = League.allCases.firstIndex(of: result.next) ?? 0
+            let tier = result.version.rank(result.next) - 1
+            let top = result.version.order.count - 1
             recordAchievement(.leagueWeekSettled(week: result.week.monday, move: move, tier: tier, topTier: top))
         }
     }
