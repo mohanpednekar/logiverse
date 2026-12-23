@@ -15,7 +15,8 @@ struct LocalOnlySkyPublisher: SkyPublishing {
 
 /// Everything a sky can hold, for its counters and captions. Names come from `DailyRewards`.
 enum SkyReward: CaseIterable, Hashable {
-    case star, constellation, tierReward, fullClear
+    // The counters show these in two rows: what a day earns, over what seven in a row form.
+    case star, tierReward, fullClear, constellation, galaxy, starburst
 
     var name: String {
         switch self {
@@ -23,6 +24,8 @@ enum SkyReward: CaseIterable, Hashable {
         case .constellation: "Constellation"
         case .tierReward: DailyRewards.tierReward
         case .fullClear: DailyRewards.fullClearReward
+        case .galaxy: DailyRewards.tierRewardGroup
+        case .starburst: DailyRewards.fullClearGroup
         }
     }
 
@@ -32,6 +35,8 @@ enum SkyReward: CaseIterable, Hashable {
         case .constellation: "Constellations"
         case .tierReward: DailyRewards.tierRewardPlural
         case .fullClear: DailyRewards.fullClearRewardPlural
+        case .galaxy: DailyRewards.tierRewardGroupPlural
+        case .starburst: DailyRewards.fullClearGroupPlural
         }
     }
 
@@ -42,6 +47,8 @@ enum SkyReward: CaseIterable, Hashable {
         case .constellation: "point.3.connected.trianglepath.dotted"
         case .tierReward: "smoke.fill"
         case .fullClear: "rays"
+        case .galaxy: "hurricane"
+        case .starburst: "burst.fill"
         }
     }
 
@@ -51,6 +58,8 @@ enum SkyReward: CaseIterable, Hashable {
         case .constellation: "\(DailyRewards.starsPerConstellation) stars in a row join into a constellation."
         case .tierReward: "Clear 15 dailies in one day for a \(name.lowercased())."
         case .fullClear: "Clear all 25 dailies in one day for a \(name.lowercased())."
+        case .galaxy: "\(DailyRewards.starsPerConstellation) \(Self.tierReward.plural.lowercased()) in a row form a \(name.lowercased())."
+        case .starburst: "\(DailyRewards.starsPerConstellation) \(Self.fullClear.plural.lowercased()) in a row form a \(name.lowercased())."
         }
     }
 
@@ -60,6 +69,8 @@ enum SkyReward: CaseIterable, Hashable {
         case .constellation: map.constellations.count
         case .tierReward: map.sky.nebulae.count
         case .fullClear: map.sky.supernovae.count
+        case .galaxy: map.galaxies.count
+        case .starburst: map.starbursts.count
         }
     }
 }
@@ -97,6 +108,8 @@ struct SkyView: View {
     enum Selection: Hashable {
         case day(DayKey)
         case constellation(Int)
+        case galaxy(Int)
+        case starburst(Int)
     }
 
     /// - Parameter today: the viewer's day on their own sky, which marks where the next stars go
@@ -232,6 +245,8 @@ struct SkyView: View {
         switch selection {
         case .day(let day): chosen = map.position(of: day)
         case .constellation(let index): chosen = map.constellations[index].center
+        case .galaxy(let index): chosen = map.galaxies[index].center
+        case .starburst(let index): chosen = map.starbursts[index].center
         case nil: return
         }
         // Where the view will be once a flick has died away.
@@ -248,11 +263,14 @@ struct SkyView: View {
         let lens = motion.camera(at: now).lens(width: size.width, height: size.height)
         visiting = nil
         explaining = nil
-        guard let day = map.day(atX: point.x, y: point.y, through: lens) else {
+        switch map.target(atX: point.x, y: point.y, through: lens) {
+        case .day(let day): selection = .day(day)
+        case .galaxy(let index): selection = .galaxy(index)
+        case .starburst(let index): selection = .starburst(index)
+        case nil:
             selection = nil
             return
         }
-        selection = .day(day)
         Haptics.shared.play(.select)
     }
 
@@ -275,6 +293,8 @@ struct SkyView: View {
         case .constellation: show(.constellation(index))
         case .tierReward: show(.day(map.sky.nebulae[index]))
         case .fullClear: show(.day(map.sky.supernovae[index]))
+        case .galaxy: show(.galaxy(index))
+        case .starburst: show(.starburst(index))
         }
         AccessibilityNotification.Announcement(spokenValue).post()
     }
@@ -287,6 +307,10 @@ struct SkyView: View {
             fly(to: point, travel: 1.6)
         case .constellation(let index):
             fly(to: map.constellations[index].center, travel: 0.8)
+        case .galaxy(let index):
+            fly(to: map.galaxies[index].center, travel: 2.6)
+        case .starburst(let index):
+            fly(to: map.starbursts[index].center, travel: 2.6)
         }
         Haptics.shared.play(.select)
     }
@@ -345,7 +369,7 @@ struct SkyView: View {
     }
 
     private var counters: some View {
-        HStack(spacing: 0) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 3), spacing: 0) {
             ForEach(SkyReward.allCases, id: \.self) { reward in
                 let count = reward.count(in: map)
                 Button { visit(reward) } label: {
@@ -360,7 +384,7 @@ struct SkyView: View {
                             .minimumScaleFactor(0.6)
                     }
                     .opacity(count == 0 ? 0.55 : 1)
-                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .frame(maxWidth: .infinity, minHeight: 46)
                     .background(visiting?.reward == reward ? Color.white.opacity(0.14) : .clear,
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .contentShape(Rectangle())
@@ -397,6 +421,10 @@ struct SkyView: View {
             return earned.joined(separator: " and ")
         case .constellation:
             return SkyReward.constellation.name
+        case .galaxy:
+            return SkyReward.galaxy.name
+        case .starburst:
+            return SkyReward.starburst.name
         case nil:
             if map.days.isEmpty {
                 return map.upcoming.isEmpty ? "No stars here yet" : "The bright ring is where your first star goes"
@@ -414,6 +442,10 @@ struct SkyView: View {
             return "\(date), in the constellation of \(Self.span(group.days))"
         case .constellation(let index):
             return Self.span(map.constellations[index].days)
+        case .galaxy(let index):
+            return "\(SkyReward.tierReward.plural) from \(Self.span(map.galaxies[index].days))"
+        case .starburst(let index):
+            return "\(SkyReward.fullClear.plural) from \(Self.span(map.starbursts[index].days))"
         case nil:
             if map.days.isEmpty { return map.upcoming.isEmpty ? nil : SkyReward.star.howToEarn }
             return map.upcoming.isEmpty ? nil : "The bright ring is where your next star goes."

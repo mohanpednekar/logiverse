@@ -28,7 +28,7 @@ public struct SkyPoint: Hashable, Sendable {
 /// shape its seven stars will make, so a constellation takes form star by star and nothing moves
 /// when the last one lands. (Mending a missed day can regroup the last few days' stars, because
 /// it regroups the constellation itself.) A Nebula glows behind its day's star, and a Supernova
-/// burns in its place.
+/// burns in its place. Galaxies and Starbursts hang farther out, in directions of their own.
 public struct SkyMap: Sendable {
     public struct Constellation: Hashable, Sendable {
         public let days: [DayKey]
@@ -36,7 +36,45 @@ public struct SkyMap: Sendable {
         public var center: SkyPoint { SkyMap.middle(points) }
     }
 
+    /// A Galaxy or a Starburst: a tilted disc in the far sky, facing its own way.
+    public struct Landmark: Hashable, Sendable {
+        public let days: [DayKey]
+        public let center: SkyPoint
+        private let along: SkyPoint, across: SkyPoint, axis: SkyPoint
+
+        /// Map units from the middle to the rim.
+        public static let radius = 1.6
+
+        /// - Parameters:
+        ///   - out, right, up: the frame of the direction it hangs in.
+        ///   - tilt: how far the disc leans from facing the viewer, in radians.
+        ///   - turn: which way it leans.
+        fileprivate init(days: [DayKey], distance: Double, out: SkyPoint, right: SkyPoint, up: SkyPoint,
+                         tilt: Double, turn: Double) {
+            self.days = days
+            center = out * distance
+            let side = up * cos(turn) - right * sin(turn)
+            along = right * cos(turn) + up * sin(turn)
+            across = side * cos(tilt) + out * sin(tilt)
+            axis = out * cos(tilt) - side * sin(tilt)
+        }
+
+        /// A point of it: `x` and `y` in its disc, `z` along its axis, where 1 is its radius.
+        public func point(_ x: Double, _ y: Double, _ z: Double) -> SkyPoint {
+            center + (along * x + across * y + axis * z) * Self.radius
+        }
+    }
+
+    /// What a touch can land on.
+    public enum Target: Hashable, Sendable {
+        case day(DayKey)
+        /// Indices into `galaxies` and `starbursts`.
+        case galaxy(Int), starburst(Int)
+    }
+
     public let sky: PublicSky
+    public let galaxies: [Landmark]
+    public let starbursts: [Landmark]
     public let constellations: [Constellation]
     /// Where the coming stars will go, the next one first: the rest of the constellation being
     /// made, or a whole new one. Empty without a `today` (someone else's sky).
@@ -55,6 +93,8 @@ public struct SkyMap: Sendable {
 
     public init(_ sky: PublicSky, today: DayKey? = nil) {
         self.sky = sky
+        galaxies = sky.galaxies.map { Self.galaxy($0) }
+        starbursts = sky.starbursts.map { Self.starburst($0) }
         var positions: [DayKey: SkyPoint] = [:]
         var constellations: [Constellation] = []
         let weeks = DailyRewards.weeks(of: sky.stars)
@@ -132,7 +172,48 @@ public struct SkyMap: Sendable {
         positions[day].map { $0 * (1 + 0.9 / $0.length) }
     }
 
+    /// What a touch lands on: a day's reward first, then the Galaxy or Starburst under it.
+    public func target(atX x: Double, y: Double, through lens: SkyLens) -> Target? {
+        if let day = day(atX: x, y: y, through: lens) { return .day(day) }
+        var best: (target: Target, distance: Double)?
+        func consider(_ landmark: Landmark, _ target: Target) {
+            guard let spot = lens.spot(landmark.center) else { return }
+            let distance = ((spot.x - x) * (spot.x - x) + (spot.y - y) * (spot.y - y)).squareRoot()
+            guard distance <= max(28, spot.scale * Landmark.radius * 0.8), distance < (best?.distance ?? .infinity) else { return }
+            best = (target, distance)
+        }
+        for (index, galaxy) in galaxies.enumerated() { consider(galaxy, .galaxy(index)) }
+        for (index, starburst) in starbursts.enumerated() { consider(starburst, .starburst(index)) }
+        return best?.target
+    }
+
     // MARK: Layout
+
+    private static func galaxy(_ days: [DayKey]) -> Landmark {
+        landmark(days, yawOffset: 0, heightOffset: 0.525, seed: 0x4741_4C41_5859, tilts: 0.85...1.2)  // "GALAXY"
+    }
+
+    /// Seen nearly edge-on, so its plumes rise clear of its disc.
+    private static func starburst(_ days: [DayKey]) -> Landmark {
+        landmark(days, yawOffset: 0.35, heightOffset: 0.975, seed: 0x4255_5253_54, tilts: 1.15...1.35)  // "BURST"
+    }
+
+    /// Hangs a group of seven where its first day puts it. The offsets keep it between that
+    /// season's constellations rather than behind them.
+    private static func landmark(_ days: [DayKey], yawOffset: Double, heightOffset: Double, seed: UInt64,
+                                 tilts: ClosedRange<Double>) -> Landmark {
+        let week = Double(days[0].dayNumber) / Double(DailyRewards.starsPerConstellation)
+        func fraction(_ v: Double) -> Double { v - v.rounded(.down) }
+        let yaw = 2 * Double.pi * fraction(week * 0.7548776662466927 + yawOffset)
+        let height = -0.55 + 1.1 * fraction(week * 0.5698402909980532 + heightOffset)
+        let flat = (1 - height * height).squareRoot()
+        var rng = SeededRandom(seed: Seeds.combine(seed, UInt64(bitPattern: Int64(days[0].dayNumber))))
+        let tilt = tilts.lowerBound + rng.unit() * (tilts.upperBound - tilts.lowerBound)
+        return Landmark(days: days, distance: 9, out: SkyPoint(flat * sin(yaw), height, flat * cos(yaw)),
+                        right: SkyPoint(cos(yaw), 0, -sin(yaw)),
+                        up: SkyPoint(-height * sin(yaw), flat, -height * cos(yaw)),
+                        tilt: tilt, turn: rng.unit() * .pi)
+    }
 
     private static let shapeSeed: UInt64 = 0x534B_5953_4841_5045  // "SKYSHAPE"
 

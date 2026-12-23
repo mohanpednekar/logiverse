@@ -350,7 +350,7 @@ private struct StreakCard: View {
                         .accessibilityLabel("\(days) day badge, \(reached ? "earned" : "not yet")")
                 }
             }
-            Text("Clear five dailies to add a day's star to your streak; every \(DailyRewards.starsPerConstellation) stars in a row join into a constellation (\(DailyRewards.constellations(stars: streak.stars)) so far). Clear three tiers in a day for a \(DailyRewards.tierReward.lowercased()), and all \(DailyChallenge.tiers.count) for a \(DailyRewards.fullClearReward.lowercased()) (\(fullClears) so far, \(fullClearRun) days in a row). Every 7 days in a row earns a freeze and a key that opens one pack level. Each badge adds a freeze slot.")
+            Text("Clear five dailies to add a day's star to your streak; every \(DailyRewards.starsPerConstellation) stars in a row join into a constellation (\(DailyRewards.constellations(stars: streak.stars)) so far). Clear three tiers in a day for a \(DailyRewards.tierReward.lowercased()), and all \(DailyChallenge.tiers.count) for a \(DailyRewards.fullClearReward.lowercased()) (\(fullClears) so far, \(fullClearRun) days in a row). Seven \(DailyRewards.tierRewardPlural.lowercased()) in a row form a \(DailyRewards.tierRewardGroup.lowercased()), and seven \(DailyRewards.fullClearRewardPlural.lowercased()) a \(DailyRewards.fullClearGroup.lowercased()). Every 7 days in a row earns a freeze and a key that opens one pack level. Each badge adds a freeze slot.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)

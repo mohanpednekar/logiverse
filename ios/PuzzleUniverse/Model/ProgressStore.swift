@@ -513,9 +513,11 @@ final class ProgressStore {
     static let tierRewardTiers = 3
 
     /// Days the player cleared `tierRewardTiers` tiers: one tier reward each.
-    var tierRewards: Int {
-        dailyDays.filter { dailyTiersCleared($0) >= Self.tierRewardTiers }.count
+    var tierRewardDays: Set<DayKey> {
+        dailyDays.filter { dailyTiersCleared($0) >= Self.tierRewardTiers }
     }
+
+    var tierRewards: Int { tierRewardDays.count }
 
     /// Days the player cleared every tier (all 25 puzzles).
     var fullClearDays: Set<DayKey> {
@@ -525,9 +527,8 @@ final class ProgressStore {
     /// The player's sky: every streak star, Nebula and Supernova they have earned.
     func publicSky(today: DayKey) -> PublicSky {
         if let days = Self.launchSampleSky() { return .sample(days: days, endingOn: today) }
-        let days = dailyDays
         return PublicSky(stars: streak(today: today).stars,
-                         nebulae: days.filter { dailyTiersCleared($0) >= Self.tierRewardTiers }.sorted(),
+                         nebulae: tierRewardDays.sorted(),
                          supernovae: fullClearDays.sorted())
     }
 
