@@ -13,6 +13,7 @@ struct GameView: View {
     @State private var showRetryAd = false
     @State private var pendingPhotonAction: PhotonAction?
     @State private var showPhotonOptions = false
+    @State private var photonOptionDestination: PhotonOptionDestination?
     @State private var showPhotonShop = false
     @State private var adGeneration: Int?
     @State private var adPuzzle: String?
@@ -137,31 +138,20 @@ struct GameView: View {
                 }
             }
         }
-        .confirmationDialog("More Photons needed", isPresented: $showPhotonOptions, titleVisibility: .visible) {
-            let bank = store.tokensNow
-            let refill = min(bank.reserve, max(0, bank.capacity - bank.stored))
-            if refill > 0 {
-                Button("Refill \(refill) from Vault") {
-                    if store.refillFromReserve() { Haptics.shared.play(.confirm) }
-                }
-                .accessibilityIdentifier("game-photon-refill")
+        .sheet(isPresented: $showPhotonOptions, onDismiss: {
+            let destination = photonOptionDestination
+            photonOptionDestination = nil
+            guard isRouteCurrent() else { return }
+            switch destination {
+            case .ad: watchAdForShortfall()
+            case .shop: showPhotonShop = true
+            case nil: break
             }
-            if purchases.hasLoaded, store.walletReady, hintNeedsAd, bank.canOfferAd(for: shortfallCost, at: store.now()) {
-                Button("Watch ad for \(TokenBank.perAd) Photons") { watchAdForShortfall() }
-                    .accessibilityIdentifier("game-photon-watch")
-            }
-            if purchases.isTestStore {
-                Button("Get Photons") { showPhotonShop = true }
-                    .accessibilityIdentifier("game-photon-shop")
-            }
-            Button("Wait", role: .cancel) {}
-        } message: {
-            let bank = store.tokensNow
-            if bank.reserve > 0 && bank.total >= shortfallCost {
-                Text("Refill your Core from Vault instead of watching an ad. Resume when ready.")
-            } else {
-                Text("Core: \(bank.stored). Vault: \(bank.reserve). One Photon returns every \(purchases.hasPlus ? "20 minutes" : "hour").")
-            }
+        }) {
+            photonOptions
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(.ultraThinMaterial)
         }
         .sheet(isPresented: $showPhotonShop) { PhotonShopView() }
         // A clock that How to play paused stays paused until the player taps Resume.
@@ -257,6 +247,7 @@ struct GameView: View {
         model.isPaused = true
     }
     private enum PhotonAction { case hint, check, retry }
+    private enum PhotonOptionDestination { case ad, shop }
 
     private var shortfallCost: Int {
         switch pendingPhotonAction {
@@ -270,14 +261,62 @@ struct GameView: View {
         }
     }
 
+    private var photonOptions: some View {
+        let bank = store.tokensNow
+        let refill = min(bank.reserve, max(0, bank.capacity - bank.stored))
+        return ScrollView {
+            VStack(spacing: 16) {
+                Text("More Photons needed").font(.headline)
+                if bank.reserve > 0 && bank.total >= shortfallCost {
+                    Text("Refill your Core from Vault instead of watching an ad. Resume when ready.")
+                } else {
+                    Text("Core: \(bank.stored). Vault: \(bank.reserve). One Photon returns every \(purchases.hasPlus ? "20 minutes" : "hour").")
+                }
+                if refill > 0 {
+                    Button("Refill \(refill) from Vault") {
+                        if store.refillFromReserve() { Haptics.shared.play(.confirm) }
+                        showPhotonOptions = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("game-photon-refill")
+                }
+                if purchases.hasLoaded, store.walletReady, hintNeedsAd, bank.canOfferAd(for: shortfallCost, at: store.now()) {
+                    Button("Watch ad for \(TokenBank.perAd) Photons") {
+                        photonOptionDestination = .ad
+                        showPhotonOptions = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("game-photon-watch")
+                }
+                if purchases.isTestStore {
+                    Button("Get Photons") {
+                        photonOptionDestination = .shop
+                        showPhotonOptions = false
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("game-photon-shop")
+                }
+                Button("Wait", role: .cancel) { showPhotonOptions = false }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("game-photon-wait")
+            }
+            .font(.subheadline)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(24)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
     private func shortOfTokens(_ action: PhotonAction) {
+        photonOptionDestination = nil
         pendingPhotonAction = action
         model.isPaused = true
         showPhotonOptions = true
     }
 
     private func watchAdForShortfall() {
-        guard purchases.hasLoaded, store.walletReady, hintNeedsAd,
+        guard isRouteCurrent(), purchases.hasLoaded, store.walletReady, hintNeedsAd,
               store.tokensNow.canOfferAd(for: shortfallCost, at: store.now()) else { return }
         markAd()
         switch pendingPhotonAction {

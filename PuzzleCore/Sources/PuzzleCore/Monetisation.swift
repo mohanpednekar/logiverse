@@ -219,6 +219,14 @@ public struct AccessPolicy: Sendable {
         .free
     }
 
+    /// Paid daily head start. Only ladder completion is pre-cleared; actual timed solves
+    /// and achievements remain independent.
+    public var dailyPreclearedTiers: Set<Difficulty> {
+        if entitlements.hasPlus { return [.beginner, .easy] }
+        if entitlements.ownsOdyssey { return [.beginner] }
+        return []
+    }
+
     public func attemptCost(_ difficulty: Difficulty, retry: Bool = false) -> Int {
         if entitlements.hasPlus && [.beginner, .easy, .medium].contains(difficulty) { return 0 }
         if entitlements.ownsOdyssey && difficulty == .beginner { return 0 }
