@@ -152,6 +152,64 @@ final class PurchasesTests: XCTestCase {
         XCTAssertNil(restored.prerequisite(for: .latinSquare, difficulty: .easy))
     }
 
+    func testCancelledGenerationDoesNotSpendAndBoardLocalCommitOnlyOnce() async throws {
+        let store = ProgressStore(defaults: defaults)
+        let route = GameRoute.new(.latinSquare, .beginner)
+        var authorizations = 0
+        let cancelled = GameModel(route: route, store: store, authorizeNewAttempt: { session in
+            authorizations += 1
+            guard store.spendTokens(1) else { return false }
+            store.preservePaidAttempt(session)
+            return true
+        })
+        let task = Task { await cancelled.load() }
+        task.cancel()
+        await task.value
+        XCTAssertEqual(authorizations, 0)
+        XCTAssertEqual(store.tokensNow.stored, 10)
+        XCTAssertNil(cancelled.session)
+        let active = GameModel(route: .new(.latinSquare, .beginner), store: store, authorizeNewAttempt: { session in
+            authorizations += 1
+            guard store.spendTokens(1) else { return false }
+            store.preservePaidAttempt(session)
+            return true
+        })
+        await active.load()
+        await active.load()
+        XCTAssertEqual(authorizations, 1)
+        XCTAssertEqual(store.tokensNow.stored, 9)
+        let game = try XCTUnwrap(active.session)
+        XCTAssertEqual(store.savedSession(id: game.puzzle.id), game)
+        active.stop(); cancelled.stop()
+    }
+
+    func testPaidUnplayedBoardsNeverEvictEachOther() throws {
+        let store = ProgressStore(defaults: defaults)
+        let first = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .beginner, seed: 700)
+        store.preservePaidAttempt(GameSession(puzzle: first))
+        for seed in UInt64(701)...713 {
+            let puzzle = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .beginner, seed: seed)
+            store.preservePaidAttempt(GameSession(puzzle: puzzle))
+        }
+        store.flush()
+        let restored = ProgressStore(defaults: defaults)
+        XCTAssertNotNil(restored.savedSession(id: first.id))
+        XCTAssertEqual(restored.unfinishedGames(of: .latinSquare).count, 14)
+        XCTAssertTrue(restored.unfinishedGames(of: .latinSquare).contains { $0.puzzle.id == first.id })
+    }
+
+    func testPublicPurchaseBackendIsDisabled() async throws {
+        let purchases = Purchases(backend: DisabledPurchaseBackend(), rules: .standard)
+        await purchases.load()
+        XCTAssertTrue(purchases.hasLoaded)
+        XCTAssertFalse(purchases.isTestStore)
+        XCTAssertTrue(purchases.items.isEmpty)
+        XCTAssertFalse(purchases.hasPlus)
+        XCTAssertFalse(purchases.ownsOdyssey)
+        let restoreMessage = await purchases.restore()
+        XCTAssertNotNil(restoreMessage)
+    }
+
     func testLateSolveOutsideTheWindowDoesNotRepairTheStreak() throws {
         let store = ProgressStore(defaults: defaults)
         let day = DayKey(year: 2027, month: 2, day: 1)

@@ -161,7 +161,8 @@ final class GameModel: SaveWriter {
     /// is still alive, it saves first and then stops writing, so dev progress never lands in the
     /// player's save (or the reverse) and an emptied save stays empty.
     @ObservationIgnored private let saveGeneration: Int
-    @ObservationIgnored private let preserveNewAttempt: Bool
+    @ObservationIgnored private let authorizeNewAttempt: ((GameSession) -> Bool)?
+    private(set) var attemptRejected = false
     private var ownsSave: Bool { store.saveGeneration == saveGeneration }
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     @ObservationIgnored private var secondsSinceSave = 0
@@ -182,14 +183,14 @@ final class GameModel: SaveWriter {
     @ObservationIgnored private var celebration: HapticEvent?
 
     init(route: GameRoute, store: ProgressStore, haptics: Haptics? = nil, clockStart: ClockStart = .solo,
-         preserveNewAttempt: Bool = false,
+         authorizeNewAttempt: ((GameSession) -> Bool)? = nil,
          sleep: @escaping @MainActor (Duration) async -> Void = { duration in _ = try? await Task.sleep(for: duration) }) {
         self.route = route
         self.store = store
         self.haptics = haptics ?? .shared
         saveGeneration = store.saveGeneration
         self.clockStart = clockStart
-        self.preserveNewAttempt = preserveNewAttempt
+        self.authorizeNewAttempt = authorizeNewAttempt
         self.sleep = sleep
         store.register(self)
     }
@@ -290,11 +291,14 @@ final class GameModel: SaveWriter {
     }
 
     private func begin(_ s: GameSession, isNew: Bool) {
+        if isNew, s.leagueAttempt == nil, let authorizeNewAttempt {
+            guard ownsSave, !Task.isCancelled else { return }
+            guard authorizeNewAttempt(s) else { attemptRejected = true; return }
+        }
         haptics.prepare()
         settlingConflict?.cancel()
         stepping = nil
         session = s
-        if preserveNewAttempt && isNew && ownsSave && s.leagueAttempt == nil { store.preservePaidAttempt(s) }
         conflicts = s.conflicts
         shownHint = nil
         if isNew, ownsSave, store.isFirstMeeting(s.puzzle.kind) {

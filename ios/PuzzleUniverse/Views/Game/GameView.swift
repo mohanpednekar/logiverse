@@ -16,9 +16,9 @@ struct GameView: View {
     private let onFinish: (GameRoute?) -> Void
 
     /// `clockStart` is `.solo` for every mode today; multiplayer modes pass `.multiplayer`.
-    init(route: GameRoute, store: ProgressStore, clockStart: ClockStart = .solo, preserveNewAttempt: Bool = false,
+    init(route: GameRoute, store: ProgressStore, clockStart: ClockStart = .solo, authorizeNewAttempt: ((GameSession) -> Bool)? = nil,
          onFinish: @escaping (GameRoute?) -> Void) {
-        _model = State(initialValue: GameModel(route: route, store: store, clockStart: clockStart, preserveNewAttempt: preserveNewAttempt))
+        _model = State(initialValue: GameModel(route: route, store: store, clockStart: clockStart, authorizeNewAttempt: authorizeNewAttempt))
         self.onFinish = onFinish
     }
 
@@ -29,6 +29,13 @@ struct GameView: View {
             StarfieldBackground(accent: accent)
             if let session = model.session {
                 content(session)
+            } else if model.attemptRejected {
+                VStack(spacing: 14) {
+                    Text("Unable to start this puzzle. No tokens were spent.")
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                    Button("Back") { onFinish(nil) }.buttonStyle(.bordered)
+                }.padding(24)
             } else {
                 VStack(spacing: 14) {
                     ProgressView().controlSize(.large)

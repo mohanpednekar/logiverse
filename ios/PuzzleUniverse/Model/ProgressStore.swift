@@ -1039,6 +1039,8 @@ final class ProgressStore {
         data.inProgress.values.contains { $0.dailyDay == day && $0.puzzle.kind == kind && $0.puzzle.difficulty == tier }
     }
 
+    func hasSavedDaily(on day: DayKey) -> Bool { data.inProgress.values.contains { $0.dailyDay == day } }
+
     /// Unfinished games whose clock has started, the latest first. A puzzle that was only looked at
     /// isn't one, and a league try is picked up from League.
     private var startedGames: [GameSession] {
@@ -1084,13 +1086,16 @@ final class ProgressStore {
         data.inProgress[session.puzzle.id] = session
         data.recentIDs.removeAll { $0 == session.puzzle.id }
         data.recentIDs.append(session.puzzle.id)
-        // Keep the save small: beyond a dozen, drop the oldest puzzle that was only opened, or the
-        // oldest game when all of them were played.
+        // Paid attempts must remain resumable, even if the player hasn't made a move.
+        // Keep the ordinary history bounded without silently throwing away a paid puzzle.
         while data.recentIDs.count > 12 {
-            let stale = data.recentIDs.dropLast().firstIndex { id in !(data.inProgress[id].map(ClockStart.isRunning) ?? false) }
-            let removed = data.recentIDs.remove(at: stale ?? 0)
+            let candidates = data.recentIDs.dropLast().indices.filter { index in
+                data.paidSessionIDs?.contains(data.recentIDs[index]) != true
+            }
+            let stale = candidates.first { !(data.inProgress[data.recentIDs[$0]].map(ClockStart.isRunning) ?? false) }
+            guard let index = stale ?? candidates.first else { break }
+            let removed = data.recentIDs.remove(at: index)
             data.inProgress.removeValue(forKey: removed)
-            data.paidSessionIDs?.remove(removed)
         }
     }
 

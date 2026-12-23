@@ -167,7 +167,7 @@ struct GameStack<Content: View>: View {
     /// A route the player can't open yet, and what would open it.
     @State private var locked: LockedRoute?
     @State private var paymentRoute: LockedRoute?
-    @State private var prepaidRoutes: Set<GameRoute> = []
+    @State private var pendingAttempts: [GameRoute: PendingAttempt] = [:]
     private let content: Content
 
     init(path: Binding<[GameRoute]>, @ViewBuilder content: () -> Content) {
@@ -179,7 +179,11 @@ struct GameStack<Content: View>: View {
         NavigationStack(path: $path) {
             content
                 .navigationDestination(for: GameRoute.self) { route in
-                    GameView(route: route, store: store, preserveNewAttempt: prepaidRoutes.contains(route)) { next in
+                    let ticket = pendingAttempts[route]
+                    GameView(route: route, store: store, authorizeNewAttempt: { session in
+                        guard let ticket else { return false }
+                        return authorize(route, ticket: ticket, session: session)
+                    }) { next in
                         // "Next puzzle" from the completion screen replaces the current game.
                         if !path.isEmpty { path.removeLast() }
                         if let next, open(next) { Haptics.shared.play(.confirm, soundTheme: next.soundTheme(in: store)) }
@@ -192,7 +196,7 @@ struct GameStack<Content: View>: View {
         }, adUnlocked: { route in
             if open(route) { Haptics.shared.play(.confirm, soundTheme: route.soundTheme(in: store)) }
         }))
-        .onChange(of: path) { _, routes in prepaidRoutes.formIntersection(routes) }
+        .onChange(of: path) { _, routes in pendingAttempts = pendingAttempts.filter { routes.contains($0.key) } }
         .sheet(item: $locked) { item in
             UnlockSheet(lock: item.lock)
                 .presentationDragIndicator(.visible)
@@ -203,22 +207,15 @@ struct GameStack<Content: View>: View {
             AdUnlockView(difficulty: item.route.attemptDifficulty, tokenCost: cost(item.route), allowVoucher: canVoucher(item.route), allowKey: canKey(item.route)) { payment in
                 guard generation == store.saveGeneration, paymentRoute?.id == item.id,
                       access(item.route).isPlayable, purchases.hasLoaded, path.last != item.route else { return }
-                let tokenCost = cost(item.route)
-                store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
-                let paid: Bool
+                let affordable: Bool
                 switch payment {
-                case .tokens: paid = store.spendTokens(tokenCost)
-                case .streakAttempt: paid = canVoucher(item.route) && store.spendFreeAttempt(today: DayKey(date: store.now()))
-                case .streakKey:
-                    if case .pack(let ref) = item.route, canKey(item.route) {
-                        paid = store.useKey(on: ref, today: DayKey(date: store.now()))
-                    } else { paid = false }
+                case .tokens: affordable = store.tokensNow.stored >= cost(item.route)
+                case .streakAttempt: affordable = canVoucher(item.route)
+                case .streakKey: affordable = canKey(item.route)
                 }
-                guard paid else { return }
+                guard affordable else { return }
                 paymentRoute = nil
-                if tokenCost > 0 { prepaidRoutes.insert(item.route) }
-                store.recordAttempt(attempt(item.route)?.key)
-                path.append(item.route)
+                enqueue(item.route, payment: payment)
                 Haptics.shared.play(.confirm, soundTheme: item.route.soundTheme(in: store))
             }
             .presentationDragIndicator(.visible)
@@ -247,7 +244,7 @@ struct GameStack<Content: View>: View {
     }
 
     private func canVoucher(_ route: GameRoute) -> Bool {
-        guard !purchases.hasPlus, !purchases.ownsOdyssey, let attempt = attempt(route),
+        guard let attempt = attempt(route),
               attempt.difficulty == .hard || attempt.difficulty == .expert else { return false }
         return store.freeAttemptsLeft(today: DayKey(date: store.now())) > 0
     }
@@ -269,13 +266,48 @@ struct GameStack<Content: View>: View {
         // Reconcile the observed entitlement immediately, before any charge.
         if purchases.hasLoaded { store.setTokenPlan(purchases.hasPlus ? .infinity : .standard) }
         let tokenCost = cost(route)
-        if canVoucher(route) || canKey(route) || !store.spendTokens(tokenCost) {
+        if canVoucher(route) || canKey(route) || store.tokensNow.stored < tokenCost {
             paymentRoute = LockedRoute(lock: .difficulty, route: route)
             return false
         }
-        if tokenCost > 0 { prepaidRoutes.insert(route) }
-        store.recordAttempt(attempt(route)?.key)
+        enqueue(route, payment: .tokens)
+        return true
+    }
+
+    /// Debit only once a valid board is actually generated. The ticket is unique even when
+    /// a fixed route is closed and then reopened while its first generation is still running.
+    private func enqueue(_ route: GameRoute, payment: AttemptPayment) {
+        if attempt(route) != nil {
+            pendingAttempts[route] = PendingAttempt(payment: payment, generation: store.saveGeneration)
+        }
         path.append(route)
+    }
+
+    private func authorize(_ route: GameRoute, ticket: PendingAttempt, session: GameSession) -> Bool {
+        guard pendingAttempts[route]?.id == ticket.id, path.last == route,
+              ticket.generation == store.saveGeneration, purchases.hasLoaded, access(route).isPlayable,
+              let entry = attempt(route) else { return false }
+        store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
+        let tokenCost = purchases.policy(for: store).attemptCost(entry.difficulty, retry: entry.retry)
+        let paid: Bool
+        switch ticket.payment {
+        case .tokens: paid = store.spendTokens(tokenCost)
+        case .streakAttempt: paid = canVoucher(route) && store.spendFreeAttempt(today: DayKey(date: store.now()))
+        case .streakKey:
+            if case .pack(let ref) = route, canKey(route) {
+                paid = store.useKey(on: ref, today: DayKey(date: store.now()))
+            } else { paid = false }
+        }
+        guard paid else { return false }
+        pendingAttempts.removeValue(forKey: route)
+        store.recordAttempt(entry.key)
+        // These mutations and the flush run synchronously together, before exposing the board.
+        if tokenCost > 0 {
+            store.preservePaidAttempt(session)
+        } else {
+            store.save(session)
+            store.flush()
+        }
         return true
     }
 
@@ -287,8 +319,11 @@ struct GameStack<Content: View>: View {
             return .free
         case .daily(let kind, let day, let tier):
             let dayAccess = policy.access(toDaily: day, today: DayKey(date: store.now()))
-            guard dayAccess.isPlayable else { return dayAccess }
+            // A previously started valid puzzle remains resumable after entitlement expiry.
+            guard dayAccess != .locked(.unavailable) else { return dayAccess }
             let saved = store.hasSavedDaily(kind, day: day, tier: tier)
+            if saved { return .free }
+            guard dayAccess.isPlayable else { return dayAccess }
             // The ladder: a level opens once the one below is cleared that day, or mastered.
             // Every way in (Today, a past day, the archive by puzzle) goes through here.
             if !saved, !store.openDailyTiers(day).contains(tier),
@@ -336,6 +371,12 @@ private extension GameRoute {
         case .resume, .league: .hard
         }
     }
+}
+
+private struct PendingAttempt {
+    let payment: AttemptPayment
+    let generation: Int
+    let id = UUID()
 }
 
 private struct LockedRoute: Identifiable {

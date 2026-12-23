@@ -44,13 +44,13 @@ struct ArchiveView: View {
             }
         }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Daily challenges older than a week come with Logiverse Infinity. The last 7 days are free.")
+            OdysseyView(reason: "Daily challenges older than a week come with Eternity or Infinity. The last 7 days are free.")
                 .presentationBackground(.ultraThinMaterial)
         }
     }
 
     private var subtitle: String {
-        purchases.hasPlus ? "Every daily challenge since launch, by date or by puzzle."
+        purchases.hasPlus || purchases.ownsOdyssey ? "Every daily challenge since launch, by date or by puzzle."
             : "The last \(purchases.rules.freeArchiveDays) days are free. Older days come with Eternity or Infinity."
     }
 
@@ -88,7 +88,7 @@ struct ArchiveView: View {
         let tiers = DailyChallenge.tiers.filter { policy.access(to: $0).isPlayable }
         let cleared = store.dailyTiersCleared(day)
         var status = ArchiveDayStatus()
-        status.locked = !policy.access(toDaily: day, today: today).isPlayable
+        status.locked = !policy.access(toDaily: day, today: today).isPlayable && !store.hasSavedDaily(on: day)
         status.solved = store.dailySolvedCount(day, tiers: tiers)
         status.total = tiers.count * DailyChallenge.setSize
         status.applyRewards(day: day, clearedTiers: cleared, streak: streak)
@@ -186,9 +186,10 @@ struct ArchiveKindView: View {
                         // The lowest level of the player's ladder that day that has this type.
                         let tier = DailyChallenge.archiveTier(of: kind, on: day, player: store.playerSeed) ?? DailyChallenge.tiers[0]
                         let solved = store.dailyCompleted(day, tier: tier).contains(kind)
-                        let locked = !policy.access(toDaily: day, today: today).isPlayable
+                        let locked = !store.hasSavedDaily(kind, day: day, tier: tier) &&
+                            (!policy.access(toDaily: day, today: today).isPlayable
                             || !policy.access(to: tier).isPlayable
-                            || !store.openDailyTiers(day).contains(tier)
+                            || !store.openDailyTiers(day).contains(tier))
                         // Starting a game plays the usual confirm haptic (in GameStack); a locked
                         // day or level opens what unlocks it there instead, with no haptic.
                         Button { play(.daily(kind, day, tier: tier)) } label: {

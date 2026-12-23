@@ -59,24 +59,18 @@ final class Purchases {
         self.rules = rules
     }
 
-    /// The App Store in release builds from the App Store; the test store in TestFlight, where
-    /// no products exist yet, and whenever a UI test asks for it. Debug builds use the App Store
-    /// API, which the scheme points at `Logiverse.storekit`.
+    /// Mock purchases only for development and TestFlight. A public release has no
+    /// purchase backend until StoreKit is explicitly enabled for real products.
     static func live() -> Purchases {
-        if ProcessInfo.processInfo.arguments.contains("-test-store") {
-            return Purchases(backend: TestStoreBackend())
-        }
         #if DEBUG
-        // Screenshots and UI tests of what Infinity adds, without buying it.
+        let purchases = Purchases(backend: TestStoreBackend())
         if ProcessInfo.processInfo.arguments.contains("-sample-infinity") {
-            let purchases = Purchases(backend: TestStoreBackend())
             purchases.devPlus = true
-            return purchases
         }
-        return Purchases(backend: StoreKitBackend())
+        return purchases
         #else
         let isTestFlight = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
-        return Purchases(backend: isTestFlight ? TestStoreBackend() : StoreKitBackend())
+        return Purchases(backend: isTestFlight ? TestStoreBackend() : DisabledPurchaseBackend())
         #endif
     }
 
@@ -157,6 +151,17 @@ final class Purchases {
         (backend as? TestStoreBackend)?.reset()
         await refreshOwned()
     }
+}
+
+/// Public builds deliberately cannot make real purchases until launch configuration exists.
+@MainActor
+final class DisabledPurchaseBackend: PurchaseBackend {
+    let isTestStore = false
+    func loadItems(_ ids: [String], kinds: [String: StoreItem.Kind]) async -> [StoreItem] { [] }
+    func ownedProductIDs() async -> Set<String> { [] }
+    func purchase(_ item: StoreItem) async -> PurchaseOutcome { .failed("Purchases are not available in this version.") }
+    func restore() async -> String? { "Purchases are not available in this version." }
+    func observeUpdates(_ changed: @escaping @MainActor () async -> Void) {}
 }
 
 /// The App Store, through StoreKit 2.

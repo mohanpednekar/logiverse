@@ -231,7 +231,7 @@ struct ArchiveLegend: View {
         Item(symbol: "sun.max.fill", tint: .orange, text: DailyRewards.fullClearReward),
         Item(symbol: "snowflake", tint: .cyan, text: "Freeze"),
         Item(symbol: "bandage.fill", tint: .orange, text: "Can mend"),
-        Item(symbol: "lock.fill", tint: .white.opacity(0.5), text: "Infinity"),
+        Item(symbol: "lock.fill", tint: .white.opacity(0.5), text: "Eternity or Infinity"),
     ]
 
     var body: some View {

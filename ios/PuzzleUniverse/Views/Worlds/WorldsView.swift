@@ -296,7 +296,7 @@ struct PackSheet: View {
                 if let next = store.nextLevel(in: pack) {
                     let prior = store.hasStartedWorldLevel(next.ref) ? nil : store.prerequisite(for: next.kind, difficulty: next.difficulty)
                     if let prior {
-                        Text("Solve \(prior.displayName) \(next.kind.displayName) in Free Play to continue.")
+                        Text("Solve \(prior.displayName) \(next.kind.displayName) to continue.")
                             .font(.caption).foregroundStyle(.white.opacity(0.75))
                     }
                     Button { start(next) } label: {

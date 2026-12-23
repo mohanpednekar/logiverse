@@ -57,11 +57,12 @@ final class AchievementTests: XCTestCase {
         XCTAssertTrue(earned.isSuperset(of: [AchievementID.nightOwl, .piInTheSky]))
     }
 
-    func testPlusOnlySolvesCountForNothing() {
+    func testHighDifficultySolvesCountNowThatEveryoneCanPlayThem() {
         var progress = AchievementProgress()
-        XCTAssertEqual(progress.record(solve(.sudoku, .expert, seconds: 20, typical: 300, hour: 3, minute: 14, hints: 1,
-                                             mistakes: 0), at: date, context: context), [])
-        XCTAssertEqual(progress.kindsSolvedCount, 0)
+        let earned = Set(progress.record(solve(.sudoku, .expert, seconds: 20, typical: 300, hour: 3, minute: 14, hints: 1,
+                                             mistakes: 0), at: date, context: context))
+        XCTAssertEqual(earned, Set([.firstLight, .clockwork, .nightOwl, .piInTheSky, .houstonNoProblem, .gravityAssist]))
+        XCTAssertEqual(progress.kindsSolvedCount, 1)
     }
 
     func testGravityAssistNeedsExactlyOneHint() {
@@ -77,8 +78,9 @@ final class AchievementTests: XCTestCase {
         // Lunar never counts for Clockwork, however big.
         XCTAssertFalse(progress.record(solve(.sudoku, .beginner, seconds: 40, typical: 300), at: date, context: context)
             .contains(.clockwork))
-        // Plus-only Expert never counts.
-        XCTAssertFalse(progress.record(solve(.sudoku, .expert, seconds: 40, typical: 300), at: date, context: context)
+        // Expert is attainable for free now and obeys exactly the same relative threshold.
+        var expert = AchievementProgress()
+        XCTAssertTrue(expert.record(solve(.sudoku, .expert, seconds: 40, typical: 300), at: date, context: context)
             .contains(.clockwork))
         XCTAssertTrue(progress.record(solve(seconds: 59, typical: 120), at: date, context: context).contains(.clockwork))
     }
@@ -188,11 +190,13 @@ final class AchievementTests: XCTestCase {
             solved[pack.id] = Set(pack.levels.filter { policy.access(toSite: $0, started: false).isPlayable }.map(\.ref.index))
         }
         let explored = Expedition.freeLevelSitesSolved { solved[$0] ?? [] }
-        XCTAssertEqual(explored, 20)
+        XCTAssertEqual(explored, 25)
         XCTAssertGreaterThanOrEqual(explored, Achievements.cartographerSites)
-        // A Galactic site needs Infinity or tokens, so it never counts.
-        for pack in lumen.kinds.map(Expedition.packID(for:)) { solved[pack]?.insert(4) }
-        XCTAssertEqual(Expedition.freeLevelSitesSolved { solved[$0] ?? [] }, 20)
+        // Hard sites in the free system count, but a paid system is still never required.
+        for system in Expedition.systems where system.id != "lumen" {
+            for kind in system.kinds { solved[Expedition.packID(for: kind)] = Set(0..<5) }
+        }
+        XCTAssertEqual(Expedition.freeLevelSitesSolved { solved[$0] ?? [] }, 25)
     }
 
     func testLeagues() {
