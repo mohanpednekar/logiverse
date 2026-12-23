@@ -277,7 +277,8 @@ struct TabScreen<Content: View>: View {
                 content
             }
             .padding(.horizontal, 20)
-            .padding(.bottom, 20)
+            // The last row scrolls clear of Today, which rises out of the tab bar.
+            .padding(.bottom, CosmicTabBar.rise + 4)
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
         }
