@@ -1,0 +1,63 @@
+name: Logiverse web preview
+on:
+  pull_request:
+    paths: ['web/**', 'PuzzleCore/**', '.github/workflows/web-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: web-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  wasm:
+    name: Shared Swift WebAssembly build
+    runs-on: ubuntu-latest
+    container: swift:6.4.4-noble
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pinned matching WebAssembly SDK
+        run: swift sdk install https://download.swift.org/swift-6.4.4-release/wasm-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_wasm.artifactbundle.tar.gz --checksum 01e9c7af493f398d545050d5279901fff0fd9f3d0bd2fb345fd5ea862063a734
+      - name: Build the real shared engine
+        working-directory: web
+        run: |
+          set -eu
+          node embed-resources.mjs
+          swift package --swift-sdk swift-6.4.4-RELEASE_wasm js -c release
+          mkdir -p dist/engine
+          cp index.html style.css app.js rewarded.js h5-test.js dist/
+          cp -a .build/plugins/PackageToJS/outputs/Package/. dist/engine/
+          test -s dist/engine/index.js
+          # Generated package pins the WASI shim. Serve it from the preview rather than requiring bare npm imports.
+          npm install --prefix dist/engine --ignore-scripts --omit=dev --no-audit --no-fund
+          mkdir -p dist/engine/vendor
+          cp -a dist/engine/node_modules/@bjorn3/browser_wasi_shim dist/engine/vendor/
+          rm -rf dist/engine/node_modules
+          test -s dist/engine/vendor/browser_wasi_shim/dist/index.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logiverse-web-preview
+          path: web/dist
+          if-no-files-found: error
+  browser:
+    name: Visible browser preview tests
+    needs: wasm
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: logiverse-web-preview
+          path: web/dist
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser

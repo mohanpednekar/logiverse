@@ -1,0 +1,1 @@
+{"name":"logiverse-web-preview","private":true,"type":"module","scripts":{"test":"node --test rewarded.test.mjs","test:browser":"playwright test"},"devDependencies":{"@playwright/test":"1.65.2"}}
