@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import PuzzleCore
 import SwiftUI
 
 @main
@@ -18,16 +19,25 @@ struct PuzzleUniverseApp: App {
                 .environment(dev)
                 .task {
                     await purchases.load()
+                    if !store.walletReady { await store.settleLeague(today: DayKey(date: store.now())) }
                     store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
                     await purchases.recoverMockPhotons(in: store)
                 }
                 .onChange(of: purchases.hasPlus) { _, _ in
                     if purchases.hasLoaded { store.setTokenPlan(purchases.hasPlus ? .infinity : .standard) }
                 }
+                .onChange(of: store.walletReady) { _, ready in
+                    if ready && purchases.hasLoaded {
+                        Task { await purchases.recoverMockPhotons(in: store) }
+                    }
+                }
                 .onChange(of: store.saveGeneration) { _, _ in
                     if purchases.hasLoaded {
                         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
-                        Task { await purchases.recoverMockPhotons(in: store) }
+                        Task {
+                            if !store.walletReady { await store.settleLeague(today: DayKey(date: store.now())) }
+                            await purchases.recoverMockPhotons(in: store)
+                        }
                     }
                 }
                 .preferredColorScheme(.dark)

@@ -287,73 +287,108 @@ public struct TokenBank: Codable, Hashable, Sendable {
     public var stored: Int
     public var since: Date
     private var refillPlan: TokenPlan?
-    /// Optional for old saves. Purchased Photons never refill or expire.
+    /// Optional for older saves. Paid Photons never expire.
     private var purchasedReserve: Int?
+    private var earnedReserve: Int?
+    private var automaticReserveCapacity: Int?
     public var plan: TokenPlan { refillPlan ?? .standard }
+    public var reserveCapacity: Int { max(0, min(automaticReserveCapacity ?? 0, 100)) }
     public var purchased: Int { max(0, min(purchasedReserve ?? 0, Int.max - TokenPlan.infinity.capacity)) }
-    public var total: Int { min(max(stored, 0), TokenPlan.infinity.capacity) + purchased }
+    public var earned: Int { max(0, min(earnedReserve ?? 0, Int.max - TokenPlan.infinity.capacity - purchased)) }
+    public var reserve: Int { purchased + earned }
+    public var total: Int { min(max(stored, 0), TokenPlan.infinity.capacity) + reserve }
+    private var vacancies: Int { max(0, plan.capacity - stored) + min(max(0, reserveCapacity - earned), Int.max - TokenPlan.infinity.capacity - reserve) }
 
-    public init(stored: Int? = nil, since: Date, plan: TokenPlan = .standard, purchased: Int = 0) {
+    public init(stored: Int? = nil, since: Date, plan: TokenPlan = .standard, purchased: Int = 0,
+                earned: Int = 0, reserveCapacity: Int = 0) {
         self.stored = min(max(stored ?? plan.capacity, 0), TokenPlan.infinity.capacity)
         self.since = since
         self.refillPlan = plan
-        self.purchasedReserve = min(max(purchased, 0), Int.max - TokenPlan.infinity.capacity)
+        let paid = min(max(purchased, 0), Int.max - TokenPlan.infinity.capacity)
+        self.purchasedReserve = paid
+        self.earnedReserve = min(max(earned, 0), Int.max - TokenPlan.infinity.capacity - paid)
+        self.automaticReserveCapacity = min(max(reserveCapacity, 0), 100)
     }
 
+    /// One refill clock: fill active first, then the earned reserve up to the league cap.
+    /// Paid reserve never blocks overflow. A cap reduction never deletes existing Photons.
     public func settled(at now: Date) -> TokenBank {
         guard now >= since else { return self }
-        guard stored < plan.capacity else { return TokenBank(stored: stored, since: now, plan: plan, purchased: purchased) }
-        let gained = min(plan.capacity - stored, Int(min(now.timeIntervalSince(since) / plan.refill, Double(plan.capacity))))
-        let balance = stored + gained
-        return TokenBank(stored: balance, since: balance >= plan.capacity ? now : since.addingTimeInterval(Double(gained) * plan.refill), plan: plan, purchased: purchased)
+        guard vacancies > 0 else {
+            return TokenBank(stored: stored, since: now, plan: plan, purchased: purchased, earned: earned, reserveCapacity: reserveCapacity)
+        }
+        let gained = Int(min(now.timeIntervalSince(since) / plan.refill, Double(vacancies)))
+        let activeGain = min(max(0, plan.capacity - stored), gained)
+        let reserveGain = gained - activeGain
+        return TokenBank(stored: stored + activeGain,
+                         since: gained >= vacancies ? now : since.addingTimeInterval(Double(gained) * plan.refill),
+                         plan: plan, purchased: purchased, earned: earned + reserveGain, reserveCapacity: reserveCapacity)
     }
+
     public func changingPlan(to next: TokenPlan, at now: Date) -> TokenBank {
         let bank = settled(at: now)
         guard next != plan else { return bank }
-        return TokenBank(stored: bank.stored, since: max(now, bank.since), plan: next, purchased: bank.purchased)
+        return TokenBank(stored: bank.stored, since: max(now, bank.since), plan: next,
+                         purchased: bank.purchased, earned: bank.earned, reserveCapacity: bank.reserveCapacity)
     }
+
+    /// Settle the old capacity at the actual change boundary before changing it.
+    public func changingReserveCapacity(to next: Int, at now: Date) -> TokenBank {
+        let bank = settled(at: now)
+        return TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan,
+                         purchased: bank.purchased, earned: bank.earned, reserveCapacity: next)
+    }
+
     public func available(at now: Date) -> Int { settled(at: now).stored }
     public func nextRefill(at now: Date) -> Date? {
         let bank = settled(at: now)
-        return bank.stored >= plan.capacity ? nil : bank.since.addingTimeInterval(plan.refill)
+        return bank.vacancies == 0 ? nil : bank.since.addingTimeInterval(plan.refill)
     }
-    /// An attempt spends the active balance only. The reserve is never used automatically.
+
+    /// Gameplay spends active Photons only. Neither reserve is ever used automatically.
     public func spending(_ count: Int = 1, at now: Date) -> TokenBank? {
         let bank = settled(at: now)
         guard count > 0, bank.stored >= count else { return nil }
-        return TokenBank(stored: bank.stored-count,
-                         since: bank.stored >= plan.capacity ? max(now, bank.since) : bank.since,
-                         plan: plan, purchased: bank.purchased)
+        return TokenBank(stored: bank.stored-count, since: bank.since,
+                         plan: plan, purchased: bank.purchased, earned: bank.earned, reserveCapacity: bank.reserveCapacity)
     }
 
-    /// Explicitly refill the active balance from the purchased reserve, without overfilling.
+    /// Deliberate manual refill: use earned Photons before purchased ones.
     public func refillingFromReserve(at now: Date) -> TokenBank? {
         let bank = settled(at: now)
-        let amount = min(max(plan.capacity - bank.stored, 0), bank.purchased)
+        let amount = min(max(plan.capacity - bank.stored, 0), bank.reserve)
         guard amount > 0 else { return nil }
-        let balance = bank.stored + amount
-        return TokenBank(stored: balance, since: balance >= plan.capacity ? max(now, bank.since) : bank.since,
-                         plan: plan, purchased: bank.purchased - amount)
+        let fromEarned = min(amount, bank.earned)
+        return TokenBank(stored: bank.stored + amount, since: bank.since,
+                         plan: plan, purchased: bank.purchased - (amount - fromEarned),
+                         earned: bank.earned - fromEarned, reserveCapacity: bank.reserveCapacity).settled(at: now)
     }
 
     public func addingAdTokens(at now: Date) -> TokenBank {
         let bank = settled(at: now)
         guard plan == .standard, bank.stored < plan.capacity else { return bank }
-        let balance = min(plan.capacity, bank.stored + Self.perAd)
-        return TokenBank(stored: balance, since: balance >= plan.capacity ? max(now, bank.since) : bank.since,
-                         plan: plan, purchased: bank.purchased)
+        return TokenBank(stored: min(plan.capacity, bank.stored + Self.perAd), since: bank.since,
+                         plan: plan, purchased: bank.purchased, earned: bank.earned, reserveCapacity: bank.reserveCapacity).settled(at: now)
     }
 
-    /// Ads are a fallback only when active Photons plus manual reserve cannot cover the cost.
     public func canOfferAd(for cost: Int, at now: Date) -> Bool {
         cost > 0 && plan == .standard && settled(at: now).total < cost
     }
 
-    /// Credits only to the purchased reserve, not the refillable cap. Refuse arithmetic
-    /// overflow rather than partially crediting a paid pack.
+    /// Weekly rewards may exceed the automatic refill cap; excess is retained.
+    public func addingLeagueReward(_ count: Int, at now: Date) -> TokenBank {
+        let bank = settled(at: now)
+        let amount = min(max(count, 0), Int.max - TokenPlan.infinity.capacity - bank.reserve)
+        return TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: bank.purchased,
+                         earned: bank.earned + amount, reserveCapacity: bank.reserveCapacity).settled(at: now)
+    }
+
+    /// Credits only to purchased reserve. Refuse overflow rather than partially credit a pack.
     public func addingPurchased(_ count: Int, at now: Date) -> TokenBank? {
         let bank = settled(at: now)
-        guard count > 0, count <= Int.max - TokenPlan.infinity.capacity - bank.purchased else { return nil }
-        return TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: bank.purchased + count)
+        guard count > 0, count <= Int.max - TokenPlan.infinity.capacity - bank.reserve else { return nil }
+        return TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: bank.purchased + count,
+                         earned: bank.earned, reserveCapacity: bank.reserveCapacity)
     }
+
 }

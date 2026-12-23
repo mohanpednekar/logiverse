@@ -31,6 +31,67 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
+    func testLeagueEnrollmentRequiresCompletedRankedPuzzle() async throws {
+        let store = ProgressStore(defaults: defaults)
+        let monday = LeagueRulesVersion.expansionMonday
+        store.now = { monday.date().addingTimeInterval(12 * 3600) }
+        await store.settleLeague(today: monday)
+        XCTAssertFalse(store.league.hasJoined)
+        XCTAssertEqual(store.tokensNow.reserveCapacity, 0)
+        let attempt = try XCTUnwrap(store.nextLeagueAttempt(today: monday))
+        XCTAssertTrue(store.startLeagueAttempt(attempt))
+        XCTAssertFalse(store.league.hasJoined)
+        let puzzle = LeagueRound.puzzle(for: attempt)
+        var session = GameSession(puzzle: puzzle, leagueAttempt: attempt)
+        XCTAssertFalse(store.recordLeagueSolve(session))
+        XCTAssertFalse(store.league.hasJoined)
+        for cell in 0..<puzzle.cellCount where puzzle.givens[cell] == nil {
+            session.set(cell, to: puzzle.solution[cell])
+        }
+        XCTAssertTrue(session.completed)
+        XCTAssertTrue(store.recordLeagueSolve(session))
+        XCTAssertTrue(store.league.hasJoined)
+        XCTAssertEqual(store.tokensNow.reserveCapacity, 10)
+        let restored = ProgressStore(defaults: defaults)
+        restored.now = store.now
+        XCTAssertTrue(restored.league.hasJoined)
+        XCTAssertEqual(restored.tokensNow.reserveCapacity, 10)
+        XCTAssertFalse(restored.recordLeagueSolve(session), "the same completion cannot count twice")
+    }
+
+    @MainActor
+    func testOfflineAsteroidDropoutSettlesBeforeWalletActions() async throws {
+        let store = ProgressStore(defaults: defaults)
+        let monday = LeagueRulesVersion.expansionMonday
+        var league = LeagueState()
+        league.join(today: monday)
+        league.devSetLeague(.asteroid)
+        store.editSave {
+            $0.league = league
+            $0.tokens = TokenBank(stored: 10, since: monday.date(), purchased: 50, reserveCapacity: 10)
+        }
+        let later = monday.offset(by: 21)
+        store.now = { later.date() }
+        XCTAssertFalse(store.walletReady)
+        XCTAssertFalse(store.spendTokens(1), "wallet must not use an unsettled league cap")
+        await store.settleLeague(today: later)
+        XCTAssertTrue(store.walletReady)
+        XCTAssertFalse(store.league.hasJoined)
+        XCTAssertEqual(store.tokensNow.reserveCapacity, 0)
+        XCTAssertEqual(store.tokensNow.earned, 10, "earn only the old cap before leaving")
+        XCTAssertEqual(store.tokensNow.purchased, 50)
+        XCTAssertTrue(store.spendTokens(10))
+        XCTAssertTrue(store.refillFromReserve())
+        XCTAssertEqual(store.tokensNow.purchased, 50)
+        XCTAssertEqual(store.tokensNow.earned, 0)
+        let restored = ProgressStore(defaults: defaults)
+        restored.now = store.now
+        await restored.settleLeague(today: later)
+        XCTAssertFalse(restored.league.hasJoined)
+        XCTAssertEqual(restored.tokensNow.reserve, 50, "settlement cannot replay rewards")
+    }
+
+    @MainActor
     func testDevSaveLeavesThePlayersProgressAlone() async {
         let (dev, store, _) = makeDev()
         XCTAssertEqual(store.saveKey, ProgressStore.playerSaveKey)

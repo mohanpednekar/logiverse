@@ -128,14 +128,14 @@ struct GameView: View {
         }
         .confirmationDialog("More Photons needed", isPresented: $showPhotonOptions, titleVisibility: .visible) {
             let bank = store.tokensNow
-            let refill = min(bank.purchased, max(0, bank.plan.capacity - bank.stored))
+            let refill = min(bank.reserve, max(0, bank.plan.capacity - bank.stored))
             if refill > 0 {
                 Button("Refill \(refill) from reserve") {
                     if store.refillFromReserve() { Haptics.shared.play(.confirm) }
                 }
                 .accessibilityIdentifier("game-photon-refill")
             }
-            if purchases.hasLoaded, hintNeedsAd, bank.canOfferAd(for: shortfallCost, at: store.now()) {
+            if purchases.hasLoaded, store.walletReady, hintNeedsAd, bank.canOfferAd(for: shortfallCost, at: store.now()) {
                 Button("Watch ad for \(TokenBank.perAd) Photons") { watchAdForShortfall() }
                     .accessibilityIdentifier("game-photon-watch")
             }
@@ -146,10 +146,10 @@ struct GameView: View {
             Button("Wait", role: .cancel) {}
         } message: {
             let bank = store.tokensNow
-            if bank.purchased > 0 && bank.total >= shortfallCost {
+            if bank.reserve > 0 && bank.total >= shortfallCost {
                 Text("Refill your active balance from reserve instead of watching an ad. Resume when ready.")
             } else {
-                Text("Active: \(bank.stored). Reserve: \(bank.purchased). One Photon returns every \(purchases.hasPlus ? "20 minutes" : "hour").")
+                Text("Active: \(bank.stored). Reserve: \(bank.reserve). One Photon returns every \(purchases.hasPlus ? "20 minutes" : "hour").")
             }
         }
         .sheet(isPresented: $showPhotonShop) { PhotonShopView() }

@@ -336,9 +336,14 @@ public struct LeagueResult: Codable, Hashable, Sendable {
     public let next: League
     /// Nil in old results, whose historical ordering is the classic one.
     public var rulesVersion: LeagueRulesVersion? = nil
+    /// Asteroid with no completed round leaves the ladder.
+    public var leftLeague: Bool? = nil
+    /// New results carry the granted weekly award; old result history is not replayed as credit.
+    public var photonReward: Int? = nil
 
     public var version: LeagueRulesVersion { rulesVersion ?? .classic }
     public var outcome: Outcome {
+        if leftLeague == true { return .down }
         let before = version.rank(league), after = version.rank(next)
         return after > before ? .up : after < before ? .down : .stay
     }
@@ -346,7 +351,7 @@ public struct LeagueResult: Codable, Hashable, Sendable {
     /// Retrograde means regaining the same league, not merely promoting after a demotion
     /// when the ladder order changes between those two weeks.
     public func regainsLeague(after previous: LeagueResult?) -> Bool {
-        guard let previous, previous.outcome == .down, previous.week.next == week else { return false }
+        guard let previous, previous.outcome == .down, previous.leftLeague != true, previous.week.next == week else { return false }
         return outcome == .up && previous.next == league && previous.league == next
     }
 }
@@ -357,9 +362,13 @@ public struct LeagueState: Codable, Hashable, Sendable {
     public private(set) var rulesVersion: LeagueRulesVersion = .classic
     public var triesPerDay: Int { rulesVersion.tries(in: league) }
     public var difficulty: Difficulty { rulesVersion.difficulty(in: league) }
-    /// The week being played; every earlier week is settled. Nil until the player joins.
+    /// The attempt week, including an unjoined player's trial attempts; earlier weeks are settled.
     /// It only moves forward, so a clock set back never reopens or resettles a week.
     public private(set) var week: LeagueWeek?
+    /// True only after a valid League completion; nil only in older saves.
+    private var member: Bool? = nil
+    /// Persistent, not bounded by result history: each destination doubles only once.
+    private var promotionRewards: Set<League>? = nil
     /// Tries by day (`DayKey.description`), for the week being played.
     public private(set) var days: [String: LeagueDay] = [:]
     /// Settled weeks, oldest first.
@@ -377,7 +386,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case league, rulesVersion, week, days, results, seenResult, joinedDay, latestDay, flownResult }
+    private enum CodingKeys: String, CodingKey { case league, rulesVersion, week, member, promotionRewards, days, results, seenResult, joinedDay, latestDay, flownResult }
 
     /// Lenient, so a field added later never makes an older save unreadable.
     public init(from decoder: Decoder) throws {
@@ -391,6 +400,8 @@ public struct LeagueState: Codable, Hashable, Sendable {
         joinedDay = try c.decodeIfPresent(DayKey.self, forKey: .joinedDay)
         latestDay = try c.decodeIfPresent(DayKey.self, forKey: .latestDay)
         flownResult = try c.decodeIfPresent(LeagueWeek.self, forKey: .flownResult)
+        member = try c.decodeIfPresent(Bool.self, forKey: .member)
+        promotionRewards = try c.decodeIfPresent(Set<League>.self, forKey: .promotionRewards)
     }
 
     /// Whether `today` is a day the league can still be played on: in the week being played and
@@ -404,13 +415,23 @@ public struct LeagueState: Codable, Hashable, Sendable {
         if latestDay.map({ today > $0 }) ?? true { latestDay = today }
     }
 
-    public var hasJoined: Bool { week != nil }
+    public var hasJoined: Bool {
+        // Legacy saves may have joined merely by opening League. Keep earned membership,
+        // including higher ranks, but don't treat an untouched Asteroid preview as a join.
+        member ?? (week != nil && (league != .asteroid || days.values.contains { $0.bestSeconds != nil }
+            || results.contains { $0.rank < LeagueRules.groupSize || $0.league != .asteroid }))
+    }
 
-    /// Joins in Asteroid the first time, in the week of `today`.
+    public static func basePhotonReward(in league: League) -> Int { LeagueRulesVersion.expanded.rank(league) * 10 }
+    public var reserveCapacity: Int { hasJoined ? Self.basePhotonReward(in: league) : 0 }
+
+    /// Prepares Asteroid trial attempts. A valid completed try, not opening this screen,
+    /// is what actually enrolls the player.
     public mutating func join(today: DayKey) {
         guard week == nil else { return }
         let joining = LeagueWeek(containing: today)
         week = joining
+        member = false
         rulesVersion = LeagueRulesVersion.starting(joining)
         joinedDay = today
         see(today)
@@ -428,6 +449,17 @@ public struct LeagueState: Codable, Hashable, Sendable {
             return []
         }
         var added: [LeagueResult] = []
+        if !hasJoined {
+            // Trial attempts expire at the week boundary without results or membership.
+            week = current
+            rulesVersion = LeagueRulesVersion.starting(current)
+            member = false
+            joinedDay = nil
+            days.removeAll()
+            see(today)
+            return []
+        }
+        member = true
         while playing < current {
             let played = playing.days.contains { day($0).bestSeconds != nil }
             let first = firstDay(of: playing)
@@ -437,13 +469,26 @@ public struct LeagueState: Codable, Hashable, Sendable {
                 ? LeagueField.rank(seconds: seconds, among: (rivals?(playing, league) ?? LeagueField.rivals(week: playing, league: league, version: rulesVersion)).map { $0.seconds(from: first, throughDay: 7) })
                 : LeagueRules.groupSize
             let next = LeagueRules.league(after: rank, in: league, version: rulesVersion)
-            added.append(LeagueResult(week: playing, league: league, rank: rank, seconds: seconds, next: next, rulesVersion: rulesVersion == .classic ? nil : rulesVersion))
+            let leaves = !played && league == .asteroid
+            var reward = played && !leaves ? Self.basePhotonReward(in: next) : 0
+            if played && rulesVersion.rank(next) > rulesVersion.rank(league) {
+                var rewarded = promotionRewards ?? Set(results.filter { $0.outcome == .up }.map(\.next))
+                if rewarded.insert(next).inserted { reward *= 2 }
+                promotionRewards = rewarded
+            }
+            added.append(LeagueResult(week: playing, league: league, rank: rank, seconds: seconds, next: next,
+                                      rulesVersion: rulesVersion == .classic ? nil : rulesVersion, leftLeague: leaves ? true : nil,
+                                      photonReward: reward))
             league = next
             playing = playing.next
             rulesVersion = LeagueRulesVersion.starting(playing)
-            // Only the first week can hold solves; once an empty week reaches Asteroid, the
-            // rest of a long absence changes nothing.
-            if !played && league == .asteroid { break }
+            // A full missed Asteroid week drops membership. A demotion TO Asteroid
+            // is not enough; one more missed week is required. No fictitious results after leaving.
+            if leaves {
+                member = false
+                joinedDay = nil
+                break
+            }
         }
         week = current
         rulesVersion = LeagueRulesVersion.starting(current)
@@ -522,10 +567,17 @@ public struct LeagueState: Codable, Hashable, Sendable {
         if let opened = record.openedAt, time < opened { return false }
         let wall = record.openedAt.map { (time - $0).rounded(.down) } ?? 0
         let seconds = max(wall, played.isFinite ? played : 0, 1)
+        let wasMember = hasJoined
         record.openTry = nil
         record.openedAt = nil
         if record.bestSeconds.map({ seconds < $0 }) ?? true { record.bestSeconds = seconds }
         days[today.description] = record
+        if !wasMember { // New enrollment starts on the first valid completion.
+            member = true
+            joinedDay = today
+        } else {
+            member = true
+        }
         return true
     }
 
@@ -584,6 +636,7 @@ extension LeagueState {
     /// Dev mode only: moves straight to another league, settling nothing.
     public mutating func devSetLeague(_ league: League) {
         self.league = league
+        member = true
         if !rulesVersion.order.contains(league) { rulesVersion = .expanded }
     }
 
@@ -591,6 +644,7 @@ extension LeagueState {
     public mutating func devSetBest(_ seconds: Double?, on day: DayKey) {
         var record = self.day(day)
         record.bestSeconds = seconds
+        if seconds != nil { member = true }
         days[day.description] = record
     }
 

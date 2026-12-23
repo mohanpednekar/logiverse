@@ -83,10 +83,10 @@ struct AdUnlockView: View {
                     Text("One more comes back \(next.formatted(.relative(presentation: .named))).")
                         .font(.caption).foregroundStyle(.white.opacity(0.6)).accessibilityIdentifier("ad-unlock-next")
                 }
-                if bank.purchased > 0 {
-                    Text("\(bank.purchased) Photons in reserve")
+                if bank.reserve > 0 {
+                    Text("\(bank.reserve) Photons in reserve")
                         .font(.caption).foregroundStyle(.white.opacity(0.75))
-                    let refill = min(bank.purchased, max(0, bank.plan.capacity - tokens))
+                    let refill = min(bank.reserve, max(0, bank.plan.capacity - tokens))
                     if refill > 0 {
                         unlockButton("Refill \(refill) from reserve", tint: .cyan, id: "photon-refill") {
                             if store.refillFromReserve() { Haptics.shared.play(.confirm) }
@@ -95,7 +95,7 @@ struct AdUnlockView: View {
                 }
                 if tokens < cost && !purchases.hasPlus && bank.canOfferAd(for: cost, at: store.now()) {
                     Button {
-                        guard !purchases.hasPlus, store.tokensNow.canOfferAd(for: cost, at: store.now()) else { return }
+                        guard !purchases.hasPlus, store.walletReady, store.tokensNow.canOfferAd(for: cost, at: store.now()) else { return }
                         generation = store.saveGeneration
                         showAd = true
                     } label: {
@@ -157,7 +157,7 @@ struct PhotonShopView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
             let bank = store.tokensNow
-            let refill = min(bank.purchased, max(0, bank.plan.capacity - bank.stored))
+            let refill = min(bank.reserve, max(0, bank.plan.capacity - bank.stored))
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Label("Photons", systemImage: "sun.max.fill")
@@ -166,7 +166,7 @@ struct PhotonShopView: View {
                         .padding(.trailing, 36)
                     HStack(spacing: 12) {
                         balance("Active", "\(bank.stored)/\(bank.plan.capacity)", id: "photons-active")
-                        balance("Reserve", "\(bank.purchased)", id: "photons-reserve")
+                        balance("Reserve", "\(bank.reserve)", id: "photons-reserve")
                     }
                     if let next = bank.nextRefill(at: store.now()) {
                         Text("Next Photon \(next.formatted(.relative(presentation: .named)))")
@@ -186,7 +186,7 @@ struct PhotonShopView: View {
                             .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
                     }
                     .buttonStyle(PressableStyle())
-                    .disabled(refill == 0 || !purchases.hasLoaded)
+                    .disabled(refill == 0 || !purchases.hasLoaded || !store.walletReady)
                     .accessibilityIdentifier("photons-refill")
 
                     if purchases.isTestStore {
@@ -208,7 +208,7 @@ struct PhotonShopView: View {
                                     .cosmicCard(Theme.hint)
                                 }
                                 .buttonStyle(PressableStyle())
-                                .disabled(purchases.buyingPhotons)
+                                .disabled(purchases.buyingPhotons || !store.walletReady)
                                 .accessibilityLabel("\(pack.name), \(pack.amount) Photons, mock price \(item.displayPrice)")
                                 .accessibilityIdentifier("photons-buy-\(pack.rawValue)")
                             }

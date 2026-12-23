@@ -293,6 +293,42 @@ final class StreakTests: XCTestCase {
 }
 
 final class TokenBankTests: XCTestCase {
+    func testLeagueOverflowSharesTheClockAndNeverAutomaticallySpendsReserve() throws {
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        let start = TokenBank(stored: 9, since: t, purchased: 50, reserveCapacity: 10)
+        let activeFull = start.settled(at: t.addingTimeInterval(3600))
+        XCTAssertEqual(activeFull.stored, 10)
+        XCTAssertEqual(activeFull.earned, 0)
+        XCTAssertEqual(activeFull.nextRefill(at: t.addingTimeInterval(3600)), t.addingTimeInterval(7200))
+        let overflow = activeFull.settled(at: t.addingTimeInterval(11 * 3600))
+        XCTAssertEqual(overflow.earned, 10)
+        XCTAssertEqual(overflow.purchased, 50)
+        XCTAssertNil(overflow.nextRefill(at: t.addingTimeInterval(11 * 3600)))
+        let withoutLeague = overflow.changingReserveCapacity(to: 0, at: t.addingTimeInterval(11 * 3600))
+        XCTAssertEqual(withoutLeague.earned, 10, "dropout retains reserve")
+        let spent = try XCTUnwrap(withoutLeague.spending(10, at: withoutLeague.since))
+        XCTAssertNil(spent.spending(1, at: spent.since))
+        XCTAssertFalse(spent.canOfferAd(for: 1, at: spent.since))
+        let refill = try XCTUnwrap(spent.refillingFromReserve(at: spent.since))
+        XCTAssertEqual(refill.stored, 10)
+        XCTAssertEqual(refill.earned, 0)
+        XCTAssertEqual(refill.purchased, 50, "earned is manually transferred before paid Photons")
+        XCTAssertEqual(refill.settled(at: t.addingTimeInterval(20 * 3600)).earned, 0)
+    }
+
+    func testWeeklyAwardCanExceedCapAndOfflineBoundariesDoNotOvercredit() {
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        let base = TokenBank(stored: 10, since: t, reserveCapacity: 10)
+        let boundary = t.addingTimeInterval(20 * 3600)
+        let promoted = base.changingReserveCapacity(to: 20, at: boundary).addingLeagueReward(40, at: boundary)
+        XCTAssertEqual(promoted.earned, 50)
+        XCTAssertEqual(promoted.reserveCapacity, 20)
+        let dropped = promoted.changingReserveCapacity(to: 0, at: boundary).settled(at: boundary.addingTimeInterval(100 * 3600))
+        XCTAssertEqual(dropped.earned, 50, "over-cap rewards survive, but no new overflow")
+        let infinity = TokenBank(stored: 30, since: t, plan: .infinity, reserveCapacity: 20)
+        XCTAssertEqual(infinity.settled(at: t.addingTimeInterval(1200 * 5)).earned, 5)
+    }
+
     func testPurchasedPhotonsAreASeparateManualReserve() throws {
         let t = Date(timeIntervalSince1970: 1_000_000)
         let full = try XCTUnwrap(TokenBank(since: t).addingPurchased(1_000, at: t))
