@@ -28,7 +28,7 @@ enum AppTab: String, CaseIterable, Hashable {
     }
 }
 
-/// The tab bar: four tabs around Today, which is drawn as a large glowing body rising out of the
+/// The tab bar: four tabs around Today, which is drawn as a large body (`LevelBody`) rising out of the
 /// middle of the bar. The system bar can't draw one tab larger than the rest, so this is our own;
 /// it keeps what the system bar gives for free: the tab bar and selected traits for VoiceOver, the
 /// large content viewer at accessibility text sizes, room for the home indicator, and a tap on the
@@ -109,24 +109,22 @@ struct CosmicTabBar: View {
     }
 }
 
-/// Today's large emblem in the tab bar. A bright ring shows that it's the current tab; it is
-/// dimmer, with no ring, on the others.
+/// Today's large emblem in the tab bar: the body of the player's current daily level, as on the
+/// Today page. A bright ring shows that it's the current tab; it is dimmer, with a faint ring, on
+/// the others.
 private struct TodayBody: View {
     let level: Difficulty
     let isSelected: Bool
     private let size: CGFloat = 52
 
     var body: some View {
-        let glow = Color(red: 1.0, green: 0.80, blue: 0.36)
-        Circle()
-            .fill(RadialGradient(colors: [Color(red: 1.0, green: 0.96, blue: 0.80), Color(red: 1.0, green: 0.80, blue: 0.42)],
-                                 center: UnitPoint(x: 0.35, y: 0.3), startRadius: 1, endRadius: size * 0.7))
-            .frame(width: size - 8, height: size - 8)
-            .shadow(color: glow.opacity(isSelected ? 0.9 : 0.35), radius: isSelected ? 12 : 5)
+        LevelBody(level: level, size: size - 4, glow: isSelected ? 1 : 0.3)
             .opacity(isSelected ? 1 : 0.75)
             .frame(width: size, height: size)
+            // Its own patch of space, so the bar's edge doesn't cut through it.
             .background(Theme.space, in: Circle())
-            .overlay { Circle().strokeBorder(.white.opacity(isSelected ? 0.95 : 0.25), lineWidth: isSelected ? 2 : 1) }
+            .overlay { Circle().strokeBorder(.white.opacity(isSelected ? 0.95 : 0.3), lineWidth: isSelected ? 2 : 1) }
+            .shadow(color: Theme.difficultyTint.opacity(isSelected ? 0.7 : 0), radius: 10)
     }
 }
 

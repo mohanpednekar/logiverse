@@ -2,8 +2,9 @@ import PuzzleCore
 import SwiftUI
 
 /// A day's daily ladder, one level at a time: five levels to choose from, and the chosen level's
-/// five puzzles in orbit around a sun that counts them (see `DailyOrbit`). The screen keeps the
-/// same shape whether a level is untouched, half done, cleared or still locked.
+/// five puzzles in orbit around its own body, a moon, a sun and so on, which counts them (see
+/// `DailyOrbit`, `LevelBody`). The screen keeps the same shape whether a level is untouched, half
+/// done, cleared or still locked.
 ///
 /// The first level is open; each later one opens once the level before it is cleared that day, or
 /// right away once the player has mastered the level before (cleared it three days in a row).
@@ -13,7 +14,6 @@ struct DailyLadder: View {
     let day: DayKey
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The level on show. It stays put when its fifth puzzle is solved, so the player sees it
     /// cleared and moves on themselves.
     @State private var chosen: Difficulty?
@@ -27,12 +27,7 @@ struct DailyLadder: View {
         let state = states[DailyChallenge.tiers.firstIndex(of: level) ?? 0]
         VStack(spacing: 14) {
             LevelPicker(states: states, state: state) { pick($0) }
-            // One orbit fades into the next in the same place.
-            ZStack(alignment: .top) {
-                LevelOrbit(day: day, state: state)
-                    .id(level)
-                    .transition(.opacity)
-            }
+            LevelOrbit(day: day, state: state)
             LevelFooter(day: day, state: state, open: open, showPlus: $showPlus) { pick($0) }
         }
         .frame(maxWidth: .infinity)
@@ -44,9 +39,10 @@ struct DailyLadder: View {
         }
     }
 
-    /// Looking at another level is navigation: no haptic.
+    /// Looking at another level is navigation: no haptic. Its body rises as the last one sets, or
+    /// fades in with Reduce Motion.
     private func pick(_ level: Difficulty) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { chosen = level }
+        withAnimation(.easeInOut(duration: 0.35)) { chosen = level }
     }
 }
 
@@ -168,38 +164,53 @@ private struct LevelButton: View {
 
 // MARK: Five in orbit
 
-/// A level's five puzzles around their sun. At accessibility text sizes, where names need the
+/// A level's five puzzles around its body. At accessibility text sizes, where names need the
 /// whole width, they become a plain list.
 private struct LevelOrbit: View {
     let day: DayKey
     let state: LevelState
     @Environment(\.playGame) private var play
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .title3) private var sunSize: CGFloat = 64
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .title3) private var scaledBody: CGFloat = 80
+    /// Grows with the text, up to what the narrowest phone has room for.
+    private var bodySize: CGFloat { min(scaledBody, 100) }
 
     var body: some View {
         let level = state.level
         if typeSize.isAccessibilitySize || state.kinds.count != DailyChallenge.setSize {
             if state.isOpen { list }
         } else {
-            OrbitLayout(sun: sunSize) {
+            // Each place in the orbit is a fixed `ZStack`, so a change of level swaps what's in it
+            // while the orbit itself stays put.
+            OrbitLayout(sun: bodySize) {
                 OrbitRing(colors: state.kinds.map { state.isOpen && state.solved.contains($0) ? $0.color : nil })
                     .accessibilityHidden(true)
-                DailySun(state: state, size: sunSize)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(level.displayName): \(state.spoken)")
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilitySortPriority(Double(DailyChallenge.setSize + 1))
-                ForEach(Array(state.kinds.enumerated()), id: \.element) { index, kind in
-                    if state.isOpen {
-                        DailyPlanet(kind: kind, level: level, done: state.solved.contains(kind)) {
-                            play(.daily(kind, day, tier: level))
+                ZStack {
+                    OrbitMiddle(state: state, size: bodySize)
+                        .id(level)
+                        .transition(reduceMotion ? .opacity : .riseAndSet)
+                }
+                .frame(width: bodySize, height: bodySize)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(level.displayName): \(state.spoken)")
+                .accessibilityAddTraits(.isHeader)
+                .accessibilitySortPriority(Double(DailyChallenge.setSize + 1))
+                ForEach(Array(state.kinds.enumerated()), id: \.offset) { index, kind in
+                    ZStack(alignment: .top) {
+                        if state.isOpen {
+                            DailyPlanet(kind: kind, level: level, done: state.solved.contains(kind)) {
+                                play(.daily(kind, day, tier: level))
+                            }
+                            // Clockwise from the top, after the middle.
+                            .accessibilitySortPriority(Double(DailyChallenge.setSize - index))
+                            .id("\(level.rawValue)-\(kind.rawValue)")
+                            .transition(.opacity)
+                        } else {
+                            // What's waiting stays a surprise; the footer says what opens it.
+                            UnlitPlanet().accessibilityHidden(true)
+                                .transition(.opacity)
                         }
-                        // Clockwise from the top, after the sun.
-                        .accessibilitySortPriority(Double(DailyChallenge.setSize - index))
-                    } else {
-                        // What's waiting stays a surprise; the footer says what opens it.
-                        UnlitPlanet().accessibilityHidden(true)
                     }
                 }
             }
@@ -224,14 +235,22 @@ private struct LevelOrbit: View {
     }
 }
 
-/// Places a ring, a sun and five planets, in that order, as `DailyOrbit` says.
+private extension AnyTransition {
+    /// One body sets to the right as the next rises from the left.
+    static var riseAndSet: AnyTransition {
+        .asymmetric(insertion: .offset(x: -44, y: 30).combined(with: .scale(scale: 0.6)).combined(with: .opacity),
+                    removal: .offset(x: 44, y: 30).combined(with: .scale(scale: 0.6)).combined(with: .opacity))
+    }
+}
+
+/// Places a ring, the level's body and five planets, in that order, as `DailyOrbit` says.
 private struct OrbitLayout: Layout {
     let sun: CGFloat
     static let maxWidth: CGFloat = 420
 
     /// A planet's diameter.
     static let planet: CGFloat = 60
-    /// The ring, the sun and the planets.
+    /// The ring, the body in the middle and the planets.
     private static let pieces = 2 + DailyChallenge.setSize
 
     private func orbit(_ width: CGFloat, _ subviews: Subviews) -> DailyOrbit {
@@ -296,36 +315,33 @@ private struct OrbitRing: View {
     }
 }
 
-/// The middle of the orbit: how many of the five are solved, glowing brighter with each one.
-private struct DailySun: View {
+/// The middle of the orbit: the level's own body (`LevelBody`), which shines brighter with each
+/// puzzle solved, and the count below it.
+private struct OrbitMiddle: View {
     let state: LevelState
     let size: CGFloat
 
     var body: some View {
-        let share = Double(state.solved.count) / Double(max(state.kinds.count, 1))
-        ZStack {
-            if state.isOpen {
-                Circle()
-                    .fill(RadialGradient(colors: [Color(red: 1.0, green: 0.96, blue: 0.80), Color(red: 1.0, green: 0.80, blue: 0.42)],
-                                         center: UnitPoint(x: 0.35, y: 0.3), startRadius: 1, endRadius: size * 0.7))
-                    .shadow(color: infinityGold.opacity(0.25 + 0.6 * share), radius: 6 + 16 * share)
+        LevelBody(level: state.level, size: size,
+                  glow: Double(state.solved.count) / Double(max(state.kinds.count, 1)))
+            .opacity(state.isOpen ? 1 : 0.45)
+            .overlay(alignment: .bottom) {
                 Group {
-                    if state.isCleared {
-                        Image(systemName: "checkmark").font(.system(size: size * 0.42, weight: .heavy))
+                    if !state.isOpen {
+                        Image(systemName: "lock.fill")
+                    } else if state.isCleared {
+                        Image(systemName: "checkmark").foregroundStyle(.green)
                     } else {
-                        Text("\(state.solved.count)/\(state.kinds.count)")
-                            .font(.system(size: size * 0.32, weight: .heavy, design: .rounded))
+                        Text("\(state.solved.count)/\(state.kinds.count)").monospacedDigit()
                     }
                 }
-                .foregroundStyle(Theme.space)
-            } else {
-                Circle().fill(Theme.panel).overlay(Circle().strokeBorder(Theme.panelStroke))
-                Image(systemName: "lock.fill")
-                    .font(.system(size: size * 0.34, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.7))
+                .font(.system(size: size * 0.18, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .padding(.horizontal, size * 0.1)
+                .frame(height: size * 0.29)
+                .background(Theme.space.opacity(0.88), in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.25)))
             }
-        }
-        .frame(width: size, height: size)
     }
 }
 
