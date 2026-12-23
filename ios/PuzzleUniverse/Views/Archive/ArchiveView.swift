@@ -32,7 +32,7 @@ struct ArchiveView: View {
                 .accessibilityIdentifier("archive-browse")
 
                 if months.isEmpty {
-                    Text("The archive starts on launch day.")
+                    Text("Past daily challenges start on launch day.")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.7))
                 } else {

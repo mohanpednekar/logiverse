@@ -101,7 +101,7 @@ struct DevPanelView: View {
             }
             .buttonStyle(.bordered)
         } header: { Text("Time") } footer: {
-            Text("Skipping ahead starts a new daily day: streaks, freezes, repairs and the archive all follow.")
+            Text("Skipping ahead starts a new daily day: streaks, freezes, repairs and past daily challenges all follow.")
         }
     }
 
