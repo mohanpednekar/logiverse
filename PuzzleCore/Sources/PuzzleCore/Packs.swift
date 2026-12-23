@@ -39,7 +39,14 @@ public struct PackLevel: Hashable, Sendable, Identifiable {
     public var number: Int { ref.index + 1 }
 
     public func puzzle() -> Puzzle {
-        PuzzleGenerator.generate(kind: kind, difficulty: difficulty, seed: seed, size: size)
+        // Weekly Cosmoi have a frozen recipe, including their puzzle generator version.
+        let version: Int
+        if case .weeklyV1(_)? = ExpeditionCosmos.ID.parse(packID: ref.packID)?.id {
+            version = 1
+        } else {
+            version = PuzzleGenerator.currentVersion
+        }
+        return PuzzleGenerator.generate(kind: kind, difficulty: difficulty, seed: seed, size: size, version: version)
     }
 }
 

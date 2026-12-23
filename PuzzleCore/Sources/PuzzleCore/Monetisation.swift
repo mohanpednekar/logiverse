@@ -230,7 +230,10 @@ public struct AccessPolicy: Sendable {
     /// An Expedition landing site that the route has opened. A site the player has `started`
     /// (explored, or with a game under way) stays theirs, whatever they own now.
     public func access(toSite site: PackLevel, started: Bool) -> Access {
-        if !started, let system = Expedition.system(of: site.kind) {
+        if !started {
+            guard let parsed = ExpeditionCosmos.ID.parse(packID: site.ref.packID),
+                  parsed.kind == site.kind,
+                  let system = ExpeditionCosmos(id: parsed.id).system(of: parsed.kind) else { return .locked(.unavailable) }
             let entry = access(to: system)
             guard entry.isPlayable else { return entry }
         }
