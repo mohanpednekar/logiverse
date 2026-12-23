@@ -4,7 +4,7 @@ import XCTest
 
 final class AchievementCatchUpTests: XCTestCase {
     @MainActor
-    func testOnlyFreeSolvesCatchUp() {
+    func testAllAttainableDifficultiesCatchUp() {
         // Before solves were kept by difficulty: they predate the Plus tiers.
         XCTAssertTrue(ProgressStore.hasFreeSolve(KindStats(solved: 2)))
         // Older untracked solves still count after later Expert-only ones.
@@ -14,7 +14,7 @@ final class AchievementCatchUpTests: XCTestCase {
         // Only tracked Expert solves: nothing to count.
         var expert = KindStats(solved: 1)
         expert.byDifficulty = [.expert: DifficultyStats(solved: 1)]
-        XCTAssertFalse(ProgressStore.hasFreeSolve(expert))
+        XCTAssertTrue(ProgressStore.hasFreeSolve(expert))
         var free = KindStats(solved: 1)
         free.byDifficulty = [.medium: DifficultyStats(solved: 1)]
         XCTAssertTrue(ProgressStore.hasFreeSolve(free))

@@ -146,14 +146,13 @@ final class GameModel: SaveWriter {
     var hintText: String? { shownHint.map { $0.hint.text(at: $0.depth) } }
     /// Whether tapping Hint again would open the hint further (from where to look to the rule).
     var hintCanOpenFurther: Bool { shownHint?.depth == .look }
-    /// Whether the hint on show already names the rule, so another tap would add nothing.
+    /// Whether the hint already names the rule, so another tap would add nothing.
     var hintFullyOpen: Bool { shownHint?.depth == .rule }
     /// Competitive rounds and league games have no hints.
     var hintsAllowed: Bool { clockStart.allowsHints && league == nil }
     /// League games have no Check: the time is the score, and nobody gets help the others don't.
     var checkAllowed: Bool { league == nil }
-    /// Whether tapping Hint would show something new (so a free player never pays a token or sits
-    /// through an ad for nothing).
+    /// Whether a hint can be shown right now (so a free player never sits through an ad for nothing).
     var hintAvailable: Bool {
         guard hintsAllowed, !hintFullyOpen, let s = session, !s.completed, !isLocked else { return false }
         return s.nextHint != nil
@@ -164,6 +163,8 @@ final class GameModel: SaveWriter {
     /// is still alive, it saves first and then stops writing, so dev progress never lands in the
     /// player's save (or the reverse) and an emptied save stays empty.
     @ObservationIgnored private let saveGeneration: Int
+    @ObservationIgnored private let authorizeNewAttempt: ((GameSession) -> Bool)?
+    private(set) var attemptRejected = false
     private var ownsSave: Bool { store.saveGeneration == saveGeneration }
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     @ObservationIgnored private var secondsSinceSave = 0
@@ -184,12 +185,14 @@ final class GameModel: SaveWriter {
     @ObservationIgnored private var celebration: HapticEvent?
 
     init(route: GameRoute, store: ProgressStore, haptics: Haptics? = nil, clockStart: ClockStart = .solo,
+         authorizeNewAttempt: ((GameSession) -> Bool)? = nil,
          sleep: @escaping @MainActor (Duration) async -> Void = { duration in _ = try? await Task.sleep(for: duration) }) {
         self.route = route
         self.store = store
         self.haptics = haptics ?? .shared
         saveGeneration = store.saveGeneration
         self.clockStart = clockStart
+        self.authorizeNewAttempt = authorizeNewAttempt
         self.sleep = sleep
         store.register(self)
     }
@@ -237,8 +240,12 @@ final class GameModel: SaveWriter {
     var nextRoute: GameRoute? {
         guard let s = session, daily == nil, league == nil else { return nil }
         if let level = packLevel {
-            guard let next = pack?.level(level.index + 1) else { return nil }
-            return isExpedition ? .expedition(next.ref) : .pack(next.ref)
+            if let next = pack?.level(level.index + 1) {
+                return isExpedition ? .expedition(next.ref) : .pack(next.ref)
+            }
+            guard !isExpedition, finishedPack, let pack,
+                  let next = store.nextLevel(in: store.activeWorldCollection(pack)) else { return nil }
+            return .pack(next.ref)
         }
         return .new(s.puzzle.kind, s.puzzle.difficulty)
     }
@@ -286,6 +293,10 @@ final class GameModel: SaveWriter {
     }
 
     private func begin(_ s: GameSession, isNew: Bool) {
+        if isNew, s.leagueAttempt == nil, let authorizeNewAttempt {
+            guard ownsSave, !Task.isCancelled else { return }
+            guard authorizeNewAttempt(s) else { attemptRejected = true; return }
+        }
         haptics.prepare()
         settlingConflict?.cancel()
         stepping = nil
@@ -611,14 +622,15 @@ final class GameModel: SaveWriter {
     }
 
     /// League tries can't restart: a fresh clock on a board already seen would be a free retry.
-    var canRestart: Bool { league == nil }
+    var canRestart: Bool { league == nil && !clockStart.isCompetitive }
 
-    func restart() {
+    func restart(preservePaid: Bool = false) {
         guard canRestart, let p = session?.puzzle else { return }
         feedback(.destructive)
         if ownsSave { store.clearSession(id: p.id) }
         selected = nil
         begin(GameSession(puzzle: p, dailyDay: daily, packLevel: packLevel), isNew: false)
+        if preservePaid, ownsSave, let session { store.preservePaidAttempt(session) }
     }
 
     /// Applies a change to one cell, then plays the single haptic that best describes it.

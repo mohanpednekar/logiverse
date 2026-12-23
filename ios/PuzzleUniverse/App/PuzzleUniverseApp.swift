@@ -16,7 +16,16 @@ struct PuzzleUniverseApp: App {
                 .environment(store)
                 .environment(purchases)
                 .environment(dev)
-                .task { await purchases.load() }
+                .task {
+                    await purchases.load()
+                    store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
+                }
+                .onChange(of: purchases.hasPlus) { _, _ in
+                    if purchases.hasLoaded { store.setTokenPlan(purchases.hasPlus ? .infinity : .standard) }
+                }
+                .onChange(of: store.saveGeneration) { _, _ in
+                    if purchases.hasLoaded { store.setTokenPlan(purchases.hasPlus ? .infinity : .standard) }
+                }
                 .preferredColorScheme(.dark)
                 .tint(Color(red: 0.69, green: 0.58, blue: 1.0))
                 .onAppear { [store] in Haptics.shared.isEnabled = { store.settings.haptics } }

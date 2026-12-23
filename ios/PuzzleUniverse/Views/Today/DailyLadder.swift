@@ -58,7 +58,7 @@ struct DailyLadder: View {
             chosen = store.currentDailyTier(day)
         }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "With Logiverse Infinity, play every daily type once you clear your five, just for fun, and Galactic and Cosmic with no ads.")
+            OdysseyView(reason: "Eternity or Infinity unlocks the extra daily puzzles after clearing your five.")
                 .presentationBackground(.ultraThinMaterial)
         }
     }
@@ -108,10 +108,9 @@ struct DailyLadder: View {
             return
         }
         // Without Infinity the top levels arrive locked: tokens or an ad open their puzzles.
-        let locked = !purchases.policy(for: store).access(to: next).isPlayable
-        deck.fly(SpaceFlight(route: .travel(from: Self.flightBody(clear.level), to: Self.flightBody(next, locked: locked)),
+        deck.fly(SpaceFlight(route: .travel(from: Self.flightBody(clear.level), to: Self.flightBody(next)),
                              title: next.displayName,
-                             subtitle: locked ? "Infinity or tokens" : "\(DailyChallenge.setSize) new puzzles",
+                             subtitle: "\(DailyChallenge.setSize) new puzzles",
                              departure: .launch, arrival: .arrive,
                              onHidden: {
                                  guard shownDay == clear.day, isOnScreen else { return }
@@ -140,8 +139,6 @@ private struct LevelState: Identifiable {
     let kinds: [PuzzleKind]
     let solved: Set<PuzzleKind>
     let isOpen: Bool
-    /// Its puzzles need Plus, tokens or an ad.
-    let needsPlus: Bool
     /// Its extras can be played, so they show once it's cleared.
     let hasExtras: Bool
 
@@ -152,19 +149,18 @@ private struct LevelState: Identifiable {
         solved = store.dailyCompleted(day, tier: level).intersection(kinds)
         isOpen = open.contains(level)
         let policy = purchases.policy(for: store)
-        needsPlus = !policy.access(to: level).isPlayable
         hasExtras = policy.access(to: .dailyExtras).isPlayable
     }
 
     var id: Difficulty { level }
-    /// Closed for now: by the ladder, or by Infinity with none of its puzzles opened yet.
-    var looksLocked: Bool { !isOpen || (needsPlus && solved.isEmpty) }
+    /// Closed until the preceding level is earned.
+    var looksLocked: Bool { !isOpen }
     var isCleared: Bool { solved.count == kinds.count }
 
     var spoken: String {
         if !isOpen { return "locked" }
         if isCleared { return "cleared" }
-        return "\(solved.count) of \(kinds.count) solved\(needsPlus ? ", with Infinity, tokens or an ad" : "")"
+        return "\(solved.count) of \(kinds.count) solved"
     }
 }
 
@@ -229,8 +225,6 @@ private struct LevelButton: View {
                             .foregroundStyle(.white, .green)
                     } else if !state.isOpen {
                         Image(systemName: "lock.fill")
-                    } else if state.needsPlus {
-                        Image(systemName: "lock.fill").foregroundStyle(infinityGold)
                     }
                 }
                 .font(.system(size: 10, weight: .bold))
@@ -641,7 +635,7 @@ private struct LevelFooter: View {
         VStack(spacing: 12) {
             if !state.isOpen {
                 let previous = DailyChallenge.tiers[max(index - 1, 0)]
-                Text("Solve all \(DailyChallenge.setSize) \(previous.displayName) puzzles to open \(level.displayName)\(state.needsPlus ? " (Infinity or tokens)" : "")")
+                Text("Solve all \(DailyChallenge.setSize) \(previous.displayName) puzzles to open \(level.displayName)")
                     .note()
                     .accessibilityLabel("\(level.displayName) locked. Solve all \(DailyChallenge.setSize) \(previous.displayName) puzzles to open it.")
                     .accessibilityIdentifier("daily-locked-\(level.rawValue)")
@@ -666,12 +660,6 @@ private struct LevelFooter: View {
                 }
                 DailyExtras(day: day, level: level, showPlus: $showPlus)
             } else {
-                if state.needsPlus {
-                    // Each puzzle opens with Plus, or one at a time with tokens or an ad.
-                    Label("Infinity or tokens", systemImage: "lock.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(infinityGold)
-                }
                 if let reward = goal(next: next) { Text(reward).note() }
             }
         }
@@ -744,7 +732,7 @@ private struct DailyExtras: View {
             Button { showPlus = true } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "sparkles").foregroundStyle(infinityGold)
-                    Text("\(extras.count) more \(level.displayName) puzzles with Infinity, just for fun")
+                    Text("\(extras.count) more \(level.displayName) puzzles with Eternity or Infinity, just for fun")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.75))
                 }

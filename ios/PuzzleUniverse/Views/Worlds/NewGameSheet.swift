@@ -11,8 +11,6 @@ struct NewGameSheet: View {
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @State private var showRules = false
-    @State private var showPlus = false
-    @State private var adFor: Difficulty?
 
     var body: some View {
         ScrollView {
@@ -36,10 +34,12 @@ struct NewGameSheet: View {
 
                 VStack(spacing: 10) {
                     ForEach(Difficulty.allCases) { difficulty in
-                        let locked = !purchases.policy(for: store).access(to: difficulty).isPlayable
+                        let prior = store.prerequisite(for: kind, difficulty: difficulty)
+                        let locked = prior != nil
+                        let cost = purchases.policy(for: store).attemptCost(difficulty)
                         // A level in Plus offers Plus or an ad here rather than closing the sheet.
                         Button {
-                            if locked { adFor = difficulty } else { start(difficulty) }
+                            if !locked { start(difficulty) }
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -55,10 +55,11 @@ struct NewGameSheet: View {
                                         .foregroundStyle(.yellow)
                                 }
                                 if locked {
-                                    Label("Infinity or tokens", systemImage: "lock.fill")
+                                    Label("Clear \(prior?.displayName ?? "")", systemImage: "lock.fill")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
                                 }
+                                if !locked && cost > 0 { Label("\(cost)", systemImage: "sun.max.fill").font(.caption) }
                                 DifficultyBadge(difficulty: difficulty, color: kind.color, showsLabel: false)
                             }
                             .padding(.horizontal, 16)
@@ -67,6 +68,7 @@ struct NewGameSheet: View {
                             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(kind.color.opacity(0.3)))
                         }
                         .buttonStyle(PressableStyle())
+                        .disabled(locked || !purchases.hasLoaded)
                         .accessibilityLabel(rowLabel(difficulty, locked: locked))
                         .accessibilityIdentifier("new-game-\(difficulty.rawValue)")
                     }
@@ -102,22 +104,13 @@ struct NewGameSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topTrailing) { SheetCloseButton() }
-        .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Galactic and Cosmic puzzles come with Logiverse Infinity. Lunar, Solar and Stellar are free, and always will be.")
-                .presentationBackground(.ultraThinMaterial)
-        }
-        .sheet(item: $adFor) { difficulty in
-            AdUnlockView(difficulty: difficulty) { adFor = nil; startAdUnlocked(difficulty) }
-                .presentationDetents([.medium, .large])
-                .presentationBackground(.ultraThinMaterial)
-        }
     }
 
     /// What VoiceOver reads for a difficulty row: name, board details, best time and Plus status.
     private func rowLabel(_ difficulty: Difficulty, locked: Bool) -> String {
         var parts = [difficulty.displayName, detail(for: difficulty)]
         if let best = store.stats(for: kind).bestTimes[difficulty] { parts.append("best time \(best.clockString)") }
-        if locked { parts.append("needs Infinity, tokens or an ad") }
+        if let prior = store.prerequisite(for: kind, difficulty: difficulty) { parts.append("Clear \(prior.displayName) first") } else { let cost = purchases.policy(for: store).attemptCost(difficulty); parts.append(cost == 0 ? "No photon cost" : "\(cost) photon\(cost == 1 ? "" : "s")") }
         return parts.joined(separator: ", ")
     }
 

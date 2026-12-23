@@ -5,7 +5,7 @@ import SwiftUI
 /// pans and pinches; the ship travels to any planet in a charted system, and each planet has a
 /// short run of landing sites (seeded puzzles that open in order). Landing on enough sites in
 /// a system charts the jump to the next. The route rules live in `Expedition` (PuzzleCore).
-/// The first system is free and the rest are in Logiverse Odyssey (`AccessPolicy.access(to:)`):
+/// The first system is free and the rest are in Logiverse Eternity (`AccessPolicy.access(to:)`):
 /// they stay on the map, and choosing one of their planets offers the Odyssey page.
 ///
 /// Haptics: panning, zooming, choosing a planet, travelling to it and opening the Odyssey page
@@ -134,12 +134,15 @@ struct ExpeditionView: View {
                     .accessibilityIdentifier("expedition-cosmos-history")
                 }
                 // Zooming is navigation: no haptic.
-                HStack(spacing: 0) {
-                    zoomButton("minus.magnifyingglass", label: "Zoom out", by: 1 / 1.25)
-                    zoomButton("plus.magnifyingglass", label: "Zoom in", by: 1.25)
+                VStack(alignment: .trailing, spacing: 4) {
+                    HStack(spacing: 0) {
+                        zoomButton("minus.magnifyingglass", label: "Zoom out", by: 1 / 1.25)
+                        zoomButton("plus.magnifyingglass", label: "Zoom in", by: 1.25)
+                    }
+                    .background(Theme.panel, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Theme.panelStroke))
+                    TokenStatus()
                 }
-                .background(Theme.panel, in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.panelStroke))
             }
             if cosmos.id != .curated {
                 Text(cosmosName(cosmos.id))
@@ -253,7 +256,7 @@ private enum SystemGate {
     case open
     /// The route hasn't reached it yet.
     case uncharted
-    /// It's in Logiverse Odyssey, which the player doesn't have (nor Infinity).
+    /// It's in Logiverse Eternity, which the player doesn't have (nor Infinity).
     case needsOdyssey
 }
 
@@ -412,7 +415,7 @@ private struct StarLabel: View {
                     .tracking(1.5)
             }
             if gate == .needsOdyssey {
-                Text("Odyssey")
+                Text("Eternity")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(odysseyTint)
             }
@@ -429,7 +432,7 @@ private struct StarLabel: View {
         switch gate {
         case .open: ""
         case .uncharted: ", not charted yet"
-        case .needsOdyssey: ", in Odyssey"
+        case .needsOdyssey: ", in Eternity"
         }
     }
 }
@@ -600,7 +603,7 @@ private struct PlanetPanel: View {
                 note(odysseyNote, symbol: "lock.fill")
                 // Opening the Odyssey page is navigation: no haptic.
                 Button(action: onOdyssey) {
-                    Label("See Logiverse Odyssey", systemImage: "location.north.circle.fill")
+                    Label("See Logiverse Eternity", systemImage: "location.north.circle.fill")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -640,9 +643,9 @@ private struct PlanetPanel: View {
         let name = cosmos.system(of: kind)?.name ?? "This"
         let kept = hasOwnSites ? " The sites you've started stay yours." : ""
         if let sitesToGo {
-            return "The \(name) system is in Odyssey. To chart a route here you'll also need \(sitesToGo).\(kept)"
+            return "The \(name) system is in Eternity. To chart a route here you'll also need \(sitesToGo).\(kept)"
         }
-        return "You've charted the route here. The \(name) system is in Odyssey.\(kept)"
+        return "You've charted the route here. The \(name) system is in Eternity.\(kept)"
     }
 
     private func note(_ text: String, symbol: String) -> some View {

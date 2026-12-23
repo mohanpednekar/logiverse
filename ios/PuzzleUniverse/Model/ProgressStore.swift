@@ -56,6 +56,8 @@ struct SaveData: Codable {
     var dailyStarOn: [String: DayKey]?
     /// Tokens for Galactic and Cosmic attempts and hints. Optional: nil means a full bank.
     var tokens: TokenBank?
+    var attemptedFixedPuzzles: Set<String>?
+    var paidSessionIDs: Set<String>?
     /// Streak-perk attempts used, by day (only today's matters).
     var freeAttemptsUsed: [String: Int]?
     /// Daily levels (by `dailyKey`) where a solve used a hint or a check, for achievements that
@@ -124,6 +126,10 @@ final class ProgressStore {
         if ProcessInfo.processInfo.arguments.contains("-sample-expedition-complete") {
             startSampleExpedition()
         }
+        if ProcessInfo.processInfo.arguments.contains("-sample-world-mastery") ||
+            ProcessInfo.processInfo.arguments.contains("-sample-world-complete") {
+            startSampleWorld(completed: ProcessInfo.processInfo.arguments.contains("-sample-world-complete"))
+        }
         if let level = Self.launchReplayedClear() { replayLevelClear(level, day: DayKey(date: now())) }
         if let league = Self.launchReplayedPromotion() { replayLeaguePromotion(from: league) }
         #endif
@@ -171,6 +177,20 @@ final class ProgressStore {
         data = save
     }
 
+    /// An isolated history of introductory mastery, plus optionally one completed collection.
+    private func startSampleWorld(completed: Bool) {
+        saveKey = "puzzle-universe.save.sample-world"
+        var save = SaveData()
+        save.playerSeed = data.playerSeed
+        for kind in [PuzzleKind.magicSquare, .latinSquare] {
+            save.stats[kind] = KindStats(started: 2, solved: 2, byDifficulty: [.beginner: DifficultyStats(solved: 1), .easy: DifficultyStats(solved: 1)])
+        }
+        if completed, let pack = PackCatalog.bundled.pack(id: "lo-shu") {
+            save.packsSolved = [pack.id: Set(pack.levels.map(\.ref.index))]
+        }
+        data = save
+    }
+
     /// A real pending promotion in the isolated UI-test save.
     private func startSamplePromotion() {
         let day = DayKey(date: now())
@@ -209,6 +229,13 @@ final class ProgressStore {
         var save = SaveData()
         if let blob = defaults.data(forKey: key), let decoded = try? JSONDecoder().decode(SaveData.self, from: blob) {
             save = decoded
+        }
+        // Legacy higher-difficulty boards may have been paid for before the ledger existed.
+        // Protect them once on migration; the old save held at most twelve boards.
+        if save.paidSessionIDs == nil {
+            save.paidSessionIDs = Set(save.inProgress.values.filter {
+                $0.leagueAttempt == nil && ($0.puzzle.difficulty == .hard || $0.puzzle.difficulty == .expert)
+            }.map { $0.puzzle.id })
         }
         save.playerSeed = launchPlayerSeed() ?? save.playerSeed ?? UInt64.random(in: 1...UInt64.max)
         return save
@@ -321,6 +348,23 @@ final class ProgressStore {
     var settings: Settings {
         get { data.settings }
         set { data.settings = newValue }
+    }
+
+    /// Mastery is per kind. Prior solves (including best times from legacy saves) count.
+    func prerequisite(for kind: PuzzleKind, difficulty: Difficulty) -> Difficulty? {
+        guard let index = Difficulty.allCases.firstIndex(of: difficulty), index > 0 else { return nil }
+        let prior = Difficulty.allCases[index - 1]
+        let stats = stats(for: kind)
+        let levels = stats.byDifficulty ?? [:]
+        if (levels[prior]?.solved ?? 0) > 0 || stats.bestTimes[prior] != nil ||
+            (levels[difficulty]?.solved ?? 0) > 0 || stats.bestTimes[difficulty] != nil { return nil }
+        return prior
+    }
+
+    func hasSavedPack(_ ref: PackLevelRef) -> Bool { data.inProgress.values.contains { $0.packLevel == ref } }
+    func hasAttempted(_ key: String) -> Bool { data.attemptedFixedPuzzles?.contains(key) == true }
+    func recordAttempt(_ key: String?) {
+        if let key { data.attemptedFixedPuzzles = (data.attemptedFixedPuzzles ?? []).union([key]) }
     }
 
     // MARK: Stats
@@ -451,6 +495,26 @@ final class ProgressStore {
         return pack.levels.first { !solved.contains($0.ref.index) }
     }
 
+    /// The current collection is the earliest incomplete one; previous ones remain playable.
+    func activeWorldCollection(_ base: PuzzlePack, catalog: PackCatalog = .bundled) -> PuzzlePack {
+        catalog.activeCollection(baseID: WorldCollectionID.parse(base.id)?.baseID ?? base.id,
+                                 solved: { self.solvedLevels(in: $0) }) ?? base
+    }
+
+    func isWorldLevelOpen(_ ref: PackLevelRef) -> Bool {
+        let catalog = PackCatalog.bundled
+        guard let pack = catalog.pack(id: ref.packID), pack.level(ref.index) != nil else { return false }
+        let baseID = WorldCollectionID.parse(pack.id)?.baseID ?? pack.id
+        guard let active = catalog.activeCollection(baseID: baseID, solved: { self.solvedLevels(in: $0) }) else { return false }
+        let cycle = WorldCollectionID.parse(pack.id)?.cycle ?? 0
+        let activeCycle = WorldCollectionID.parse(active.id)?.cycle ?? 0
+        return cycle <= activeCycle && isUnlocked(ref)
+    }
+
+    func hasStartedWorldLevel(_ ref: PackLevelRef) -> Bool {
+        solvedLevels(in: ref.packID).contains(ref.index) || hasSavedPack(ref)
+    }
+
     // MARK: Expedition
 
     /// Expedition sites are stored with pack levels, under their planet's pack id.
@@ -543,20 +607,30 @@ final class ProgressStore {
         data.dailyCompleted[Self.dailyKey(day, tier: tier)] ?? []
     }
 
-    /// The token bank as of now: up to ten tokens, one back each hour.
+    private(set) var tokenPlan: TokenPlan = .standard
+    func setTokenPlan(_ plan: TokenPlan) {
+        let date = now()
+        let bank = (data.tokens ?? TokenBank(since: date, plan: plan)).changingPlan(to: plan, at: date)
+        if data.tokens != bank { data.tokens = bank }
+        tokenPlan = plan
+    }
+
+    /// The token bank as of now.
     var tokensNow: TokenBank {
-        (data.tokens ?? TokenBank(since: now())).settled(at: now())
+        (data.tokens ?? TokenBank(since: now(), plan: tokenPlan)).changingPlan(to: tokenPlan, at: now()).settled(at: now())
     }
 
     /// Adds an ad's tokens (`TokenBank.perAd`), up to ten.
     func earnAdTokens() {
-        data.tokens = (data.tokens ?? TokenBank(since: now())).addingAdTokens(at: now())
+        guard tokenPlan == .standard else { return }
+        data.tokens = (data.tokens ?? TokenBank(since: now(), plan: tokenPlan)).changingPlan(to: tokenPlan, at: now()).addingAdTokens(at: now())
     }
 
     /// Spends `count` tokens. Returns false, spending none, if too few are left.
     @discardableResult
     func spendTokens(_ count: Int) -> Bool {
-        guard let after = (data.tokens ?? TokenBank(since: now())).spending(count, at: now()) else { return false }
+        if count == 0 { return true }
+        guard let after = (data.tokens ?? TokenBank(since: now(), plan: tokenPlan)).changingPlan(to: tokenPlan, at: now()).spending(count, at: now()) else { return false }
         data.tokens = after
         return true
     }
@@ -810,9 +884,8 @@ final class ProgressStore {
         AchievementGameCenter.report(earned)
     }
 
-    /// Whether a puzzle type's record holds a solve that achievements count: Plus-only tiers
-    /// never do. Solves from before they were kept by difficulty (the total beyond what
-    /// `byDifficulty` holds) predate the Plus tiers, so they count.
+    /// Whether a puzzle type's record holds an achievement-eligible solve. All difficulty
+    /// levels are now attainable without an entitlement; older unclassified solves count too.
     static func hasFreeSolve(_ stats: KindStats) -> Bool {
         let levels = stats.byDifficulty ?? [:]
         let tracked = levels.values.reduce(0) { $0 + $1.solved }
@@ -972,6 +1045,8 @@ final class ProgressStore {
         data.inProgress.values.contains { $0.dailyDay == day && $0.puzzle.kind == kind && $0.puzzle.difficulty == tier }
     }
 
+    func hasSavedDaily(on day: DayKey) -> Bool { data.inProgress.values.contains { $0.dailyDay == day } }
+
     /// Unfinished games whose clock has started, the latest first. A puzzle that was only looked at
     /// isn't one, and a league try is picked up from League.
     private var startedGames: [GameSession] {
@@ -986,7 +1061,20 @@ final class ProgressStore {
 
     /// Every unfinished game of one puzzle type, wherever it was started, the latest first. This is
     /// where a game hidden from Continue can always be picked up again.
-    func unfinishedGames(of kind: PuzzleKind) -> [GameSession] { startedGames.filter { $0.puzzle.kind == kind } }
+    func unfinishedGames(of kind: PuzzleKind) -> [GameSession] {
+        data.recentIDs.reversed().compactMap { data.inProgress[$0] }.filter {
+            $0.leagueAttempt == nil && $0.puzzle.kind == kind &&
+            (ClockStart.isRunning($0) || data.paidSessionIDs?.contains($0.puzzle.id) == true)
+        }
+    }
+
+    /// A paid start is not lost when generation finishes after leaving the screen; it is
+    /// available from this puzzle's unfinished list, without changing Today's Continue order.
+    func preservePaidAttempt(_ session: GameSession) {
+        data.paidSessionIDs = (data.paidSessionIDs ?? []).union([session.puzzle.id])
+        save(session)
+        flush()
+    }
 
     /// Takes the game off Today's Continue until it's played again; another game shows as usual.
     /// The saved game isn't touched.
@@ -1004,16 +1092,22 @@ final class ProgressStore {
         data.inProgress[session.puzzle.id] = session
         data.recentIDs.removeAll { $0 == session.puzzle.id }
         data.recentIDs.append(session.puzzle.id)
-        // Keep the save small: beyond a dozen, drop the oldest puzzle that was only opened, or the
-        // oldest game when all of them were played.
+        // Paid attempts must remain resumable, even if the player hasn't made a move.
+        // Keep the ordinary history bounded without silently throwing away a paid puzzle.
         while data.recentIDs.count > 12 {
-            let stale = data.recentIDs.dropLast().firstIndex { id in !(data.inProgress[id].map(ClockStart.isRunning) ?? false) }
-            data.inProgress.removeValue(forKey: data.recentIDs.remove(at: stale ?? 0))
+            let candidates = data.recentIDs.dropLast().indices.filter { index in
+                data.paidSessionIDs?.contains(data.recentIDs[index]) != true
+            }
+            let stale = candidates.first { !(data.inProgress[data.recentIDs[$0]].map(ClockStart.isRunning) ?? false) }
+            guard let index = stale ?? candidates.first else { break }
+            let removed = data.recentIDs.remove(at: index)
+            data.inProgress.removeValue(forKey: removed)
         }
     }
 
     func clearSession(id: String) {
         data.inProgress.removeValue(forKey: id)
+        data.paidSessionIDs?.remove(id)
         data.recentIDs.removeAll { $0 == id }
         data.hiddenFromContinue?.remove(id)
     }

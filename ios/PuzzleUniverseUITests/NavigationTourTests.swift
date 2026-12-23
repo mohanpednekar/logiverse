@@ -7,6 +7,30 @@ import XCTest
 /// one iPhone; the Screenshots workflow (on request) runs it on the smallest and largest.
 final class NavigationTourTests: XCTestCase {
     @MainActor
+    func testTokenStatusStaysVisibleAboveSoloBoard() {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]
+        app.launch()
+        let status = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10 of 10"), object: status)], timeout: 5)
+        app.assertOnScreen(status, "balance near the top")
+        app.buttons["daily-sudoku"].tap()
+        let cell = app.descendants(matching: .any)["number-grid-cell-0"]
+        XCTAssertTrue(cell.waitForExistence(timeout: 30))
+        app.dismissFirstRules()
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "9 of 10"), object: status)], timeout: 5)
+        for id in ["game-tool-check", "game-tool-hint", "game-rules"] {
+            app.assertOnScreen(app.buttons[id], "solo toolbar: \(id)")
+        }
+        XCTAssertLessThanOrEqual(status.frame.maxY, cell.frame.minY, "the balance never overlays the board")
+        app.goBack()
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.label.contains("9 of 10"))
+    }
+
+    @MainActor
     func testEveryTabFitsOneScreen() throws {
         continueAfterFailure = true
         let app = XCUIApplication.onTestDay()
@@ -60,6 +84,7 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(app, "04-pack-sheet")
         app.closeSheet()
         app.assertReachable(app.buttons["pack-indiana-to-tokyo"], "the last pack")
+        app.assertOnScreen(app.descendants(matching: .any)["token-bank"], "Photon balance stays visible when Worlds scrolls")
 
         // Free play: a row at the top of Worlds, and every planet on its own page. The difficulty
         // sheet fits its first size. Tapping the current tab goes back to the top.
@@ -73,7 +98,8 @@ final class NavigationTourTests: XCTestCase {
         // A type no other test leaves unfinished: those top the sheet.
         app.buttons["free-play-latinSquare"].tap()
         let hard = app.buttons["new-game-hard"]
-        XCTAssertTrue(hard.waitForExistence(timeout: 5) && hard.isHittable, "the free tiers, Beginner to Hard, fit")
+        XCTAssertTrue(hard.waitForExistence(timeout: 5), "the harder tier still fits")
+        XCTAssertFalse(hard.isEnabled, "prior mastery must be earned before checking out a harder puzzle")
         XCTAssertTrue(app.buttons["new-game-beginner"].isHittable, "Beginner tops the list")
         attachScreenshot(app, "06-new-game")
         app.closeSheet()
