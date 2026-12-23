@@ -27,6 +27,17 @@ struct Settings: Codable, Hashable {
     /// Optional for legacy saves; effects are independently adjustable.
     var soundEffects: Bool?
     var sounds: Bool { get { soundEffects ?? true } set { soundEffects = newValue } }
+    /// Music remains optional and independent of sound effects and haptics.
+    var musicEnabled: Bool?
+    var musicVolume: Double?
+    var music: Bool { get { musicEnabled ?? false } set { musicEnabled = newValue } }
+    var ambientVolume: Double {
+        get {
+            let value = musicVolume ?? 0.25
+            return value.isFinite ? min(1, max(0, value)) : 0.25
+        }
+        set { musicVolume = newValue.isFinite ? min(1, max(0, newValue)) : 0.25 }
+    }
     var highlightConflicts = true
     var highlightPeers = true
     /// The chosen sky's id (see `Sky`). Optional so older saves still decode.
