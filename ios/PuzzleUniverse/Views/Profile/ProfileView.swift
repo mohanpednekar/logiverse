@@ -66,7 +66,7 @@ struct ProfileView: View {
 
             Button { showPhotonShop = true } label: {
                 HStack {
-                    Label("Photon reserve", systemImage: "sun.max.fill")
+                    Label("Photon Vault", systemImage: "sun.max.fill")
                         .font(.subheadline.weight(.semibold))
                     Spacer()
                     Text(store.tokensNow.reserve.formatted()).font(.subheadline.monospacedDigit())

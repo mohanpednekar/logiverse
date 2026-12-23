@@ -487,17 +487,17 @@ final class LeagueTests: XCTestCase {
         let monday = LeagueRulesVersion.expansionMonday
         var state = LeagueState()
         state.join(today: monday)
-        XCTAssertEqual(state.reserveCapacity, 0)
+        XCTAssertEqual(state.leagueBonus, 0)
         for i in 0..<7 {
             let today = monday.offset(by: i)
             let attempt = try XCTUnwrap(state.open(today: today))
             XCTAssertTrue(state.recordSolve(attempt, seconds: 1, aided: false, today: today))
         }
-        XCTAssertEqual(state.reserveCapacity, 10)
+        XCTAssertEqual(state.leagueBonus, 10)
         let first = try XCTUnwrap(state.settle(today: monday.offset(by: 7), rivals: rivals(at: 300)).first)
         XCTAssertEqual(first.next, .comet)
         XCTAssertEqual(first.photonReward, 40)
-        XCTAssertEqual(state.reserveCapacity, 20)
+        XCTAssertEqual(state.leagueBonus, 20)
         // Missed week -> relegation, no participation payout.
         let missed = try XCTUnwrap(state.settle(today: monday.offset(by: 14), rivals: rivals(at: 300)).first)
         XCTAssertEqual(missed.next, .asteroid)
@@ -512,6 +512,26 @@ final class LeagueTests: XCTestCase {
         XCTAssertEqual(repeated.next, .comet)
         XCTAssertEqual(repeated.photonReward, 20, "first-ever promotion reward cannot repeat")
         XCTAssertTrue(state.settle(today: monday.offset(by: 21), rivals: rivals(at: 300)).isEmpty)
+    }
+
+    func testLegacyReachedLeagueDoesNotReceiveFirstPromotionTwice() throws {
+        let monday = LeagueRulesVersion.expansionMonday
+        var legacy = LeagueState()
+        legacy.join(today: monday)
+        legacy.devSetLeague(.comet)
+        legacy.settle(today: monday.offset(by: 7), rivals: rivals(at: 300))
+        // Historical Comet -> Asteroid result proves the player already reached Comet.
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
+        object.removeValue(forKey: "promotionRewards")
+        var state = try JSONDecoder().decode(LeagueState.self, from: JSONSerialization.data(withJSONObject: object))
+        for i in 7..<14 {
+            let today = monday.offset(by: i)
+            let attempt = try XCTUnwrap(state.open(today: today))
+            XCTAssertTrue(state.recordSolve(attempt, seconds: 1, aided: false, today: today))
+        }
+        let result = try XCTUnwrap(state.settle(today: monday.offset(by: 14), rivals: rivals(at: 300)).first)
+        XCTAssertEqual(result.next, .comet)
+        XCTAssertEqual(result.photonReward, 20)
     }
 
     func testAClockSetBackNeverReopensAWeek() {

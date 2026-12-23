@@ -76,24 +76,26 @@ struct AdUnlockView: View {
                     unlockButton("Use a streak key", tint: .orange, id: "ad-unlock-key") { onUnlock(.streakKey) }
                 }
                 unlockButton(tokens >= cost ? "Play for \(cost) photon\(cost == 1 ? "" : "s")" : "Need \(cost) photon\(cost == 1 ? "" : "s")",
-                             tint: Theme.difficultyTint, enabled: tokens >= cost, id: "ad-unlock-tokens") { onUnlock(.tokens) }
-                Label("\(tokens) / \(bank.plan.capacity) active", systemImage: "sun.max.fill")
+                             tint: Theme.difficultyTint, enabled: tokens >= cost && store.walletReady, id: "ad-unlock-tokens") { onUnlock(.tokens) }
+                Label("\(tokens) / \(bank.capacity) Core", systemImage: "sun.max.fill")
                     .font(.headline.monospacedDigit()).accessibilityIdentifier("ad-unlock-charges")
-                if let next = bank.nextRefill(at: store.now()) {
+                if !store.walletReady {
+                    Text("Settling this week’s League result…").font(.caption).foregroundStyle(.white.opacity(0.7))
+                } else if let next = bank.nextRefill(at: store.now()) {
                     Text("One more comes back \(next.formatted(.relative(presentation: .named))).")
                         .font(.caption).foregroundStyle(.white.opacity(0.6)).accessibilityIdentifier("ad-unlock-next")
                 }
                 if bank.reserve > 0 {
-                    Text("\(bank.reserve) Photons in reserve")
+                    Text("\(bank.reserve) Photons in Vault")
                         .font(.caption).foregroundStyle(.white.opacity(0.75))
-                    let refill = min(bank.reserve, max(0, bank.plan.capacity - tokens))
-                    if refill > 0 {
-                        unlockButton("Refill \(refill) from reserve", tint: .cyan, id: "photon-refill") {
+                    let refill = min(bank.reserve, max(0, bank.capacity - tokens))
+                    if refill > 0 && store.walletReady {
+                        unlockButton("Refill \(refill) from Vault", tint: .cyan, id: "photon-refill") {
                             if store.refillFromReserve() { Haptics.shared.play(.confirm) }
                         }
                     }
                 }
-                if tokens < cost && !purchases.hasPlus && bank.canOfferAd(for: cost, at: store.now()) {
+                if tokens < cost && !purchases.hasPlus && store.walletReady, bank.canOfferAd(for: cost, at: store.now()) {
                     Button {
                         guard !purchases.hasPlus, store.walletReady, store.tokensNow.canOfferAd(for: cost, at: store.now()) else { return }
                         generation = store.saveGeneration
@@ -120,10 +122,12 @@ struct AdUnlockView: View {
         .fullScreenCover(isPresented: $showAd) {
             HintAdView(message: "\(TokenBank.perAd) photons are on their way.", waiting: "Play in", reward: "Play now") { earned in
                 showAd = false
-                if earned && generation == store.saveGeneration && !purchases.hasPlus {
+                if earned, let previous = generation, previous == store.saveGeneration && !purchases.hasPlus {
                     generation = nil
-                    store.earnAdTokens()
-                    onUnlock(.tokens)
+                    Task {
+                        guard await store.creditCompletedAd(generation: previous), previous == store.saveGeneration else { return }
+                        onUnlock(.tokens)
+                    }
                 }
             }
         }
@@ -157,7 +161,7 @@ struct PhotonShopView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
             let bank = store.tokensNow
-            let refill = min(bank.reserve, max(0, bank.plan.capacity - bank.stored))
+            let refill = min(bank.reserve, max(0, bank.capacity - bank.stored))
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Label("Photons", systemImage: "sun.max.fill")
@@ -165,20 +169,29 @@ struct PhotonShopView: View {
                         .foregroundStyle(Theme.hint)
                         .padding(.trailing, 36)
                     HStack(spacing: 12) {
-                        balance("Active", "\(bank.stored)/\(bank.plan.capacity)", id: "photons-active")
-                        balance("Reserve", "\(bank.reserve)", id: "photons-reserve")
+                        balance("Core", "\(bank.stored)/\(bank.capacity)", id: "photons-active")
+                        balance("Vault", "\(bank.reserve.formatted())", id: "photons-reserve")
+                    }
+                    if bank.leagueBonus > 0 {
+                        Text("+\(bank.leagueBonus) Core capacity from League")
+                            .font(.caption).foregroundStyle(.white.opacity(0.7))
+                            .accessibilityIdentifier("league-reserve-cap")
+                    }
+                    if bank.stored > bank.capacity {
+                        Text("Extra Photons retained. Refill resumes below capacity.")
+                            .font(.caption).foregroundStyle(.white.opacity(0.7))
                     }
                     if let next = bank.nextRefill(at: store.now()) {
                         Text("Next Photon \(next.formatted(.relative(presentation: .named)))")
                             .font(.caption).foregroundStyle(.white.opacity(0.7))
                     }
-                    Text("Puzzles and help use only active Photons. Manually refill from your reserve whenever you need to; it never expires.")
+                    Text("Puzzles and help use only Core Photons. Manually refill from your Vault whenever you need to; it never expires.")
                         .font(.footnote).foregroundStyle(.white.opacity(0.8))
                         .fixedSize(horizontal: false, vertical: true)
                     Button {
                         if store.refillFromReserve() { Haptics.shared.play(.confirm) }
                     } label: {
-                        Label(refill > 0 ? "Refill \(refill) from reserve" : (bank.stored >= bank.plan.capacity ? "Active balance full" : "Reserve empty"),
+                        Label(refill > 0 ? "Refill \(refill) from Vault" : (bank.stored >= bank.capacity ? "Core full" : "Vault empty"),
                               systemImage: "arrow.down.circle.fill")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
@@ -244,7 +257,7 @@ struct PhotonShopView: View {
     private func buy(_ pack: PhotonPack) {
         Task {
             switch await purchases.buyPhotons(pack, store: store) {
-            case .purchased: message = "\(pack.amount.formatted()) Photons added to reserve."
+            case .purchased: message = "\(pack.amount.formatted()) Photons added to Vault."
             case .pending: message = "Your mock purchase is saved and awaiting credit."
             case .cancelled: message = nil
             case .failed(let text): message = text

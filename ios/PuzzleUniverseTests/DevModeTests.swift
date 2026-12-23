@@ -37,7 +37,7 @@ final class DevModeTests: XCTestCase {
         store.now = { monday.date().addingTimeInterval(12 * 3600) }
         await store.settleLeague(today: monday)
         XCTAssertFalse(store.league.hasJoined)
-        XCTAssertEqual(store.tokensNow.reserveCapacity, 0)
+        XCTAssertEqual(store.tokensNow.leagueBonus, 0)
         let attempt = try XCTUnwrap(store.nextLeagueAttempt(today: monday))
         XCTAssertTrue(store.startLeagueAttempt(attempt))
         XCTAssertFalse(store.league.hasJoined)
@@ -51,11 +51,11 @@ final class DevModeTests: XCTestCase {
         XCTAssertTrue(session.completed)
         XCTAssertTrue(store.recordLeagueSolve(session))
         XCTAssertTrue(store.league.hasJoined)
-        XCTAssertEqual(store.tokensNow.reserveCapacity, 10)
+        XCTAssertEqual(store.tokensNow.leagueBonus, 10)
         let restored = ProgressStore(defaults: defaults)
         restored.now = store.now
         XCTAssertTrue(restored.league.hasJoined)
-        XCTAssertEqual(restored.tokensNow.reserveCapacity, 10)
+        XCTAssertEqual(restored.tokensNow.leagueBonus, 10)
         XCTAssertFalse(restored.recordLeagueSolve(session), "the same completion cannot count twice")
     }
 
@@ -68,7 +68,7 @@ final class DevModeTests: XCTestCase {
         league.devSetLeague(.asteroid)
         store.editSave {
             $0.league = league
-            $0.tokens = TokenBank(stored: 10, since: monday.date(), purchased: 50, reserveCapacity: 10)
+            $0.tokens = TokenBank(stored: 10, since: monday.date(), purchased: 50, leagueBonus: 10)
         }
         let later = monday.offset(by: 21)
         store.now = { later.date() }
@@ -77,18 +77,37 @@ final class DevModeTests: XCTestCase {
         await store.settleLeague(today: later)
         XCTAssertTrue(store.walletReady)
         XCTAssertFalse(store.league.hasJoined)
-        XCTAssertEqual(store.tokensNow.reserveCapacity, 0)
-        XCTAssertEqual(store.tokensNow.earned, 10, "earn only the old cap before leaving")
+        XCTAssertEqual(store.tokensNow.leagueBonus, 0)
+        XCTAssertEqual(store.tokensNow.stored, 20, "old Core refills before leaving, then retains excess")
         XCTAssertEqual(store.tokensNow.purchased, 50)
-        XCTAssertTrue(store.spendTokens(10))
+        XCTAssertTrue(store.spendTokens(20))
         XCTAssertTrue(store.refillFromReserve())
-        XCTAssertEqual(store.tokensNow.purchased, 50)
+        XCTAssertEqual(store.tokensNow.purchased, 40)
         XCTAssertEqual(store.tokensNow.earned, 0)
         let restored = ProgressStore(defaults: defaults)
         restored.now = store.now
         await restored.settleLeague(today: later)
         XCTAssertFalse(restored.league.hasJoined)
-        XCTAssertEqual(restored.tokensNow.reserve, 50, "settlement cannot replay rewards")
+        XCTAssertEqual(restored.tokensNow.reserve, 40, "settlement cannot replay rewards")
+    }
+
+    @MainActor
+    func testProgressResetRetainsLazilyRegeneratedCoreAndVault() {
+        let store = ProgressStore(defaults: defaults)
+        let monday = LeagueRulesVersion.expansionMonday
+        var league = LeagueState()
+        league.join(today: monday)
+        league.devSetLeague(.asteroid)
+        store.editSave {
+            $0.league = league
+            $0.tokens = TokenBank(stored: 10, since: monday.date(), purchased: 50, earned: 8, leagueBonus: 10)
+        }
+        store.now = { monday.date().addingTimeInterval(12 * 3600) }
+        XCTAssertEqual(store.tokensNow.stored, 20)
+        store.resetAll()
+        XCTAssertEqual(store.tokensNow.stored, 20)
+        XCTAssertEqual(store.tokensNow.reserve, 58)
+        XCTAssertTrue(store.league.hasJoined)
     }
 
     @MainActor

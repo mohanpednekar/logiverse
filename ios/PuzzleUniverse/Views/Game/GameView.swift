@@ -14,6 +14,7 @@ struct GameView: View {
     @State private var pendingPhotonAction: PhotonAction?
     @State private var showPhotonOptions = false
     @State private var showPhotonShop = false
+    @State private var isGameVisible = true
     @State private var adGeneration: Int?
     @State private var adPuzzle: String?
     private let onFinish: (GameRoute?) -> Void
@@ -76,7 +77,8 @@ struct GameView: View {
             model.canEnterSystem = { shop.policy(for: progress).access(to: $0).isPlayable }
             await model.load()
         }
-        .onDisappear { model.stop() }
+        .onAppear { isGameVisible = true }
+        .onDisappear { isGameVisible = false; model.stop() }
         .devTracksGame(model)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
@@ -90,13 +92,16 @@ struct GameView: View {
                 // The clock waited while the ad showed, so an ad never costs time. The hint the
                 // player asked for resumes play; without it the game stays paused until Resume.
                 // The ad's tokens land first, then the hint is paid from them like any other.
-                if earned && validAd && model.hintsAllowed {
-                    adGeneration = nil
-                    store.earnAdTokens()
-                    model.isPaused = false
-                    if model.hintAvailable && store.spendTokens(TokenBank.perHint) {
-                        model.hint()
-                    } else { model.isPaused = true }
+                if earned && validAd && model.hintsAllowed, let generation = adGeneration {
+                    Task {
+                        let credited = await store.creditCompletedAd(generation: generation)
+                        guard credited, validAd, model.hintsAllowed else { return }
+                        adGeneration = nil
+                        model.isPaused = false
+                        if model.hintAvailable && store.spendTokens(TokenBank.perHint) {
+                            model.hint()
+                        } else { model.isPaused = true }
+                    }
                 }
             }
         }
@@ -106,12 +111,15 @@ struct GameView: View {
                        plusReason: "Logiverse Infinity includes a bank of 30 photons and one refill every 20 minutes. Checks and hints cost one photon.") { earned in
                 showCheckAd = false
                 // As for a hint: the Check the player asked for resumes play, otherwise Resume does.
-                if earned && validAd && model.checkAllowed {
-                    adGeneration = nil
-                    store.earnAdTokens()
-                    if store.spendTokens(TokenBank.perCheck) {
-                        model.isPaused = false
-                        runCheck()
+                if earned && validAd && model.checkAllowed, let generation = adGeneration {
+                    Task {
+                        let credited = await store.creditCompletedAd(generation: generation)
+                        guard credited, validAd, model.checkAllowed else { return }
+                        adGeneration = nil
+                        if store.spendTokens(TokenBank.perCheck) {
+                            model.isPaused = false
+                            runCheck()
+                        }
                     }
                 }
             }
@@ -119,18 +127,21 @@ struct GameView: View {
         .fullScreenCover(isPresented: $showRetryAd) {
             HintAdView(message: "\(TokenBank.perAd) photons are on their way for your retry.", waiting: "Retry in", reward: "Retry now") { earned in
                 showRetryAd = false
-                if earned && validAd {
-                    adGeneration = nil
-                    store.earnAdTokens()
-                    restart()
+                if earned && validAd, let generation = adGeneration {
+                    Task {
+                        let credited = await store.creditCompletedAd(generation: generation)
+                        guard credited, validAd else { return }
+                        adGeneration = nil
+                        restart()
+                    }
                 }
             }
         }
         .confirmationDialog("More Photons needed", isPresented: $showPhotonOptions, titleVisibility: .visible) {
             let bank = store.tokensNow
-            let refill = min(bank.reserve, max(0, bank.plan.capacity - bank.stored))
+            let refill = min(bank.reserve, max(0, bank.capacity - bank.stored))
             if refill > 0 {
-                Button("Refill \(refill) from reserve") {
+                Button("Refill \(refill) from Vault") {
                     if store.refillFromReserve() { Haptics.shared.play(.confirm) }
                 }
                 .accessibilityIdentifier("game-photon-refill")
@@ -147,9 +158,9 @@ struct GameView: View {
         } message: {
             let bank = store.tokensNow
             if bank.reserve > 0 && bank.total >= shortfallCost {
-                Text("Refill your active balance from reserve instead of watching an ad. Resume when ready.")
+                Text("Refill your Core from Vault instead of watching an ad. Resume when ready.")
             } else {
-                Text("Active: \(bank.stored). Reserve: \(bank.reserve). One Photon returns every \(purchases.hasPlus ? "20 minutes" : "hour").")
+                Text("Core: \(bank.stored). Vault: \(bank.reserve). One Photon returns every \(purchases.hasPlus ? "20 minutes" : "hour").")
             }
         }
         .sheet(isPresented: $showPhotonShop) { PhotonShopView() }
@@ -237,7 +248,7 @@ struct GameView: View {
 
     private var hintNeedsAd: Bool { purchases.policy(for: store).hintNeedsAd }
     private var validAd: Bool {
-        purchases.hasLoaded && hintNeedsAd && adGeneration == store.saveGeneration && adPuzzle == model.puzzle?.id &&
+        isGameVisible && purchases.hasLoaded && hintNeedsAd && adGeneration == store.saveGeneration && adPuzzle == model.puzzle?.id &&
             model.session?.completed == false
     }
     private func markAd() {
@@ -266,7 +277,7 @@ struct GameView: View {
     }
 
     private func watchAdForShortfall() {
-        guard purchases.hasLoaded, hintNeedsAd,
+        guard purchases.hasLoaded, store.walletReady, hintNeedsAd,
               store.tokensNow.canOfferAd(for: shortfallCost, at: store.now()) else { return }
         markAd()
         switch pendingPhotonAction {
@@ -277,7 +288,7 @@ struct GameView: View {
         }
     }
     private func restart() {
-        guard purchases.hasLoaded, model.canRestart, let session = model.session, !session.completed else { return }
+        guard purchases.hasLoaded, store.walletReady, model.canRestart, let session = model.session, !session.completed else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         let cost = purchases.policy(for: store).attemptCost(session.puzzle.difficulty, retry: true)
         if store.spendTokens(cost) { model.restart(preservePaid: cost > 0); return }
@@ -292,7 +303,7 @@ struct GameView: View {
             model.hint()
             return
         }
-        guard purchases.hasLoaded, model.hintAvailable else { return }
+        guard purchases.hasLoaded, store.walletReady, model.hintAvailable else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         if store.spendTokens(TokenBank.perHint) {
             model.hint()
@@ -652,7 +663,7 @@ struct GameView: View {
     /// Check costs a free player one token from the hourly bank, like a hint; with none left, a
     /// short ad brings five more first. Plus players check freely.
     private func check() {
-        guard purchases.hasLoaded, model.checkAllowed, model.session?.completed == false, !model.isLocked else { return }
+        guard purchases.hasLoaded, store.walletReady, model.checkAllowed, model.session?.completed == false, !model.isLocked else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         if store.spendTokens(TokenBank.perCheck) { return runCheck() }
         shortOfTokens(.check)

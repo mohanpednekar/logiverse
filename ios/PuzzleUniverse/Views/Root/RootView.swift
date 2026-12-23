@@ -517,11 +517,11 @@ struct TokenStatus: View {
                 Image(systemName: "sun.max.fill")
                     .foregroundStyle(Theme.hint)
                     .accessibilityHidden(true)
-                Text((purchases.hasLoaded && store.walletReady) ? (compact ? "\(bank.stored)" : "\(bank.stored)/\(bank.plan.capacity)") : "…")
+                Text((purchases.hasLoaded && store.walletReady) ? (compact ? "\(bank.stored)" : "\(bank.stored)/\(bank.capacity)") : "…")
                     .fontWeight(.semibold)
                     .monospacedDigit()
                 if !compact, purchases.hasLoaded, store.walletReady, bank.reserve > 0 {
-                    Text("+\(bank.reserve.formatted()) reserve")
+                    Text("+\(bank.reserve.formatted()) Vault")
                         .foregroundStyle(.white.opacity(0.75))
                         .monospacedDigit()
                 }
@@ -535,7 +535,7 @@ struct TokenStatus: View {
             .foregroundStyle(.white)
             .lineLimit(1)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel((purchases.hasLoaded && store.walletReady) ? "\(bank.stored) of \(bank.plan.capacity) photons" + (bank.reserve > 0 ? ", \(bank.reserve) in reserve" : "") : "Loading photons")
+            .accessibilityLabel((purchases.hasLoaded && store.walletReady) ? "\(bank.stored) of \(bank.capacity) photons" + (bank.reserve > 0 ? ", \(bank.reserve) in Vault" : "") : "Loading photons")
             .accessibilityHint((purchases.hasLoaded && store.walletReady) ? (remaining.map { "One more in \($0) minutes" } ?? "Photon bank full") : "")
             .accessibilityIdentifier("token-bank")
         }

@@ -423,7 +423,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
     }
 
     public static func basePhotonReward(in league: League) -> Int { LeagueRulesVersion.expanded.rank(league) * 10 }
-    public var reserveCapacity: Int { hasJoined ? Self.basePhotonReward(in: league) : 0 }
+    public var leagueBonus: Int { hasJoined ? Self.basePhotonReward(in: league) : 0 }
 
     /// Prepares Asteroid trial attempts. A valid completed try, not opening this screen,
     /// is what actually enrolls the player.
@@ -460,6 +460,15 @@ public struct LeagueState: Codable, Hashable, Sendable {
             return []
         }
         member = true
+        if promotionRewards == nil {
+            // Migrate before pruning any bounded result history.
+            var attained = Set(rulesVersion.order.prefix(rulesVersion.rank(league)))
+            for result in results {
+                let highest = max(result.version.rank(result.league), result.version.rank(result.next))
+                attained.formUnion(result.version.order.prefix(highest))
+            }
+            promotionRewards = attained
+        }
         while playing < current {
             let played = playing.days.contains { day($0).bestSeconds != nil }
             let first = firstDay(of: playing)
@@ -472,7 +481,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
             let leaves = !played && league == .asteroid
             var reward = played && !leaves ? Self.basePhotonReward(in: next) : 0
             if played && rulesVersion.rank(next) > rulesVersion.rank(league) {
-                var rewarded = promotionRewards ?? Set(results.filter { $0.outcome == .up }.map(\.next))
+                var rewarded = promotionRewards ?? []
                 if rewarded.insert(next).inserted { reward *= 2 }
                 promotionRewards = rewarded
             }

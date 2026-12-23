@@ -77,7 +77,7 @@ struct LeagueView: View {
             if state.hasJoined {
                 StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league, version) ? field : nil)
             }
-            LadderCard(current: state.league, version: version)
+            LadderCard(current: state.hasJoined ? state.league : nil, version: version)
             Text("Time is the score. Your best time each day adds up over the week, and a day without a solve counts as \(LeagueRules.dayCapSeconds.clockString). League puzzles are free for everyone and have no Hint or Check. Each try is a new board. The week ends on Sunday at midnight.")
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.6))
@@ -239,7 +239,7 @@ private struct ResultCard: View {
                     .foregroundStyle(.white.opacity(0.8))
                     .fixedSize(horizontal: false, vertical: true)
                 if let reward = result.photonReward, reward > 0 {
-                    Label("+\(reward) Photons to reserve", systemImage: "sun.max.fill")
+                    Label("+\(reward) Photons to Vault", systemImage: "sun.max.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.hint)
                         .accessibilityIdentifier("league-photon-reward")
@@ -281,7 +281,7 @@ private struct LeagueCard: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(league.color)
                     if joined {
-                        Text("\(LeagueState.basePhotonReward(in: league)) Photon refill reserve")
+                        Text("\(LeagueState.basePhotonReward(in: league)) extra Core capacity")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.75))
                     }
@@ -496,7 +496,7 @@ private struct StandingsCard: View {
 }
 
 private struct LadderCard: View {
-    let current: League
+    let current: League?
     let version: LeagueRulesVersion
 
     var body: some View {
@@ -506,7 +506,7 @@ private struct LadderCard: View {
                 ForEach(version.order) { league in
                     VStack(spacing: 6) {
                         LeagueEmblem(league: league, size: 34)
-                            .opacity(version.rank(league) <= version.rank(current) ? 1 : 0.45)
+                            .opacity(current.map { version.rank(league) <= version.rank($0) } == true ? 1 : 0.45)
                         Text(league.displayName)
                             .font(.caption2.weight(league == current ? .bold : .medium))
                             .lineLimit(1)

@@ -282,7 +282,7 @@ final class ProgressStore {
         let receipts = data.creditedPhotonReceipts
         data = Self.load(key, from: defaults)
         let bank = data.tokens ?? TokenBank(since: now(), plan: tokenPlan)
-        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, reserveCapacity: data.league?.reserveCapacity ?? 0)
+        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, leagueBonus: data.league?.leagueBonus ?? 0)
         data.creditedPhotonReceipts = receipts
         saveChanged()
         saveGeneration += 1
@@ -300,7 +300,7 @@ final class ProgressStore {
         data.settings = settings
         data.playerSeed = save.playerSeed ?? seed
         let bank = data.tokens ?? TokenBank(since: now(), plan: tokenPlan)
-        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, reserveCapacity: data.league?.reserveCapacity ?? 0)
+        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, leagueBonus: data.league?.leagueBonus ?? 0)
         data.creditedPhotonReceipts = receipts
         saveChanged()
         saveGeneration += 1
@@ -636,7 +636,7 @@ final class ProgressStore {
 
     private func bank(at date: Date) -> TokenBank {
         let raw = data.tokens ?? TokenBank(since: date, plan: tokenPlan)
-        return raw.changingReserveCapacity(to: league.reserveCapacity, at: date).changingPlan(to: tokenPlan, at: date)
+        return raw.changingLeagueBonus(to: league.leagueBonus, at: date).changingPlan(to: tokenPlan, at: date)
     }
 
     func setTokenPlan(_ plan: TokenPlan) {
@@ -646,7 +646,7 @@ final class ProgressStore {
         if data.tokens != refreshed { data.tokens = refreshed }
     }
 
-    /// Do not advance an old week's reserve cap while rollover is in flight.
+    /// Do not advance an old week's Core cap while rollover is in flight.
     var tokensNow: TokenBank {
         guard !walletReady, let week = league.week else { return bank(at: now()) }
         let boundary = week.next.monday.date()
@@ -654,19 +654,20 @@ final class ProgressStore {
     }
 
     func earnAdTokens() {
-        guard tokenPlan == .standard else { return }
-        if !walletReady {
-            // An ad completed during week rollover still earns its credit, after settling.
-            let generation = saveGeneration
-            Task { [weak self] in
-                guard let self, await self.settleLeague(today: DayKey(date: self.now())),
-                      self.saveGeneration == generation, self.walletReady else { return }
-                self.earnAdTokens()
-            }
-            return
-        }
+        guard tokenPlan == .standard, walletReady else { return }
         let date = now()
         data.tokens = bank(at: date).addingAdTokens(at: date)
+    }
+
+    /// If an ad finishes during a week transition, settle the wallet before crediting
+    /// and performing the requested action. An old save can never credit the new save.
+    func creditCompletedAd(generation: Int) async -> Bool {
+        guard generation == saveGeneration, tokenPlan == .standard else { return false }
+        if !walletReady { guard await settleLeague(today: DayKey(date: now())) else { return false } }
+        guard generation == saveGeneration, walletReady, tokenPlan == .standard else { return false }
+        earnAdTokens()
+        flush()
+        return true
     }
 
     @discardableResult
@@ -710,7 +711,7 @@ final class ProgressStore {
     func resetMockPhotonReserve() {
         let current = tokensNow
         data.tokens = TokenBank(stored: current.stored, since: current.since, plan: current.plan,
-                               earned: current.earned, reserveCapacity: current.reserveCapacity)
+                               earned: current.earned, leagueBonus: current.leagueBonus)
         flush()
     }
 
@@ -988,24 +989,25 @@ final class ProgressStore {
         for _ in 0..<3 {
             guard saveGeneration == generation else { return false }
             let before = league
+            let requestedDay = DayKey(date: now())
             let (after, newResults) = await Task.detached(priority: .userInitiated) { () -> (LeagueState, [LeagueResult]) in
                 var state = before
-                state.join(today: today)
-                let results = state.settle(today: today)
+                state.join(today: requestedDay)
+                let results = state.settle(today: requestedDay)
                 return (state, results)
             }.value
             guard saveGeneration == generation else { return false }
-            guard league == before else { continue }
-            if after != before || data.tokens?.reserveCapacity != after.reserveCapacity {
+            guard league == before, DayKey(date: now()) == requestedDay else { continue }
+            if after != before || data.tokens?.leagueBonus != after.leagueBonus {
                 let date = now()
                 var wallet = data.tokens ?? TokenBank(since: date, plan: tokenPlan)
                 // Each completed week changes the cap at its Monday boundary, not the return date.
                 for result in newResults {
                     let boundary = result.week.next.monday.date()
-                    wallet = wallet.changingReserveCapacity(to: result.leftLeague == true ? 0 : LeagueState.basePhotonReward(in: result.next), at: boundary)
+                    wallet = wallet.changingLeagueBonus(to: result.leftLeague == true ? 0 : LeagueState.basePhotonReward(in: result.next), at: boundary)
                     wallet = wallet.addingLeagueReward(result.photonReward ?? 0, at: boundary)
                 }
-                wallet = wallet.changingReserveCapacity(to: after.reserveCapacity, at: date).changingPlan(to: tokenPlan, at: date)
+                wallet = wallet.changingLeagueBonus(to: after.leagueBonus, at: date).changingPlan(to: tokenPlan, at: date)
                 var updated = data
                 updated.league = after
                 updated.tokens = wallet
@@ -1016,7 +1018,7 @@ final class ProgressStore {
             }
             return true
         }
-        return saveGeneration == generation
+        return false // no commit happened; caller must not start a paid action
     }
 
     /// Settled weeks count toward Promoted, Event Horizon and Retrograde.
@@ -1088,12 +1090,12 @@ final class ProgressStore {
                                         aided: session.hintsUsed > 0, today: DayKey(date: now()))
         guard counted else { return false }
         let date = now()
-        let wallet = bank(at: date).changingReserveCapacity(to: state.reserveCapacity, at: date)
+        let wallet = bank(at: date).changingLeagueBonus(to: state.leagueBonus, at: date)
         var updated = data
         updated.league = state
         updated.tokens = wallet
         data = updated
-        flush() // membership, score and reserve eligibility persist together
+        flush() // membership, score and Core eligibility persist together
         // The dev save never reaches the real leaderboard.
         if saveKey != Self.devSaveKey, let week = state.week {
             LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week, from: state.firstDay(of: week)))
@@ -1218,8 +1220,7 @@ final class ProgressStore {
     func resetAll() {
         let settings = data.settings
         let seed = data.playerSeed
-        let reserve = data.tokens?.purchased ?? 0
-        let earned = data.tokens?.earned ?? 0
+        let wallet = walletReady ? tokensNow : data.tokens
         let receipts = data.creditedPhotonReceipts
         let league = data.league
         data = SaveData()
@@ -1227,9 +1228,7 @@ final class ProgressStore {
         data.settings = settings
         data.playerSeed = seed
         data.creditedPhotonReceipts = receipts
-        if reserve > 0 || earned > 0 || (league?.reserveCapacity ?? 0) > 0 {
-            data.tokens = TokenBank(since: now(), plan: tokenPlan, purchased: reserve, earned: earned, reserveCapacity: league?.reserveCapacity ?? 0)
-        }
+        data.tokens = wallet // Core, Vault, rate and pending rollover survive a progress reset
         flush()
     }
 
