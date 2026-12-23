@@ -8,8 +8,11 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-  pull_request_target: # runs main's copy, so a PR can't loosen its own rules
-    types: [synchronize, labeled, unlabeled, ready_for_review, converted_to_draft]
+  # Only turns auto-merge off (new push, hold label, draft): this runs the PR's own copy, so turning
+  # it on is left to the workflow_run above, which uses main's. (GitHub blocks pull_request_target
+  # in public repos.)
+  pull_request:
+    types: [synchronize, labeled, converted_to_draft]
 
 permissions:
   contents: read
