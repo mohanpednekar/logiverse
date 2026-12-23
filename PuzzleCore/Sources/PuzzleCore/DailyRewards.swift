@@ -4,6 +4,8 @@ import Foundation
 /// - A day's streak star: clearing a whole tier of the player's own five (usually Lunar).
 /// - Constellations: every `starsPerConstellation` streak stars in a row join into one.
 /// - The tier reward: clearing three tiers in one day (15 puzzles).
+/// - Bigger things from rewards on consecutive days: seven tier rewards in a row join into a
+///   Galaxy, seven full clears into a Starburst, as seven stars make a constellation.
 /// - The full-clear reward: clearing all five tiers in one day (25 puzzles; the top two tiers
 ///   need Plus, so it's a Plus look, never an edge).
 public enum DailyRewards {
@@ -15,7 +17,16 @@ public enum DailyRewards {
     public static let fullClearReward = "Supernova"
     public static let fullClearRewardPlural = "Supernovae"
 
-    /// Streak stars in a row that make one constellation.
+    /// What `starsPerConstellation` tier rewards in a row form.
+    public static let tierRewardGroup = "Galaxy"
+    public static let tierRewardGroupPlural = "Galaxies"
+
+    /// What `starsPerConstellation` full clears in a row form.
+    public static let fullClearGroup = "Starburst"
+    public static let fullClearGroupPlural = "Starbursts"
+
+    /// Streak stars in a row that make one constellation (and tier rewards a Galaxy, and full
+    /// clears a Starburst).
     public static let starsPerConstellation = 7
 
     /// Ad-free Galactic or Cosmic attempts a free player gets each day for their streak: one at
@@ -55,7 +66,18 @@ public enum DailyRewards {
     /// The stars of each constellation, oldest first: every full block of
     /// `starsPerConstellation` consecutive days within a run.
     public static func constellationGroups(stars: [DayKey]) -> [[DayKey]] {
-        weeks(of: stars).filter { $0.count == starsPerConstellation }
+        groups(of: stars)
+    }
+
+    /// Every full block of `starsPerConstellation` consecutive days, oldest first: what makes a
+    /// constellation of stars, a Galaxy of tier rewards or a Starburst of full clears.
+    public static func groups(of days: [DayKey]) -> [[DayKey]] {
+        weeks(of: days).filter { $0.count == starsPerConstellation }
+    }
+
+    /// Whether earning `day` finished one more group among `days` (which include it).
+    public static func completesGroup(_ day: DayKey, among days: Set<DayKey>) -> Bool {
+        days.contains(day) && groups(of: Array(days)).count > groups(of: Array(days.subtracting([day]))).count
     }
 
     /// Days split into runs of consecutive days, each run cut into blocks of
@@ -93,14 +115,21 @@ public struct PublicSky: Codable, Hashable, Sendable {
 
     public var constellations: [[DayKey]] { DailyRewards.constellationGroups(stars: stars) }
 
+    /// The days of each Galaxy and of each Starburst, oldest first.
+    public var galaxies: [[DayKey]] { DailyRewards.groups(of: nebulae) }
+    public var starbursts: [[DayKey]] { DailyRewards.groups(of: supernovae) }
+
     /// A made-up sky for testing: `days` stars in a row ending on `last`, a Nebula on about two
-    /// days in five and a Supernova about once in three weeks, always on a Nebula day. Dev mode
-    /// and UI tests use it.
+    /// days in five and a Supernova about once in three weeks, always on a Nebula day. The
+    /// second week, and every eighth after it, has all of both, for a Galaxy and a Starburst.
+    /// Dev mode and UI tests use it.
     public static func sample(days: Int, endingOn last: DayKey) -> PublicSky {
         let stars = (0..<max(days, 0)).map { last.offset(by: -$0) }
         func every(_ n: Int, _ day: DayKey) -> Bool { (day.dayNumber * 7) % n == 0 }
-        let supernovae = stars.filter { every(23, $0) }
-        return PublicSky(stars: stars, nebulae: stars.filter { (day: DayKey) in (day.dayNumber * 7) % 5 < 2 || every(23, day) },
-                         supernovae: supernovae)
+        let first = last.offset(by: 1 - days).dayNumber
+        func isPerfect(_ day: DayKey) -> Bool { ((day.dayNumber - first) / 7) % 8 == 1 }
+        let supernovae = stars.filter { every(23, $0) || isPerfect($0) }
+        let nebulae = stars.filter { (day: DayKey) in (day.dayNumber * 7) % 5 < 2 || every(23, day) || isPerfect(day) }
+        return PublicSky(stars: stars, nebulae: nebulae, supernovae: supernovae)
     }
 }

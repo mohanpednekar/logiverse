@@ -154,6 +154,8 @@ struct DevPanelView: View {
             LabeledContent("Constellations", value: "\(sky.constellations.count)")
             LabeledContent(DailyRewards.tierRewardPlural, value: "\(sky.nebulae.count)")
             LabeledContent(DailyRewards.fullClearRewardPlural, value: "\(sky.supernovae.count)")
+            LabeledContent(DailyRewards.tierRewardGroupPlural, value: "\(sky.galaxies.count)")
+            LabeledContent(DailyRewards.fullClearGroupPlural, value: "\(sky.starbursts.count)")
             HStack {
                 Button("A week") { dev.fillSky(days: 7) }
                 Spacer()
@@ -162,6 +164,7 @@ struct DevPanelView: View {
                 Button("A year") { dev.fillSky(days: 365) }
             }
             .buttonStyle(.bordered)
+            Button("One day short of a \(DailyRewards.tierRewardGroup) and a \(DailyRewards.fullClearGroup)") { dev.oneDayShortOfGroups() }
         } header: { Text("Sky") } footer: {
             Text("Fills the sky with sample rewards up to yesterday, replacing the dailies solved so far. Clear the streak above for an empty sky.")
         }
