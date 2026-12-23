@@ -26,8 +26,9 @@ on:
   schedule:
     - cron: '7 0 * * *' # 05:37 IST
 
-# One entire native build owns the Mac lock. Only the newest pending build is retained.
-# Existing runs use the same lock during migration; Nightly promotion never needs a Mac.
+# One entire native build owns the Mac lock. Only the newest pending build is retained, so nothing
+# but TestFlight may queue in it: other Mac work would evict that build. Nightly promotion never
+# needs a Mac.
 concurrency:
   group: ${{ github.event_name == 'schedule' && 'logiverse-nightly' || 'logiverse-macos' }}
   queue: single
