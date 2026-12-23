@@ -198,6 +198,22 @@ final class PurchasesTests: XCTestCase {
         XCTAssertTrue(restored.unfinishedGames(of: .latinSquare).contains { $0.puzzle.id == first.id })
     }
 
+    func testLegacyHardAttemptSurvivesPaidHistoryGrowth() throws {
+        let legacyPuzzle = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .hard, seed: 501)
+        var legacy = SaveData()
+        legacy.inProgress = [legacyPuzzle.id: GameSession(puzzle: legacyPuzzle)]
+        legacy.recentIDs = [legacyPuzzle.id]
+        defaults.set(try JSONEncoder().encode(legacy), forKey: ProgressStore.playerSaveKey)
+        let store = ProgressStore(defaults: defaults)
+        for seed in UInt64(600)...612 {
+            let p = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .beginner, seed: seed)
+            store.preservePaidAttempt(GameSession(puzzle: p))
+        }
+        store.flush()
+        let restored = ProgressStore(defaults: defaults)
+        XCTAssertNotNil(restored.savedSession(id: legacyPuzzle.id))
+    }
+
     func testPublicPurchaseBackendIsDisabled() async throws {
         let purchases = Purchases(backend: DisabledPurchaseBackend(), rules: .standard)
         await purchases.load()

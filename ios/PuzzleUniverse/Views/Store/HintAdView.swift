@@ -11,11 +11,11 @@ import SwiftUI
 struct HintAdView: View {
     /// What the ad pays for, in the words on screen. Hints by default; an ad-unlocked Galactic or
     /// Cosmic attempt uses the same flow.
-    var message = "\(TokenBank.perAd) tokens are on their way, and your hint uses one. The clock is paused."
+    var message = "\(TokenBank.perAd) photons are on their way, and your hint uses one. The clock is paused."
     var waiting = "Hint in"
     var reward = "See your hint"
-    var plusPitch = "More tokens, no ads with Logiverse Infinity"
-    var plusReason = "Logiverse Infinity has a 30-token bank with one refill every 20 minutes. Hints cost one token."
+    var plusPitch = "More photons, no ads with Logiverse Infinity"
+    var plusReason = "Logiverse Infinity has a bank of 30 photons with one refill every 20 minutes. Hints cost one photon."
     /// Called with true when the player sat through the ad and earned the reward.
     let finish: (Bool) -> Void
     @State private var secondsLeft = 5

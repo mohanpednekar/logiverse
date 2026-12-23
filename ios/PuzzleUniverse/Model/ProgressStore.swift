@@ -230,6 +230,13 @@ final class ProgressStore {
         if let blob = defaults.data(forKey: key), let decoded = try? JSONDecoder().decode(SaveData.self, from: blob) {
             save = decoded
         }
+        // Legacy higher-difficulty boards may have been paid for before the ledger existed.
+        // Protect them once on migration; the old save held at most twelve boards.
+        if save.paidSessionIDs == nil {
+            save.paidSessionIDs = Set(save.inProgress.values.filter {
+                $0.leagueAttempt == nil && ($0.puzzle.difficulty == .hard || $0.puzzle.difficulty == .expert)
+            }.map { $0.puzzle.id })
+        }
         save.playerSeed = launchPlayerSeed() ?? save.playerSeed ?? UInt64.random(in: 1...UInt64.max)
         return save
     }

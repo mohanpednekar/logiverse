@@ -59,7 +59,7 @@ struct NewGameSheet: View {
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.36))
                                 }
-                                if !locked && cost > 0 { Label("\(cost)", systemImage: "circle.hexagongrid.fill").font(.caption) }
+                                if !locked && cost > 0 { Label("\(cost)", systemImage: "sun.max.fill").font(.caption) }
                                 DifficultyBadge(difficulty: difficulty, color: kind.color, showsLabel: false)
                             }
                             .padding(.horizontal, 16)
@@ -110,7 +110,7 @@ struct NewGameSheet: View {
     private func rowLabel(_ difficulty: Difficulty, locked: Bool) -> String {
         var parts = [difficulty.displayName, detail(for: difficulty)]
         if let best = store.stats(for: kind).bestTimes[difficulty] { parts.append("best time \(best.clockString)") }
-        if let prior = store.prerequisite(for: kind, difficulty: difficulty) { parts.append("Clear \(prior.displayName) first") } else { parts.append("\(purchases.policy(for: store).attemptCost(difficulty)) tokens") }
+        if let prior = store.prerequisite(for: kind, difficulty: difficulty) { parts.append("Clear \(prior.displayName) first") } else { let cost = purchases.policy(for: store).attemptCost(difficulty); parts.append(cost == 0 ? "No photon cost" : "\(cost) photon\(cost == 1 ? "" : "s")") }
         return parts.joined(separator: ", ")
     }
 

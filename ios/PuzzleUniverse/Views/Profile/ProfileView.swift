@@ -63,20 +63,6 @@ struct ProfileView: View {
                             tint: Color(red: 0.78, green: 0.70, blue: 1.0))
             }
 
-            TimelineView(.periodic(from: .now, by: 30)) { _ in
-                let bank = store.tokensNow
-                HStack {
-                    Label("\(bank.stored)/\(bank.plan.capacity) tokens", systemImage: "circle.hexagongrid.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .accessibilityIdentifier("token-bank")
-                    Spacer()
-                    if let refill = bank.nextRefill(at: store.now()) {
-                        Text("Next \(refill.formatted(.relative(presentation: .named)))")
-                            .font(.caption).foregroundStyle(.white.opacity(0.7))
-                    }
-                }
-            }
-
             Button { showEternity = true } label: {
                 Label(purchases.ownsOdyssey ? "Eternity · Owned" : "Eternity · One-time unlock", systemImage: "infinity")
                     .font(.subheadline.weight(.semibold))

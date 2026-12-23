@@ -335,7 +335,7 @@ final class DevModeController {
         let now = store.now()
         let plan = store.tokenPlan
         store.editSave { $0.tokens = TokenBank(stored: min(count, plan.capacity), since: now, plan: plan) }
-        status = "Tokens set to \(min(max(count, 0), plan.capacity))."
+        status = "Photons set to \(min(max(count, 0), plan.capacity))."
     }
 
     /// Records a daily solved on its own day, and the day's star once a whole level is cleared.

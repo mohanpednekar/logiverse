@@ -97,7 +97,7 @@ struct OdysseyView: View {
     private var notes: String {
         let names = free.map(\.name).formatted(.list(type: .and))
         let route = "You still chart your way from system to system: \(Expedition.sitesToChartNextSystem) sites in one open the route to the next."
-        let hard = "Each planet's last site is \(Difficulty.hard.displayName), which takes tokens or Logiverse Infinity, as it does everywhere."
+        let hard = "Lunar attempts are free; other difficulties, Hint and Check each cost one photon."
         return (names.isEmpty ? "" : "\(names) stays free for everyone. ") + route + " " + hard
     }
 

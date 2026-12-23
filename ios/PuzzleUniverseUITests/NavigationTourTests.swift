@@ -7,6 +7,27 @@ import XCTest
 /// one iPhone; the Screenshots workflow (on request) runs it on the smallest and largest.
 final class NavigationTourTests: XCTestCase {
     @MainActor
+    func testTokenStatusStaysVisibleAboveSoloBoard() {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]
+        app.launch()
+        let status = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertTrue(status.label.contains("10 of 10"))
+        app.assertOnScreen(status, "balance near the top")
+        app.buttons["daily-sudoku"].tap()
+        let cell = app.descendants(matching: .any)["number-grid-cell-0"]
+        XCTAssertTrue(cell.waitForExistence(timeout: 30))
+        app.dismissFirstRules()
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.label.contains("9 of 10"), status.label)
+        XCTAssertLessThanOrEqual(status.frame.maxY, cell.frame.minY, "the balance never overlays the board")
+        app.goBack()
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.label.contains("9 of 10"))
+    }
+
+    @MainActor
     func testEveryTabFitsOneScreen() throws {
         continueAfterFailure = true
         let app = XCUIApplication.onTestDay()

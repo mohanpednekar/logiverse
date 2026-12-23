@@ -64,7 +64,7 @@ tools/haptics.test.mjs  Guards the haptics design (see HAPTICS.md)
 
 ## Free and paid
 
-The rules live in `AccessPolicy`, `TokenBank` and `PuzzleCore/Sources/PuzzleCore/Resources/store.json`. Competitive League play is equal and token-free.
+The player-facing currency is **Photons** (internal token identifiers are unchanged). The rules live in `AccessPolicy`, `TokenBank` and `PuzzleCore/Sources/PuzzleCore/Resources/store.json`. Competitive League play is equal and token-free.
 
 - **Free:** every World collection, all five solo difficulty levels after mastery, today's Daily ladder and the last seven archived days. Each fresh Lunar/Solar/Stellar attempt costs one token; a first Galactic/Cosmic attempt costs two/three, retry one. Lumen is the free Expedition system.
 - **Logiverse Eternity:** permanent access to the entire Daily archive and extras, all Expedition systems, and newly generated content. Lunar attempts are free; every other solo attempt costs one. No skip of mastery or journey progression.

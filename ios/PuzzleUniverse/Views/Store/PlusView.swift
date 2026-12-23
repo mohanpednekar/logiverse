@@ -48,8 +48,8 @@ struct PlusView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Benefit(symbol: "location.north.circle.fill", title: "Every expedition", detail: "Logiverse Eternity is included: every star system, and every new one.")
                     Benefit(symbol: "calendar", title: "The whole daily archive", detail: "Every daily challenge since launch, on Profile. The last 7 days stay free for everyone.")
-                    Benefit(symbol: "lightbulb.fill", title: "30-token bank, no ads", detail: "One token returns every 20 minutes; Hint and Check cost one.")
-                    Benefit(symbol: "flame.fill", title: "Galactic and Cosmic", detail: "Galactic and Cosmic cost one token. Lunar, Solar and Stellar attempts are free.")
+                    Benefit(symbol: "lightbulb.fill", title: "30 photons, no ads", detail: "One photon returns every 20 minutes; Hint and Check cost one.")
+                    Benefit(symbol: "flame.fill", title: "Galactic and Cosmic", detail: "Galactic and Cosmic cost one photon. Lunar, Solar and Stellar attempts are free.")
                     Benefit(symbol: "chart.bar.xaxis", title: "Deeper stats", detail: "Solves, average times and hint-free solves for each difficulty.")
                     Benefit(symbol: "paintpalette.fill", title: "Three more skies", detail: "Deep Ocean, Ember and Eclipse. Streak skies stay free to earn.")
                 }

@@ -423,6 +423,9 @@ struct TabScreen<Bar: View, Content: View>: View {
         .toolbar(title == nil ? .hidden : .automatic, for: .navigationBar)
         .navigationTitle(title ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if title != nil { ToolbarItem(placement: .topBarTrailing) { TokenStatus(compact: true) } }
+        }
     }
 }
 
@@ -482,6 +485,43 @@ extension View {
     func measuresPageRoom() -> some View { modifier(PageRoomReader()) }
 }
 
+/// Small resource HUD at the top of the safe content area, not drawn over the status bar.
+struct TokenStatus: View {
+    var compact = false
+    @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { _ in
+            let _ = store.clockRevision
+            let bank = store.tokensNow
+            let remaining = bank.nextRefill(at: store.now()).map {
+                max(1, Int(($0.timeIntervalSince(store.now()) / 60).rounded(.up)))
+            }
+            HStack(spacing: 4) {
+                Image(systemName: "sun.max.fill")
+                    .foregroundStyle(Theme.hint)
+                    .accessibilityHidden(true)
+                Text(purchases.hasLoaded ? (compact ? "\(bank.stored)" : "\(bank.stored)/\(bank.plan.capacity)") : "…")
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                if !compact, let remaining, purchases.hasLoaded {
+                    Text("+1 in \(remaining)m")
+                        .foregroundStyle(.white.opacity(0.65))
+                        .monospacedDigit()
+                }
+            }
+            .font(.caption2)
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(purchases.hasLoaded ? "\(bank.stored) of \(bank.plan.capacity) photons" : "Loading photons")
+            .accessibilityHint(remaining.map { "One more in \($0) minutes" } ?? "Photon bank full")
+            .accessibilityIdentifier("token-bank")
+        }
+    }
+}
+
 struct TabHeader<Trailing: View>: View {
     let title: String
     let subtitle: String
@@ -508,7 +548,13 @@ struct TabHeader<Trailing: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            trailing
+            VStack(alignment: .trailing, spacing: 4) {
+                trailing
+                ViewThatFits(in: .horizontal) {
+                    TokenStatus()
+                    TokenStatus(compact: true)
+                }
+            }
         }
         .padding(.top, 8)
     }

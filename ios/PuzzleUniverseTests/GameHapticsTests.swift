@@ -186,7 +186,7 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertTrue(model.finishedPack)
         XCTAssertTrue(store.isComplete(pack))
         XCTAssertNil(store.nextLevel(in: pack))
-        XCTAssertNil(model.nextRoute, "the last level has nowhere to go next")
+        XCTAssertEqual(model.nextRoute, .pack(PackLevelRef(packID: "world-v1/lo-shu/1", index: 0)), "the next collection opens on completion")
     }
 
     @MainActor

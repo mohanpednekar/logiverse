@@ -134,12 +134,15 @@ struct ExpeditionView: View {
                     .accessibilityIdentifier("expedition-cosmos-history")
                 }
                 // Zooming is navigation: no haptic.
-                HStack(spacing: 0) {
-                    zoomButton("minus.magnifyingglass", label: "Zoom out", by: 1 / 1.25)
-                    zoomButton("plus.magnifyingglass", label: "Zoom in", by: 1.25)
+                VStack(alignment: .trailing, spacing: 4) {
+                    HStack(spacing: 0) {
+                        zoomButton("minus.magnifyingglass", label: "Zoom out", by: 1 / 1.25)
+                        zoomButton("plus.magnifyingglass", label: "Zoom in", by: 1.25)
+                    }
+                    .background(Theme.panel, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Theme.panelStroke))
+                    TokenStatus()
                 }
-                .background(Theme.panel, in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.panelStroke))
             }
             if cosmos.id != .curated {
                 Text(cosmosName(cosmos.id))

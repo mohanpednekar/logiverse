@@ -181,12 +181,12 @@ struct DevPanelView: View {
 
     private var tokenSection: some View {
         Section {
-            LabeledContent("Tokens", value: "\(store.tokensNow.stored) of \(store.tokenPlan.capacity)")
+            LabeledContent("Photons", value: "\(store.tokensNow.stored) of \(store.tokenPlan.capacity)")
             LabeledContent("Streak attempts today", value: "\(store.freeAttemptsLeft(today: dev.today))")
-            Button("Empty the tokens") { dev.setTokens(0) }
-            Button("One token") { dev.setTokens(1) }
-            Button("Fill the tokens") { dev.setTokens(store.tokenPlan.capacity) }
-        } header: { Text("Tokens") } footer: {
+            Button("Empty the photons") { dev.setTokens(0) }
+            Button("One photon") { dev.setTokens(1) }
+            Button("Fill the photons") { dev.setTokens(store.tokenPlan.capacity) }
+        } header: { Text("Photons") } footer: {
             Text("First hard attempts cost 2/3 for free players. Infinity refills in 20 minutes, standard in an hour. Hints and Check cost 1.")
         }
     }

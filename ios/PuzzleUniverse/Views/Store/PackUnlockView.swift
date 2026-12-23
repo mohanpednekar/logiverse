@@ -19,7 +19,7 @@ struct UnlockSheet: View {
         case .archive:
             OdysseyView(reason: "Daily challenges older than a week come with Eternity or Infinity. The last 7 days are free.")
         case .difficulty:
-            Text("This attempt needs tokens.").padding(40)
+            Text("This attempt needs photons.").padding(40)
         case .prerequisite(let previous):
             Text("Clear \(previous.displayName) for this puzzle first.")
                 .padding(40)
@@ -74,9 +74,9 @@ struct AdUnlockView: View {
                 if allowKey {
                     unlockButton("Use a streak key", tint: .orange, id: "ad-unlock-key") { onUnlock(.streakKey) }
                 }
-                unlockButton(tokens >= cost ? "Play for \(cost) token\(cost == 1 ? "" : "s")" : "Need \(cost) token\(cost == 1 ? "" : "s")",
+                unlockButton(tokens >= cost ? "Play for \(cost) photon\(cost == 1 ? "" : "s")" : "Need \(cost) photon\(cost == 1 ? "" : "s")",
                              tint: Theme.difficultyTint, enabled: tokens >= cost, id: "ad-unlock-tokens") { onUnlock(.tokens) }
-                Label("\(tokens) / \(bank.plan.capacity) tokens", systemImage: "circle.hexagongrid.fill")
+                Label("\(tokens) / \(bank.plan.capacity) photons", systemImage: "sun.max.fill")
                     .font(.headline.monospacedDigit()).accessibilityIdentifier("ad-unlock-charges")
                 if let next = bank.nextRefill(at: store.now()) {
                     Text("One more comes back \(next.formatted(.relative(presentation: .named))).")
@@ -84,13 +84,13 @@ struct AdUnlockView: View {
                 }
                 if tokens < cost && !purchases.hasPlus {
                     Button { generation = store.saveGeneration; showAd = true } label: {
-                        Label("Watch an ad for \(TokenBank.perAd) tokens and play", systemImage: "play.rectangle.fill")
+                        Label("Watch an ad for \(TokenBank.perAd) photons and play", systemImage: "play.rectangle.fill")
                             .font(.footnote.weight(.semibold))
                     }.accessibilityIdentifier("ad-unlock-watch")
                 }
                 if !purchases.hasPlus {
                     Button { showPlus = true } label: {
-                        Label("More tokens and no ads with Logiverse Infinity", systemImage: "sparkles")
+                        Label("More photons and no ads with Logiverse Infinity", systemImage: "sparkles")
                             .font(.footnote.weight(.semibold))
                     }.accessibilityIdentifier("ad-unlock-plus")
                 }
@@ -98,7 +98,7 @@ struct AdUnlockView: View {
         }
         .overlay(alignment: .topTrailing) { SheetCloseButton() }
         .fullScreenCover(isPresented: $showAd) {
-            HintAdView(message: "\(TokenBank.perAd) tokens are on their way.", waiting: "Play in", reward: "Play now") { earned in
+            HintAdView(message: "\(TokenBank.perAd) photons are on their way.", waiting: "Play in", reward: "Play now") { earned in
                 showAd = false
                 if earned && generation == store.saveGeneration && !purchases.hasPlus {
                     generation = nil

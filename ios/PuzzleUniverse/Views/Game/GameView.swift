@@ -31,7 +31,7 @@ struct GameView: View {
                 content(session)
             } else if model.attemptRejected {
                 VStack(spacing: 14) {
-                    Text("Unable to start this puzzle. No tokens were spent.")
+                    Text("Unable to start this puzzle. No photons were spent.")
                         .font(.subheadline)
                         .multilineTextAlignment(.center)
                     Button("Back") { onFinish(nil) }.buttonStyle(.bordered)
@@ -98,9 +98,9 @@ struct GameView: View {
             }
         }
         .fullScreenCover(isPresented: $showCheckAd) {
-            HintAdView(message: "\(TokenBank.perAd) tokens are on their way, and your Check uses one. The clock is paused.",
-                       waiting: "Check in", reward: "Check now", plusPitch: "More tokens, no ads with Logiverse Infinity",
-                       plusReason: "Logiverse Infinity includes a 30-token bank and one refill every 20 minutes. Checks and hints cost one token.") { earned in
+            HintAdView(message: "\(TokenBank.perAd) photons are on their way, and your Check uses one. The clock is paused.",
+                       waiting: "Check in", reward: "Check now", plusPitch: "More photons, no ads with Logiverse Infinity",
+                       plusReason: "Logiverse Infinity includes a bank of 30 photons and one refill every 20 minutes. Checks and hints cost one photon.") { earned in
                 showCheckAd = false
                 // As for a hint: the Check the player asked for resumes play, otherwise Resume does.
                 if earned && validAd && model.checkAllowed {
@@ -114,7 +114,7 @@ struct GameView: View {
             }
         }
         .fullScreenCover(isPresented: $showRetryAd) {
-            HintAdView(message: "\(TokenBank.perAd) tokens are on their way for your retry.", waiting: "Retry in", reward: "Retry now") { earned in
+            HintAdView(message: "\(TokenBank.perAd) photons are on their way for your retry.", waiting: "Retry in", reward: "Retry now") { earned in
                 showRetryAd = false
                 if earned && validAd {
                     adGeneration = nil
@@ -216,7 +216,7 @@ struct GameView: View {
         model.isPaused = true
     }
     private func shortOfTokens() {
-        toast = "No tokens left. One refills every \(purchases.hasPlus ? "20 minutes" : "hour")."
+        toast = "No photons left. One refills every \(purchases.hasPlus ? "20 minutes" : "hour")."
         Task {
             try? await Task.sleep(for: .seconds(3))
             toast = nil
@@ -634,6 +634,7 @@ struct GameView: View {
     /// play, each one tap away. The bottom keeps Undo, Erase and Notes, beside the board.
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        if model.league == nil { ToolbarItem(placement: .principal) { TokenStatus(compact: true) } }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if let session = model.session {
                 let kind = session.puzzle.kind
