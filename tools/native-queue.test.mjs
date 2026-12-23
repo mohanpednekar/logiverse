@@ -7,16 +7,19 @@ test('PR CI never uses a macOS runner', () => {
   assert.match(workflow('codeql'), /inputs\.swift-only &&/);
   assert.match(workflow('codeql'), /github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'/);
 });
-test('TestFlight owns one latest-pending native build and does not run on PRs', () => {
+test('TestFlight runs one chain at a time, started only by the conductor or by hand', () => {
   const tf = workflow('testflight');
   assert.doesNotMatch(tf, /^  pull_request:/m);
+  assert.doesNotMatch(tf, /^  push:/m); // a merge must not start, queue behind or replace a chain
+  assert.doesNotMatch(tf, /moved on|Main moved/i); // a started chain finishes its own commit
+  assert.match(tf, /branch: \$\{\{ github\.event_name == 'workflow_dispatch' && github\.ref_name \|\| 'main' \}\}/);
   assert.match(tf, /^concurrency:\n  group: .*logiverse-macos.*\n  queue: single\n  cancel-in-progress: false/m);
   assert.equal((tf.match(/runs-on: \$\{\{ vars\.MAC_RUNNER \|\| 'macos-26' \}\}/g) ?? []).length, 1);
   assert.match(tf, /runner: \$\{\{ vars\.MAC_RUNNER \|\| 'macos-26' \}\}/);
   assert.doesNotMatch(tf, /xcode-27'?\s*$/m);
   assert.match(tf, /native-tests:\n[^\n]+\n    needs: preflight/);
-  assert.match(tf, /still-current:\n[^\n]+\n    needs: native-tests/);
-  assert.match(tf, /swift-codeql:\n[^\n]+\n    needs: still-current/);
+  assert.doesNotMatch(tf, /still-current/);
+  assert.match(tf, /swift-codeql:\n[^\n]+\n    needs: native-tests/);
   assert.match(tf, /testflight:\n    needs: \[preflight, native-tests, swift-codeql\]/);
   assert.match(tf, /needs\.native-tests\.result == 'success' && needs\.swift-codeql\.result == 'success'/);
 });
@@ -30,15 +33,23 @@ test('No other Mac work can evict the pending TestFlight build', () => {
 test('A Swift scan called by TestFlight cannot wait on a standalone CodeQL run', () => {
   assert.match(workflow('codeql'), /group: codeql-.*inputs\.swift-only && format\('call-\{0\}', github\.run_id\)/);
 });
-test('Dropped Mac jobs are retried from Linux, only for the newest main commit', () => {
-  const retry = workflow('mac-retry');
-  assert.match(retry, /workflow_run:\n    workflows: \[TestFlight\]/);
-  assert.doesNotMatch(retry, /runs-on:.*(?:macos|xcode)/);
-  assert.match(retry, /run_attempt == 1/);
-  assert.match(retry, /rerun-failed-jobs/);
-  assert.doesNotMatch(retry, /runs\/\$RUN_ID\/rerun"/);
-  assert.match(retry, /not acquired by Runner/);
-  assert.match(retry, /commits\/main/);
-  assert.match(retry, /conclusion == "failure"/);
-  assert.match(retry, /MAX_RETRIES: \d+/);
+test('The conductor starts the next chain only after the last one ends, and re-runs dropped jobs', () => {
+  assert.ok(!fs.existsSync(new URL('../.github/workflows/mac-retry.yml', import.meta.url)));
+  const c = workflow('testflight-conductor');
+  assert.match(c, /workflow_run:\n    workflows: \[TestFlight\]\n    types: \[completed\]/);
+  assert.match(c, /^  push:\n    branches: \[main\]/m);
+  assert.match(c, /^  schedule:/m);
+  assert.doesNotMatch(c, /runs-on:.*(?:macos|xcode)/);
+  assert.doesNotMatch(c, /cancel-in-progress: true|\/cancel/);
+  assert.match(c, /status != "completed"/); // nothing starts while a chain is in flight
+  assert.match(c, /rerun-failed-jobs/);
+  assert.doesNotMatch(c, /runs\/\$\w+\/rerun"/);
+  assert.match(c, /MAX_ATTEMPTS: \d+/);
+  assert.match(c, /git\/refs\/heads\/testflight/);
+  assert.match(c, /workflows\/testflight\.yml\/dispatches/);
+});
+test('Screenshots wait on Linux while a TestFlight chain is in flight', () => {
+  const s = workflow('screenshots');
+  assert.match(s, /yield-to-testflight:\n[^\n]+\n    runs-on: ubuntu-latest/);
+  assert.match(s, /ios-screenshots:\n[^\n]+\n    needs: yield-to-testflight/);
 });
