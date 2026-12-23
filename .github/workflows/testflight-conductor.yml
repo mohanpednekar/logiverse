@@ -83,7 +83,14 @@ jobs:
             attempt="$(jq -r '.run_attempt' <<< "$last")"
             jobs="$(gh api "repos/$repo/actions/runs/$last_id/jobs?filter=latest&per_page=100")"
             failed="$(jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")] | length' <<< "$jobs")"
-            dropped="$(jq '[.jobs[] | select(.conclusion == "cancelled" and ((.runner_name // "") == ""))] | length' <<< "$jobs")"
+            # Dropped means GitHub gave up finding a Mac (its own annotation says so). A run the
+            # conductor stopped because it picked up the wrong commit has no such note.
+            dropped=0
+            for job in $(jq -r '.jobs[] | select(.conclusion == "cancelled" and ((.runner_name // "") == "")) | .id' <<< "$jobs"); do
+              if gh api "repos/$repo/check-runs/$job/annotations" --jq '.[].message' | grep -q 'not acquired by Runner'; then
+                dropped=$((dropped + 1))
+              fi
+            done
             ran="$(jq '[.jobs[]] | length' <<< "$jobs")"
             if [[ "$failed" -eq 0 && "$ran" -gt 0 && "$dropped" -gt 0 && "$attempt" -lt "$MAX_ATTEMPTS" ]]; then
               wait=$(( attempt < 5 ? attempt * 120 : 600 ))
@@ -126,12 +133,12 @@ jobs:
             sleep 2
           done
           sleep 10
-          since="$(date -u -d '-5 seconds' +%Y-%m-%dT%H:%M:%SZ)"
+          known="$(chains | jq -c '[.[].id]')"
           for try in 1 2 3; do
             gh api -X POST "repos/$repo/actions/workflows/testflight.yml/dispatches" -f ref=testflight
             for _ in $(seq 1 20); do
               sleep 6
-              new="$(chains | jq -c --arg since "$since" '[.[] | select(.event == "workflow_dispatch" and .head_branch == "testflight" and .created_at >= $since)] | sort_by(.created_at) | last // empty')"
+              new="$(chains | jq -c --argjson known "$known" '[.[] | select(.event == "workflow_dispatch" and .head_branch == "testflight" and ((.id | IN($known[])) | not))] | sort_by(.created_at) | last // empty')"
               [[ -n "$new" ]] && break
             done
             if [[ -z "$new" ]]; then
@@ -155,6 +162,6 @@ jobs:
               echo "::error::Run $wrong hasn't stopped; the next conductor looks again once it has."
               exit 0
             fi
-            since="$(date -u -d '-5 seconds' +%Y-%m-%dT%H:%M:%SZ)"
+            known="$(chains | jq -c --argjson known "$known" '[.[].id] + $known | unique')"
           done
           echo "::error::Three dispatches picked up the wrong commit; the next conductor tries again."
