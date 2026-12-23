@@ -30,7 +30,8 @@ struct SpaceFlight: Identifiable {
     /// Shown, and read aloud, on arrival.
     let title: String
     var subtitle: String?
-    /// Played at take-off and on landing, or nothing (see HAPTICS.md).
+    /// Played at take-off and on landing, or nothing (see HAPTICS.md). `launch` and `gather` last
+    /// as long as the flight and end if it's skipped.
     var departure: HapticEvent?
     var arrival: HapticEvent?
     /// Called once while the screen behind is hidden, to change it unseen.
@@ -73,6 +74,7 @@ final class FlightDeck {
         guard let flight else { return }
         hide(flight.id)
         self.flight = nil
+        if let event = flight.departure { Haptics.shared.stop(event) }
         if let event = flight.arrival { Haptics.shared.play(event) }
         flight.onFinish()
     }

@@ -26,8 +26,10 @@ final class HapticVocabularyTests: XCTestCase {
                 XCTAssertTrue((0...1).contains(p.intensity) && (0...1).contains(p.sharpness), "\(event) pulse \(p)")
                 XCTAssertGreaterThanOrEqual(p.duration, 0, "\(event)")
             }
-            // Haptics confirm what the player did; they must never outlast the moment.
-            XCTAssertLessThanOrEqual(pattern.duration, 1.2, "\(event) is too long")
+            // Haptics confirm what the player did; they must never outlast the moment. Only a
+            // celebration, or a flight that is on screen all the while, may run long.
+            let limit: TimeInterval = event.spec.tier == .celebration ? 3 : [.launch, .gather].contains(event) ? FlightPath.duration : 0.6
+            XCTAssertLessThanOrEqual(pattern.duration, limit, "\(event) is too long")
             if case .custom = fallback { XCTFail("\(event) fallback must be a system primitive") }
             assertWellFormed(fallback, event)
         }
@@ -39,10 +41,10 @@ final class HapticVocabularyTests: XCTestCase {
         for e in [HapticEvent.place, .clear, .undo, .hint, .confirm, .destructive, .move] {
             XCTAssertEqual(e.spec.tier, .feedback, "\(e)")
         }
-        for e in [HapticEvent.conflict, .lineComplete, .checkClean, .mistakesRemoved, .reward, .stuck, .countdownGo, .relegated, .launch, .arrive] {
+        for e in [HapticEvent.conflict, .lineComplete, .checkClean, .mistakesRemoved, .reward, .stuck, .countdownGo, .relegated, .launch, .gather, .arrive] {
             XCTAssertEqual(e.spec.tier, .signal, "\(e)")
         }
-        for e in [HapticEvent.solved, .streakExtended, .personalBest, .unlock, .promoted] {
+        for e in HapticEvent.celebrationOrder {
             XCTAssertEqual(e.spec.tier, .celebration, "\(e)")
             // Reduce Motion gets a single, short confirmation instead of the long pattern.
             XCTAssertEqual(e.spec.reducedPattern.duration, 0, "\(e)")
@@ -61,6 +63,9 @@ final class HapticVocabularyTests: XCTestCase {
             "countdownTick", "countdownGo", "clockTick",
             "promoted", "relegated",
             "launch", "arrive",
+            "packFinished", "milestone", "meteorShower",
+            "tierReward", "fullClear", "tierRewardGroup", "fullClearGroup",
+            "gather",
         ])
     }
 
@@ -70,6 +75,71 @@ final class HapticVocabularyTests: XCTestCase {
         XCTAssertEqual(HapticEvent.strongest([.personalBest, .solved]), .personalBest)
         XCTAssertEqual(HapticEvent.strongest([.mark, .place]), .place)
         XCTAssertNil(HapticEvent.strongest([]))
+    }
+
+    func testTheRarestCelebrationIsFeltWhateverTheOrder() {
+        XCTAssertEqual(HapticEvent.strongest([.solved, .personalBest, .streakExtended]), .streakExtended)
+        XCTAssertEqual(HapticEvent.strongest([.fullClearGroup, .fullClear, .solved]), .fullClearGroup)
+        XCTAssertEqual(HapticEvent.strongest([.milestone, .unlock, .meteorShower]), .meteorShower)
+    }
+}
+
+final class CelebrationTests: XCTestCase {
+    private func pulses(_ event: HapticEvent) -> [HapticPulse] {
+        guard case .custom(let pulses, _) = event.spec.pattern else { return [] }
+        return pulses
+    }
+
+    func testEveryCelebrationHasARankAndItsOwnPattern() {
+        XCTAssertEqual(Set(HapticEvent.celebrationOrder), Set(HapticEvent.allCases.filter { $0.spec.tier == .celebration }))
+        XCTAssertEqual(HapticEvent.celebrationOrder.count, Set(HapticEvent.celebrationOrder.map(\.spec.pattern)).count,
+                       "no two celebrations feel the same")
+    }
+
+    func testBigCelebrationsAreClearlyBiggerThanSmallOnes() {
+        let small: [HapticEvent] = [.solved, .personalBest, .streakExtended]
+        let middle: [HapticEvent] = [.unlock, .packFinished]
+        let big: [HapticEvent] = [.tierReward, .milestone, .meteorShower, .fullClear, .tierRewardGroup, .fullClearGroup]
+        func lengths(_ events: [HapticEvent]) -> [TimeInterval] { events.map(\.spec.pattern.duration) }
+        XCTAssertLessThan(lengths(small).max()!, lengths(middle).min()!)
+        XCTAssertLessThan(lengths(middle).max()!, lengths(big).min()!)
+        // A week of either reward outdoes the day's own.
+        XCTAssertGreaterThan(HapticEvent.tierRewardGroup.spec.pattern.duration, HapticEvent.tierReward.spec.pattern.duration)
+        XCTAssertGreaterThan(HapticEvent.fullClearGroup.spec.pattern.duration, HapticEvent.fullClear.spec.pattern.duration)
+    }
+
+    func testACelebrationShieldsItselfForItsWholeLength() {
+        for event in HapticEvent.celebrationOrder {
+            XCTAssertGreaterThan(event.spec.hold, event.spec.pattern.duration, "\(event)")
+        }
+    }
+
+    func testContinuousPulsesNeverOverlap() {
+        for event in HapticEvent.allCases {
+            let long = pulses(event).filter { $0.duration > 0 }
+            for (a, b) in zip(long, long.dropFirst()) {
+                XCTAssertLessThanOrEqual(a.time + a.duration, b.time + 0.001, "\(event) at \(b.time)")
+            }
+        }
+    }
+
+    func testTheFlightIsFeltAsItMoves() throws {
+        let flight = pulses(.launch)
+        let rumble = flight.filter { $0.duration > 0 }
+        let peak = try XCTUnwrap(rumble.max { $0.intensity < $1.intensity })
+        // Strongest while the stars are fastest, and over before the landing.
+        XCTAssertEqual((peak.time + peak.duration / 2) / FlightPath.duration, 0.43, accuracy: 0.06)
+        XCTAssertLessThan(HapticEvent.launch.spec.pattern.duration, FlightPath.duration * 0.84)
+        XCTAssertTrue(flight.contains { $0.duration == 0 && $0.time == FlightPath.passing * FlightPath.duration })
+        XCTAssertGreaterThan(FlightPath.departing(at: FlightPath.passing).opacity, 0, "the body is still in sight as it passes")
+        XCTAssertLessThan(HapticEvent.gather.spec.pattern.duration, FlightPath.duration * 0.9)
+    }
+
+    func testMeteorsTickAsTheyCrossTheScreen() {
+        let ticks = pulses(.meteorShower).filter { $0.time >= 0.62 }
+        XCTAssertGreaterThanOrEqual(ticks.count, 7)
+        let crossings = MeteorShower.meteors.map { $0.delay + MeteorShower.crossing / 2 }
+        for tick in ticks { XCTAssertTrue(crossings.contains(tick.time), "\(tick.time)") }
     }
 }
 
@@ -127,6 +197,14 @@ final class HapticGateTests: XCTestCase {
         XCTAssertTrue(gate.admit(.solved, at: 0.06))
         // The weaker event's later hold doesn't shorten the celebration's shield.
         XCTAssertFalse(gate.admit(.conflict, at: 0.5))
+    }
+
+    func testReleasingLetsTheNextHapticThrough() {
+        var gate = HapticGate()
+        XCTAssertTrue(gate.admit(.fullClearGroup, at: 0))
+        XCTAssertFalse(gate.admit(.confirm, at: 0.5))
+        gate.release()
+        XCTAssertTrue(gate.admit(.confirm, at: 0.6))
     }
 }
 

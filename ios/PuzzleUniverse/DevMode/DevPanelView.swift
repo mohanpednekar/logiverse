@@ -3,7 +3,8 @@ import SwiftUI
 
 // Dev mode's screens (see `DevMode`). Plain system controls, no theming: this is a test bench.
 // Dev controls play no haptic of their own; Solve plays the real completion haptics because it
-// goes through the real game (see HAPTICS.md).
+// goes through the real game (see HAPTICS.md). The one exception is the Haptics page, which is
+// there to feel them (`DevHapticsView`).
 
 /// The 🧪 Dev button, floating above the tabs. It reads DEV SAVE while the dev save is in use.
 struct DevButton: View {
@@ -53,6 +54,9 @@ struct DevPanelView: View {
                     dailySection
                     streakSection
                     flightSection
+                    Section {
+                        NavigationLink("Feel every haptic") { DevHapticsView() }
+                    }
                     skySection
                     tokenSection
                     plusSection

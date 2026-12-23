@@ -14,6 +14,8 @@ public enum FlightPath {
     public static let reducedDuration = 1.4
     /// When the screen behind is fully hidden, so it can change unseen.
     public static let hidden = 0.5
+    /// When the body left behind sweeps closest past the camera.
+    public static let passing = 0.47
 
     /// Where a body is and how it looks.
     public struct Pose: Hashable, Sendable {

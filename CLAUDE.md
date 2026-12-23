@@ -8,11 +8,13 @@ Rules that apply to every repo (task ownership, PR habits, model delegation) loa
 
 ### Haptics grow with the game
 
-Haptics are designed once, in a shared vocabulary, and must keep up as gameplay changes. Read [HAPTICS.md](HAPTICS.md) before touching any interaction.
+Haptics are designed once, in a shared vocabulary, and must keep up as gameplay changes. [HAPTICS.md](HAPTICS.md) is the reference: every event, its pattern and why, and where nothing plays. Read it before touching any interaction.
 
 - **Every new or changed interaction gets a haptic decision.** Pick an event from `HapticEvent` (`PuzzleCore/Sources/PuzzleCore/Haptics.swift`), or extend the vocabulary when nothing fits. "No haptic" is a valid decision for navigation, scrolling and anything the player didn't touch, but it should be deliberate.
 - **Never call a platform haptic API directly.** No `UIFeedbackGenerator`, Core Haptics or `.sensoryFeedback` outside `ios/PuzzleUniverse/Haptics/`. Call `haptics.play(.event)` from `GameModel` or `Haptics.shared.play(.event)` from a view action. When one action produces several events, use `play(strongestOf:)`.
-- **Revisit the vocabulary when gameplay changes.** New puzzle types, modes, rewards, unlocks, shops or streak mechanics: check that each moment's tier still fits how often it happens, wire up the reserved events (`unlock`, `reward`) rather than inventing near-duplicates, and keep the *Status* column in HAPTICS.md accurate.
+- **Revisit the vocabulary when gameplay changes.** New puzzle types, modes, rewards, unlocks, shops or streak mechanics: check that each moment's tier still fits how often it happens, reuse an event rather than inventing a near-duplicate, and keep the *Status* column in HAPTICS.md accurate.
+- **One solve, one celebration, sized to how rare it is.** A new reward takes its place in `HapticEvent.celebrationOrder` and in `GameModel.commit`; it never plays beside another.
+- **A haptic for an animation follows its timeline** (`FlightPath`, `MeteorShower`) and stops when the animation is skipped or left (`Haptics.stop`).
 - **Keep it tested.** Add expected events to `ios/PuzzleUniverseTests/GameHapticsTests.swift`. `tools/haptics.test.mjs` runs in CI and fails on direct API calls or an out-of-date HAPTICS.md.
 - **The Android port maps the same events**, using the table in HAPTICS.md.
 
@@ -46,7 +48,7 @@ Achievements live in `PuzzleCore/Sources/PuzzleCore/Achievements.swift` (`Achiev
 - **New modes report their moments.** A new mode, reward or ladder sends the matching `AchievementEvent` (the open hooks are listed on `recordAchievement`). Solves are reported for you by `recordSolve`.
 - **Skill stays meaningful.** Skill achievements skip the easiest level, and timed ones compare against `Achievements.typicalSeconds(for:)` for the puzzle's type and size, never a flat number. Revisit the weights there when a new puzzle type lands.
 - **Ids never change.** They are in save data and mirror Game Center (`AchievementGameCenter`). Add new achievements at the end, with a test in `AchievementTests`.
-- An earned achievement plays `unlock` (see HAPTICS.md); one earned without a touch plays nothing.
+- An earned achievement plays `unlock`, unless the same solve earns something rarer (see HAPTICS.md); one earned without a touch plays nothing.
 
 ### The app never says "dailies"
 
@@ -79,7 +81,7 @@ Internal TestFlight builds have a dev mode (`ios/PuzzleUniverse/DevMode/`), comp
 - **New progression features add their dev controls in the same PR**: daily ladder tiers, leagues, rewards (stars, Nebula, Supernova, Galaxies, Starbursts, meteor showers, the sky they fill), expedition, anything a tester would otherwise wait days for. Add a section to `DevPanelView` with methods on `DevModeController`.
 - **Press the real game where it has a control.** Solve goes through `GameModel.solveForDev()`, so completion, streaks, rewards and haptics run for real. Only shortcuts the game has no button for (time skips, streak presets, pretend purchases) write the save directly, through `ProgressStore.editSave`. Raw JSON editing is the last resort.
 - **Read today's date from `store.now()`, never `Date()`/`.now`**, so dev mode's time skips reach it. Screens that hold a `today` refresh on `store.clockRevision`.
-- **Never gate player-facing behaviour on dev mode**, and never compile it into a build that can reach external testers or the App Store. Dev controls play no haptic of their own.
+- **Never gate player-facing behaviour on dev mode**, and never compile it into a build that can reach external testers or the App Store. Dev controls play no haptic of their own, except the *Feel every haptic* page, which lists new events by itself.
 
 ### Shipping
 
