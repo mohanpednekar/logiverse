@@ -8,6 +8,22 @@ public enum ArchiveBrowse: String, CaseIterable, Codable, Hashable, Sendable {
     case byPuzzle
 }
 
+extension DayKey {
+    /// Archive cells use Gregorian civil days; keep labels on that same calendar while
+    /// retaining the player's localized date order and time zone.
+    public func archiveDateTitle(template: String, locale: Locale = .current,
+                                 timeZone: TimeZone = .current) -> String {
+        var civil = Calendar(identifier: .gregorian)
+        civil.timeZone = timeZone
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = civil
+        formatter.timeZone = timeZone
+        formatter.setLocalizedDateFormatFromTemplate(template)
+        return formatter.string(from: date(calendar: civil))
+    }
+}
+
 /// One calendar month of the archive, newest day first.
 public struct ArchiveMonth: Hashable, Sendable, Identifiable {
     public let year: Int

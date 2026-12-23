@@ -66,7 +66,7 @@ struct ArchiveCalendar<Cell: View>: View {
             .accessibilityLabel("Previous month")
             .accessibilityIdentifier("archive-month-previous")
             Spacer()
-            Text(shown.firstDay.date().formatted(.dateTime.month(.wide).year()))
+            Text(shown.firstDay.archiveDateTitle(template: "MMMM yyyy"))
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("archive-month")
@@ -180,7 +180,7 @@ struct ArchiveDateCell: View {
     }
 
     private var label: String {
-        var parts = [day.date().formatted(.dateTime.weekday(.wide).day().month(.wide))]
+        var parts = [day.archiveDateTitle(template: "EEEE MMMM d")]
         if isToday { parts.append("today") }
         if status.locked {
             parts.append("comes with Infinity")

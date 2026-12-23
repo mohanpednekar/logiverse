@@ -128,7 +128,7 @@ func archiveDayTitle(_ day: DayKey, today: DayKey) -> String {
     switch today.days(to: day) {
     case 0: "Today"
     case -1: "Yesterday"
-    default: day.date().formatted(.dateTime.weekday(.wide).day().month(.wide))
+    default: day.archiveDateTitle(template: "EEEE MMMM d")
     }
 }
 
@@ -276,7 +276,7 @@ struct ArchiveDayView: View {
         }
         .background { StarfieldBackground() }
         .clearsTabBar()
-        .navigationTitle(day.date().formatted(date: .abbreviated, time: .omitted))
+        .navigationTitle(day.archiveDateTitle(template: "MMM d yyyy"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -74,6 +74,19 @@ final class CalendarMonthTests: XCTestCase {
     private let rules = StoreRules.standard
     private func day(_ m: Int, _ d: Int, _ y: Int = 2026) -> DayKey { DayKey(year: y, month: m, day: d) }
 
+    func testArchiveDateTitlesStayGregorian() {
+        let target = day(12, 23)
+        let islamic = Locale(identifier: "en_US@calendar=islamic")
+        let zone = TimeZone(secondsFromGMT: 0)!
+        let month = target.archiveDateTitle(template: "MMMM yyyy", locale: islamic, timeZone: zone)
+        XCTAssertTrue(month.contains("December"))
+        XCTAssertTrue(month.contains("2026"))
+        let date = target.archiveDateTitle(template: "EEEE MMMM d", locale: islamic, timeZone: zone)
+        XCTAssertTrue(date.contains("Wednesday"))
+        XCTAssertTrue(date.contains("December"))
+        XCTAssertTrue(date.contains("23"))
+    }
+
     func testGridStartsOnTheChosenWeekday() {
         // 1 December 2026 is a Tuesday.
         let december = CalendarMonth(year: 2026, month: 12)
