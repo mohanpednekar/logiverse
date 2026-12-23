@@ -76,10 +76,10 @@ struct TinyPuzzleView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { clockArmed = false; persist() }
+            if phase != .active { interruptClock() }
         }
         .onChange(of: showRules) { _, presented in
-            if presented { clockArmed = false; persist() }
+            if presented { interruptClock() }
         }
         .confirmationDialog("Replace unfinished puzzle?", isPresented: Binding(
             get: { pendingType != nil },
@@ -240,6 +240,14 @@ struct TinyPuzzleView: View {
     private func progressText(_ session: GameSession) -> String {
         let progress = type.progress(session)
         return type == .queens ? "\(progress.done)/\(progress.total) queens" : "\(progress.done)/\(progress.total)"
+    }
+
+    /// Once play has begun, an interruption must hide the board. The existing
+    /// Resume row restores it and starts the clock together, without a fresh attempt.
+    private func interruptClock() {
+        clockArmed = false
+        if let game, !game.completed, ClockStart.isRunning(game) { onBoard = false }
+        persist()
     }
 
     private func timeText(_ seconds: TimeInterval) -> String {

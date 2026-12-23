@@ -126,6 +126,11 @@ final class TinyPuzzleUITests: XCTestCase {
             assertRulesFit(app)
             capture(app, named: title == "Magic Square" ? "12-magic-rules" : "13-queens-rules")
             bar(app, "OK").tap()
+            XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5), "Interruption must hide a started board")
+            XCTAssertFalse(cells[0].exists)
+            app.buttons["Resume"].tap()
+            XCTAssertTrue(cells[0].waitForExistence(timeout: 5))
+            XCTAssertEqual(bar(app, "tiny-undo").label, "Undo, adds 1 second")
             bar(app, "Puzzle menu").tap()
         }
     }
