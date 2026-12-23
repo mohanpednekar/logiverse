@@ -234,9 +234,17 @@ private struct RoundCard: View {
                 HStack(spacing: 12) {
                     PlanetDot(kind: kind, size: 40)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Today's league puzzle · \(LeagueRound.difficulty.displayName)")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.6))
+                        // One line when it fits; on a small screen the difficulty goes on its own
+                        // line rather than wrapping after the separator.
+                        ViewThatFits(in: .horizontal) {
+                            Text("Today's league puzzle · \(LeagueRound.difficulty.displayName)")
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text("Today's league puzzle")
+                                Text(LeagueRound.difficulty.displayName)
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.6))
                         Text(kind.displayName)
                             .font(.headline)
                     }
