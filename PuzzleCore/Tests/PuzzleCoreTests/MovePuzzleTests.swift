@@ -56,6 +56,8 @@ final class PegSolitaireTests: XCTestCase {
             let undone = s.clearMistakes()
             XCTAssertGreaterThan(undone, 0)
             XCTAssertEqual(s.movesMade, made - undone)
+            XCTAssertEqual(s.undoCount, 0, "paid Check is not manual Undo")
+            XCTAssertEqual(s.undoPenaltySeconds, 0)
             XCTAssertTrue(s.canStillFinish)
         }
         // Hints point at the next jump from wherever the board stands, without making it.

@@ -124,7 +124,7 @@ public struct AchievementSolve: Hashable, Sendable {
     /// Reads a finished session. `date` is when it was solved, in the player's time zone.
     public init(session: GameSession, at date: Date, calendar: Calendar = .current) {
         let clock = calendar.dateComponents([.hour, .minute], from: date)
-        self.init(kind: session.puzzle.kind, difficulty: session.puzzle.difficulty, seconds: session.elapsed,
+        self.init(kind: session.puzzle.kind, difficulty: session.puzzle.difficulty, seconds: session.effectiveElapsed,
                   typicalSeconds: Achievements.typicalSeconds(for: session.puzzle),
                   hour: clock.hour ?? 12, minute: clock.minute ?? 0, hints: session.hintsOpened,
                   checks: session.checksUsed, mistakes: session.mistakesMade, packLevel: session.packLevel)

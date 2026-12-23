@@ -564,7 +564,8 @@ struct GameView: View {
         let kind = session.puzzle.kind
         VStack(spacing: 14) {
             HStack(spacing: 10) {
-                ToolButton(title: "Undo", symbol: "arrow.uturn.backward", tint: kind.color) { model.undo() }
+                ToolButton(title: "Undo", symbol: "arrow.uturn.backward", tint: kind.color,
+                           costSeconds: session.nextUndoPenaltySeconds) { model.undo() }
                     .disabled(!session.canUndo)
                 if kind.usesNumberPad {
                     ToolButton(title: "Erase", symbol: "eraser", tint: kind.color) { model.erase() }
@@ -779,13 +780,15 @@ struct ToolButton: View {
     let symbol: String
     var tint: Color
     var isOn = false
+    var costSeconds = 0
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: symbol).font(.title3)
-                Text(title).font(.caption2.weight(.medium))
+                Text(costSeconds > 0 ? "\(title) +\(costSeconds)s" : title)
+                    .font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
@@ -793,7 +796,7 @@ struct ToolButton: View {
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(isOn ? tint : Theme.panelStroke))
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel(title)
+        .accessibilityLabel(costSeconds > 0 ? "\(title), adds \(costSeconds) \(costSeconds == 1 ? "second" : "seconds")" : title)
         .accessibilityIdentifier("game-tool-\(title.lowercased())")
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
