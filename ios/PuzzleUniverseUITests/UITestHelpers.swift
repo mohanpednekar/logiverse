@@ -75,6 +75,9 @@ extension XCUIApplication {
     func openArchive(file: StaticString = #filePath, line: UInt = #line) {
         openTab("Profile", file: file, line: line)
         let archive = buttons["profile-archive"]
+        // A tab keeps its place, so Profile may still show a page opened earlier. Pressing the
+        // current tab goes back to its first page.
+        if !archive.waitForExistence(timeout: 5) { openTab("Profile", file: file, line: line) }
         XCTAssertTrue(archive.waitForExistence(timeout: 5), "Archive on Profile", file: file, line: line)
         archive.tap()
     }

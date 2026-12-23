@@ -261,7 +261,7 @@ struct NumberGridBoard: View {
             if highlightPeers, isPeer(i, of: s) { return Color.white.opacity(isBlockGrid ? 0.07 : 0.12) }
         }
         // Not `.clear`: a cell that draws nothing at all has no frame for VoiceOver to find.
-        return isBlockGrid ? Color.white.opacity(0.001) : Theme.boardBackground
+        return isBlockGrid ? Color.white.opacity(0.01) : Theme.boardBackground
     }
 
     @ViewBuilder
