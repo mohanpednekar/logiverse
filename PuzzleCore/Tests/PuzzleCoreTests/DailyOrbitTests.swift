@@ -53,8 +53,8 @@ final class DailyOrbitTests: XCTestCase {
     /// Every iPhone height, with short and long names: a taller page gets a bigger ring that still
     /// leaves room for the rest of Today, and nothing collides.
     func testTallScreensGetABiggerRing() throws {
-        XCTAssertEqual(DailyOrbit.Fit(width: 335, room: 647), DailyOrbit.Fit(width: 335, room: 0), "an iPhone SE stays as it was")
-        for (width, room) in [(335.0, 768.0), (350, 797), (353, 793), (362, 812), (390, 870), (400, 894)] {
+        XCTAssertEqual(DailyOrbit.Fit(width: 335, room: 597), DailyOrbit.Fit(width: 335, room: 0), "an iPhone SE stays as it was")
+        for (width, room) in [(335.0, 678.0), (350, 713), (353, 709), (362, 728), (390, 786), (400, 810)] {
             for sharing in [false, true] {
                 try checkTallRing(width: width, room: room, sharing: sharing)
             }
@@ -71,7 +71,7 @@ final class DailyOrbitTests: XCTestCase {
             let low = DailyOrbit(width: width, planet: 60, sun: 80, cells: names.map { 64 + $0 })
             let what = "\(width) wide, names \(names), sharing \(sharing)"
             if !sharing { XCTAssertGreaterThan(orbit.height, low.height, what) }
-            XCTAssertLessThan(orbit.height, room * 0.5, what)
+            XCTAssertLessThan(orbit.height, room * 0.55, what)
             for (i, p) in orbit.planets.enumerated() {
                 XCTAssertGreaterThan(hypot(p.x - orbit.sun.x, p.y - orbit.sun.y), (body + fit.planet) / 2, "\(what): planet \(i) clears the body")
             }
@@ -84,7 +84,7 @@ final class DailyOrbitTests: XCTestCase {
 
     /// Beside a cleared level's extras the ring takes less of a tall page, and still fits its names.
     func testTheRingMakesRoomForExtras() {
-        for (width, room) in [(350.0, 797.0), (400, 894)] {
+        for (width, room) in [(350.0, 713.0), (400, 810)] {
             let alone = DailyOrbit.Fit(width: width, room: room), sharing = DailyOrbit.Fit(width: width, room: room, sharing: true)
             func height(_ fit: DailyOrbit.Fit) -> Double {
                 DailyOrbit(width: width, planet: fit.planet, sun: fit.body ?? 80, cells: Array(repeating: fit.planet + 22, count: 5),

@@ -37,9 +37,13 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(app, "02-game-daily-sudoku")
         app.goBack()
 
-        // Back on Today, now with a Continue card, everything still fits.
-        app.assertOnScreen(app.buttons["today-continue"], "continue card")
-        app.assertReachable(app.buttons["daily-loneNumbers"], "the last daily with a continue card")
+        // Back on Today, now with Continue just above the tab bar, everything still fits without
+        // scrolling.
+        let resume = app.buttons["today-continue"]
+        app.assertOnScreen(resume, "continue bar")
+        XCTAssertLessThanOrEqual(resume.frame.maxY, app.tabButton("Today").frame.minY, "Continue is clear of the large Today tab")
+        XCTAssertLessThan(app.tabButton("Today").frame.minY - resume.frame.maxY, 20, "and sits right above it")
+        for kind in testDayKinds { app.assertOnScreen(app.buttons["daily-\(kind)"], "daily \(kind) with a game to continue") }
         attachScreenshot(app, "01-today")
 
         // Worlds: one list of every pack, grouped by region. The first region's packs open the
@@ -205,6 +209,21 @@ final class NavigationTourTests: XCTestCase {
         assertCentredLines(infinity, "daily-extra-beginner-", count: 18)
         infinity.assertReachable(infinity.buttons["daily-extra-beginner-lightUp"], "the last extra")
         attachScreenshot(infinity, "25-dailies-extras-all")
+
+        // With a game to continue, the page scrolls behind Continue, which stays where it is.
+        infinity.buttons["daily-extra-beginner-lightUp"].tap()
+        XCTAssertTrue(infinity.buttons["game-tool-undo"].waitForExistence(timeout: 30))
+        infinity.dismissFirstRules()
+        infinity.goBack()
+        let resume = infinity.buttons["today-continue"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5), "a game to continue")
+        infinity.scrollToTop()
+        settle()
+        let place = resume.frame
+        attachScreenshot(infinity, "25-dailies-extras-continue")
+        infinity.assertReachable(infinity.buttons["daily-extra-beginner-lightUp"], "the last extra above Continue")
+        XCTAssertEqual(resume.frame.minY, place.minY, accuracy: 1, "Continue stays put while Today scrolls")
+        attachScreenshot(infinity, "25-dailies-extras-continue-all")
 
         // Each level has its own body in the middle, from the moon to the whole cosmos.
         let top = launchDailies(solved: 23, ["-sample-infinity"])

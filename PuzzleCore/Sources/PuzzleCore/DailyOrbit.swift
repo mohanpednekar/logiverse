@@ -39,10 +39,10 @@ public struct DailyOrbit: Hashable, Sendable {
         /// height, with bigger planets and a body that fills the space between the names.
         /// - Parameters:
         ///   - width: the orbit's width.
-        ///   - room: the height of the page it's on.
+        ///   - room: the height of the page it's on, down to the tab bar.
         ///   - sharing: whether a cleared level's extras need part of that height too.
         public init(width: Double, room: Double, sharing: Bool = false) {
-            guard room >= 720, width > 0 else {
+            guard room >= 670, width > 0 else {
                 planet = 60
                 body = nil
                 height = nil
@@ -50,7 +50,7 @@ public struct DailyOrbit: Hashable, Sendable {
             }
             planet = width >= 380 ? 72 : 64
             body = min(max(width - 2 * DailyOrbit.nameWidth(in: width) - 12, 80), 150)
-            height = room * (sharing ? 0.35 : 0.43)
+            height = room * (sharing ? 0.39 : 0.48)
         }
     }
 

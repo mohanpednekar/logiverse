@@ -1,9 +1,10 @@
 import PuzzleCore
 import SwiftUI
 
-/// Today: pick up where you left off, and today's daily ladder (`DailyLadder`): five Lunar
-/// puzzles picked at random for the player; finishing them opens five Solar, then Stellar, then
-/// Galactic and Cosmic (those two in Plus).
+/// Today's daily ladder (`DailyLadder`): five Lunar puzzles picked at random for the player;
+/// finishing them opens five Solar, then Stellar, then Galactic and Cosmic (those two in Plus).
+/// The last unfinished game waits in a bar above the tab bar, in reach however far the page
+/// is scrolled.
 struct TodayView: View {
     let today: DayKey
     @Environment(ProgressStore.self) private var store
@@ -13,7 +14,9 @@ struct TodayView: View {
     var body: some View {
         let summary = store.streak(today: today)
         let streak = summary.current
-        TabScreen {
+        TabScreen(bar: store.lastSession.map { last in
+            ContinueBar(session: last) { play(.resume(last.puzzle.id)) }
+        }) {
             TabHeader(title: "Logiverse", subtitle: today.date().formatted(date: .complete, time: .omitted)) {
                 if streak > 0 {
                     Label("\(streak)", systemImage: "flame.fill")
@@ -44,10 +47,6 @@ struct TodayView: View {
                 }
                 .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("today-repair")
-            }
-
-            if let last = store.lastSession {
-                ContinueCard(session: last) { play(.resume(last.puzzle.id)) }
             }
 
             VStack(alignment: .leading, spacing: 10) {
@@ -92,38 +91,53 @@ private struct RepairCard: View {
     }
 }
 
-private struct ContinueCard: View {
+/// The game to go back to, in one short row.
+private struct ContinueBar: View {
     let session: GameSession
     let action: () -> Void
 
+    private var name: String { session.puzzle.kind.displayName }
+    private var level: String { session.puzzle.difficulty.displayName }
+
     var body: some View {
+        let color = session.puzzle.kind.color
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         Button(action: action) {
-            Panel(tint: session.puzzle.kind.color) {
-                HStack(spacing: 12) {
-                    PlanetDot(kind: session.puzzle.kind, size: 40)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Continue")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.6))
-                        Text("\(session.puzzle.kind.displayName) · \(session.puzzle.difficulty.displayName)")
-                            .font(.headline)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        ProgressView(value: session.progress)
-                            .tint(session.puzzle.kind.color)
-                    }
-                    Spacer(minLength: 0)
-                    Text(session.elapsed.clockString)
-                        .font(.subheadline.monospacedDigit())
+            HStack(spacing: 12) {
+                PlanetDot(kind: session.puzzle.kind, size: 34)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Continue")
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.7))
-                    Image(systemName: "play.fill")
-                        .foregroundStyle(session.puzzle.kind.color)
+                    Text("\(name) · \(level)")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    ProgressView(value: session.progress)
+                        .tint(color)
                 }
+                Text(session.elapsed.clockString)
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.75))
+                Image(systemName: "play.fill")
+                    .foregroundStyle(color)
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            // Puzzles scroll behind it, so it's more solid than a card on the page.
+            .background(color.opacity(0.14), in: shape)
+            .background(Theme.space.opacity(0.75), in: shape)
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(shape.strokeBorder(Theme.panelStroke))
+            .contentShape(shape)
         }
         .buttonStyle(PressableStyle())
+        // Past this size it would cover the page: touching and holding it shows it large instead,
+        // as in the tab bar.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .accessibilityShowsLargeContentViewer { Label("Continue \(name), \(level)", systemImage: "play.fill") }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Continue \(session.puzzle.kind.displayName), \(session.puzzle.difficulty.displayName), \(session.elapsed.clockString)")
+        .accessibilityLabel("Continue \(name), \(level), \(session.elapsed.clockString)")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("today-continue")
     }

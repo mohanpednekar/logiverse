@@ -256,10 +256,11 @@ private struct LevelOrbit: View {
     private var bodySize: CGFloat { fit.body.map { CGFloat($0) } ?? min(scaledBody, 100) }
     /// Bigger on tall screens, which have the room.
     private var fit: DailyOrbit.Fit {
-        DailyOrbit.Fit(width: page.width, room: page.height, sharing: state.isOpen && state.isCleared && state.hasExtras)
+        DailyOrbit.Fit(width: width, room: room, sharing: state.isOpen && state.isCleared && state.hasExtras)
     }
-    /// The orbit's width and the height of the page around it.
-    @State private var page = CGSize.zero
+    /// The height of the page around the orbit.
+    @Environment(\.pageRoom) private var room
+    @State private var width: CGFloat = 0
 
     var body: some View {
         let level = state.level
@@ -308,9 +309,7 @@ private struct LevelOrbit: View {
                 }
             }
             .frame(maxWidth: OrbitLayout.maxWidth)
-            .onGeometryChange(for: CGSize.self) { geo in
-                CGSize(width: geo.size.width, height: geo.bounds(of: .scrollView)?.height ?? 0)
-            } action: { page = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .accessibilityElement(children: .contain)
         }
     }
