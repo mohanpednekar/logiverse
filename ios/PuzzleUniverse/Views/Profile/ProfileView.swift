@@ -352,7 +352,7 @@ private struct StreakCard: View {
                         .accessibilityLabel("\(days) day badge, \(reached ? "earned" : "not yet")")
                 }
             }
-            Text("Clear five dailies to add a day's star to your streak; every \(DailyRewards.starsPerConstellation) stars in a row join into a constellation (\(DailyRewards.constellations(stars: streak.stars)) so far). Clear three tiers in a day for a \(DailyRewards.tierReward.lowercased()), and all \(DailyChallenge.tiers.count) for a \(DailyRewards.fullClearReward.lowercased()) (\(fullClears) so far, \(fullClearRun) days in a row). Seven \(DailyRewards.tierRewardPlural.lowercased()) in a row form a \(DailyRewards.tierRewardGroup.lowercased()), and seven \(DailyRewards.fullClearRewardPlural.lowercased()) a \(DailyRewards.fullClearGroup.lowercased()). Every 7 days in a row earns a freeze and a key that opens one pack level. Each badge adds a freeze slot.")
+            Text("Clear five daily challenges to add a day's star to your streak; every \(DailyRewards.starsPerConstellation) stars in a row join into a constellation (\(DailyRewards.constellations(stars: streak.stars)) so far). Clear three tiers in a day for a \(DailyRewards.tierReward.lowercased()), and all \(DailyChallenge.tiers.count) for a \(DailyRewards.fullClearReward.lowercased()) (\(fullClears) so far, \(fullClearRun) days in a row). Seven \(DailyRewards.tierRewardPlural.lowercased()) in a row form a \(DailyRewards.tierRewardGroup.lowercased()), and seven \(DailyRewards.fullClearRewardPlural.lowercased()) a \(DailyRewards.fullClearGroup.lowercased()). Every 7 days in a row earns a freeze and a key that opens one pack level. Each badge adds a freeze slot.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
@@ -414,7 +414,7 @@ private struct StreakDetailView: View {
                 }
                 .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("streak-sky")
-                Text("Clearing five dailies keeps the day. Missed one? Clear five of that day's dailies within a week to mend it, or a freeze covers it for you. Freezes, keys and badges are earned by playing and are the same with or without Infinity.")
+                Text("Clearing five daily challenges keeps the day. Missed one? Clear five of that day's puzzles within a week to mend it, or a freeze covers it for you. Freezes, keys and badges are earned by playing and are the same with or without Infinity.")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)

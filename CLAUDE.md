@@ -48,6 +48,10 @@ Achievements live in `PuzzleCore/Sources/PuzzleCore/Achievements.swift` (`Achiev
 - **Ids never change.** They are in save data and mirror Game Center (`AchievementGameCenter`). Add new achievements at the end, with a test in `AchievementTests`.
 - An earned achievement plays `unlock` (see HAPTICS.md); one earned without a touch plays nothing.
 
+### The app never says "dailies"
+
+The owner doesn't want the word in the game. Player-visible text says *Today*, *Daily* or *daily challenges*, and the way into the Archive is titled *Past Daily Challenges*, his wording. Code names and comments can keep it.
+
 ### Old puzzles never change
 
 Dailies and pack levels are rebuilt from their seeds on every device, so players can come back to them. `DailyPinTests` pins their fingerprints. If a generator change breaks a pin, don't edit the pin: keep the old path under its generator version (`DailyChallenge.generatorHistory`, `PuzzleGenerator.currentVersion`) and start the new one on a day nobody has played yet. New packs only ever add pins. Each player's daily sets (five types per ladder tier, drawn by `DailyChallenge.kinds(on:tier:player:)` from the day's pool) are pinned too, by `DailySetTests`: a new puzzle type joins the dailies through a new `DailyChallenge.poolHistory` entry that starts on an unplayed day, never by editing the current pool.

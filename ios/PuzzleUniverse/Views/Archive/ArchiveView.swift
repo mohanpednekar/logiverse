@@ -17,7 +17,7 @@ struct ArchiveView: View {
         let policy = purchases.policy(for: store)
         let months = policy.archiveMonths(today: today)
         ScrollViewReader { proxy in
-            TabScreen(title: "Archive") {
+            TabScreen(title: "Past Daily Challenges") {
                 Text(subtitle)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.65))
@@ -62,13 +62,13 @@ struct ArchiveView: View {
             }
         }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Dailies older than a week come with Logiverse Infinity. The last 7 days are free.")
+            PlusView(reason: "Daily challenges older than a week come with Logiverse Infinity. The last 7 days are free.")
                 .presentationBackground(.ultraThinMaterial)
         }
     }
 
     private var subtitle: String {
-        purchases.hasPlus ? "Every daily since launch, by date or by puzzle."
+        purchases.hasPlus ? "Every daily challenge since launch, by date or by puzzle."
             : "The last \(purchases.rules.freeArchiveDays) days are free. Older days come with Infinity."
     }
 

@@ -114,7 +114,7 @@ final class NavigationTourTests: XCTestCase {
         app.goBack()
         app.assertReachable(app.buttons["league-continue"], "continue the league try")
 
-        // Archive, from the calendar button on Today: by date opens a day's dailies; by puzzle lists every day of one type.
+        // Archive, from the calendar button (Past Daily Challenges) on Today: by date opens a day's dailies; by puzzle lists every day of one type.
         app.openArchive()
         // The chosen view is remembered between launches, so pick By date rather than assume it.
         let byDate = app.segmentedControls["archive-browse"].buttons["By date"]
@@ -297,7 +297,7 @@ final class NavigationTourTests: XCTestCase {
         settle()
         attachScreenshot(app, "17-sky-empty")
         app.buttons["sky-visit-fullClear"].tap()
-        XCTAssertTrue(caption.label.contains("25 dailies"), caption.label)
+        XCTAssertTrue(caption.label.contains("25 daily challenges"), caption.label)
     }
 
     /// Lets a flight through the sky finish.

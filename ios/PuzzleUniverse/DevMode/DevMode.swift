@@ -246,7 +246,7 @@ final class DevModeController {
         guard isActive, let store else { return }
         let day = today
         store.editSave { Self.unsolve(day, in: &$0) }
-        status = "Today's dailies are unsolved."
+        status = "Today's puzzles are unsolved."
     }
 
     /// A streak one day short of `length`, ending yesterday, so clearing today's first level
@@ -322,7 +322,7 @@ final class DevModeController {
             $0.dailyStarOn = [:]
             $0.keyedLevels = []
         }
-        status = "No dailies solved, no streak."
+        status = "No daily challenges solved, no streak."
     }
 
     // MARK: Tokens

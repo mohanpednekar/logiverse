@@ -69,7 +69,7 @@ struct PackUnlockPanel: View {
                 .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("pack-use-key")
             } else {
-                Text("Every 7 days in a row on the dailies earns a key that opens one level.")
+                Text("Every 7 days in a row on the Daily Challenge earns a key that opens one level.")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
@@ -139,7 +139,7 @@ struct UnlockSheet: View {
                 .overlay(alignment: .topTrailing) { SheetCloseButton() }
             }
         case .archive:
-            PlusView(reason: "Dailies older than a week come with Logiverse Infinity. The last 7 days are free.")
+            PlusView(reason: "Daily challenges older than a week come with Logiverse Infinity. The last 7 days are free.")
         case .difficulty:
             if let adUnlock {
                 AdUnlockView(difficulty: attemptDifficulty, onUnlock: adUnlock)
@@ -147,7 +147,7 @@ struct UnlockSheet: View {
                 PlusView(reason: "Galactic and Cosmic puzzles come with Logiverse Infinity. Lunar, Solar and Stellar are free.")
             }
         case .feature:
-            PlusView(reason: "Logiverse Infinity adds skies, deeper stats and extra daily puzzles for fun. Nothing in it changes how puzzles play.")
+            PlusView(reason: "Logiverse Infinity adds skies, deeper stats and extra daily challenges for fun. Nothing in it changes how puzzles play.")
         case .odyssey:
             OdysseyView(reason: "This star system is in Logiverse Odyssey. Your route and everything you've explored are kept.")
         case .unavailable:

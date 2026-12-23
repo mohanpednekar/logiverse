@@ -51,16 +51,14 @@ struct TodayView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                // Side by side where they fit; at large text sizes, one above the other.
+                // Side by side where they fit, with the button's words on two lines on a narrow
+                // phone; at large text sizes, one above the other.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        SectionTitle(text: "Daily Challenge").lineLimit(1).fixedSize()
-                        Spacer(minLength: 0)
-                        archiveLink
-                    }
+                    titleRow { archiveLink(lines: 1) }
+                    titleRow { archiveLink(lines: 2) }
                     VStack(alignment: .leading, spacing: 0) {
                         SectionTitle(text: "Daily Challenge")
-                        archiveLink
+                        archiveLink(lines: 1).minimumScaleFactor(0.7)
                     }
                 }
                 DailyLadder(day: today)
@@ -68,23 +66,38 @@ struct TodayView: View {
         }
     }
 
+    private func titleRow(_ link: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            SectionTitle(text: "Daily Challenge").lineLimit(1).fixedSize()
+            Spacer(minLength: 0)
+            link().fixedSize()
+        }
+    }
+
     /// The calendar button: every past daily. Opening it is navigation: no haptic.
-    private var archiveLink: some View {
+    private func archiveLink(lines: Int) -> some View {
         NavigationLink {
             ArchiveView(today: today)
         } label: {
-            Label("Past dailies", systemImage: "calendar")
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .foregroundStyle(.white.opacity(0.85))
-                .padding(.horizontal, 12)
-                .frame(minHeight: 36)
-                .background(Theme.panel, in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.panelStroke))
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            HStack(spacing: 6) {
+                Image(systemName: "calendar")
+                Text(lines == 1 ? "Past Daily Challenges" : "Past Daily\nChallenges")
+                    .font(lines == 1 ? .footnote.weight(.semibold) : .caption.weight(.semibold))
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(lines)
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.85))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .frame(minHeight: 36)
+            .background(Theme.panel, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.panelStroke))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
+        .accessibilityLabel("Past Daily Challenges")
         .accessibilityIdentifier("today-archive")
     }
 
@@ -111,7 +124,7 @@ private struct RepairCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Mend your streak")
                     .font(.subheadline.weight(.semibold))
-                Text("You missed \(day.date().formatted(.dateTime.weekday(.wide))). Clear five of its dailies \(daysLeft == 0 ? "today" : "within \(daysLeft + 1) days") to count it.")
+                Text("You missed \(day.date().formatted(.dateTime.weekday(.wide))). Clear five of its puzzles \(daysLeft == 0 ? "today" : "within \(daysLeft + 1) days") to count it.")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)

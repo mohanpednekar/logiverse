@@ -54,10 +54,10 @@ enum SkyReward: CaseIterable, Hashable {
 
     var howToEarn: String {
         switch self {
-        case .star: "Clear five dailies to earn the day's star."
+        case .star: "Clear five daily challenges to earn the day's star."
         case .constellation: "\(DailyRewards.starsPerConstellation) stars in a row join into a constellation."
-        case .tierReward: "Clear 15 dailies in one day for a \(name.lowercased())."
-        case .fullClear: "Clear all 25 dailies in one day for a \(name.lowercased())."
+        case .tierReward: "Clear 15 daily challenges in one day for a \(name.lowercased())."
+        case .fullClear: "Clear all 25 daily challenges in one day for a \(name.lowercased())."
         case .galaxy: "\(DailyRewards.starsPerConstellation) \(Self.tierReward.plural.lowercased()) in a row form a \(name.lowercased())."
         case .starburst: "\(DailyRewards.starsPerConstellation) \(Self.fullClear.plural.lowercased()) in a row form a \(name.lowercased())."
         }
