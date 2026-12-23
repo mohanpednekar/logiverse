@@ -1,3 +1,5 @@
+import AVFoundation
+import Combine
 import SwiftUI
 
 @main
@@ -18,10 +20,25 @@ struct PuzzleUniverseApp: App {
                 .preferredColorScheme(.dark)
                 .tint(Color(red: 0.69, green: 0.58, blue: 1.0))
                 .onAppear { [store] in Haptics.shared.isEnabled = { store.settings.haptics } }
+                .onAppear { [store] in GameSounds.shared.isEnabled = { store.settings.sounds } }
+                .onChange(of: store.settings.sounds) { _, enabled in
+                    if !enabled { GameSounds.shared.stopAll() }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: RunLoop.main)) { note in
+                    guard let number = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                          let type = AVAudioSession.InterruptionType(rawValue: number) else { return }
+                    GameSounds.shared.interruption(began: type == .began)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification).receive(on: RunLoop.main)) { note in
+                    guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                          AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
+                    GameSounds.shared.stopAll()
+                }
                 .onAppear { dev.attach(store: store, purchases: purchases) }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { store.flush() }
+            if phase == .active { GameSounds.shared.becameActive() }
+            else { GameSounds.shared.stopAll(); store.flush() }
         }
     }
 }

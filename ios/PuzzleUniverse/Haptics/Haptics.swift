@@ -18,13 +18,14 @@ protocol HapticPlaying: AnyObject {
 /// repeat and priority rules, so every screen feels the same.
 @MainActor
 final class Haptics {
-    static let shared = Haptics()
+    static let shared = Haptics(sound: GameSounds.shared)
 
     /// The player's "Haptic feedback" setting. The app wires this to `ProgressStore`.
     var isEnabled: @MainActor () -> Bool
     private let reduceMotion: @MainActor () -> Bool
     private let clock: @MainActor () -> TimeInterval
     private let player: any HapticPlaying
+    private let sound: GameSounds?
     private var gate = HapticGate()
     /// The last event played, and when its pattern ends.
     private var last: (event: HapticEvent, ends: TimeInterval)?
@@ -32,8 +33,10 @@ final class Haptics {
     init(player: (any HapticPlaying)? = nil,
          isEnabled: @escaping @MainActor () -> Bool = { true },
          reduceMotion: @escaping @MainActor () -> Bool = { UIAccessibility.isReduceMotionEnabled },
+         sound: GameSounds? = nil,
          clock: @escaping @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.player = player ?? SystemHapticPlayer()
+        self.sound = sound
         self.isEnabled = isEnabled
         self.reduceMotion = reduceMotion
         self.clock = clock
@@ -44,7 +47,8 @@ final class Haptics {
         player.prepare()
     }
 
-    func play(_ event: HapticEvent) {
+    func play(_ event: HapticEvent, soundTheme: SoundTheme = .cosmic, playsSound: Bool = true) {
+        if playsSound { sound?.play(event, theme: soundTheme) }
         let now = clock()
         guard isEnabled(), gate.admit(event, at: now) else { return }
         // Whatever the gate lets through replaces a pattern still playing, never overlaps it.
@@ -59,6 +63,7 @@ final class Haptics {
     /// a flight skipped), and lets the next haptic play at once. Does nothing if something else
     /// has played since.
     func stop(_ event: HapticEvent) {
+        sound?.stop(event)
         guard let last, last.event == event else { return }
         if clock() < last.ends { player.stop() }
         self.last = nil
@@ -68,11 +73,12 @@ final class Haptics {
     /// Plays an event again whatever came before it. Only for dev mode's list of haptics.
     func replay(_ event: HapticEvent) {
         gate = HapticGate()
+        sound?.resetGate()
         play(event)
     }
 
     /// For actions that produce several events at once: plays only the most significant.
-    func play(strongestOf events: [HapticEvent]) {
-        if let event = HapticEvent.strongest(events) { play(event) }
+    func play(strongestOf events: [HapticEvent], soundTheme: SoundTheme = .cosmic) {
+        if let event = HapticEvent.strongest(events) { play(event, soundTheme: soundTheme) }
     }
 }

@@ -1,5 +1,7 @@
 # Haptics
 
+Sound effects accompany the same semantic events through an independently enabled, throttled iOS service. See [SOUND.md](SOUND.md); turning off haptics does not disable sound.
+
 The reference for every vibration in Logiverse: what happened, what it feels like, and why. Code names a **semantic event** (`.place`, `.lineComplete`, `.solved`), never a vibration, so the design lives in one place and new features pick from it rather than inventing their own buzz.
 
 - **Vocabulary and design:** `PuzzleCore/Sources/PuzzleCore/Haptics.swift` (`HapticEvent`, `HapticSpec`, `HapticGate`). It is platform-neutral, so the Android port maps the same events.

@@ -23,6 +23,29 @@ enum GameRoute: Hashable {
         case .resume: nil
         }
     }
+
+    /// The same palette applies on entry and throughout the puzzle, including an old save.
+    @MainActor
+    func soundTheme(in store: ProgressStore, session current: GameSession? = nil) -> SoundTheme {
+        let saved: GameSession?
+        if let current { saved = current }
+        else if case .resume(let id) = self { saved = store.savedSession(id: id) }
+        else { saved = nil }
+        if saved?.leagueAttempt != nil { return .cosmic }
+        if case .league = self { return .cosmic }
+        let ref: PackLevelRef?
+        if let packed = saved?.packLevel { ref = packed }
+        else if case .pack(let packed) = self { ref = packed }
+        else if case .expedition(let packed) = self { ref = packed }
+        else { ref = nil }
+        if let ref {
+            if Expedition.isExpedition(ref.packID) { return .cosmic }
+            if let region = PackCatalog.bundled.pack(id: ref.packID)?.regionID {
+                return .region(region, fallback: saved?.puzzle.kind ?? kind)
+            }
+        }
+        return .puzzle(saved?.puzzle.kind ?? kind)
+    }
 }
 
 enum PaintMode: String, CaseIterable {
@@ -200,6 +223,12 @@ final class GameModel: SaveWriter {
 
     var puzzle: Puzzle? { session?.puzzle }
 
+    private var soundTheme: SoundTheme { route.soundTheme(in: store, session: session) }
+
+    private func feedback(_ event: HapticEvent) { haptics.play(event, soundTheme: soundTheme) }
+    private func feedback(strongestOf events: [HapticEvent]) { haptics.play(strongestOf: events, soundTheme: soundTheme) }
+
+
     /// Where "Next" goes from the completion screen: the next level of a pack, another
     /// puzzle of the same kind, or nowhere for a daily (there is only one per day).
     var nextRoute: GameRoute? {
@@ -313,7 +342,7 @@ final class GameModel: SaveWriter {
                     continue
                 }
                 self.countdown = left
-                self.haptics.play(.countdownTick)
+                self.feedback(.countdownTick)
                 await sleep(.seconds(1))
                 // A pause during the second holds the count: that second runs again on resume.
                 guard !Task.isCancelled, !self.isPaused else { continue }
@@ -321,7 +350,7 @@ final class GameModel: SaveWriter {
             }
             guard let self, !Task.isCancelled else { return }
             self.countdown = nil
-            self.haptics.play(.countdownGo)
+            self.feedback(.countdownGo)
             self.startClock()
         }
     }
@@ -351,7 +380,7 @@ final class GameModel: SaveWriter {
             secondsSinceSave = 0
             if ownsSave { store.save(s) }
         }
-        if clockStart.ticksDuringPlay { haptics.play(.clockTick) }
+        if clockStart.ticksDuringPlay { feedback(.clockTick) }
     }
 
     func suspend() {
@@ -379,7 +408,7 @@ final class GameModel: SaveWriter {
         switch s.puzzle.kind {
         case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
             // Tapping the cell already in focus moves nothing, so it plays nothing.
-            if selected != cell { haptics.play(.select) }
+            if selected != cell { feedback(.select) }
             selected = cell
         case .takuzu:
             selected = cell
@@ -420,7 +449,7 @@ final class GameModel: SaveWriter {
     /// there, or the only peg that can reach it.
     private func tapPeg(_ cell: Int, in s: inout GameSession) {
         if s.entries[cell] == 1 {
-            if selected != cell { haptics.play(.select) }
+            if selected != cell { feedback(.select) }
             selected = cell
             return
         }
@@ -443,7 +472,7 @@ final class GameModel: SaveWriter {
             return
         }
         selected = spot
-        haptics.play(.select)
+        feedback(.select)
     }
 
     /// Makes a jump or a sowing, then plays one haptic: the move itself, or a warning when it
@@ -453,14 +482,14 @@ final class GameModel: SaveWriter {
         selected = s.puzzle.kind == .pegSolitaire ? move.to : nil
         commit(s)
         if s.completed { return } // The celebration already played.
-        haptics.play(strongestOf: s.isStuck ? [.move, .stuck] : [.move])
+        feedback(strongestOf: s.isStuck ? [.move, .stuck] : [.move])
     }
 
     /// Shape fit: choose the piece to place.
     func choosePiece(_ piece: Int) {
         guard piece != brush else { return }
         brush = piece
-        haptics.play(.toggle)
+        feedback(.toggle)
     }
 
     /// The value a drag stroke paints: nonograms follow the paint mode, mazes mark the path.
@@ -502,7 +531,7 @@ final class GameModel: SaveWriter {
     func enter(_ value: Int) {
         guard var s = session, let cell = selected, !s.completed, !isLocked, !s.isGiven(cell) else { return }
         if noteMode {
-            if s.toggleNote(value, at: cell) { session = s; startClockOnFirstMove(s); haptics.play(.mark) }
+            if s.toggleNote(value, at: cell) { session = s; startClockOnFirstMove(s); feedback(.mark) }
             return
         }
         let newValue: Int? = s.entries[cell] == value ? nil : value
@@ -522,7 +551,7 @@ final class GameModel: SaveWriter {
             // restored, so there the selection is cleared rather than pointed at the wrong spot.
             selected = [.towerOfHanoi, .waterJugs].contains(s.puzzle.kind) ? nil : cell
             commit(s)
-            haptics.play(.undo)
+            feedback(.undo)
         }
     }
 
@@ -545,7 +574,7 @@ final class GameModel: SaveWriter {
         s.recordHint(deepening: deepening)
         commit(s)
         shownHint = next
-        haptics.play(.hint)
+        feedback(.hint)
     }
 
     func dismissHint() {
@@ -557,25 +586,25 @@ final class GameModel: SaveWriter {
         guard checkAllowed, var s = session, countdown == nil else { return 0 }
         let removed = s.clearMistakes()
         commit(s)
-        haptics.play(removed > 0 ? .mistakesRemoved : .checkClean)
+        feedback(removed > 0 ? .mistakesRemoved : .checkClean)
         return removed
     }
 
     func togglePause() {
         settlingConflict?.cancel()
         isPaused.toggle()
-        haptics.play(.toggle)
+        feedback(.toggle)
     }
 
     func toggleNoteMode() {
         noteMode.toggle()
-        haptics.play(.toggle)
+        feedback(.toggle)
     }
 
     func setPaintMode(_ mode: PaintMode) {
         guard mode != paintMode else { return }
         paintMode = mode
-        haptics.play(.toggle)
+        feedback(.toggle)
     }
 
     /// League tries can't restart: a fresh clock on a board already seen would be a free retry.
@@ -583,7 +612,7 @@ final class GameModel: SaveWriter {
 
     func restart() {
         guard canRestart, let p = session?.puzzle else { return }
-        haptics.play(.destructive)
+        feedback(.destructive)
         if ownsSave { store.clearSession(id: p.id) }
         selected = nil
         begin(GameSession(puzzle: p, dailyDay: daily, packLevel: packLevel), isNew: false)
@@ -612,7 +641,7 @@ final class GameModel: SaveWriter {
             }
             strokeWarned = true
         }
-        haptics.play(strongestOf: events)
+        feedback(strongestOf: events)
     }
 
     private func groupsBefore(_ before: GameSession, cell: Int) -> Set<Int> {
@@ -634,7 +663,7 @@ final class GameModel: SaveWriter {
             // The app can also pause the game, or the player turn conflicts off, meanwhile.
             guard !Task.isCancelled, let self, self.ownsSave, !self.isLocked,
                   self.store.settings.highlightConflicts else { return }
-            self.haptics.play(.conflict)
+            self.feedback(.conflict)
         }
     }
 
@@ -732,7 +761,7 @@ final class GameModel: SaveWriter {
                 earnedStarburst ? .fullClearGroup : nil,
             ]
             celebration = HapticEvent.strongest(earned.compactMap { $0 })
-            if let celebration { haptics.play(celebration) }
+            if let celebration { feedback(celebration) }
             if earnedStar || earnedTierReward || earnedFullClear || earnedMeteorShower {
                 let sky = store.publicSky(today: today)
                 let publisher = skyPublisher
@@ -766,7 +795,7 @@ final class GameModel: SaveWriter {
         isPaused = false
         if let kind = session?.puzzle.kind { store.recordStart(kind) }
         // The starting gun: the try is spent and its clock runs.
-        haptics.play(.countdownGo)
+        feedback(.countdownGo)
         startClock()
     }
 
