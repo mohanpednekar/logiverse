@@ -27,9 +27,12 @@ struct DailyLadder: View {
         let state = states[DailyChallenge.tiers.firstIndex(of: level) ?? 0]
         VStack(spacing: 14) {
             LevelPicker(states: states, state: state) { pick($0) }
-            LevelOrbit(day: day, state: state)
-                .id(level)
-                .transition(.opacity)
+            // One orbit fades into the next in the same place.
+            ZStack(alignment: .top) {
+                LevelOrbit(day: day, state: state)
+                    .id(level)
+                    .transition(.opacity)
+            }
             LevelFooter(day: day, state: state, open: open, showPlus: $showPlus) { pick($0) }
         }
         .frame(maxWidth: .infinity)

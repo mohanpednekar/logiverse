@@ -20,7 +20,7 @@ final class NavigationTourTests: XCTestCase {
         }
         app.buttons["daily-level-easy"].tap()
         app.assertReachable(app.descendants(matching: .any)["daily-locked-easy"], "locked Solar level")
-        XCTAssertFalse(app.buttons["daily-sudoku"].exists, "a locked level has no puzzles to press")
+        XCTAssertTrue(app.buttons["daily-sudoku"].waitForNonExistence(timeout: 5), "a locked level has no puzzles to press")
         app.buttons["daily-level-beginner"].tap()
         app.scrollToTop()
 
