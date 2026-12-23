@@ -338,7 +338,8 @@ final class LeagueTests: XCTestCase {
         state.recordSolve(attempt, seconds: 120, aided: false, today: tuesday)
         XCTAssertEqual(state.countedDays(today: tuesday), 2)
         let week = LeagueWeek(containing: tuesday)
-        XCTAssertEqual(state.weekSeconds(week, throughDay: 2), LeagueRules.dayCapSeconds + 120)
+        XCTAssertEqual(state.firstDay(of: week), 1, "first completed round enrolls on Tuesday")
+        XCTAssertEqual(state.weekSeconds(week, from: state.firstDay(of: week), throughDay: 2), 120)
     }
 
     func testJoiningMidweekCountsOnlyFromTheJoinDay() {
@@ -442,9 +443,112 @@ final class LeagueTests: XCTestCase {
         let later = monday.offset(by: 14 + 7 * 52)
         let results = state.settle(today: later, rivals: rivals(at: 300))
         XCTAssertEqual(state.league, .asteroid)
-        XCTAssertLessThanOrEqual(results.count, 3)
+        XCTAssertEqual(results.count, 3)
+        XCTAssertFalse(state.hasJoined)
+        XCTAssertEqual(results.last?.leftLeague, true)
         XCTAssertEqual(state.triesLeft(today: later), 10)
         XCTAssertLessThanOrEqual(state.results.count, LeagueRules.resultHistory)
+    }
+
+    func testOnlyACompletedLeagueTryEnrollsAndMissedAsteroidWeekDropsOut() throws {
+        let monday = LeagueRulesVersion.expansionMonday
+        var state = LeagueState()
+        state.join(today: monday)
+        XCTAssertFalse(state.hasJoined)
+        let abandoned = try XCTUnwrap(state.open(today: monday))
+        XCTAssertFalse(state.hasJoined)
+        let nextDay = monday.offset(by: 1)
+        state.settle(today: nextDay)
+        XCTAssertFalse(state.recordSolve(abandoned, seconds: 50, aided: false, today: nextDay))
+        let attempted = try XCTUnwrap(state.open(today: nextDay))
+        XCTAssertFalse(state.recordSolve(attempted, seconds: 40, aided: true, today: nextDay))
+        XCTAssertFalse(state.hasJoined)
+        XCTAssertTrue(state.recordSolve(attempted, seconds: 120, aided: false, today: nextDay))
+        XCTAssertTrue(state.hasJoined)
+        XCTAssertEqual(state.firstDay(of: LeagueWeek(containing: monday)), 1)
+        state.settle(today: monday.offset(by: 7), rivals: rivals(at: 1))
+        XCTAssertTrue(state.hasJoined, "actual participation keeps Asteroid membership")
+        _ = state.open(today: monday.offset(by: 7))
+        let dropped = state.settle(today: monday.offset(by: 14), rivals: rivals(at: 1))
+        XCTAssertEqual(dropped.last?.leftLeague, true)
+        XCTAssertFalse(state.hasJoined)
+        let later = monday.offset(by: 35)
+        XCTAssertTrue(state.settle(today: later).isEmpty, "nonmembers do not acquire missed results")
+        XCTAssertFalse(state.hasJoined)
+        state = try JSONDecoder().decode(LeagueState.self, from: JSONEncoder().encode(state))
+        let rejoin = try XCTUnwrap(state.open(today: later))
+        XCTAssertFalse(state.hasJoined)
+        XCTAssertTrue(state.recordSolve(rejoin, seconds: 100, aided: false, today: later))
+        XCTAssertTrue(state.hasJoined)
+        XCTAssertEqual(state.league, .asteroid)
+    }
+
+    func testWeeklyRewardUsesDestinationAndDoublesOnlyFirstPromotion() throws {
+        let monday = LeagueRulesVersion.expansionMonday
+        var state = LeagueState()
+        state.join(today: monday)
+        XCTAssertEqual(state.leagueBonus, 0)
+        for i in 0..<7 {
+            let today = monday.offset(by: i)
+            let attempt = try XCTUnwrap(state.open(today: today))
+            XCTAssertTrue(state.recordSolve(attempt, seconds: 1, aided: false, today: today))
+        }
+        XCTAssertEqual(state.leagueBonus, 10)
+        let first = try XCTUnwrap(state.settle(today: monday.offset(by: 7), rivals: rivals(at: 300)).first)
+        XCTAssertEqual(first.next, .comet)
+        XCTAssertEqual(first.photonReward, 40)
+        XCTAssertEqual(state.leagueBonus, 20)
+        // Missed week -> relegation, no participation payout.
+        let missed = try XCTUnwrap(state.settle(today: monday.offset(by: 14), rivals: rivals(at: 300)).first)
+        XCTAssertEqual(missed.next, .asteroid)
+        XCTAssertEqual(missed.photonReward, 0)
+        state = try JSONDecoder().decode(LeagueState.self, from: JSONEncoder().encode(state))
+        for i in 14..<21 {
+            let today = monday.offset(by: i)
+            let attempt = try XCTUnwrap(state.open(today: today))
+            XCTAssertTrue(state.recordSolve(attempt, seconds: 1, aided: false, today: today))
+        }
+        let repeated = try XCTUnwrap(state.settle(today: monday.offset(by: 21), rivals: rivals(at: 300)).first)
+        XCTAssertEqual(repeated.next, .comet)
+        XCTAssertEqual(repeated.photonReward, 20, "first-ever promotion reward cannot repeat")
+        XCTAssertTrue(state.settle(today: monday.offset(by: 21), rivals: rivals(at: 300)).isEmpty)
+    }
+
+    func testLegacyReachedLeagueDoesNotReceiveFirstPromotionTwice() throws {
+        let monday = LeagueRulesVersion.expansionMonday
+        var legacy = LeagueState()
+        legacy.join(today: monday)
+        legacy.devSetLeague(.comet)
+        legacy.settle(today: monday.offset(by: 7), rivals: rivals(at: 300))
+        // Historical Comet -> Asteroid result proves the player already reached Comet.
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
+        object.removeValue(forKey: "promotionRewards")
+        var state = try JSONDecoder().decode(LeagueState.self, from: JSONSerialization.data(withJSONObject: object))
+        for i in 7..<14 {
+            let today = monday.offset(by: i)
+            let attempt = try XCTUnwrap(state.open(today: today))
+            XCTAssertTrue(state.recordSolve(attempt, seconds: 1, aided: false, today: today))
+        }
+        let result = try XCTUnwrap(state.settle(today: monday.offset(by: 14), rivals: rivals(at: 300)).first)
+        XCTAssertEqual(result.next, .comet)
+        XCTAssertEqual(result.photonReward, 20)
+    }
+
+    func testInsertedLeagueFirstPromotionStillDoublesForLegacyVeteran() throws {
+        let monday = LeagueRulesVersion.expansionMonday
+        var state = LeagueState()
+        state.join(today: monday)
+        state.devSetLeague(.magnetar) // a legacy rank carried across the ten-league cutover
+        state.settle(today: monday.offset(by: 21), rivals: rivals(at: 300))
+        XCTAssertEqual(state.league, .protostar)
+        for i in 21..<28 {
+            let today = monday.offset(by: i)
+            let attempt = try XCTUnwrap(state.open(today: today))
+            XCTAssertTrue(state.recordSolve(attempt, seconds: 1, aided: false, today: today))
+        }
+        let result = try XCTUnwrap(state.settle(today: monday.offset(by: 28), rivals: rivals(at: 300)).first)
+        XCTAssertEqual(result.next, .hypergiant)
+        XCTAssertEqual(result.photonReward, 120, "classic rank is not proof of a previous promotion to Hypergiant")
     }
 
     func testAClockSetBackNeverReopensAWeek() {

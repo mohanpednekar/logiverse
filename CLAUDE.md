@@ -28,15 +28,14 @@ New puzzle types and packs are legal decisions as much as design ones. Read [doc
 - **Write everything ourselves.** Rules text, pack histories and art are original; levels are generated from seeds, never copied from books, sites or apps. Histories may name inventors and other puzzle names as facts.
 - **Flag, don't decide, risky household names** (such as Sudoku in Japan): record the risk and options in the doc and leave the call to the owner.
 
-### Paying never buys an edge
+### Solo access and competitive fairness
 
-The free and paid split lives in `PuzzleCore/Sources/PuzzleCore/Resources/store.json` (`StoreRules`, `AccessPolicy` in `Monetisation.swift`); read it before adding anything players can buy or unlock.
+- **Solo perks are intentional; competition stays equal.** Player-facing currency is **Photon/Photons**; internal token IDs remain unchanged. Token rules live in `AccessPolicy` and `TokenBank`. Start an actual solo attempt through GameStack; reopening a saved attempt costs nothing. Free: Lunar/Solar/Stellar one token, first new Galactic/Cosmic puzzle two/three, retries one. Eternity: Lunar free, other tiers one. Infinity: first three free, Galactic/Cosmic one. Hints and Check cost one for everyone; revealing the rest of an already-paid hint costs nothing. Standard bank holds ten, regenerates one/hour, rewarded ad adds five. Infinity bank holds thirty, regenerates one/20 minutes, with no ads. Expiring Infinity preserves unspent tokens above ten until used.
+- **Progression is earned.** New quick-play, World and Expedition puzzles require clearing the previous difficulty for that type. Daily levels still open through the daily ladder; existing saved or completed puzzles remain playable. League uses its own progression, no tokens or paid advantage.
+- **Three mock purchase choices only:** Logiverse Eternity, Logiverse Infinity monthly and annual. Eternity permanently opens premium puzzle content (all Expedition systems and Daily archive/extras without skipping progression); Infinity includes content for the subscription and adds token/ads benefits. The mock annual purchase grants permanent Eternity even after expiry, unless refunded. StoreKit IDs `…odyssey`, `…plus.monthly`, `…plus.yearly` and old pack receipts are stable; no live IAP setup or real price changes. Production annual receipt/refund/restore verification is a separate prerequisite.
+- **World collections are free and endless.** Finish every level to reveal the next versioned deterministic collection; the original pack ID/seeds and completion ledger remain unchanged. Prior collections remain replayable; unknown or unreached collection IDs are unavailable. Earned streak keys can waive a World entry cost instead of buying a level; streak attempts remain an earned high-tier option, never for League.
+- **Gate through `AccessPolicy` and centralized route/payment logic**, not ad hoc checks. Mock purchases stay on their test device.
 
-- **Paid means more puzzles, looks and stats, never an advantage.** Hints, timers, scores, streaks and anything competitive work the same with or without Logiverse Infinity (the subscription). Hints are unlimited for everyone; free players see an ad first.
-- **The subscription is *Logiverse Infinity*** (it was Logiverse Plus). Purchase and store text always shows the full name; short in-game labels can say *Infinity*. Never use *Infinity* alone as a title or in an ad (see docs/puzzle-clearance.md). Code (`hasPlus`, `PlusView`), `store.json` keys, accessibility identifiers and the `…plus.monthly` and `…plus.yearly` product ids keep the older name: players never see them, and test purchases are saved by product id.
-- **The expeditions purchase is *Logiverse Odyssey***, bought once and included in Infinity. The same naming rule applies: the full name in purchase text, *Odyssey* in short in-game labels. Star systems not in `freeSystems` (`store.json`) are in Odyssey, so a new system is paid unless it's listed there.
-- **Gate through `AccessPolicy`, not ad hoc checks**, so the split stays in one file that can change without a release.
-- **Streak rewards are earned, never sold** (freezes, keys, milestones: see `Streak.swift`).
 - **Clocks never start by themselves** (Mohan: "The timer shall never start automatically except if we play live multiplayer matches where it is necessary"). A solo game's clock starts with the player's first move (`ClockStart.solo`); a reopened game opens paused with its board hidden, and a game coming back from the background, an ad or How to play stays paused, until the player taps Resume (or takes the hint or Check they asked for) (`GameModel.isPaused`). A league try's board stays hidden behind Start, which spends the try and starts its clock (`GameModel.startLeagueTry`). Only a live multiplayer round counts down by itself (`ClockStart.multiplayer`). New modes follow this, with tests in `ClockStartTests`.
 - **Leagues stay level:** league puzzles (`LeagueRound` in `League.swift`) are free for everyone and have no Hint and no Check (enforced in `GameSession`) and no restart (`GameModel`). A try's time is the longer of the real time since its Start and the time played (`LeagueState.recordSolve`), so pausing or leaving never shortens it. Scores are on-device, so a device-clock change combined with leaving the game can't be fully stopped without a server. Change league balance only through `LeagueRules` and `LeagueRulesVersion`. League IDs are persistent raw integers, not ranks; order, attempt difficulty/seed, rival pacing and movement bands are frozen by a week's persisted rules version. Never change an active week's version on upgrade. Galactic/Cosmic league tries are free, unlike ordinary puzzles of those levels.
 
@@ -44,7 +43,7 @@ The free and paid split lives in `PuzzleCore/Sources/PuzzleCore/Resources/store.
 
 Achievements live in `PuzzleCore/Sources/PuzzleCore/Achievements.swift` (`AchievementProgress`), and every mode reports to them through one seam, `ProgressStore.recordAchievement(_:)`.
 
-- **Every achievement can be earned for free.** Infinity-only play (the top daily levels, Expert quick play) never counts toward one; the rules skip those levels in the engine, not in the UI. Expedition achievements must be earnable in the free star systems alone (`AchievementTests` checks this).
+- **Every achievement can be earned for free.** The existing achievement eligibility engine remains independent of payment status; premium-only progression cannot be required. Expedition achievements must be earnable in the free star systems alone (`AchievementTests` checks this).
 - **New modes report their moments.** A new mode, reward or ladder sends the matching `AchievementEvent` (the open hooks are listed on `recordAchievement`). Solves are reported for you by `recordSolve`.
 - **Skill stays meaningful.** Skill achievements skip the easiest level, and timed ones compare against `Achievements.typicalSeconds(for:)` for the puzzle's type and size, never a flat number. Revisit the weights there when a new puzzle type lands.
 - **Ids never change.** They are in save data and mirror Game Center (`AchievementGameCenter`). Add new achievements at the end, with a test in `AchievementTests`.
@@ -69,7 +68,10 @@ The owner's rule: "anything that is allowed in competition should be at the bott
 
 ### The tab bar is our own
 
-`CosmicTabBar` (`Views/Root/TabBar.swift`) draws the five tabs, with Today as the large centre one; the system tab view underneath only keeps each tab's place.
+`CosmicTabBar` (`Views/Root/TabBar.swift`) draws the five tabs as a spaceship's console, with Today as the large centre one; the system tab view underneath only keeps each tab's place.
+
+- **The tabs' pictures are our own drawings** (`TabArt.swift`), never SF Symbols or anyone else's art. A new tab gets a drawing in the same style.
+- **The app is full screen:** `RootView` hides the status bar and lets the home indicator fade. Lay pages out inside the safe area, and check them on an iPhone SE, where nothing is left above the page.
 
 - **Every page inside a tab ends with `.clearsTabBar()`**, pushed pages too, or its last rows sit under the bar. `TabScreen` has it already. Games don't need it: the bar hides while a tab has a game open.
 - **UI tests open tabs with `openTab("Worlds")`** (identifiers `tab-worlds` and so on), never through `app.tabBars`.
@@ -78,7 +80,7 @@ The owner's rule: "anything that is allowed in competition should be at the bott
 
 Internal TestFlight builds have a dev mode (`ios/PuzzleUniverse/DevMode/`), compiled in only when the TestFlight workflow passes `LOGIVERSE_DEV_MODE=YES` to an internal-only archive. It plays on its own save (`ProgressStore.devSaveKey`) and clock.
 
-- **New progression features add their dev controls in the same PR**: daily ladder tiers, leagues, rewards (stars, Nebula, Supernova, Galaxies, Starbursts, meteor showers, the sky they fill), expedition, anything a tester would otherwise wait days for. Add a section to `DevPanelView` with methods on `DevModeController`.
+- **New progression features add their dev controls in the same PR**: daily ladder tiers, leagues, rewards (stars, Nebula, Supernova, Galaxies, Superbubbles, meteor showers, the sky they fill), expedition, anything a tester would otherwise wait days for. Add a section to `DevPanelView` with methods on `DevModeController`.
 - **Press the real game where it has a control.** Solve goes through `GameModel.solveForDev()`, so completion, streaks, rewards and haptics run for real. Only shortcuts the game has no button for (time skips, streak presets, pretend purchases) write the save directly, through `ProgressStore.editSave`. Raw JSON editing is the last resort.
 - **Read today's date from `store.now()`, never `Date()`/`.now`**, so dev mode's time skips reach it. Screens that hold a `today` refresh on `store.clockRevision`.
 - **Never gate player-facing behaviour on dev mode**, and never compile it into a build that can reach external testers or the App Store. Dev controls play no haptic of their own, except the *Feel every haptic* page, which lists new events by itself.
@@ -86,3 +88,13 @@ Internal TestFlight builds have a dev mode (`ios/PuzzleUniverse/DevMode/`), comp
 ### Shipping
 
 Merging to `main` ships to internal TestFlight only. Nothing in this repository submits to the App Store; production releases are a manual decision by the owner.
+
+**Nothing holds back TestFlight** (Mohan, 2026-12-23: "No amount of parallel work should eternally hold back testflight"; "Once something reaches TestFlight (or fails), only after that ci should check whether anything new is merged"). One chain at a time: `testflight-conductor.yml` starts a chain for main's newest commit only when none is in flight; a started chain (tests, Swift scan, upload) always finishes its own commit, however far main moves; when it ends, the conductor looks at main again. Keep it that way:
+- A merge, PR run or other workflow never starts, queues behind or cancels a TestFlight chain. Don't add `push` back to `testflight.yml`, a "main moved on" skip, or anything that makes a newer commit replace a chain in flight.
+- Other Mac work yields: put it behind a Linux job that waits while a TestFlight chain is queued or running (as `screenshots.yml` does), and never in TestFlight's `logiverse-macos` concurrency group.
+- Jobs GitHub drops for want of a Mac are re-run by the conductor; a job that ran and failed is never retried, and a failed commit isn't rebuilt until main moves.
+- `tools/native-queue.test.mjs` checks these rules; extend it with any change to these workflows.
+
+### Mock Photon consumables
+
+Glimmer (50/$0.99), Beam (250/$3.99), Flare (1,000/$9.99) are repeatable, device-local test-store offers only. Purchased Photons go into a non-expiring reserve outside the 10/30 active cap. **Never spend reserve automatically:** a deliberate refill transfers only what fits in the active bank. Solo attempts, hints and Check spend active Photons only. Offer the reserve refill first; a non-Infinity ad is offered only if the active balance plus reserve cannot cover the requested cost. Infinity never sees ads. Durable mock receipt IDs target a specific save, and credit ID and balance are flushed together before finishing a receipt; retries are idempotent. Normal progress reset and copy do not erase or duplicate purchased reserve. Explicit mock purchase reset may clear it. Real StoreKit consumable products/receipt/restore reconciliation remain pre-production work; competitive modes never use Photons.

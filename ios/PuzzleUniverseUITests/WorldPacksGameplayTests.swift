@@ -4,6 +4,7 @@ final class WorldPacksGameplayTests: XCTestCase {
     @MainActor
     func testOpeningAPackStartsItsFirstMagicSquare() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-sample-world-mastery", "-test-store", "-reset-test-store"]
         app.launch()
 
         // Open the pack the way a player does: Worlds tab, scroll to the pack.
@@ -37,6 +38,7 @@ final class WorldPacksGameplayTests: XCTestCase {
     @MainActor
     func testFiveByFiveSquareShowsRunningLineTotals() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-sample-world-mastery", "-test-store", "-reset-test-store"]
         app.launch()
 
         // Open the pack the way a player does: Worlds tab, scroll to the pack.
@@ -66,6 +68,7 @@ final class WorldPacksGameplayTests: XCTestCase {
     @MainActor
     func testLatinSquareBoardFitsTheScreen() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-sample-world-mastery", "-test-store", "-reset-test-store"]
         app.launch()
         // Open the pack the way a player does: Worlds tab, scroll to the pack.
         app.openPack("choi-squares")
@@ -77,6 +80,39 @@ final class WorldPacksGameplayTests: XCTestCase {
         XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 30))
         app.dismissFirstRules()
         assertBoardFits(app, cells: 25)
+    }
+
+    @MainActor
+    func testCompletedCollectionShowsFreshOneAndKeepsArchive() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-sample-world-complete", "-test-store", "-reset-test-store"]
+        app.launch()
+        app.openPack("lo-shu")
+        let progress = app.descendants(matching: .any)["pack-collection-progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertTrue(progress.label.contains("0 of 12"))
+        let menu = app.buttons["pack-collection-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertTrue(menu.label.contains("Collection 2"))
+        XCTAssertFalse(app.buttons["pack-level-2"].isEnabled)
+        XCTAssertFalse(app.buttons["pack-buy"].exists)
+        menu.tap()
+        let original = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Collection 1 · Complete")).firstMatch
+        XCTAssertTrue(original.waitForExistence(timeout: 5) && original.isHittable)
+        original.tap()
+        XCTAssertTrue(app.buttons["pack-level-12"].isEnabled)
+        let replay = app.buttons["pack-level-1"]
+        XCTAssertTrue(replay.isHittable)
+        replay.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["magic-total"].waitForExistence(timeout: 20))
+        app.dismissFirstRules()
+        app.goBack()
+        app.openPack("lo-shu")
+        XCTAssertTrue(app.buttons["pack-collection-menu"].label.contains("Collection 2"))
+        let start = app.buttons["pack-play-next"]
+        XCTAssertTrue(start.isHittable)
+        start.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["magic-total"].waitForExistence(timeout: 20))
     }
 
     /// Every cell sits within the width of the bottom tools, Undo to Notes (which span the

@@ -14,11 +14,11 @@ final class SoundSettingsUITests: XCTestCase {
         XCTAssertTrue(haptics.exists)
         let originalSound = sounds.value as? String
         let originalHaptic = haptics.value as? String
-        sounds.tap()
+        sounds.flip()
         XCTAssertNotEqual(sounds.value as? String, originalSound)
         XCTAssertEqual(haptics.value as? String, originalHaptic)
         let switchedSound = sounds.value as? String
-        haptics.tap()
+        haptics.flip()
         XCTAssertNotEqual(haptics.value as? String, originalHaptic)
         XCTAssertEqual(sounds.value as? String, switchedSound)
     }

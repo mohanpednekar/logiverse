@@ -19,34 +19,115 @@ final class PurchasesTests: XCTestCase {
 
     private func level(_ index: Int) -> PackLevelRef { PackLevelRef(packID: "lo-shu", index: index) }
 
-    func testTestStoreSellsPacksAndPlus() async throws {
+    func testMockStoreOffersThreeEntitlementsAndThreeConsumables() async throws {
         let store = ProgressStore(defaults: defaults)
         let purchases = Purchases(backend: TestStoreBackend(defaults: defaults), rules: .standard)
         await purchases.load()
-        XCTAssertEqual(purchases.policy(for: store).access(to: level(2)), .free)
-        XCTAssertEqual(purchases.policy(for: store).access(to: level(3)), .locked(.pack("lo-shu")))
+        XCTAssertEqual(purchases.items.count, 6)
+        for pack in PhotonPack.allCases {
+            XCTAssertEqual(purchases.items[pack.productID]?.kind, .photons(pack))
+            XCTAssertEqual(purchases.items[pack.productID]?.displayPrice, pack.mockPrice)
+        }
+        XCTAssertNil(purchases.item(forPack: "lo-shu"))
+        for index in 0..<12 { XCTAssertEqual(purchases.policy(for: store).access(to: level(index)), .free) }
         XCTAssertTrue(purchases.policy(for: store).hintNeedsAd)
-
-        let pack = try XCTUnwrap(purchases.item(forPack: "lo-shu"))
-        XCTAssertEqual(pack.displayPrice, "$0.99")
-        let outcome = await purchases.buy(pack)
-        XCTAssertEqual(outcome, .purchased)
-        XCTAssertEqual(purchases.policy(for: store).access(to: level(11)), .unlocked)
-        XCTAssertEqual(purchases.policy(for: store).access(to: PackLevelRef(packID: "choi-squares", index: 3)),
-                       .locked(.pack("choi-squares")))
-
-        await purchases.buy(try XCTUnwrap(purchases.plusYearly))
+        await purchases.buy(try XCTUnwrap(purchases.plusMonthly))
         XCTAssertTrue(purchases.hasPlus)
         XCTAssertFalse(purchases.policy(for: store).hintNeedsAd)
-        XCTAssertEqual(purchases.policy(for: store).access(to: PackLevelRef(packID: "choi-squares", index: 3)), .unlocked)
-
-        // Purchases survive a relaunch, and a reset clears them.
+        XCTAssertFalse(purchases.ownsOdyssey)
         let relaunched = Purchases(backend: TestStoreBackend(defaults: defaults), rules: .standard)
         await relaunched.load()
         XCTAssertTrue(relaunched.hasPlus)
         await relaunched.resetTestPurchases()
         XCTAssertFalse(relaunched.hasPlus)
         XCTAssertTrue(relaunched.ownedPacks.isEmpty)
+    }
+
+    func testMockPacksRepeatAndCreditReserveExactlyOnce() async throws {
+        let store = ProgressStore(defaults: defaults)
+        let backend = TestStoreBackend(defaults: defaults)
+        let purchases = Purchases(backend: backend, rules: .standard)
+        await purchases.load()
+        let first = await purchases.buyPhotons(.glimmer, store: store)
+        XCTAssertEqual(first, .purchased)
+        XCTAssertEqual(store.tokensNow.purchased, 50)
+        XCTAssertEqual(store.tokensNow.stored, 10)
+        let second = await purchases.buyPhotons(.glimmer, store: store)
+        XCTAssertEqual(second, .purchased)
+        XCTAssertEqual(store.tokensNow.purchased, 100)
+        // Simulate process interruption after a pending local receipt but before credit.
+        let pendingReceipt = await backend.purchaseMockPhotons(.flare, saveKey: store.saveKey)
+        let receipt = try XCTUnwrap(pendingReceipt)
+        let relaunched = ProgressStore(defaults: defaults)
+        await purchases.recoverMockPhotons(in: relaunched)
+        XCTAssertEqual(relaunched.tokensNow.purchased, 1100)
+        XCTAssertTrue(relaunched.creditMockPhotons(receipt))
+        XCTAssertEqual(relaunched.tokensNow.purchased, 1100, "duplicate receipt cannot credit again")
+        XCTAssertTrue(relaunched.spendTokens(10))
+        XCTAssertFalse(relaunched.spendTokens(1), "reserve can only be manually transferred")
+        XCTAssertTrue(relaunched.refillFromReserve())
+        XCTAssertEqual(relaunched.tokensNow.stored, 10)
+        XCTAssertEqual(relaunched.tokensNow.purchased, 1090)
+        relaunched.resetAll()
+        XCTAssertEqual(relaunched.tokensNow.purchased, 1090, "ordinary progress reset preserves purchased reserve")
+        XCTAssertTrue(relaunched.creditMockPhotons(receipt))
+        XCTAssertEqual(relaunched.tokensNow.purchased, 1090)
+        relaunched.setTokenPlan(.infinity)
+        XCTAssertEqual(relaunched.tokensNow.plan, .infinity)
+        XCTAssertTrue(relaunched.refillFromReserve())
+        XCTAssertEqual(relaunched.tokensNow.stored, 30)
+        XCTAssertEqual(relaunched.tokensNow.purchased, 1070)
+        await purchases.resetTestPurchases(store: relaunched)
+        XCTAssertEqual(relaunched.tokensNow.purchased, 0, "explicit mock reset clears mock reserve")
+    }
+
+    func testResetInvalidatesSuspendedReceiptRecovery() async throws {
+        let store = ProgressStore(defaults: defaults)
+        let backend = HeldPhotonBackend(receipt: MockPhotonReceipt(id: UUID(), pack: .glimmer, saveKey: store.saveKey))
+        let purchases = Purchases(backend: backend, rules: .standard)
+        let recovery = Task { await purchases.recoverMockPhotons(in: store) }
+        await backend.waitForSnapshot()
+        await purchases.resetTestPurchases(store: store)
+        backend.releaseSnapshot()
+        await recovery.value
+        XCTAssertEqual(store.tokensNow.purchased, 0)
+        XCTAssertFalse(store.hasCreditedMockPhoton(backend.receipt.id))
+    }
+
+    func testPendingReceiptDoesNotCreditWrongSave() async throws {
+        let initial = ProgressStore(defaults: defaults)
+        let backend = TestStoreBackend(defaults: defaults)
+        let purchases = Purchases(backend: backend, rules: .standard)
+        await purchases.load()
+        let pending = await backend.purchaseMockPhotons(.beam, saveKey: initial.saveKey)
+        let receipt = try XCTUnwrap(pending)
+        initial.switchSave(to: ProgressStore.devSaveKey)
+        XCTAssertFalse(initial.creditMockPhotons(receipt))
+        await purchases.recoverMockPhotons(in: initial)
+        XCTAssertEqual(initial.tokensNow.purchased, 0)
+        initial.switchSave(to: ProgressStore.playerSaveKey)
+        await purchases.recoverMockPhotons(in: initial)
+        XCTAssertEqual(initial.tokensNow.purchased, 250)
+    }
+
+    func testMockAnnualCanExpireAndKeepsEternityUntilRefund() async throws {
+        let backend = TestStoreBackend(defaults: defaults)
+        let purchases = Purchases(backend: backend, rules: .standard)
+        await purchases.load()
+        await purchases.buy(try XCTUnwrap(purchases.plusYearly))
+        XCTAssertTrue(purchases.hasPlus)
+        XCTAssertTrue(purchases.ownsOdyssey)
+        backend.expireMockAnnual()
+        await purchases.refreshOwned()
+        XCTAssertFalse(purchases.hasPlus)
+        XCTAssertTrue(purchases.ownsOdyssey)
+        let restored = Purchases(backend: TestStoreBackend(defaults: defaults), rules: .standard)
+        await restored.load()
+        XCTAssertTrue(restored.ownsOdyssey)
+        XCTAssertFalse(restored.hasPlus)
+        backend.refundMockAnnual()
+        await restored.refreshOwned()
+        XCTAssertFalse(restored.ownsOdyssey)
     }
 
     func testOdysseyOpensEverySystemOnceBought() async throws {
@@ -58,7 +139,7 @@ final class PurchasesTests: XCTestCase {
         XCTAssertEqual(purchases.policy(for: store).access(to: vesper), .locked(.odyssey))
 
         let odyssey = try XCTUnwrap(purchases.odyssey)
-        XCTAssertEqual(odyssey.displayPrice, "$2.99")
+        XCTAssertEqual(odyssey.displayPrice, "$9.99")
         let outcome = await purchases.buy(odyssey)
         XCTAssertEqual(outcome, .purchased)
         XCTAssertTrue(purchases.ownsOdyssey)
@@ -111,8 +192,109 @@ final class PurchasesTests: XCTestCase {
         XCTAssertFalse(store.useKey(on: level(6), today: today))
         XCTAssertEqual(store.keysAvailable(today: today), 0)
         let policy = AccessPolicy(rules: .standard, entitlements: Entitlements(keyedLevels: store.keyedLevels))
-        XCTAssertEqual(policy.access(to: level(5)), .unlocked)
-        XCTAssertEqual(policy.access(to: level(6)), .locked(.pack("lo-shu")))
+        XCTAssertEqual(policy.access(to: level(5)), .free)
+        XCTAssertEqual(policy.access(to: level(6)), .free)
+    }
+
+    func testMasteryAndPaidAttemptRemainAcrossRelaunch() throws {
+        let store = ProgressStore(defaults: defaults)
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        store.now = { t }
+        XCTAssertEqual(store.prerequisite(for: .latinSquare, difficulty: .easy), .beginner)
+        let puzzle = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .beginner, seed: 3)
+        var session = GameSession(puzzle: puzzle)
+        for i in 0..<puzzle.cellCount where puzzle.givens[i] == nil { session.set(i, to: puzzle.solution[i]) }
+        store.recordSolve(session)
+        XCTAssertNil(store.prerequisite(for: .latinSquare, difficulty: .easy))
+        XCTAssertEqual(store.prerequisite(for: .latinSquare, difficulty: .medium), .easy)
+        XCTAssertEqual(store.prerequisite(for: .sudoku, difficulty: .easy), .beginner)
+        let fresh = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .easy, seed: 4)
+        XCTAssertTrue(store.spendTokens(1))
+        store.preservePaidAttempt(GameSession(puzzle: fresh))
+        store.recordAttempt("test-fixed")
+        XCTAssertNil(store.gameToContinue, "paid unopened game does not displace Continue")
+        XCTAssertEqual(store.unfinishedGames(of: .latinSquare).first?.puzzle, fresh)
+        store.flush()
+        let restored = ProgressStore(defaults: defaults)
+        restored.now = { t }
+        XCTAssertTrue(restored.hasAttempted("test-fixed"))
+        XCTAssertEqual(restored.tokensNow.stored, 9)
+        XCTAssertEqual(restored.unfinishedGames(of: .latinSquare).first?.puzzle, fresh)
+        XCTAssertNil(restored.prerequisite(for: .latinSquare, difficulty: .easy))
+    }
+
+    func testCancelledGenerationDoesNotSpendAndBoardLocalCommitOnlyOnce() async throws {
+        let store = ProgressStore(defaults: defaults)
+        let route = GameRoute.new(.latinSquare, .beginner)
+        var authorizations = 0
+        let cancelled = GameModel(route: route, store: store, authorizeNewAttempt: { session in
+            authorizations += 1
+            guard store.spendTokens(1) else { return false }
+            store.preservePaidAttempt(session)
+            return true
+        })
+        let task = Task { await cancelled.load() }
+        task.cancel()
+        await task.value
+        XCTAssertEqual(authorizations, 0)
+        XCTAssertEqual(store.tokensNow.stored, 10)
+        XCTAssertNil(cancelled.session)
+        let active = GameModel(route: .new(.latinSquare, .beginner), store: store, authorizeNewAttempt: { session in
+            authorizations += 1
+            guard store.spendTokens(1) else { return false }
+            store.preservePaidAttempt(session)
+            return true
+        })
+        await active.load()
+        await active.load()
+        XCTAssertEqual(authorizations, 1)
+        XCTAssertEqual(store.tokensNow.stored, 9)
+        let game = try XCTUnwrap(active.session)
+        XCTAssertEqual(store.savedSession(id: game.puzzle.id), game)
+        active.stop(); cancelled.stop()
+    }
+
+    func testPaidUnplayedBoardsNeverEvictEachOther() throws {
+        let store = ProgressStore(defaults: defaults)
+        let first = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .beginner, seed: 700)
+        store.preservePaidAttempt(GameSession(puzzle: first))
+        for seed in UInt64(701)...713 {
+            let puzzle = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .beginner, seed: seed)
+            store.preservePaidAttempt(GameSession(puzzle: puzzle))
+        }
+        store.flush()
+        let restored = ProgressStore(defaults: defaults)
+        XCTAssertNotNil(restored.savedSession(id: first.id))
+        XCTAssertEqual(restored.unfinishedGames(of: .latinSquare).count, 14)
+        XCTAssertTrue(restored.unfinishedGames(of: .latinSquare).contains { $0.puzzle.id == first.id })
+    }
+
+    func testLegacyHardAttemptSurvivesPaidHistoryGrowth() throws {
+        let legacyPuzzle = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .hard, seed: 501)
+        var legacy = SaveData()
+        legacy.inProgress = [legacyPuzzle.id: GameSession(puzzle: legacyPuzzle)]
+        legacy.recentIDs = [legacyPuzzle.id]
+        defaults.set(try JSONEncoder().encode(legacy), forKey: ProgressStore.playerSaveKey)
+        let store = ProgressStore(defaults: defaults)
+        for seed in UInt64(600)...612 {
+            let p = PuzzleGenerator.generate(kind: .latinSquare, difficulty: .beginner, seed: seed)
+            store.preservePaidAttempt(GameSession(puzzle: p))
+        }
+        store.flush()
+        let restored = ProgressStore(defaults: defaults)
+        XCTAssertNotNil(restored.savedSession(id: legacyPuzzle.id))
+    }
+
+    func testPublicPurchaseBackendIsDisabled() async throws {
+        let purchases = Purchases(backend: DisabledPurchaseBackend(), rules: .standard)
+        await purchases.load()
+        XCTAssertTrue(purchases.hasLoaded)
+        XCTAssertFalse(purchases.isTestStore)
+        XCTAssertTrue(purchases.items.isEmpty)
+        XCTAssertFalse(purchases.hasPlus)
+        XCTAssertFalse(purchases.ownsOdyssey)
+        let restoreMessage = await purchases.restore()
+        XCTAssertNotNil(restoreMessage)
     }
 
     func testLateSolveOutsideTheWindowDoesNotRepairTheStreak() throws {
@@ -172,5 +354,34 @@ final class LooksAndStatsTests: XCTestCase {
         XCTAssertEqual(level.unaided, 1)
         XCTAssertEqual(level.averageTime, 60)
         XCTAssertEqual(level.unaidedShare, 0.5)
+    }
+}
+
+@MainActor
+private final class HeldPhotonBackend: PurchaseBackend {
+    let isTestStore = true
+    let receipt: MockPhotonReceipt
+    private var snapshot: CheckedContinuation<[MockPhotonReceipt], Never>?
+    private var ready: CheckedContinuation<Void, Never>?
+    init(receipt: MockPhotonReceipt) { self.receipt = receipt }
+    func loadItems(_ ids: [String], kinds: [String: StoreItem.Kind]) async -> [StoreItem] { [] }
+    func ownedProductIDs() async -> Set<String> { [] }
+    func purchase(_ item: StoreItem) async -> PurchaseOutcome { .cancelled }
+    func restore() async -> String? { nil }
+    func observeUpdates(_ changed: @escaping @MainActor () async -> Void) {}
+    func pendingMockPhotons() async -> [MockPhotonReceipt] {
+        await withCheckedContinuation { continuation in
+            snapshot = continuation
+            ready?.resume()
+            ready = nil
+        }
+    }
+    func waitForSnapshot() async {
+        if snapshot != nil { return }
+        await withCheckedContinuation { ready = $0 }
+    }
+    func releaseSnapshot() {
+        snapshot?.resume(returning: [receipt])
+        snapshot = nil
     }
 }

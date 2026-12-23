@@ -8,11 +8,13 @@ struct ProfileView: View {
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @State private var showPlus = false
+    @State private var showEternity = false
+    @State private var showPhotonShop = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let packs = PackCatalog.bundled.packs
-        let packsDone = packs.filter { store.isComplete($0) }.count
+        let packsDone = packs.reduce(0) { $0 + (WorldCollectionID.parse(store.activeWorldCollection($1).id)?.cycle ?? 0) }
         let streak = store.streak(today: today)
         let summary = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         TabScreen {
@@ -58,9 +60,31 @@ struct ProfileView: View {
                 }
                 .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("profile-streak")
-                SummaryTile(title: "Packs", value: "\(packsDone)/\(packs.count)", symbol: "rosette",
+                SummaryTile(title: "Collections", value: "\(packsDone)", symbol: "rosette",
                             tint: Color(red: 0.78, green: 0.70, blue: 1.0))
             }
+
+            Button { showPhotonShop = true } label: {
+                HStack {
+                    Label("Photon Vault", systemImage: "sun.max.fill")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(store.tokensNow.reserve.formatted()).font(.subheadline.monospacedDigit())
+                    Image(systemName: "chevron.right").font(.caption)
+                }
+                // A plain button only takes taps on what it draws; the gap by the Spacer counts too.
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("profile-photons")
+
+            Button { showEternity = true } label: {
+                Label(purchases.ownsOdyssey ? "Eternity · Owned" : "Eternity · One-time unlock", systemImage: "infinity")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("profile-eternity")
 
             // Every past daily challenge, by the streak that they can mend. Opening it is
             // navigation: no haptic.
@@ -107,6 +131,11 @@ struct ProfileView: View {
             PlusView()
                 .presentationBackground(.ultraThinMaterial)
         }
+        .sheet(isPresented: $showEternity) {
+            OdysseyView()
+                .presentationBackground(.ultraThinMaterial)
+        }
+        .sheet(isPresented: $showPhotonShop) { PhotonShopView() }
     }
 
     private var plusGold: Color { Color(red: 1.0, green: 0.80, blue: 0.36) }
@@ -329,7 +358,7 @@ struct SettingsView: View {
                 if purchases.isTestStore {
                     Button("Reset test purchases", role: .destructive) {
                         Haptics.shared.play(.destructive)
-                        Task { await purchases.resetTestPurchases() }
+                        Task { await purchases.resetTestPurchases(store: store) }
                     }
                 }
             } header: {
@@ -404,7 +433,7 @@ private struct StreakCard: View {
                         .accessibilityLabel("\(days) day badge, \(reached ? "earned" : "not yet")")
                 }
             }
-            Text("Clear five daily challenges to add a day's star to your streak; every \(DailyRewards.starsPerConstellation) stars in a row join into a constellation (\(DailyRewards.constellations(stars: streak.stars)) so far). Clear three tiers in a day for a \(DailyRewards.tierReward.lowercased()), and all \(DailyChallenge.tiers.count) for a \(DailyRewards.fullClearReward.lowercased()) (\(fullClears) so far, \(fullClearRun) days in a row). Seven \(DailyRewards.tierRewardPlural.lowercased()) in a row form a \(DailyRewards.tierRewardGroup.lowercased()), and seven \(DailyRewards.fullClearRewardPlural.lowercased()) a \(DailyRewards.fullClearGroup.lowercased()). Every 7 days in a row earns a freeze and a key that opens one pack level. Each badge adds a freeze slot.")
+            Text("Clear five daily challenges to add a day's star to your streak; every \(DailyRewards.starsPerConstellation) stars in a row join into a constellation (\(DailyRewards.constellations(stars: streak.stars)) so far). Clear three tiers in a day for a \(DailyRewards.tierReward.lowercased()), and all \(DailyChallenge.tiers.count) for a \(DailyRewards.fullClearReward.lowercased()) (\(fullClears) so far, \(fullClearRun) days in a row). Seven \(DailyRewards.tierRewardPlural.lowercased()) in a row form a \(DailyRewards.tierRewardGroup.lowercased()), and seven \(DailyRewards.fullClearRewardPlural.lowercased()) a \(DailyRewards.fullClearGroup.lowercased()). Every 7 days in a row earns a freeze and a key that waives a World puzzle attempt. Each badge adds a freeze slot.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)

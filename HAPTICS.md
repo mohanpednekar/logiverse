@@ -82,13 +82,13 @@ They are one family, listed from the most everyday to the rarest. Each solve ope
 | `streakExtended` | crescendo, then a warm double heartbeat, 0.8 s | The solve earns the day's streak star (its five Lunar challenges). It also opens Solar, which the flight on Today celebrates next | The streak is alive | Used: `GameModel.commit` |
 | `unlock` | crescendo, then a latch that gives and a door that swings open, 1.1 s | A later daily level is cleared and opens the next; an Expedition solve charts the route to a star system the player can enter (without Odyssey a paid system stays closed, so charting it is an ordinary solve); a solve earns an achievement; a streak key opens a pack level; the player explicitly opens their next Cosmos | Something opens | Used: `GameModel.commit`, `PackUnlockPanel`, `ExpeditionView` |
 | `promoted` | four taps climbing in strength and brightness, then a warm swell, 0.6 s | A league week moved the player up. Plays as the promotion flight lands on the new league's body (or is skipped), so the flight is its opening; if *Onward* was tapped before take-off, it plays then instead. At most once a week | A climb, and the top of it | Used: `LeagueView.fly`, `LeagueView.acknowledge` |
-| `packFinished` | crescendo, then the same again a step higher: a fanfare, 1.3 s | The last unsolved level of a pack, or the last site on a planet | Twelve solves summed up in two | Used: `GameModel.commit` |
+| `packFinished` | crescendo, then the same again a step higher: a fanfare, 1.3 s | The last unsolved level of a World collection, or the last site on a planet | Twelve solves summed up in two | Used: `GameModel.commit` |
 | `tierReward` | crescendo, then a glow that swells and fades with no taps in it, 1.7 s | The third daily level of a day: a Nebula | A cloud has no edges | Used: `GameModel.commit` |
 | `milestone` | crescendo, then three double heartbeats growing into a long swell, 2 s | The streak reaches 30, 100 or 365 days (at 7 the meteor shower leads) | The star's heartbeat, grown | Used: `GameModel.commit` |
 | `meteorShower` | crescendo, then a crisp tick as each meteor crosses the screen, 2.5 s | Seven streak stars in a row join into a constellation | The shower on screen, felt. Both read `MeteorShower` | Used: `GameModel.commit` |
 | `fullClear` | taps that crowd together, a held breath, then a blast with a long tail, 1.9 s | All five daily levels in a day: a Supernova | A star falls in on itself and explodes | Used: `GameModel.commit` |
 | `tierRewardGroup` | crescendo, then seven taps winding in ever faster into a swell, 2.5 s | Seven Nebulae in a row: a Galaxy | One tap for each Nebula, spiralling in | Used: `GameModel.commit` |
-| `fullClearGroup` | the Supernova, then seven bright sparks and one last blast, 2.9 s | Seven Supernovae in a row: a Starburst | One spark for each Supernova. The rarest solve there is | Used: `GameModel.commit` |
+| `fullClearGroup` | the Supernova, then seven bright sparks and one last blast, 2.9 s | Seven Supernovae in a row: a Superbubble | One spark for each Supernova. The rarest solve there is | Used: `GameModel.commit` |
 
 ### Flights and leagues
 
@@ -179,3 +179,7 @@ The Watch boards (Tiny Latin Square, Binary Puzzle, Magic Square and Five Queens
 - **Verdicts wait for the player to stop.** Taps and the Digital Crown both step a cell through up to nine values. Each step clicks; a broken rule or a finished line is felt 0.35 s after the last one. A solve is felt at once.
 - **The crown clicks by itself**, with the system's own detents, so turning it adds no `place` or `clear` on top.
 - Menus, rules, saving and resuming don't vibrate. The on-watch switch silences feedback and the crown's detents together.
+
+The replayable World collection archive menu is silent navigation. Existing confirm, reward, unlock, and packFinished events apply; token payment controls use the same confirmation haptic on accepted entry.
+
+Mock Photon packs use the existing `reward` event once after durable receipt credit. A manual refill uses `confirm` once when any reserve transfers; unsuccessful and zero-amount transfers are silent. Neither applies to League.

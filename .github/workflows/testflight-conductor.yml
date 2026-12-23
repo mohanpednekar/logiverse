@@ -1,0 +1,168 @@
+name: TestFlight conductor
+
+# Starts TestFlight chains one at a time (Mohan, 2026-12-23: "Once something reaches TestFlight (or
+# fails), only after that ci should check whether anything new is merged" and "No amount of parallel
+# work should eternally hold back testflight"). Linux only; it never takes a Mac.
+#
+# Each time it runs:
+# 1. If a TestFlight chain is queued or running, it does nothing: that chain finishes first, and its
+#    end wakes the conductor again. A merge never starts or queues a build while a chain is in flight.
+# 2. If the last chain ended because GitHub dropped a Mac job (cancelled with no runner) and nothing
+#    really failed, it re-runs only those jobs, spaced out, up to MAX_ATTEMPTS, on the same commit,
+#    however far main has moved. A job that ran and failed is never retried.
+# 3. Otherwise, if main's newest commit has no finished chain yet, it points the `testflight` branch at
+#    it and dispatches TestFlight there. A commit that failed is not rebuilt until main moves.
+# The schedule is the safety net: if a chain's end ever fails to wake it, it looks again within
+# 10 minutes, so a crashed or cancelled chain can't stall the pipeline.
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [TestFlight]
+    types: [completed]
+  schedule:
+    - cron: '*/10 * * * *'
+  # TestFlight's last job dispatches the conductor with its own run id: GitHub sends no workflow_run
+  # event for a run that the conductor itself dispatched with the workflow token.
+  workflow_dispatch:
+    inputs:
+      after:
+        description: Run id of the TestFlight chain that just ended (the conductor waits for it to finish)
+        required: false
+        default: ''
+
+permissions:
+  contents: write # to move the testflight branch to the commit being built
+  actions: write # to re-run dropped jobs and dispatch TestFlight
+  checks: read # to read GitHub's note on a job it dropped for want of a Mac
+
+concurrency:
+  group: testflight-conductor
+  cancel-in-progress: false
+
+jobs:
+  conduct:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MAX_ATTEMPTS: 8
+      AFTER: ${{ inputs.after }}
+    steps:
+      - name: Finish the chain in flight, then start the newest commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          chains() {
+            gh api "repos/$repo/actions/workflows/testflight.yml/runs?per_page=30" \
+              --jq '[.workflow_runs[] | select(.event != "schedule")]'
+          }
+          # The chain that called us is still finishing its last job; let it end first.
+          if [[ -n "${AFTER:-}" ]]; then
+            for _ in $(seq 1 60); do
+              [[ "$(gh api "repos/$repo/actions/runs/$AFTER" --jq .status)" == completed ]] && break
+              sleep 10
+            done
+          fi
+          runs="$(chains)"
+
+          # 1. A chain in flight finishes first.
+          inflight="$(jq -r '[.[] | select(.status != "completed")] | length' <<< "$runs")"
+          if [[ "$inflight" -gt 0 ]]; then
+            echo "::notice::A TestFlight chain is in flight; it finishes before anything new starts."
+            exit 0
+          fi
+
+          # 2. Re-run jobs GitHub dropped for want of a Mac, on the same chain.
+          last="$(jq -c 'sort_by(.created_at) | last // {}' <<< "$runs")"
+          last_id="$(jq -r '.id // empty' <<< "$last")"
+          last_sha="$(jq -r '.head_sha // empty' <<< "$last")"
+          shipped="$(jq -r --arg sha "$last_sha" 'any(.[]; .head_sha == $sha and .conclusion == "success")' <<< "$runs")"
+          # A commit that already uploaded in another run is never rebuilt.
+          if [[ -n "$last_id" && "$(jq -r '.conclusion' <<< "$last")" != success && "$shipped" != true ]]; then
+            attempt="$(jq -r '.run_attempt' <<< "$last")"
+            jobs="$(gh api "repos/$repo/actions/runs/$last_id/jobs?filter=latest&per_page=100")"
+            failed="$(jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")] | length' <<< "$jobs")"
+            # Dropped means GitHub gave up finding a Mac (its own annotation says so). A run the
+            # conductor stopped because it picked up the wrong commit has no such note.
+            dropped=0
+            for job in $(jq -r '.jobs[] | select(.conclusion == "cancelled" and ((.runner_name // "") == "")) | .id' <<< "$jobs"); do
+              if gh api "repos/$repo/check-runs/$job/annotations" --jq '.[].message' | grep -q 'not acquired by Runner'; then
+                dropped=$((dropped + 1))
+              fi
+            done
+            ran="$(jq '[.jobs[]] | length' <<< "$jobs")"
+            if [[ "$failed" -eq 0 && "$ran" -gt 0 && "$dropped" -gt 0 && "$attempt" -lt "$MAX_ATTEMPTS" ]]; then
+              wait=$(( attempt < 5 ? attempt * 120 : 600 ))
+              echo "$dropped job(s) of run $last_id never got a Mac; re-running them (attempt $((attempt + 1)) of $MAX_ATTEMPTS) in $((wait / 60)) min."
+              sleep "$wait"
+              if [[ "$(gh api "repos/$repo/actions/runs/$last_id" --jq .status)" == completed ]]; then
+                gh api -X POST "repos/$repo/actions/runs/$last_id/rerun-failed-jobs"
+              fi
+              exit 0
+            fi
+            if [[ "$failed" -gt 0 ]]; then
+              echo "::notice::Run $last_id failed for real; it is not rebuilt until main moves on."
+            elif [[ "$dropped" -gt 0 ]]; then
+              echo "::warning::Run $last_id still had no Mac after $attempt attempts; moving on to main's newest commit."
+            fi
+          fi
+
+          # 3. Start one chain for main's newest commit, unless it already has a finished chain.
+          # A chain counts as finished when it uploaded, failed for real, or used up its attempts. A run
+          # cancelled before any job ran (or by a person) doesn't count, so the commit is started again.
+          head="$(gh api "repos/$repo/commits/main" --jq .sha)"
+          for id in $(jq -r --arg sha "$head" '.[] | select(.head_sha == $sha and .status == "completed") | .id' <<< "$runs"); do
+            run="$(gh api "repos/$repo/actions/runs/$id")"
+            if [[ "$(jq -r .conclusion <<< "$run")" == success || "$(jq -r .run_attempt <<< "$run")" -ge "$MAX_ATTEMPTS" ]] ||
+               gh api "repos/$repo/actions/runs/$id/jobs?filter=latest&per_page=100" \
+                 --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")] | length > 0' | grep -q true; then
+              echo "Main's newest commit $head already has a finished chain (run $id); nothing to start."
+              exit 0
+            fi
+          done
+          if gh api "repos/$repo/git/ref/heads/testflight" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$repo/git/refs/heads/testflight" -f sha="$head" -F force=true > /dev/null
+          else
+            gh api -X POST "repos/$repo/git/refs" -f ref=refs/heads/testflight -f sha="$head" > /dev/null
+          fi
+          # GitHub can resolve a dispatch to the branch's previous commit for a few seconds after the
+          # move, so wait until the branch reads as the new commit, and check what the run picked up.
+          for _ in $(seq 1 30); do
+            [[ "$(gh api "repos/$repo/commits/testflight" --jq .sha)" == "$head" ]] && break
+            sleep 2
+          done
+          sleep 10
+          known="$(chains | jq -c '[.[].id]')"
+          for try in 1 2 3; do
+            gh api -X POST "repos/$repo/actions/workflows/testflight.yml/dispatches" -f ref=testflight
+            for _ in $(seq 1 20); do
+              sleep 6
+              new="$(chains | jq -c --argjson known "$known" '[.[] | select(.event == "workflow_dispatch" and .head_branch == "testflight" and ((.id | IN($known[])) | not))] | sort_by(.created_at) | last // empty')"
+              [[ -n "$new" ]] && break
+            done
+            if [[ -z "$new" ]]; then
+              echo "::warning::The dispatched run isn't listed yet; the next conductor will see it."
+              exit 0
+            fi
+            if [[ "$(jq -r .head_sha <<< "$new")" == "$head" ]]; then
+              echo "Started TestFlight chain $(jq -r .id <<< "$new") for $head."
+              exit 0
+            fi
+            # It picked up the old commit: stop that run before it takes a Mac, and dispatch again.
+            echo "::warning::Run $(jq -r .id <<< "$new") picked up $(jq -r .head_sha <<< "$new") instead of $head; dispatching again."
+            wrong="$(jq -r .id <<< "$new")"
+            gh api -X POST "repos/$repo/actions/runs/$wrong/cancel" > /dev/null || true
+            # Dispatch again only once that run has really stopped, so two chains never run at once.
+            for _ in $(seq 1 24); do
+              [[ "$(gh api "repos/$repo/actions/runs/$wrong" --jq .status)" == completed ]] && break
+              sleep 5
+            done
+            if [[ "$(gh api "repos/$repo/actions/runs/$wrong" --jq .status)" != completed ]]; then
+              echo "::error::Run $wrong hasn't stopped; the next conductor looks again once it has."
+              exit 0
+            fi
+            known="$(chains | jq -c --argjson known "$known" '[.[].id] + $known | unique')"
+          done
+          echo "::error::Three dispatches picked up the wrong commit; the next conductor tries again."

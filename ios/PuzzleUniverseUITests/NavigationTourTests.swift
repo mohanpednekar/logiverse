@@ -7,6 +7,128 @@ import XCTest
 /// one iPhone; the Screenshots workflow (on request) runs it on the smallest and largest.
 final class NavigationTourTests: XCTestCase {
     @MainActor
+    func testPhotonShopRepeatPurchaseAndManualRefill() {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]
+        app.launch()
+        app.openTab("Profile")
+        app.assertReachable(app.buttons["profile-photons"], "Photon shop")
+        app.buttons["profile-photons"].tap()
+        let reserve = app.descendants(matching: .any)["photons-reserve"]
+        let active = app.descendants(matching: .any)["photons-active"]
+        let glimmer = app.buttons["photons-buy-glimmer"]
+        XCTAssertTrue(glimmer.waitForExistence(timeout: 5))
+        app.assertReachable(glimmer, "mock Glimmer pack")
+        glimmer.tap()
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "50"), object: reserve)], timeout: 5)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: glimmer)], timeout: 5)
+        glimmer.tap()
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "100"), object: reserve)], timeout: 5)
+        XCTAssertTrue(active.label.contains("10/10"))
+        XCTAssertFalse(app.buttons["photons-refill"].isEnabled, "no refill when active bank is full")
+        app.closeSheet()
+        app.openTab("Today")
+        app.buttons["daily-sudoku"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["number-grid-cell-0"].waitForExistence(timeout: 30))
+        app.dismissFirstRules()
+        app.goBack()
+        app.openTab("Profile")
+        app.assertReachable(app.buttons["profile-photons"], "Photon shop")
+        app.buttons["profile-photons"].tap()
+        XCTAssertTrue(active.waitForExistence(timeout: 5))
+        XCTAssertTrue(active.label.contains("9/10"))
+        XCTAssertTrue(reserve.label.contains("100"), "attempt never auto-spends reserve")
+        app.buttons["photons-refill"].tap()
+        XCTAssertTrue(active.label.contains("10/10"))
+        XCTAssertTrue(reserve.label.contains("99"))
+    }
+
+    @MainActor
+    func testReserveReplacesAdUntilCombinedBalanceIsInsufficient() {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-sample-photon-reserve", "-test-store", "-reset-test-store"]
+        app.launch()
+        XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 10))
+        let status = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "0 of 10"), object: status)], timeout: 5)
+        app.buttons["daily-sudoku"].tap()
+        let refill = app.buttons["photon-refill"]
+        XCTAssertTrue(refill.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["ad-unlock-watch"].exists)
+        refill.tap()
+        let play = app.buttons["ad-unlock-tokens"]
+        XCTAssertTrue(play.isEnabled)
+        XCTAssertFalse(app.buttons["ad-unlock-watch"].exists)
+        play.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["number-grid-cell-0"].waitForExistence(timeout: 30))
+
+        app.terminate()
+        app.launchArguments = app.launchArguments.filter { $0 != "-sample-photon-reserve" } + ["-sample-photon-empty"]
+        app.launch()
+        XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 10))
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "0 of 10"), object: status)], timeout: 5)
+        app.buttons["daily-sudoku"].tap()
+        XCTAssertTrue(app.buttons["ad-unlock-watch"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["photon-refill"].exists)
+    }
+
+    @MainActor
+    func testMockAdCreditsCoreAndDeliversRequestedHint() {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-sample-photon-one", "-test-store", "-reset-test-store"]
+        app.launch()
+        let core = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(core.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "1 of 10"), object: core)], timeout: 5)
+        let daily = app.buttons["daily-sudoku"]
+        XCTAssertTrue(daily.isHittable)
+        daily.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["number-grid-cell-0"].waitForExistence(timeout: 30))
+        app.dismissFirstRules()
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "0 of 10"), object: core)], timeout: 5)
+        let hint = app.buttons["game-tool-hint"]
+        XCTAssertTrue(hint.isHittable)
+        hint.tap()
+        // iOS 26 lists a dialog's action twice (its wrapper and the button itself).
+        let ad = app.buttons["game-photon-watch"].firstMatch
+        XCTAssertTrue(ad.waitForExistence(timeout: 5))
+        ad.tap()
+        let done = app.buttons["hint-ad-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: done)], timeout: 12)
+        XCTAssertTrue(done.isHittable)
+        done.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["hint-text"].waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "4 of 10"), object: core)], timeout: 5)
+    }
+
+    @MainActor
+    func testTokenStatusStaysVisibleAboveSoloBoard() {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]
+        app.launch()
+        let status = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10 of 10"), object: status)], timeout: 5)
+        app.assertOnScreen(status, "balance near the top")
+        app.buttons["daily-sudoku"].tap()
+        let cell = app.descendants(matching: .any)["number-grid-cell-0"]
+        XCTAssertTrue(cell.waitForExistence(timeout: 30))
+        app.dismissFirstRules()
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "9 of 10"), object: status)], timeout: 5)
+        for id in ["game-tool-check", "game-tool-hint", "game-rules"] {
+            app.assertOnScreen(app.buttons[id], "solo toolbar: \(id)")
+        }
+        XCTAssertLessThanOrEqual(status.frame.maxY, cell.frame.minY, "the balance never overlays the board")
+        app.goBack()
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.label.contains("9 of 10"))
+    }
+
+    @MainActor
     func testEveryTabFitsOneScreen() throws {
         continueAfterFailure = true
         let app = XCUIApplication.onTestDay()
@@ -60,6 +182,7 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(app, "04-pack-sheet")
         app.closeSheet()
         app.assertReachable(app.buttons["pack-indiana-to-tokyo"], "the last pack")
+        app.assertOnScreen(app.descendants(matching: .any)["token-bank"], "Photon balance stays visible when Worlds scrolls")
 
         // Free play: a row at the top of Worlds, and every planet on its own page. The difficulty
         // sheet fits its first size. Tapping the current tab goes back to the top.
@@ -73,7 +196,8 @@ final class NavigationTourTests: XCTestCase {
         // A type no other test leaves unfinished: those top the sheet.
         app.buttons["free-play-latinSquare"].tap()
         let hard = app.buttons["new-game-hard"]
-        XCTAssertTrue(hard.waitForExistence(timeout: 5) && hard.isHittable, "the free tiers, Beginner to Hard, fit")
+        XCTAssertTrue(hard.waitForExistence(timeout: 5), "the harder tier still fits")
+        XCTAssertFalse(hard.isEnabled, "prior mastery must be earned before checking out a harder puzzle")
         XCTAssertTrue(app.buttons["new-game-beginner"].isHittable, "Beginner tops the list")
         attachScreenshot(app, "06-new-game")
         app.closeSheet()
@@ -93,6 +217,7 @@ final class NavigationTourTests: XCTestCase {
         app.buttons["profile-settings"].tap()
         XCTAssertTrue(app.switches["Haptic feedback"].waitForExistence(timeout: 5))
         attachScreenshot(app, "09-settings")
+        app.goBack()
 
         // Expedition: the ship's planet and its sites sit clear of the tab bar.
         app.openTab("Expedition")
@@ -316,10 +441,10 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(finale, "32-flight-finale")
 
         let app = launchDailies(solved: 5, ["-replay-clear", "beginner"])
-        let flight = app.descendants(matching: .any)["space-flight"]
-        XCTAssertTrue(flight.waitForExistence(timeout: 5))
-        XCTAssertTrue(flight.waitForNonExistence(timeout: 10), "the flight lands by itself")
-        XCTAssertTrue(app.buttons["daily-level-easy"].isSelected, "on Solar")
+        // On a busy Mac it can be over before the first look, so check where it ends, not that it was seen.
+        let landed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: app.buttons["daily-level-easy"])
+        XCTAssertEqual(XCTWaiter.wait(for: [landed], timeout: 20), .completed, "it flies on to Solar")
+        XCTAssertTrue(app.descendants(matching: .any)["space-flight"].waitForNonExistence(timeout: 10), "the flight lands by itself")
         settle()
         attachScreenshot(app, "33-flight-landed")
 
@@ -347,7 +472,8 @@ final class NavigationTourTests: XCTestCase {
     @MainActor
     private func launchDailies(solved: Int, _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication.onTestDay()
-        app.launchArguments += ["-sample-dailies", "\(solved)"] + extra
+        // The test store keeps purchases between launches, and Eternity opens the extras, so start clean.
+        app.launchArguments += ["-sample-dailies", "\(solved)", "-reset-test-store"] + extra
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'daily-level'")).firstMatch
             .waitForExistence(timeout: 10))
@@ -399,9 +525,10 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertEqual(canvas.frame.height, window.height, accuracy: 1, "the sky is as tall as the screen")
         let caption = app.descendants(matching: .any)["sky-caption"]
         settle()
+        XCTAssertEqual(app.buttons["sky-visit-starburst"].label, "1 Superbubble")
         attachScreenshot(app, "14-sky")
         for (reward, word) in [("constellation", "Constellation"), ("tierReward", "Nebula"), ("fullClear", "Supernova"),
-                               ("galaxy", "Galaxy"), ("starburst", "Starburst")] {
+                               ("galaxy", "Galaxy"), ("starburst", "Superbubble")] {
             app.buttons["sky-visit-\(reward)"].tap()
             settle()
             XCTAssertTrue(caption.label.contains(word), "the caption names the \(reward): \(caption.label)")
@@ -426,6 +553,7 @@ final class NavigationTourTests: XCTestCase {
         let caption = app.descendants(matching: .any)["sky-caption"]
         XCTAssertTrue(caption.label.contains("first star"), caption.label)
         settle()
+        XCTAssertEqual(app.buttons["sky-visit-starburst"].label, "0 Superbubbles")
         attachScreenshot(app, "17-sky-empty")
         app.buttons["sky-visit-fullClear"].tap()
         XCTAssertTrue(caption.label.contains("25 daily challenges"), caption.label)

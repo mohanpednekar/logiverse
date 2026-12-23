@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import PuzzleCore
 import SwiftUI
 
 @main
@@ -16,7 +17,29 @@ struct PuzzleUniverseApp: App {
                 .environment(store)
                 .environment(purchases)
                 .environment(dev)
-                .task { await purchases.load() }
+                .task {
+                    await purchases.load()
+                    if !store.walletReady { await store.settleLeague(today: DayKey(date: store.now())) }
+                    store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
+                    await purchases.recoverMockPhotons(in: store)
+                }
+                .onChange(of: purchases.hasPlus) { _, _ in
+                    if purchases.hasLoaded { store.setTokenPlan(purchases.hasPlus ? .infinity : .standard) }
+                }
+                .onChange(of: store.walletReady) { _, ready in
+                    if ready && purchases.hasLoaded {
+                        Task { await purchases.recoverMockPhotons(in: store) }
+                    }
+                }
+                .onChange(of: store.saveGeneration) { _, _ in
+                    if purchases.hasLoaded {
+                        store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
+                        Task {
+                            if !store.walletReady { await store.settleLeague(today: DayKey(date: store.now())) }
+                            await purchases.recoverMockPhotons(in: store)
+                        }
+                    }
+                }
                 .preferredColorScheme(.dark)
                 .tint(Color(red: 0.69, green: 0.58, blue: 1.0))
                 .onAppear { [store] in Haptics.shared.isEnabled = { store.settings.haptics } }

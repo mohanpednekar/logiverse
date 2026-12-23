@@ -17,7 +17,7 @@ struct CompletionView: View {
     var earnedMeteorShower = false
     /// Expedition: the star system this solve opened the route to.
     var chartedSystem: Expedition.StarSystem? = nil
-    /// Whether that system is in Odyssey and the player doesn't have it.
+    /// Whether that system is in Eternity and the player doesn't have it.
     var chartedSystemNeedsOdyssey = false
     /// Achievements this solve earned.
     var achievements: [AchievementID] = []
@@ -31,7 +31,7 @@ struct CompletionView: View {
     private var isExpedition: Bool { pack.map { Expedition.isExpedition($0.id) } ?? false }
 
     private var headline: String {
-        if finishedPack { return isExpedition ? "Planet explored!" : "Pack complete!" }
+        if finishedPack { return isExpedition ? "Planet explored!" : "Collection complete!" }
         return isDaily ? "Daily complete!" : "Solved!"
     }
 
@@ -63,7 +63,7 @@ struct CompletionView: View {
                         .accessibilityIdentifier("league-solve-note")
                 }
                 if let chartedSystem {
-                    Label("Route charted to the \(chartedSystem.name) system\(chartedSystemNeedsOdyssey ? ", part of Odyssey" : "")",
+                    Label("Route charted to the \(chartedSystem.name) system\(chartedSystemNeedsOdyssey ? ", part of Eternity" : "")",
                           systemImage: "location.north.line.fill")
                         .font(.headline)
                         .foregroundStyle(Theme.hint)
@@ -142,7 +142,7 @@ struct CompletionView: View {
                 VStack(spacing: 10) {
                     if hasNext && !isDaily {
                         Button(action: onNext) {
-                            Text(isExpedition ? "Next site" : pack != nil ? "Next level" : "Next puzzle")
+                            Text(isExpedition ? "Next site" : finishedPack ? "Next collection" : pack != nil ? "Next level" : "Next puzzle")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)

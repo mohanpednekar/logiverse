@@ -9,13 +9,33 @@ on:
 
 permissions:
   contents: read
+  actions: read # to see whether a TestFlight chain is in flight
 
 jobs:
+  # TestFlight goes first: while a chain is queued or running, screenshots wait here on Linux instead
+  # of taking a Mac the chain needs (CLAUDE.md, "Nothing holds back TestFlight").
+  yield-to-testflight:
+    name: Wait for any TestFlight chain to finish
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/testflight.yml/runs?per_page=30" \
+                      --jq '[.workflow_runs[] | select(.event != "schedule" and .status != "completed")] | length')" -gt 0 ]]; do
+            echo "A TestFlight chain is in flight; waiting for it to finish."
+            sleep 60
+          done
+
   ios-screenshots:
     name: iOS screenshots on the smallest and largest iPhone
+    needs: yield-to-testflight
     runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
+    # Not TestFlight's lock: there a newer pending entry replaces the waiting one, so asking for
+    # screenshots could drop the newest build.
     concurrency:
-      group: logiverse-macos
+      group: logiverse-macos-screenshots
       queue: single
       cancel-in-progress: false
     steps:

@@ -116,18 +116,21 @@ private extension View {
 private struct NewGameSheetHost: ViewModifier {
     @Binding var choosing: PuzzleKind?
     @Environment(\.playGame) private var play
+    @State private var selectedRoute: GameRoute?
 
     func body(content: Content) -> some View {
-        content.sheet(item: $choosing) { kind in
+        content.sheet(item: $choosing, onDismiss: {
+            if let route = selectedRoute {
+                selectedRoute = nil
+                play(route)
+            }
+        }) { kind in
             NewGameSheet(kind: kind) { difficulty in
+                selectedRoute = .new(kind, difficulty)
                 choosing = nil
-                play(.new(kind, difficulty))
             } resume: { id in
+                selectedRoute = .resume(id)
                 choosing = nil
-                play(.resume(id))
-            } startAdUnlocked: { difficulty in
-                choosing = nil
-                play.adUnlocked(.new(kind, difficulty))
             }
             .presentationDetents([.fraction(0.72), .large])
             .presentationDragIndicator(.visible)

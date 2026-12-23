@@ -4,9 +4,13 @@ name: TestFlight
 # (.github/workflows/ios-testflight.yml). Nothing here uploads to the App Store or submits for
 # review: every build is TestFlight only, and production releases stay a manual human decision.
 #
-# - On each push to main: only the latest pending build gets a turn in the native queue.
-#   Wait for exact Linux CI/CodeQL, run iPhone and Watch tests on one Mac, then Swift CodeQL,
-#   then archive and upload. Stale or failing commits are not shipped.
+# - One build at a time, finished before the next starts (Mohan, 2026-12-23: "Once something reaches
+#   TestFlight (or fails), only after that ci should check whether anything new is merged"). A merge
+#   doesn't start or queue anything here. testflight-conductor.yml starts one chain for main's newest
+#   commit when no chain is in flight, by pointing the `testflight` branch at it and dispatching this
+#   workflow there. The chain waits for that commit's Linux CI/CodeQL, runs the iPhone and Watch
+#   tests on one Mac, then Swift CodeQL, then archives and uploads, however far main has moved
+#   meanwhile. When it ends (uploaded, failed or cancelled) the conductor looks at main again.
 # - Nightly at 05:37 IST: add the newest valid build from the dev group to the internal group
 #   "Logiverse Nightly" (automatic distribution off). No rebuild; no external testers.
 # - Manual: Actions › TestFlight › Run workflow on main uploads and distributes like a merge.
@@ -21,13 +25,12 @@ on:
         description: Internal testing only (untick for a build that may later go to external testers)
         type: boolean
         default: true
-  push:
-    branches: [main]
   schedule:
     - cron: '7 0 * * *' # 05:37 IST
 
-# One entire native build owns the Mac lock. Only the newest pending build is retained.
-# Existing runs use the same lock during migration; Nightly promotion never needs a Mac.
+# One entire native build owns the Mac lock. Only the newest pending build is retained, so nothing
+# but TestFlight may queue in it: other Mac work would evict that build. Nightly promotion never
+# needs a Mac.
 concurrency:
   group: ${{ github.event_name == 'schedule' && 'logiverse-nightly' || 'logiverse-macos' }}
   queue: single
@@ -53,14 +56,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = refs/heads/main
+          # The conductor dispatches on the `testflight` branch, which it points at a commit of main.
+          # A chain always finishes its own commit, even if newer commits land on main meanwhile.
           echo "ship=false" >> "$GITHUB_OUTPUT"
           while true; do
-            head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
-            if [[ "$head" != "$SHA" ]]; then
-              echo "::notice::Main moved on; the newer commit will be tested."
-              exit 0
-            fi
             ready=true
             for workflow in ci.yml codeql.yml; do
               runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$SHA&event=push&per_page=30")"
@@ -189,31 +188,10 @@ jobs:
             ${{ runner.temp }}/watch-attachments/manifest.json
           if-no-files-found: warn
 
-  still-current:
-    name: Check main before Swift scan
-    needs: native-tests
-    if: needs.native-tests.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      ship: ${{ steps.fresh.outputs.ship }}
-    steps:
-      - id: fresh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
-        run: |
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$SHA" ]]; then
-            echo "ship=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ship=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Main moved on; skipping remaining native work."
-          fi
-
   swift-codeql:
     name: Swift CodeQL
-    needs: still-current
-    if: needs.still-current.outputs.ship == 'true'
+    needs: native-tests
+    if: needs.native-tests.result == 'success'
     uses: ./.github/workflows/codeql.yml
     with:
       swift-only: true
@@ -240,8 +218,28 @@ jobs:
       dev-group: ${{ vars.TESTFLIGHT_DEV_GROUP || 'Logiverse Dev' }}
       nightly-group: ${{ vars.TESTFLIGHT_NIGHTLY_GROUP || 'Logiverse Nightly' }}
       runner: ${{ vars.MAC_RUNNER || 'macos-26' }}
+      # The shared workflow skips the upload when this branch's head isn't the commit being built.
+      # The conductor's `testflight` branch stays on the chain's commit until the chain ends, so a
+      # merge to main meanwhile can't stop the upload. Manual runs on main compare against main.
+      branch: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'main' }}
       internal-only: ${{ github.event_name != 'workflow_dispatch' || inputs.internal_only }}
       # The Linux and native prerequisites all passed on this commit.
       # Dev mode is compiled into internal-only builds alone (see ios/PuzzleUniverse/DevMode).
       internal-build-settings: LOGIVERSE_DEV_MODE=YES
     secrets: inherit
+
+  # Wakes the conductor once this chain has ended, however it ended. GitHub sends no workflow_run
+  # event for runs dispatched with the workflow token, which is how the conductor starts chains.
+  hand-back:
+    needs: [preflight, native-tests, swift-codeql, testflight]
+    if: ${{ always() && github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/testflight-conductor.yml/dispatches" \
+            -f ref=main -f "inputs[after]=$GITHUB_RUN_ID"
