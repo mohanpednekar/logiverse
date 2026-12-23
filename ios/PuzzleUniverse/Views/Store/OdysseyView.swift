@@ -4,7 +4,7 @@ import SwiftUI
 /// Odyssey's colour, shared with Expedition.
 let odysseyTint = Color(red: 0.62, green: 0.50, blue: 1.0)
 
-/// Logiverse Odyssey: the star systems it opens, its one-time price, restore, and the terms.
+/// Logiverse Eternity: the star systems it opens, its one-time price, restore, and the terms.
 /// Logiverse Infinity includes it. What's free and what's in Odyssey comes from `StoreRules`.
 ///
 /// Opening this page is navigation (no haptic); buying plays `reward`, in `Purchases.buy`.
@@ -23,13 +23,13 @@ struct OdysseyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("Logiverse Odyssey", systemImage: "location.north.circle.fill")
+                    Label("Logiverse Eternity", systemImage: "location.north.circle.fill")
                         .font(.system(.title, design: .rounded, weight: .heavy))
                         .foregroundStyle(odysseyTint)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .accessibilityAddTraits(.isHeader)
-                    Text(reason ?? "Every star system in Expedition, bought once and yours to keep.")
+                    Text(reason ?? "Eternal puzzle access. Buy once, keep playing.")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.75))
                         .fixedSize(horizontal: false, vertical: true)
@@ -38,15 +38,16 @@ struct OdysseyView: View {
                 .padding(.trailing, 36)
 
                 if purchases.ownsOdyssey {
-                    owned("You own Logiverse Odyssey. Thank you for your support.")
+                    owned("You own Logiverse Eternity. Thank you for your support.")
                 } else if purchases.hasPlus {
-                    owned("Logiverse Odyssey is included in your Logiverse Infinity.")
+                    owned("Logiverse Eternity access is included while your Infinity subscription is active.")
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(paid) { system in
                         Benefit(symbol: "sun.max.fill", title: system.name, detail: system.blurb, tint: odysseyTint)
                     }
+                    Benefit(symbol: "calendar", title: "Every daily", detail: "All archived daily puzzles and extras.", tint: odysseyTint)
                     Benefit(symbol: "sparkle.magnifyingglass", title: "Every new system", detail: "Any star system we add later is included.",
                             tint: odysseyTint)
                 }
@@ -58,7 +59,7 @@ struct OdysseyView: View {
                     .foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)
 
-                if !purchases.ownsOdyssey && !purchases.hasPlus { offers }
+                if !purchases.ownsOdyssey { offers }
 
                 if purchases.isTestStore {
                     Label("Test store: purchases are free and stay on this device.", systemImage: "testtube.2")
@@ -86,7 +87,7 @@ struct OdysseyView: View {
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topTrailing) { SheetCloseButton() }
         .sheet(isPresented: $showPlus) {
-            PlusView(reason: "Logiverse Infinity includes Logiverse Odyssey, with every star system in Expedition.")
+            PlusView(reason: "Logiverse Infinity includes Logiverse Eternity, with every star system in Expedition.")
                 .presentationBackground(.ultraThinMaterial)
         }
     }
@@ -96,7 +97,7 @@ struct OdysseyView: View {
     private var notes: String {
         let names = free.map(\.name).formatted(.list(type: .and))
         let route = "You still chart your way from system to system: \(Expedition.sitesToChartNextSystem) sites in one open the route to the next."
-        let hard = "Each planet's last site is \(Difficulty.hard.displayName), which takes tokens or Logiverse Infinity, as it does everywhere."
+        let hard = "Lunar attempts are free; other difficulties, Hint and Check each cost one photon."
         return (names.isEmpty ? "" : "\(names) stays free for everyone. ") + route + " " + hard
     }
 
@@ -123,10 +124,10 @@ struct OdysseyView: View {
             }
             .buttonStyle(PressableStyle())
             .disabled(busy)
-            .accessibilityLabel("Buy Logiverse Odyssey once, \(item.displayPrice)")
+            .accessibilityLabel("Buy Logiverse Eternity once, \(item.displayPrice)")
             .accessibilityIdentifier("odyssey-buy")
         } else {
-            Text(purchases.hasLoaded ? "Logiverse Odyssey isn't available to buy right now. Please try again later." : "Loading price…")
+            Text(purchases.hasLoaded ? "Logiverse Eternity isn't available to buy right now. Please try again later." : "Loading price…")
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(0.7))
         }

@@ -132,6 +132,7 @@ final class DevModeController {
         purchases?.devPlus = on ? plus : nil
         purchases?.devOdyssey = on ? odyssey : nil
         purchases?.devAllPacks = on && allPacks
+        if let purchases, purchases.hasLoaded || purchases.devPlus != nil { store.setTokenPlan(purchases.hasPlus ? .infinity : .standard) }
     }
 
     // MARK: Time
@@ -332,8 +333,9 @@ final class DevModeController {
     func setTokens(_ count: Int) {
         guard isActive, let store else { return }
         let now = store.now()
-        store.editSave { $0.tokens = TokenBank(stored: count, since: now) }
-        status = "Tokens set to \(min(max(count, 0), TokenBank.capacity))."
+        let plan = store.tokenPlan
+        store.editSave { $0.tokens = TokenBank(stored: min(count, plan.capacity), since: now, plan: plan) }
+        status = "Photons set to \(min(max(count, 0), plan.capacity))."
     }
 
     /// Records a daily solved on its own day, and the day's star once a whole level is cleared.
@@ -396,18 +398,28 @@ final class DevModeController {
 
     func completeAllPacks() {
         guard isActive, let store else { return }
+        let packs = PackCatalog.bundled.packs.map { store.activeWorldCollection($0) }
         store.editSave { save in
             var solved = save.packsSolved ?? [:]
-            for pack in PackCatalog.bundled.packs { solved[pack.id] = Set(pack.levels.map(\.ref.index)) }
+            for pack in packs { solved[pack.id] = Set(pack.levels.map(\.ref.index)) }
             save.packsSolved = solved
         }
-        status = "Every pack level is solved."
+        status = "Every current collection is solved; new collections are ready."
     }
 
     func clearPacks() {
         guard isActive, let store else { return }
         // Expedition sites share the solved-levels store: leave them to their own controls.
-        store.editSave { save in save.packsSolved = save.packsSolved?.filter { Expedition.isExpedition($0.key) } }
+        store.editSave { save in
+            save.packsSolved = save.packsSolved?.filter { Expedition.isExpedition($0.key) }
+            let worlds = Set(save.inProgress.compactMap { id, game in
+                game.packLevel.flatMap { PackCatalog.bundled.pack(id: $0.packID) } == nil ? nil : id
+            })
+            save.inProgress = save.inProgress.filter { !worlds.contains($0.key) }
+            save.recentIDs.removeAll { worlds.contains($0) }
+            save.hiddenFromContinue?.subtract(worlds)
+            save.paidSessionIDs?.subtract(worlds)
+        }
         status = "No pack levels solved."
     }
 

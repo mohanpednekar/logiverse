@@ -250,4 +250,51 @@ final class PackTests: XCTestCase {
         let legacy = try JSONDecoder().decode(GameSession.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertNil(legacy.packLevel)
     }
+    func testEndlessCollectionsPinCuratedAndFreshSeeds() throws {
+        var seeds = Set(catalog.packs.flatMap { $0.levels.map(\.seed) })
+        for base in catalog.packs {
+            XCTAssertEqual(catalog.collection(baseID: base.id, cycle: 0), base)
+            for cycle in 1...10 {
+                let pack = try XCTUnwrap(catalog.collection(baseID: base.id, cycle: cycle))
+                XCTAssertEqual(WorldCollectionID.parse(pack.id)?.baseID, base.id)
+                XCTAssertEqual(WorldCollectionID.parse(pack.id)?.cycle, cycle)
+                XCTAssertEqual(catalog.pack(id: pack.id), pack)
+                XCTAssertEqual(pack.stages, base.stages)
+                XCTAssertEqual(pack.regionID, base.regionID)
+                for level in pack.levels {
+                    XCTAssertTrue(seeds.insert(level.seed).inserted, level.id)
+                    XCTAssertEqual(catalog.level(level.ref), level)
+                }
+                for level in cycle == 1 ? pack.levels : Array(pack.levels.prefix(1)) {
+                    let puzzle = level.puzzle()
+                    XCTAssertTrue(PuzzleValidator.validate(puzzle).isValid, level.id)
+                    XCTAssertEqual(level.puzzle(), puzzle, level.id)
+                }
+            }
+        }
+        XCTAssertEqual(catalog.collection(baseID: "lo-shu", cycle: 1)?.levels.first?.seed, 16091219660759964818)
+        for id in ["world-v1/lo-shu/0", "world-v1/lo-shu/01", "world-v1/lo-shu/-1", "world-v1/ghost/1", "world-v2/lo-shu/1", "world-v1/lo-shu/1/extra"] {
+            XCTAssertNil(catalog.pack(id: id), id)
+        }
+    }
+
+    func testLegacyLedgerAdvancesOnlyWhenEntireCollectionIsSolved() throws {
+        let base = try XCTUnwrap(catalog.pack(id: "lo-shu"))
+        let generated = try XCTUnwrap(catalog.collection(baseID: base.id, cycle: 1))
+        var solved = [base.id: Set(base.levels.dropLast().map(\.ref.index))]
+        func active() -> PuzzlePack? { catalog.activeCollection(baseID: base.id, solved: { solved[$0] ?? [] }) }
+        XCTAssertEqual(active(), base)
+        solved[base.id]?.insert(base.levels.count - 1)
+        XCTAssertEqual(active(), generated)
+        solved[generated.id] = [0]
+        XCTAssertEqual(active(), generated)
+        XCTAssertEqual(catalog.level(base.levels[0].ref), base.levels[0])
+        let session = GameSession(puzzle: generated.levels[0].puzzle(), packLevel: generated.levels[0].ref)
+        let reread = try JSONDecoder().decode(GameSession.self, from: JSONEncoder().encode(session))
+        XCTAssertEqual(reread.packLevel, session.packLevel)
+        XCTAssertEqual(reread.puzzle, session.puzzle)
+        solved[generated.id] = Set(generated.levels.map(\.ref.index))
+        XCTAssertEqual(WorldCollectionID.parse(try XCTUnwrap(active()).id)?.cycle, 2)
+        XCTAssertEqual(catalog.level(generated.levels[0].ref), generated.levels[0])
+    }
 }

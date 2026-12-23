@@ -13,243 +13,18 @@
   "nonRenewingSubscriptions": [],
   "products": [
     {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000000",
-      "localizations": [
-        {
-          "description": "All 12 levels of The Grand Tour.",
-          "displayName": "The Grand Tour",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.grand_tour",
-      "referenceName": "Pack: The Grand Tour",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000001",
-      "localizations": [
-        {
-          "description": "All 12 levels of The Lo Shu Turtle.",
-          "displayName": "The Lo Shu Turtle",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.lo_shu",
-      "referenceName": "Pack: The Lo Shu Turtle",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000002",
-      "localizations": [
-        {
-          "description": "All 12 levels of Choi Seok-jeong's Squares.",
-          "displayName": "Choi Seok-jeong's Squares",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.choi_squares",
-      "referenceName": "Pack: Choi Seok-jeong's Squares",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000003",
-      "localizations": [
-        {
-          "description": "All 12 levels of Pictures in the Windows.",
-          "displayName": "Pictures in the Windows",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.pictures_in_windows",
-      "referenceName": "Pack: Pictures in the Windows",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000004",
-      "localizations": [
-        {
-          "description": "All 12 levels of The Unequal Grid.",
-          "displayName": "The Unequal Grid",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.unequal_grid",
-      "referenceName": "Pack: The Unequal Grid",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000005",
-      "localizations": [
-        {
-          "description": "All 12 levels of Seven Boards of Skill.",
-          "displayName": "Seven Boards of Skill",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.seven_boards",
-      "referenceName": "Pack: Seven Boards of Skill",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000006",
-      "localizations": [
-        {
-          "description": "All 12 levels of Temple Numbers of Khajuraho.",
-          "displayName": "Temple Numbers of Khajuraho",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.khajuraho",
-      "referenceName": "Pack: Temple Numbers of Khajuraho",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000007",
-      "localizations": [
-        {
-          "description": "All 12 levels of Squares of Baghdad.",
-          "displayName": "Squares of Baghdad",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.baghdad_squares",
-      "referenceName": "Pack: Squares of Baghdad",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000008",
-      "localizations": [
-        {
-          "description": "All 12 levels of Sowing Seeds.",
-          "displayName": "Sowing Seeds",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.sowing_seeds",
-      "referenceName": "Pack: Sowing Seeds",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000009",
-      "localizations": [
-        {
-          "description": "All 12 levels of Euler's Thirty-Six Officers.",
-          "displayName": "Euler's Thirty-Six Officers",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.euler_officers",
-      "referenceName": "Pack: Euler's Thirty-Six Officers",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000010",
-      "localizations": [
-        {
-          "description": "All 12 levels of D\u00fcrer's Engraving.",
-          "displayName": "D\u00fcrer's Engraving",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.durer_engraving",
-      "referenceName": "Pack: D\u00fcrer's Engraving",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000011",
-      "localizations": [
-        {
-          "description": "All 12 levels of The Labyrinth of Crete.",
-          "displayName": "The Labyrinth of Crete",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.cretan_labyrinth",
-      "referenceName": "Pack: The Labyrinth of Crete",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000012",
-      "localizations": [
-        {
-          "description": "All 12 levels of The Court of the Sun King.",
-          "displayName": "The Court of the Sun King",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.court_solitaire",
-      "referenceName": "Pack: The Court of the Sun King",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000013",
-      "localizations": [
-        {
-          "description": "All 12 levels of Binary Lowlands.",
-          "displayName": "Binary Lowlands",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.binary_lowlands",
-      "referenceName": "Pack: Binary Lowlands",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "0.99",
-      "familyShareable": true,
-      "internalID": "6700000014",
-      "localizations": [
-        {
-          "description": "All 12 levels of From Indiana to Tokyo.",
-          "displayName": "From Indiana to Tokyo",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "com.mohanpednekar.logiverse.pack.indiana_to_tokyo",
-      "referenceName": "Pack: From Indiana to Tokyo",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "2.99",
+      "displayPrice": "9.99",
       "familyShareable": true,
       "internalID": "6700000100",
       "localizations": [
         {
           "description": "Every star system in Expedition, bought once.",
-          "displayName": "Logiverse Odyssey",
+          "displayName": "Logiverse Eternity",
           "locale": "en_US"
         }
       ],
       "productID": "com.mohanpednekar.logiverse.odyssey",
-      "referenceName": "Logiverse Odyssey (every expedition)",
+      "referenceName": "Logiverse Eternity (every expedition)",
       "type": "NonConsumable"
     }
   ],
@@ -271,7 +46,7 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "19.99",
+          "displayPrice": "24.99",
           "familyShareable": true,
           "groupNumber": 1,
           "internalID": "6710000001",

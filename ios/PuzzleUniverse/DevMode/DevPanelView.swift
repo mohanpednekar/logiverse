@@ -181,13 +181,13 @@ struct DevPanelView: View {
 
     private var tokenSection: some View {
         Section {
-            LabeledContent("Tokens", value: "\(store.tokensNow.stored) of \(TokenBank.capacity)")
+            LabeledContent("Photons", value: "\(store.tokensNow.stored) of \(store.tokenPlan.capacity)")
             LabeledContent("Streak attempts today", value: "\(store.freeAttemptsLeft(today: dev.today))")
-            Button("Empty the tokens") { dev.setTokens(0) }
-            Button("One token") { dev.setTokens(1) }
-            Button("Fill the tokens") { dev.setTokens(TokenBank.capacity) }
-        } header: { Text("Tokens") } footer: {
-            Text("Galactic takes 2, Cosmic 3, a hint or a Check 1. An ad gives 5, up to 10.")
+            Button("Empty the photons") { dev.setTokens(0) }
+            Button("One photon") { dev.setTokens(1) }
+            Button("Fill the photons") { dev.setTokens(store.tokenPlan.capacity) }
+        } header: { Text("Photons") } footer: {
+            Text("First hard attempts cost 2/3 for free players. Infinity refills in 20 minutes, standard in an hour. Hints and Check cost 1.")
         }
     }
 
@@ -206,10 +206,9 @@ struct DevPanelView: View {
     }
 
     private var packSection: some View {
-        Section("Packs") {
-            Toggle("Own every pack (pretend)", isOn: Binding(get: { dev.allPacks }, set: { dev.setAllPacks($0) }))
-            Button("Solve every pack level") { dev.completeAllPacks() }
-            Button("Unsolve every pack level", role: .destructive) { dev.clearPacks() }
+        Section("World collections") {
+            Button("Solve every current collection") { dev.completeAllPacks() }
+            Button("Reset collections", role: .destructive) { dev.clearPacks() }
         }
     }
 
@@ -259,7 +258,7 @@ struct DevPanelView: View {
 
     private var expeditionSection: some View {
         Section {
-            Picker("Odyssey", selection: Binding(get: { dev.odyssey }, set: { dev.setOdyssey($0) })) {
+            Picker("Eternity", selection: Binding(get: { dev.odyssey }, set: { dev.setOdyssey($0) })) {
                 Text("As bought").tag(Bool?.none)
                 Text("Owned").tag(Bool?.some(true))
                 Text("Not owned").tag(Bool?.some(false))
