@@ -29,7 +29,8 @@ jobs:
           set -o pipefail
           xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
             -destination 'generic/platform=iOS Simulator' -configuration Debug \
-            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build-for-testing | tail -n 20
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build-for-testing > "$RUNNER_TEMP/build.log" 2>&1 \
+            || { grep -E 'error: ' "$RUNNER_TEMP/build.log" | sort -u | cut -c1-400 | head -n 40; tail -n 20 "$RUNNER_TEMP/build.log"; exit 1; }
       - name: Run the navigation tour on each size
         run: |
           set -o pipefail

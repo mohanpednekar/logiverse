@@ -128,4 +128,50 @@ final class NavigationTourTests: XCTestCase {
                       "a puzzle lists every archive day")
         attachScreenshot(app, "11-archive-by-puzzle")
     }
+
+    /// The sky fills the screen, its counters fly to rewards, and dragging looks around.
+    @MainActor
+    func testTheSkyFillsTheScreen() throws {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-sky", "45"]
+        app.launch()
+        let canvas = app.openSky()
+        let window = app.windows.firstMatch.frame
+        XCTAssertEqual(canvas.frame.width, window.width, accuracy: 1, "the sky is as wide as the screen")
+        XCTAssertEqual(canvas.frame.height, window.height, accuracy: 1, "the sky is as tall as the screen")
+        let caption = app.descendants(matching: .any)["sky-caption"]
+        settle()
+        attachScreenshot(app, "14-sky")
+        for (reward, word) in [("constellation", "Constellation"), ("tierReward", "Nebula"), ("fullClear", "Supernova")] {
+            app.buttons["sky-visit-\(reward)"].tap()
+            settle()
+            XCTAssertTrue(caption.label.contains(word), "the caption names the \(reward): \(caption.label)")
+            attachScreenshot(app, "15-sky-\(reward)")
+        }
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.4))
+            .press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
+        canvas.pinch(withScale: 0.4, velocity: -1)
+        settle()
+        attachScreenshot(app, "16-sky-stepped-back")
+        app.buttons["sky-close"].tap()
+        XCTAssertTrue(app.buttons["streak-sky"].waitForExistence(timeout: 5), "back to the streak page")
+    }
+
+    /// A sky with nothing in it yet shows where the first star goes, and its counters say how.
+    @MainActor
+    func testAnEmptySkyShowsWhereTheFirstStarGoes() throws {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-sky", "0"]
+        app.launch()
+        app.openSky()
+        let caption = app.descendants(matching: .any)["sky-caption"]
+        XCTAssertTrue(caption.label.contains("first star"), caption.label)
+        settle()
+        attachScreenshot(app, "17-sky-empty")
+        app.buttons["sky-visit-fullClear"].tap()
+        XCTAssertTrue(caption.label.contains("25 dailies"), caption.label)
+    }
+
+    /// Lets a flight through the sky finish.
+    private func settle() { Thread.sleep(forTimeInterval: 2.5) }
 }

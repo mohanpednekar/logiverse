@@ -12,7 +12,7 @@ import Foundation
 /// Android port; never rename them.
 public enum HapticEvent: String, CaseIterable, Sendable {
     // Board input
-    /// Focus moved to a cell (Sudoku and Futoshiki cell taps).
+    /// Focus moved to a cell (Sudoku and Futoshiki cell taps) or to a reward in the sky.
     case select
     /// A value was written into a cell (digit, sun or moon, nonogram fill).
     case place

@@ -126,6 +126,18 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
+    func testFillingTheSkyEarnsTheSampleRewards() {
+        let (dev, store, _) = makeDev()
+        dev.fillSky(days: 31)
+        XCTAssertTrue(store.publicSky(today: realToday).stars.isEmpty, "only the dev save can be filled")
+        dev.setActive(true)
+        dev.fillSky(days: 31)
+        XCTAssertEqual(store.publicSky(today: realToday), .sample(days: 31, endingOn: realToday.offset(by: -1)))
+        dev.clearStreak()
+        XCTAssertTrue(store.publicSky(today: realToday).stars.isEmpty)
+    }
+
+    @MainActor
     func testMissingYesterdaySpendsAFreeze() {
         let (dev, store, _) = makeDev()
         dev.setActive(true)
