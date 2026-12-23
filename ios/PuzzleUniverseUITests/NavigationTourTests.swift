@@ -169,6 +169,16 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(infinity.buttons["daily-extra-beginner-takuzu"].waitForExistence(timeout: 5), "extras")
         settle()
         attachScreenshot(infinity, "25-dailies-extras")
+
+        // Each level has its own body in the middle, from the moon to the whole cosmos.
+        let top = launchDailies(solved: 23, ["-sample-infinity"])
+        settle()
+        attachScreenshot(top, "28-dailies-cosmic")
+        for (level, name) in [("hard", "galactic"), ("medium", "stellar")] {
+            top.buttons["daily-level-\(level)"].tap()
+            settle()
+            attachScreenshot(top, "28-dailies-\(name)")
+        }
     }
 
     /// Larger text: still in orbit up to the largest ordinary size, then a list.

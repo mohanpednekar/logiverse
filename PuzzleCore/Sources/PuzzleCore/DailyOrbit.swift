@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where a level's five dailies sit: evenly spaced on a ring around a sun, first at the top and
+/// Where a level's five dailies sit: evenly spaced on a ring around a sun (the level's body), first at the top and
 /// then clockwise, so five always looks deliberate. Pure geometry with no UI types, so the app
 /// only places what it measured and the Android port can lay out the same orbit.
 ///
