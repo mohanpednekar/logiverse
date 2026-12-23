@@ -133,7 +133,7 @@ struct TinyPuzzleView: View {
                                   isHapticFeedbackEnabled: hapticsEnabled)
             .onAppear { crownFocused = true }
             // Opening the menu or the rules leaves the board: its verdict goes with it.
-            .onDisappear { verdict?.cancel() }
+            .onDisappear { verdict?.cancel(); verdict = nil; stepping = nil }
             .highPriorityGesture(DragGesture(minimumDistance: 20).onEnded { value in
                 let dx = value.translation.width
                 let dy = value.translation.height
@@ -278,10 +278,11 @@ struct TinyPuzzleView: View {
         stepping = (cell, groups)
         let meaning: HapticEvent? = current.conflicts.contains(cell) ? .conflict :
             !current.completedGroups.subtracting(groups).isEmpty ? .lineComplete : nil
-        guard let meaning else { return }
         verdict = Task {
             try? await Task.sleep(for: .milliseconds(350))
-            if !Task.isCancelled, onBoard, !showRules { play(meaning) }
+            guard !Task.isCancelled, onBoard, !showRules else { return }
+            stepping = nil
+            if let meaning { play(meaning) }
         }
     }
 

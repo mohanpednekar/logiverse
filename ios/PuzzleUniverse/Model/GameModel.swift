@@ -47,7 +47,14 @@ final class GameModel: SaveWriter {
     /// The board is hidden and no time counts until the player taps Resume. Nothing unpauses by
     /// itself (CLAUDE.md, "Clocks never start by themselves"): a reopened game, and a game coming
     /// back from the background, an ad or How to play, stay paused until Resume.
-    var isPaused = false
+    var isPaused = false {
+        didSet {
+            if isPaused {
+                settlingConflict?.cancel()
+                stepping = nil
+            }
+        }
+    }
     /// A league try whose board waits behind Start: no clock, no try spent, board hidden.
     private(set) var leagueAwaitingStart = false
     /// Set when Start found the try was no longer today's next one (midnight passed meanwhile).
@@ -349,6 +356,7 @@ final class GameModel: SaveWriter {
 
     func suspend() {
         settlingConflict?.cancel()
+        stepping = nil
         guard ownsSave else { return }
         // A league board behind Start hasn't been played: nothing to keep.
         if !leagueAwaitingStart, let s = session, !s.completed { store.save(s) }

@@ -565,28 +565,49 @@ final class GameHapticsTests: XCTestCase {
         await pending.value
         model.togglePause()
         XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
+
+        // Rules, ads and background use the direct pause property, not togglePause.
+        model.tap(attacked)
+        model.tap(attacked)
+        haptics.clear()
+        model.tap(attacked)
+        let directPause = try XCTUnwrap(model.settlingConflict)
+        model.isPaused = true
+        model.isPaused = false
+        await directPause.value
+        XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
     }
 
     /// Binary Puzzle steps sun, moon, empty: a moon that breaks a rule is on the way to an empty
     /// cell as often as not, so it waits like a sun does.
     @MainActor
     func testAMoonWarnsOnlyWhenLeftThere() async throws {
-        let (model, _, haptics) = try await makeGame(.new(.takuzu, .medium), suite: "GameHaptics-moon")
+        // This fixed seed has no immediately conflicting moon beside its givens. Build
+        // our own conflict via three consecutive editable cells instead of assuming one.
+        let puzzle = PuzzleGenerator.generate(kind: .takuzu, difficulty: .medium, seed: 108)
+        let (model, _, haptics) = try await makeGame(.resume(puzzle.id), suite: "GameHaptics-moon") {
+            $0.save(GameSession(puzzle: puzzle))
+        }
         defer { model.stop() }
-        let puzzle = try XCTUnwrap(model.puzzle)
-        // An open cell where a moon breaks a rule beside the givens: found on a copy of the game.
-        let start = try XCTUnwrap(model.session)
-        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { c in
-            guard puzzle.givens[c] == nil else { return false }
-            var trial = start
-            return trial.set(c, to: 0) && trial.conflicts.contains(c)
-        })
+        if model.isPaused { model.togglePause() }
+        let n = puzzle.size
+        let start = try XCTUnwrap((0..<n).flatMap { r in
+            (0..<(n - 2)).map { r * n + $0 }
+        }.first { i in (i...i + 2).allSatisfy { puzzle.givens[$0] == nil } })
+        for other in start...start + 1 {
+            model.tap(other)
+            model.tap(other)
+        }
+        let cell = start + 2
         model.tap(cell) // sun
         haptics.clear()
         model.tap(cell) // moon
         XCTAssertEqual(model.session?.entries[cell], 0)
+        XCTAssertTrue(model.conflicts.contains(cell))
         XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
+        let pending = try XCTUnwrap(model.settlingConflict)
         model.tap(cell) // empty, before it was felt
+        await pending.value
         await model.settlingConflict?.value
         XCTAssertFalse(haptics.events.contains(.conflict), "\(haptics.events)")
 
