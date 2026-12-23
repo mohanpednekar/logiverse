@@ -9,6 +9,11 @@ final class SkyMapTests: XCTestCase {
                   supernovae: supernovae.map { d.offset(by: $0) })
     }
 
+    func testFullClearGroupUsesSuperbubbleName() {
+        XCTAssertEqual(DailyRewards.fullClearGroup, "Superbubble")
+        XCTAssertEqual(DailyRewards.fullClearGroupPlural, "Superbubbles")
+    }
+
     func testStarsStayPutAsTheConstellationGrows() throws {
         let full = SkyMap(sky(Array(0..<7)))
         for count in 1..<7 {

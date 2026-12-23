@@ -277,7 +277,7 @@ final class DevModeController {
     }
 
     /// Six perfect days ending yesterday, so clearing three of today's levels makes a Galaxy and
-    /// clearing all five a Starburst, through the real game.
+    /// clearing all five a Superbubble, through the real game.
     func oneDayShortOfGroups() {
         guard isActive else { return }
         let days = (1..<DailyRewards.starsPerConstellation).map { today.offset(by: -$0) }

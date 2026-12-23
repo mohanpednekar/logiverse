@@ -88,7 +88,7 @@ They are one family, listed from the most everyday to the rarest. Each solve ope
 | `meteorShower` | crescendo, then a crisp tick as each meteor crosses the screen, 2.5 s | Seven streak stars in a row join into a constellation | The shower on screen, felt. Both read `MeteorShower` | Used: `GameModel.commit` |
 | `fullClear` | taps that crowd together, a held breath, then a blast with a long tail, 1.9 s | All five daily levels in a day: a Supernova | A star falls in on itself and explodes | Used: `GameModel.commit` |
 | `tierRewardGroup` | crescendo, then seven taps winding in ever faster into a swell, 2.5 s | Seven Nebulae in a row: a Galaxy | One tap for each Nebula, spiralling in | Used: `GameModel.commit` |
-| `fullClearGroup` | the Supernova, then seven bright sparks and one last blast, 2.9 s | Seven Supernovae in a row: a Starburst | One spark for each Supernova. The rarest solve there is | Used: `GameModel.commit` |
+| `fullClearGroup` | the Supernova, then seven bright sparks and one last blast, 2.9 s | Seven Supernovae in a row: a Superbubble | One spark for each Supernova. The rarest solve there is | Used: `GameModel.commit` |
 
 ### Flights and leagues
 
