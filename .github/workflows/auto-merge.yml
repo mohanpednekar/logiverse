@@ -5,15 +5,15 @@ name: Auto-merge
 # failure turns auto-merge off again until CI passes. Never for drafts, forks or community PRs;
 # add the "hold" label to keep a PR open. Needs the AUTO_MERGE_TOKEN secret.
 on:
-  # main's copy: the only runs that turn auto-merge on. Listing Auto-merge itself gives a PR another
+  # main's copy: the only runs that turn auto-merge on. PR ready (pr-ready.yml) gives a PR another
   # look once it's marked ready or loses its hold label.
   workflow_run:
-    workflows: [CI, Auto-merge]
+    workflows: [CI, PR ready]
     types: [completed]
   # The PR's own copy, so these runs only turn auto-merge off. (GitHub blocks pull_request_target in
   # public repos.)
   pull_request:
-    types: [synchronize, labeled, unlabeled, ready_for_review, converted_to_draft]
+    types: [synchronize, labeled, converted_to_draft]
 
 permissions:
   contents: read
