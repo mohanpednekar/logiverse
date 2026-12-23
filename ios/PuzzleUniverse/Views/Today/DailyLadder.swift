@@ -1,0 +1,576 @@
+import PuzzleCore
+import SwiftUI
+
+/// A day's daily ladder, one level at a time: five levels to choose from, and the chosen level's
+/// five puzzles in orbit around a sun that counts them (see `DailyOrbit`). The screen keeps the
+/// same shape whether a level is untouched, half done, cleared or still locked.
+///
+/// The first level is open; each later one opens once the level before it is cleared that day, or
+/// right away once the player has mastered the level before (cleared it three days in a row).
+/// Puzzles in the Plus levels (Galactic, Cosmic) open with Plus, or one at a time with tokens or
+/// an ad (`AdUnlockView`).
+struct DailyLadder: View {
+    let day: DayKey
+    @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The level on show. It stays put when its fifth puzzle is solved, so the player sees it
+    /// cleared and moves on themselves.
+    @State private var chosen: Difficulty?
+    @State private var showPlus = false
+
+    var body: some View {
+        let level = chosen ?? store.currentDailyTier(day)
+        // Worked out once for all five: which levels are open looks through the player's history.
+        let open = store.openDailyTiers(day)
+        let states = DailyChallenge.tiers.map { LevelState($0, day: day, open: open, store: store, purchases: purchases) }
+        let state = states[DailyChallenge.tiers.firstIndex(of: level) ?? 0]
+        VStack(spacing: 14) {
+            LevelPicker(states: states, state: state) { pick($0) }
+            LevelOrbit(day: day, state: state)
+                .id(level)
+                .transition(.opacity)
+            LevelFooter(day: day, state: state, open: open, showPlus: $showPlus) { pick($0) }
+        }
+        .frame(maxWidth: .infinity)
+        .onAppear { if chosen == nil { chosen = store.currentDailyTier(day) } }
+        .onChange(of: day) { chosen = store.currentDailyTier(day) }
+        .sheet(isPresented: $showPlus) {
+            PlusView(reason: "With Logiverse Infinity, play every daily type once you clear your five, just for fun, and Galactic and Cosmic with no ads.")
+                .presentationBackground(.ultraThinMaterial)
+        }
+    }
+
+    /// Looking at another level is navigation: no haptic.
+    private func pick(_ level: Difficulty) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { chosen = level }
+    }
+}
+
+/// How one level of a day stands for the player.
+private struct LevelState: Identifiable {
+    let level: Difficulty
+    let kinds: [PuzzleKind]
+    let solved: Set<PuzzleKind>
+    let isOpen: Bool
+    /// Its puzzles need Plus, tokens or an ad.
+    let needsPlus: Bool
+
+    @MainActor
+    init(_ level: Difficulty, day: DayKey, open: [Difficulty], store: ProgressStore, purchases: Purchases) {
+        self.level = level
+        kinds = store.dailyKinds(day, tier: level)
+        solved = store.dailyCompleted(day, tier: level).intersection(kinds)
+        isOpen = open.contains(level)
+        needsPlus = !purchases.policy(for: store).access(to: level).isPlayable
+    }
+
+    var id: Difficulty { level }
+    var isCleared: Bool { solved.count == kinds.count }
+
+    var spoken: String {
+        if !isOpen { return "locked" }
+        if isCleared { return "cleared" }
+        return "\(solved.count) of \(kinds.count) solved\(needsPlus ? ", with Infinity, tokens or an ad" : "")"
+    }
+}
+
+private let infinityGold = Color(red: 1.0, green: 0.80, blue: 0.36)
+
+// MARK: Choosing a level
+
+/// The five levels side by side, each with its word and five-bar meter.
+private struct LevelPicker: View {
+    let states: [LevelState]
+    /// The level on show.
+    let state: LevelState
+    let pick: (Difficulty) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            // Five words side by side can't grow this far, so one level shows and a menu has the rest.
+            Menu {
+                ForEach(states) { item in
+                    Button("\(item.level.displayName), \(item.spoken)") { pick(item.level) }
+                }
+            } label: {
+                HStack {
+                    Text(state.level.displayName).font(.headline)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.up.chevron.down").font(.subheadline.weight(.bold))
+                }
+                .foregroundStyle(.white)
+                .padding(14)
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.panelStroke))
+            }
+            .accessibilityLabel("Level: \(state.level.displayName), \(state.spoken)")
+            .accessibilityIdentifier("daily-levels")
+        } else {
+            HStack(spacing: 2) {
+                ForEach(states) { item in
+                    LevelButton(state: item, isChosen: item.level == state.level) { pick(item.level) }
+                }
+            }
+            .padding(4)
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.panelStroke))
+        }
+    }
+}
+
+private struct LevelButton: View {
+    let state: LevelState
+    let isChosen: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                HStack(spacing: 4) {
+                    DifficultyBadge(difficulty: state.level, color: state.isOpen ? Theme.difficultyTint : .white.opacity(0.6), showsLabel: false)
+                    if state.isOpen && state.isCleared {
+                        Image(systemName: "checkmark.circle.fill")
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, .green)
+                    } else if !state.isOpen {
+                        Image(systemName: "lock.fill")
+                    }
+                }
+                .font(.system(size: 10, weight: .bold))
+                Text(state.level.displayName)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            }
+            .opacity(state.isOpen || isChosen ? 1 : 0.6)
+            .padding(.horizontal, 2)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background {
+                if isChosen {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Theme.difficultyTint.opacity(0.28))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.difficultyTint.opacity(0.7)))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("\(state.level.displayName), \(state.spoken)")
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+        .accessibilityIdentifier("daily-level-\(state.level.rawValue)")
+    }
+}
+
+// MARK: Five in orbit
+
+/// A level's five puzzles around their sun. At accessibility text sizes, where names need the
+/// whole width, they become a plain list.
+private struct LevelOrbit: View {
+    let day: DayKey
+    let state: LevelState
+    @Environment(\.playGame) private var play
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .title3) private var sunSize: CGFloat = 64
+
+    var body: some View {
+        let level = state.level
+        if typeSize.isAccessibilitySize || state.kinds.count != DailyChallenge.setSize {
+            if state.isOpen { list }
+        } else {
+            OrbitLayout(sun: sunSize) {
+                OrbitRing(colors: state.kinds.map { state.isOpen && state.solved.contains($0) ? $0.color : nil })
+                    .accessibilityHidden(true)
+                DailySun(state: state, size: sunSize)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(level.displayName): \(state.spoken)")
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilitySortPriority(Double(DailyChallenge.setSize + 1))
+                ForEach(Array(state.kinds.enumerated()), id: \.element) { index, kind in
+                    if state.isOpen {
+                        DailyPlanet(kind: kind, level: level, done: state.solved.contains(kind)) {
+                            play(.daily(kind, day, tier: level))
+                        }
+                        // Clockwise from the top, after the sun.
+                        .accessibilitySortPriority(Double(DailyChallenge.setSize - index))
+                    } else {
+                        // What's waiting stays a surprise; the footer says what opens it.
+                        UnlitPlanet().accessibilityHidden(true)
+                    }
+                }
+            }
+            .frame(maxWidth: OrbitLayout.maxWidth)
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(state.solved.count) of \(state.kinds.count) solved")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.8))
+                .accessibilityAddTraits(.isHeader)
+            ForEach(state.kinds) { kind in
+                DailyRow(kind: kind, level: state.level, done: state.solved.contains(kind)) {
+                    play(.daily(kind, day, tier: state.level))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Places a ring, a sun and five planets, in that order, as `DailyOrbit` says.
+private struct OrbitLayout: Layout {
+    let sun: CGFloat
+    static let maxWidth: CGFloat = 420
+
+    /// A planet's diameter.
+    static let planet: CGFloat = 60
+    /// The ring, the sun and the planets.
+    private static let pieces = 2 + DailyChallenge.setSize
+
+    private func orbit(_ width: CGFloat, _ subviews: Subviews) -> DailyOrbit {
+        let cells = subviews.dropFirst(2).map { Double($0.sizeThatFits(cell(width)).height) }
+        return DailyOrbit(width: width, planet: Self.planet, sun: sun, cells: cells)
+    }
+
+    private func cell(_ width: CGFloat) -> ProposedViewSize {
+        ProposedViewSize(width: DailyOrbit.nameWidth(in: width), height: nil)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        // An unspecified or unlimited width gets the widest orbit.
+        guard subviews.count == Self.pieces else { return .zero }
+        let width = min(max(proposal.width ?? Self.maxWidth, 200), Self.maxWidth)
+        return CGSize(width: width, height: orbit(width, subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == Self.pieces else { return }
+        let orbit = self.orbit(bounds.width, subviews)
+        func at(_ point: DailyOrbit.Point) -> CGPoint { CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y) }
+        subviews[0].place(at: at(orbit.center), anchor: .center,
+                          proposal: ProposedViewSize(width: orbit.radiusX * 2, height: orbit.radiusY * 2))
+        subviews[1].place(at: at(orbit.sun), anchor: .center, proposal: .unspecified)
+        for (subview, point) in zip(subviews.dropFirst(2), orbit.planets) {
+            let center = at(point)
+            subview.place(at: CGPoint(x: center.x, y: center.y - Self.planet / 2), anchor: .top, proposal: cell(bounds.width))
+        }
+    }
+}
+
+/// The ring in five parts, one per planet, each lit in its planet's colour once solved.
+private struct OrbitRing: View {
+    let colors: [Color?]
+
+    var body: some View {
+        ZStack {
+            ForEach(Array(colors.enumerated()), id: \.offset) { index, color in
+                RingPart(index: index)
+                    .stroke(color ?? .white.opacity(0.22), style: StrokeStyle(lineWidth: color == nil ? 2 : 3.5, lineCap: .round))
+                    .shadow(color: color?.opacity(0.8) ?? .clear, radius: 5)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private struct RingPart: Shape {
+        let index: Int
+
+        func path(in rect: CGRect) -> Path {
+            let middle = DailyOrbit.angle(index)
+            // A little short of halfway to the next planet, so the parts read apart.
+            let reach = .pi / Double(DailyChallenge.setSize) * 0.93
+            var path = Path()
+            path.addLines(stride(from: -1.0, through: 1.0, by: 0.05).map { t in
+                let angle = middle + reach * t
+                return CGPoint(x: rect.midX + rect.width / 2 * cos(angle), y: rect.midY + rect.height / 2 * sin(angle))
+            })
+            return path
+        }
+    }
+}
+
+/// The middle of the orbit: how many of the five are solved, glowing brighter with each one.
+private struct DailySun: View {
+    let state: LevelState
+    let size: CGFloat
+
+    var body: some View {
+        let share = Double(state.solved.count) / Double(max(state.kinds.count, 1))
+        ZStack {
+            if state.isOpen {
+                Circle()
+                    .fill(RadialGradient(colors: [Color(red: 1.0, green: 0.96, blue: 0.80), Color(red: 1.0, green: 0.80, blue: 0.42)],
+                                         center: UnitPoint(x: 0.35, y: 0.3), startRadius: 1, endRadius: size * 0.7))
+                    .shadow(color: infinityGold.opacity(0.25 + 0.6 * share), radius: 6 + 16 * share)
+                Group {
+                    if state.isCleared {
+                        Image(systemName: "checkmark").font(.system(size: size * 0.42, weight: .heavy))
+                    } else {
+                        Text("\(state.solved.count)/\(state.kinds.count)")
+                            .font(.system(size: size * 0.32, weight: .heavy, design: .rounded))
+                    }
+                }
+                .foregroundStyle(Theme.space)
+            } else {
+                Circle().fill(Theme.panel).overlay(Circle().strokeBorder(Theme.panelStroke))
+                Image(systemName: "lock.fill")
+                    .font(.system(size: size * 0.34, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// One puzzle in the orbit, or among the extras: its planet with its name underneath.
+private struct DailyPlanet: View {
+    let kind: PuzzleKind
+    let level: Difficulty
+    let done: Bool
+    /// A Plus extra beyond the player's five: played for fun, with no reward.
+    var isExtra = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            PlanetCell(kind: kind, done: done, isExtra: isExtra)
+        }
+        .buttonStyle(PressableStyle())
+        .dailyAccessibility(kind, level: level, done: done, isExtra: isExtra)
+    }
+}
+
+private struct PlanetCell: View {
+    let kind: PuzzleKind
+    let done: Bool
+    let isExtra: Bool
+
+    var body: some View {
+        let size: CGFloat = isExtra ? 42 : OrbitLayout.planet
+        VStack(spacing: 4) {
+            PlanetDot(kind: kind, size: size)
+                .overlay(alignment: .bottomTrailing) {
+                    if done { SolvedMark().font(.system(size: size * 0.34, weight: .bold)).offset(x: 3, y: 2) }
+                }
+            Text(kind.displayName)
+                .font((isExtra ? Font.caption2 : .caption).weight(.semibold))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                // The ring passes behind names; this keeps them readable.
+                .background(isExtra ? Color.clear : Theme.space.opacity(0.72), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+private struct UnlitPlanet: View {
+    var body: some View {
+        Circle()
+            .fill(Theme.space.opacity(0.6))
+            .overlay(Circle().strokeBorder(.white.opacity(0.28), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])))
+            .frame(width: OrbitLayout.planet, height: OrbitLayout.planet)
+            .padding(.bottom, 20)
+    }
+}
+
+private struct SolvedMark: View {
+    var body: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.white, .green)
+    }
+}
+
+/// One puzzle as a full-width row, for accessibility text sizes.
+private struct DailyRow: View {
+    let kind: PuzzleKind
+    let level: Difficulty
+    let done: Bool
+    var isExtra = false
+    let action: () -> Void
+    @ScaledMetric(relativeTo: .footnote) private var dot: CGFloat = 30
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                PlanetDot(kind: kind, size: dot)
+                Text(kind.displayName)
+                    .font(.footnote.weight(.semibold))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if done { SolvedMark().font(.footnote.weight(.bold)) }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .cosmicCard(kind.color, radius: 16, emphasis: done ? 0.55 : 1)
+        }
+        .buttonStyle(PressableStyle())
+        .dailyAccessibility(kind, level: level, done: done, isExtra: isExtra)
+    }
+}
+
+private extension View {
+    /// How every daily reads aloud, and its id. The first level keeps the plain id; later levels
+    /// and extras name theirs, since a type can repeat.
+    func dailyAccessibility(_ kind: PuzzleKind, level: Difficulty, done: Bool, isExtra: Bool) -> some View {
+        accessibilityLabel("Daily \(kind.displayName), \(level.displayName)\(isExtra ? ", extra" : "")\(done ? ", completed" : "")")
+            .accessibilityIdentifier(isExtra ? "daily-extra-\(level.rawValue)-\(kind.rawValue)"
+                                     : level == DailyChallenge.tiers[0] ? "daily-\(kind.rawValue)" : "daily-\(level.rawValue)-\(kind.rawValue)")
+    }
+}
+
+// MARK: Under the orbit
+
+/// What comes next: what clearing the level earns, the way on once it's cleared, or what opens
+/// it while it's locked.
+private struct LevelFooter: View {
+    let day: DayKey
+    let state: LevelState
+    let open: [Difficulty]
+    @Binding var showPlus: Bool
+    let pick: (Difficulty) -> Void
+    @Environment(ProgressStore.self) private var store
+
+    var body: some View {
+        let level = state.level
+        let index = DailyChallenge.tiers.firstIndex(of: level) ?? 0
+        let next = DailyChallenge.tiers.dropFirst(index + 1).first
+        VStack(spacing: 12) {
+            if !state.isOpen {
+                let previous = DailyChallenge.tiers[max(index - 1, 0)]
+                Text("Solve all \(DailyChallenge.setSize) \(previous.displayName) puzzles to open \(level.displayName)\(state.needsPlus ? " (Infinity or tokens)" : "")")
+                    .note()
+                    .accessibilityLabel("\(level.displayName) locked. Solve all \(DailyChallenge.setSize) \(previous.displayName) puzzles to open it.")
+                    .accessibilityIdentifier("daily-locked-\(level.rawValue)")
+            } else if state.isCleared {
+                if let next {
+                    // Moving on to the next level is navigation: no haptic.
+                    Button { pick(next) } label: {
+                        HStack(spacing: 6) {
+                            Text("On to \(next.displayName)")
+                            Image(systemName: "chevron.right").font(.caption.weight(.bold))
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 44)
+                        .background(Theme.difficultyTint.opacity(0.28), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Theme.difficultyTint.opacity(0.7)))
+                    }
+                    .buttonStyle(PressableStyle())
+                    .accessibilityIdentifier("daily-next")
+                } else if store.dailyTiersCleared(day) == DailyChallenge.tiers.count {
+                    Text("Every level cleared: a \(DailyRewards.fullClearReward) for your sky").note()
+                }
+                DailyExtras(day: day, level: level, showPlus: $showPlus)
+            } else {
+                if state.needsPlus {
+                    // Each puzzle opens with Plus, or one at a time with tokens or an ad.
+                    Label("Infinity or tokens", systemImage: "lock.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(infinityGold)
+                }
+                if let reward = goal(next: next) { Text(reward).note() }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The best thing that clearing this level brings.
+    private func goal(next: Difficulty?) -> String? {
+        let all = "Clear all \(DailyChallenge.setSize)"
+        let cleared = store.dailyTiersCleared(day)
+        if day == DayKey(date: store.now()), !store.hasDailyStar(day) { return "\(all) for today's streak star" }
+        if cleared + 1 == DailyChallenge.tiers.count { return "\(all) for a \(DailyRewards.fullClearReward)" }
+        if cleared + 1 == ProgressStore.tierRewardTiers { return "\(all) for a \(DailyRewards.tierReward)" }
+        if let next, !open.contains(next) { return "\(all) to open \(next.displayName)" }
+        return nil
+    }
+}
+
+private extension Text {
+    /// A quiet centred line under the orbit.
+    func note() -> some View {
+        font(.footnote)
+            .foregroundStyle(.white.opacity(0.75))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Once a level is cleared, the rest of its puzzle types. With Plus: one row of small planets to
+/// swipe through, centred when they all fit, so any number looks right. They earn nothing and
+/// don't count toward the ladder or streak. Without it, one line about them.
+private struct DailyExtras: View {
+    let day: DayKey
+    let level: Difficulty
+    @Binding var showPlus: Bool
+    @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+    @Environment(\.playGame) private var play
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let extras = store.dailyExtras(day, tier: level)
+        if extras.isEmpty {
+            EmptyView()
+        } else if purchases.policy(for: store).access(to: .dailyExtras).isPlayable {
+            VStack(spacing: 8) {
+                Text("\(extras.count) more, just for fun")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .accessibilityLabel("\(extras.count) more \(level.displayName) puzzles, just for fun")
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("daily-extras-\(level.rawValue)")
+                if typeSize.isAccessibilitySize {
+                    ForEach(extras) { kind in
+                        DailyRow(kind: kind, level: level, done: isDone(kind), isExtra: true) { start(kind) }
+                    }
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        row(extras)
+                        // Swiping along the row is scrolling: no haptic.
+                        ScrollView(.horizontal) { row(extras) }
+                            .scrollIndicators(.hidden)
+                            .scrollClipDisabled()
+                    }
+                }
+            }
+        } else {
+            // Opening the Plus page is navigation: no haptic.
+            Button { showPlus = true } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles").foregroundStyle(infinityGold)
+                    Text("\(extras.count) more \(level.displayName) puzzles with Infinity, just for fun")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityIdentifier("daily-extras-plus-\(level.rawValue)")
+        }
+    }
+
+    private func row(_ extras: [PuzzleKind]) -> some View {
+        HStack(alignment: .top, spacing: 4) {
+            ForEach(extras) { kind in
+                DailyPlanet(kind: kind, level: level, done: isDone(kind), isExtra: true) { start(kind) }
+                    .frame(width: 80)
+            }
+        }
+    }
+
+    private func isDone(_ kind: PuzzleKind) -> Bool { store.dailyCompleted(day, tier: level).contains(kind) }
+    private func start(_ kind: PuzzleKind) { play(.daily(kind, day, tier: level)) }
+}

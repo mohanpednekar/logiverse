@@ -1,8 +1,8 @@
 import XCTest
 
 /// Walks every tab and its main pages and attaches a screenshot of each. Games and sheets must
-/// fit the screen without scrolling at the default text size. The pack list on Worlds and the puzzle lists on
-/// Today, Explore and Profile grow with every new type, so they scroll: each tile must be reachable and clear of
+/// fit the screen without scrolling at the default text size, and so must Today's five dailies. The pack list on
+/// Worlds and the puzzle lists on Explore and Profile grow with every new type, so they scroll: each tile must be reachable and clear of
 /// the tab bar. CI's iOS app build runs it on
 /// one iPhone; the Screenshots workflow (on request) runs it on the smallest and largest.
 final class NavigationTourTests: XCTestCase {
@@ -12,13 +12,16 @@ final class NavigationTourTests: XCTestCase {
         let app = XCUIApplication.onTestDay()
         app.launch()
 
-        // Today: the day's five Lunar dailies, and only those, can be reached; Solar waits.
+        // Today: the day's five Lunar dailies, and only those, all on screen at once; Solar waits.
         XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 10))
         for kind in testDayKinds { app.assertReachable(app.buttons["daily-\(kind)"], "daily \(kind)") }
         for kind in allKinds where !testDayKinds.contains(kind) {
             XCTAssertFalse(app.buttons["daily-\(kind)"].exists, "daily \(kind) is not in the day's set")
         }
-        app.assertReachable(app.descendants(matching: .any)["daily-locked-easy"], "locked Solar tier")
+        app.buttons["daily-level-easy"].tap()
+        app.assertReachable(app.descendants(matching: .any)["daily-locked-easy"], "locked Solar level")
+        XCTAssertFalse(app.buttons["daily-sudoku"].exists, "a locked level has no puzzles to press")
+        app.buttons["daily-level-beginner"].tap()
         app.scrollToTop()
 
         // A game takes the whole screen: no tab bar, board and number pad both visible.
@@ -36,7 +39,7 @@ final class NavigationTourTests: XCTestCase {
 
         // Back on Today, now with a Continue card, everything still fits.
         app.assertOnScreen(app.buttons["today-continue"], "continue card")
-        app.assertReachable(app.buttons["daily-loneNumbers"], "the last daily tile with a continue card")
+        app.assertReachable(app.buttons["daily-loneNumbers"], "the last daily with a continue card")
         attachScreenshot(app, "01-today")
 
         // Worlds: one list of every pack, grouped by region. The first region's packs open the
@@ -127,6 +130,87 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(app.buttons["archive-futoshiki-\(todayKey)"].waitForExistence(timeout: 5),
                       "a puzzle lists every archive day")
         attachScreenshot(app, "11-archive-by-puzzle")
+    }
+
+    /// The five dailies stay balanced, and on one screen, however far along the player is.
+    @MainActor
+    func testFiveDailiesStayBalanced() throws {
+        continueAfterFailure = true
+        // Untouched: one planet on top and two pairs, the same distance either side of the middle.
+        let app = launchDailies(solved: 0)
+        assertBalanced(app, testDayKinds.map { "daily-\($0)" })
+        attachScreenshot(app, "20-dailies-new")
+        app.buttons["daily-level-easy"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["daily-locked-easy"].waitForExistence(timeout: 5))
+        settle()
+        attachScreenshot(app, "21-dailies-locked")
+
+        // Partway through a level.
+        let started = launchDailies(solved: 3)
+        assertBalanced(started, testDayKinds.map { "daily-\($0)" })
+        attachScreenshot(started, "22-dailies-started")
+
+        // Lunar cleared: the tab opens on Solar, and Lunar shows the way on.
+        let cleared = launchDailies(solved: 7)
+        XCTAssertTrue(cleared.buttons["daily-level-easy"].isSelected, "Today opens on the level still to clear")
+        attachScreenshot(cleared, "23-dailies-second-level")
+        cleared.buttons["daily-level-beginner"].tap()
+        XCTAssertTrue(cleared.buttons["daily-next"].waitForExistence(timeout: 5))
+        XCTAssertTrue(cleared.buttons["daily-extras-plus-beginner"].exists, "one line about the extras")
+        settle()
+        assertBalanced(cleared, testDayKinds.map { "daily-\($0)" })
+        attachScreenshot(cleared, "24-dailies-cleared")
+        cleared.buttons["daily-next"].tap()
+        XCTAssertTrue(cleared.buttons["daily-level-easy"].isSelected, "On to Solar")
+
+        // Infinity adds the rest of a cleared level's types in one row.
+        let infinity = launchDailies(solved: 7, ["-sample-infinity"])
+        infinity.buttons["daily-level-beginner"].tap()
+        XCTAssertTrue(infinity.buttons["daily-extra-beginner-takuzu"].waitForExistence(timeout: 5), "extras")
+        settle()
+        attachScreenshot(infinity, "25-dailies-extras")
+    }
+
+    /// Larger text: still in orbit up to the largest ordinary size, then a list.
+    @MainActor
+    func testDailiesAtLargerTextSizes() throws {
+        continueAfterFailure = true
+        let large = launchDailies(solved: 2, ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"])
+        assertBalanced(large, testDayKinds.map { "daily-\($0)" }, onOneScreen: false)
+        attachScreenshot(large, "26-dailies-largest-ordinary-text")
+        let list = launchDailies(solved: 2, ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        XCTAssertTrue(list.descendants(matching: .any)["daily-levels"].exists, "a menu of levels")
+        attachScreenshot(list, "27-dailies-accessibility-text")
+        for kind in testDayKinds { list.assertReachable(list.buttons["daily-\(kind)"], "daily \(kind)") }
+    }
+
+    @MainActor
+    private func launchDailies(solved: Int, _ extra: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "\(solved)"] + extra
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'daily-level'")).firstMatch
+            .waitForExistence(timeout: 10))
+        return app
+    }
+
+    /// Five planets, clockwise from the top: mirrored left and right, none overlapping.
+    @MainActor
+    private func assertBalanced(_ app: XCUIApplication, _ ids: [String], onOneScreen: Bool = true) {
+        XCTAssertTrue(app.buttons[ids[0]].waitForExistence(timeout: 5))
+        let frames = ids.map { app.buttons[$0].frame }
+        let middle = app.windows.firstMatch.frame.midX
+        XCTAssertEqual(frames[0].midX, middle, accuracy: 1, "the first sits in the middle")
+        for (right, left) in [(1, 4), (2, 3)] {
+            XCTAssertEqual(frames[right].midX - middle, middle - frames[left].midX, accuracy: 1, "\(ids[right]) mirrors \(ids[left])")
+            XCTAssertEqual(frames[right].minY, frames[left].minY, accuracy: 1, "\(ids[right]) is level with \(ids[left])")
+        }
+        for a in frames.indices {
+            for b in frames.indices where b > a {
+                XCTAssertFalse(frames[a].intersects(frames[b]), "\(ids[a]) and \(ids[b]) overlap")
+            }
+            if onOneScreen { app.assertOnScreen(app.buttons[ids[a]], ids[a]) }
+        }
     }
 
     /// The sky fills the screen, its counters fly to rewards, and dragging looks around.

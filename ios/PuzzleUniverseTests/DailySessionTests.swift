@@ -53,6 +53,27 @@ final class DailySessionTests: XCTestCase {
         XCTAssertEqual(store.dailyStreak(today: day), 1)
     }
 
+    /// The Today tab opens on the lowest open level still to clear.
+    @MainActor
+    func testTodayOpensOnTheLevelStillToClear() throws {
+        let suite = "DailySessionTests-current-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        store.now = { day.date() }
+        for tier in DailyChallenge.tiers {
+            XCTAssertEqual(store.currentDailyTier(day), tier)
+            store.clearDailySet(day, tier: tier)
+        }
+        XCTAssertEqual(store.currentDailyTier(day), .expert, "everything cleared stays on the last level")
+        // Mastering Lunar opens Solar early, but the day still starts on Lunar.
+        store.clearDailySet(day.offset(by: 1))
+        store.clearDailySet(day.offset(by: 2))
+        XCTAssertTrue(store.openDailyTiers(day.offset(by: 3)).contains(.easy))
+        XCTAssertEqual(store.currentDailyTier(day.offset(by: 3)), .beginner)
+    }
+
     @MainActor
     func testAStartedDailyIsFoundForResuming() throws {
         let suite = "DailySessionTests-saved-" + UUID().uuidString
