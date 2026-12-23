@@ -24,7 +24,9 @@ test('all native dispatch entrypoints have an exact Linux admission prerequisite
   for(const [file,job] of [['testflight','preflight'],['native-validation','pin'],['swift-review','swift'],['screenshots','ios-screenshots']]){
     assert.match(workflow(file),new RegExp(job+':\\n(?:[^\\n]+\\n)?    needs: admission'));
   }
-  assert.ok(!fs.existsSync(new URL('testflight-conductor.yml',root)),'legacy local dispatch/retry removed');
+  const retired=workflow('testflight-conductor');
+  assert.doesNotMatch(retired,/^  (push|schedule|workflow_run):|gh api|rerun-failed-jobs|runs-on:.*macos/m);
+  assert.match(retired,/intentionally a no-op/);
 });
 test('fast Dev waits exact Linux checks only; candidate retains full native and Swift gates',()=>{
   const tf=workflow('testflight');
