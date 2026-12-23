@@ -159,36 +159,47 @@ struct LeagueView: View {
             return
         }
         guard let result = store.league.promotionToFly else { return }
+        let generation = store.saveGeneration
         Task {
             // Let the screen settle first, so the flight lifts off from the result as it shows.
             try? await Task.sleep(for: .seconds(0.6))
-            guard isOnScreen, !isFlying, !store.flightsHeld, store.league.promotionToFly == result else { return }
+            guard isOnScreen, !isFlying, !store.flightsHeld, store.saveGeneration == generation,
+                  store.league.promotionToFly == result else { return }
             // The emblem draws its body a quarter larger than its frame (`LeagueEmblem`).
             let landing = resultEmblem.map { $0.insetBy(dx: -$0.width / 8, dy: -$0.height / 8) }
             fly(from: result.league, to: result.next,
                 subtitle: "You finished \(ordinal(result.rank)) in \(result.league.displayName)", landing: landing) {
                 // Hidden behind the flight, the result changes to the new league's body.
-                store.markLeaguePromotionFlown()
+                store.markLeaguePromotionFlown(result, generation: generation)
             }
         }
     }
 
     private func fly(from: League, to: League, subtitle: String, landing: CGRect?, onHidden: @escaping () -> Void) {
         isFlying = true
+        let generation = store.saveGeneration
         // Drawn as `LeagueEmblem` draws them, so nothing changes as the flight lands.
         deck.fly(SpaceFlight(route: .travel(from: FlightBody { LeagueBody(league: from, size: $0) },
                                             to: FlightBody { LeagueBody(league: to, size: $0) }),
                              title: "Promoted to \(to.displayName)", subtitle: subtitle,
                              departure: .launch, arrival: .promoted,
                              onHidden: onHidden,
-                             onFinish: { isFlying = false }), from: landing)
+                             onFinish: {
+                                 isFlying = false
+                                 // Let the deck finish updating its current flight before trying
+                                 // the next pending promotion.
+                                 Task { @MainActor in
+                                     guard store.saveGeneration == generation else { return }
+                                     flyIfPromoted()
+                                 }
+                             }), from: landing)
     }
 
     /// Feeling the week's outcome is the player's own tap, never a surprise on opening League.
     private func acknowledge(_ result: LeagueResult) {
         // Onward tapped before the flight took off: the climb is still felt, once.
         if store.league.promotionToFly == result {
-            store.markLeaguePromotionFlown()
+            store.markLeaguePromotionFlown(result, generation: store.saveGeneration)
             Haptics.shared.play(.promoted)
         }
         store.acknowledgeLeagueResult()

@@ -318,6 +318,22 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(app, "41-promotion-landed")
     }
 
+    @MainActor
+    func testReplayDoesNotDropPendingPromotion() {
+        let app = launchLeague(["-sample-dailies", "0", "-sample-promotion", "-replay-promotion", "moon", "-flight-at", "0.3"])
+        let all = app.descendants(matching: .any)
+        let replay = all.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@",
+                                               "space-flight", "Promoted to Planet")).firstMatch
+        let actual = all.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@",
+                                               "space-flight", "Promoted to Comet")).firstMatch
+        XCTAssertTrue(replay.waitForExistence(timeout: 8))
+        replay.tap()
+        XCTAssertTrue(actual.waitForExistence(timeout: 8), "the pending real promotion follows the replay")
+        actual.tap()
+        XCTAssertTrue(actual.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Up to Comet!"].exists)
+    }
+
     /// Opens League: its own tab where there is one, otherwise from the top of Explore.
     @MainActor
     private func launchLeague(_ extra: [String]) -> XCUIApplication {

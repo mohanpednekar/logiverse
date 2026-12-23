@@ -495,8 +495,9 @@ public struct LeagueState: Codable, Hashable, Sendable {
         return last
     }
 
-    public mutating func markPromotionFlown() {
-        flownResult = results.last?.week ?? flownResult
+    public mutating func markPromotionFlown(_ result: LeagueResult) {
+        guard promotionToFly == result else { return }
+        flownResult = result.week
     }
 }
 

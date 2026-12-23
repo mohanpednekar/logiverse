@@ -107,7 +107,10 @@ final class ProgressStore {
         saveKey = key
         data = Self.load(key, from: defaults)
         #if DEBUG
-        if let solved = Self.launchSampleDailies() { startSampleDailies(solved) }
+        if let solved = Self.launchSampleDailies() {
+            startSampleDailies(solved)
+            if ProcessInfo.processInfo.arguments.contains("-sample-promotion") { startSamplePromotion() }
+        }
         if let level = Self.launchReplayedClear() { replayLevelClear(level, day: DayKey(date: now())) }
         if let league = Self.launchReplayedPromotion() { replayLeaguePromotion(from: league) }
         #endif
@@ -129,6 +132,19 @@ final class ProgressStore {
         }
         data.dailySolvedOn = solved > 0 ? [day.description: day] : [:]
         data.dailyStarOn = hasDailyStar(day) ? [day.description: day] : [:]
+    }
+
+    /// A real pending promotion in the isolated UI-test save.
+    private func startSamplePromotion() {
+        let day = DayKey(date: now())
+        let previousMonday = LeagueWeek(containing: day).monday.offset(by: -7)
+        var state = LeagueState()
+        state.join(today: previousMonday)
+        for offset in 0..<7 { state.devSetBest(100, on: previousMonday.offset(by: offset)) }
+        state.settle(today: day, rivals: { _, _ in
+            Array(repeating: LeagueRival(name: "Sample", days: Array(repeating: 300, count: 7)), count: 99)
+        })
+        data.league = state
     }
 
     /// Launched with `-replay-promotion <league>` (its name, like `moon`): the promotion flight
@@ -835,9 +851,10 @@ final class ProgressStore {
     }
 
     /// The promotion flight has played: it doesn't play again for that week.
-    func markLeaguePromotionFlown() {
+    func markLeaguePromotionFlown(_ result: LeagueResult, generation: Int) {
+        guard saveGeneration == generation else { return }
         var state = league
-        state.markPromotionFlown()
+        state.markPromotionFlown(result)
         if state != data.league { data.league = state }
     }
 
