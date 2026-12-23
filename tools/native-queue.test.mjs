@@ -40,7 +40,16 @@ test('The conductor starts the next chain only after the last one ends, and re-r
   assert.match(c, /^  push:\n    branches: \[main\]/m);
   assert.match(c, /^  schedule:/m);
   assert.doesNotMatch(c, /runs-on:.*(?:macos|xcode)/);
-  assert.doesNotMatch(c, /cancel-in-progress: true|\/cancel/);
+  assert.doesNotMatch(c, /cancel-in-progress: true/);
+  // The only run the conductor may cancel is one it just dispatched that picked up the wrong commit.
+  assert.equal(c.split('/cancel"').length - 1, 1);
+  assert.ok(c.includes('runs/$wrong/cancel"'));
+  assert.match(c, /hasn't stopped; the next conductor looks again/);
+  assert.match(c, /^  checks: read/m);
+  assert.match(c, /annotations[\s\S]*not acquired by Runner/); // only GitHub's own drops are re-run
+  assert.doesNotMatch(c, /since=/); // new runs are told apart by id, not by time
+  assert.match(c, /commits\/testflight" --jq \.sha\)" == "\$head"/);
+  assert.match(c, /\.head_sha == \$sha and \.conclusion == "success"/); // an uploaded commit is never re-run
   assert.match(c, /status != "completed"/); // nothing starts while a chain is in flight
   assert.match(c, /rerun-failed-jobs/);
   assert.doesNotMatch(c, /runs\/\$\w+\/rerun"/);
