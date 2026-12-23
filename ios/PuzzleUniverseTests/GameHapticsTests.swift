@@ -785,9 +785,25 @@ final class GameHapticsTests: XCTestCase {
 
     @MainActor
     func testOnwardFeelsTheWeeksOutcome() {
-        XCTAssertEqual(LeagueView.haptic(for: .up), .promoted)
+        XCTAssertNil(LeagueView.haptic(for: .up), "a climb is felt when its flight lands, not again on Onward")
         XCTAssertEqual(LeagueView.haptic(for: .down), .relegated)
         XCTAssertNil(LeagueView.haptic(for: .stay), "staying is navigation")
+    }
+
+    @MainActor
+    func testDevModeReplaysAPromotionFlightOnce() throws {
+        let suite = "GameHaptics-league-replay"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        let store = ProgressStore(defaults: defaults)
+        store.replayLeaguePromotion(from: .singularity)
+        XCTAssertNil(store.takeLeagueFlightReplay(), "nothing is above Singularity")
+        let cue = store.leagueFlightCue
+        store.replayLeaguePromotion(from: .quasar)
+        store.cueLeagueFlight()
+        XCTAssertEqual(store.leagueFlightCue, cue + 1)
+        XCTAssertEqual(store.takeLeagueFlightReplay(), .quasar)
+        XCTAssertNil(store.takeLeagueFlightReplay(), "a replay plays once")
     }
 }
 

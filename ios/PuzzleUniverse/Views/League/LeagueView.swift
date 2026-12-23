@@ -38,6 +38,12 @@ struct LeagueView: View {
     var onClose: () -> Void = {}
     @Environment(ProgressStore.self) private var store
     @Environment(\.playGame) private var play
+    @Environment(FlightDeck.self) private var deck
+    /// Where the week's result shows its league, for the promotion flight to land on.
+    @State private var resultEmblem: CGRect?
+    @State private var isOnScreen = false
+    /// Whether a promotion flight from this screen is in the air.
+    @State private var isFlying = false
     /// This week's rivals, built off the main thread (each day's reference needs its puzzle).
     @State private var field: [LeagueRival] = []
     @State private var fieldKey = ""
@@ -70,7 +76,7 @@ struct LeagueView: View {
             .accessibilityIdentifier("league-close")
             TabHeader(title: "League", subtitle: subtitle(week))
             if let result = state.unseenResult {
-                ResultCard(result: result) { acknowledge(result) }
+                ResultCard(result: result, emblemFrame: $resultEmblem) { acknowledge(result) }
             }
             LeagueCard(league: state.league)
             RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
@@ -81,6 +87,13 @@ struct LeagueView: View {
                 .foregroundStyle(.white.opacity(0.6))
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .onAppear {
+            isOnScreen = true
+            flyIfPromoted()
+        }
+        .onDisappear { isOnScreen = false }
+        .onChange(of: store.leagueFlightCue) { flyIfPromoted() }
+        .onChange(of: store.league.promotionToFly?.week) { flyIfPromoted() }
         .task(id: day) {
             LeagueGameCenter.authenticate()
             await store.settleLeague(today: day)
@@ -123,14 +136,48 @@ struct LeagueView: View {
         }
     }
 
-    /// What tapping Onward on a week's result feels like: a climb or a drop. Staying is
-    /// navigation and plays nothing.
+    /// What tapping Onward on a week's result feels like. A climb was already felt when its
+    /// flight landed (`promoted`); a drop is felt here; staying is navigation and plays nothing.
     nonisolated static func haptic(for outcome: LeagueResult.Outcome) -> HapticEvent? {
         switch outcome {
-        case .up: .promoted
         case .down: .relegated
-        case .stay: nil
+        case .up, .stay: nil
         }
+    }
+
+    // MARK: The promotion flight
+
+    /// A week that ended in promotion flies the player through space from the old league's body
+    /// to the new one, the first time its result shows (and when dev mode replays one). A tap
+    /// skips it; Reduce Motion gets a cross-fade inside `SpaceFlightView`.
+    private func flyIfPromoted() {
+        guard isOnScreen, !isFlying else { return }
+        if let from = store.takeLeagueFlightReplay(), let to = League(rawValue: from.rawValue + 1) {
+            fly(from: from, to: to, subtitle: "A replay from dev mode", onFinish: {})
+            return
+        }
+        guard let result = store.league.promotionToFly else { return }
+        Task {
+            // Let the screen settle first, so the flight lifts off from the result as it shows.
+            try? await Task.sleep(for: .seconds(0.6))
+            guard isOnScreen, !isFlying, store.league.promotionToFly == result else { return }
+            fly(from: result.league, to: result.next,
+                subtitle: "You finished \(ordinal(result.rank)) in \(result.league.displayName)") {
+                store.markLeaguePromotionFlown()
+            }
+        }
+    }
+
+    private func fly(from: League, to: League, subtitle: String, onFinish: @escaping () -> Void) {
+        isFlying = true
+        deck.fly(SpaceFlight(route: .travel(from: FlightBody { LeagueBody(league: from, size: $0, glow: 1) },
+                                            to: FlightBody { LeagueBody(league: to, size: $0, glow: 1) }),
+                             title: "Promoted to \(to.displayName)", subtitle: subtitle,
+                             departure: .launch, arrival: .promoted,
+                             onFinish: {
+                                 isFlying = false
+                                 onFinish()
+                             }), from: resultEmblem)
     }
 
     /// Feeling the week's outcome is the player's own tap, never a surprise on opening League.
@@ -142,6 +189,7 @@ struct LeagueView: View {
 
 private struct ResultCard: View {
     let result: LeagueResult
+    @Binding var emblemFrame: CGRect?
     let onDone: () -> Void
 
     private var headline: String {
@@ -157,6 +205,7 @@ private struct ResultCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     LeagueEmblem(league: result.next, size: 44)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { emblemFrame = $0 }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Last week")
                             .font(.caption.weight(.semibold))

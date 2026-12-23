@@ -203,6 +203,7 @@ final class ProgressStore {
     private func saveChanged() {
         unannouncedAchievements = []
         levelClear = nil
+        leagueFlightReplay = nil
         catchUpAchievements()
     }
 
@@ -823,6 +824,31 @@ final class ProgressStore {
         state.markResultSeen()
         data.league = state
     }
+
+    /// The promotion flight has played: it doesn't play again for that week.
+    func markLeaguePromotionFlown() {
+        var state = league
+        state.markPromotionFlown()
+        if state != data.league { data.league = state }
+    }
+
+    /// Dev mode: a promotion flight to show on League, from this league to the next. Not saved.
+    private(set) var leagueFlightReplay: League?
+    /// Changes when a League screen already showing should look at `leagueFlightReplay`.
+    private(set) var leagueFlightCue = 0
+
+    func replayLeaguePromotion(from league: League) {
+        guard league < .singularity else { return }
+        leagueFlightReplay = league
+    }
+
+    /// Hands the dev replay to the League screen that shows it. False if it's gone already.
+    func takeLeagueFlightReplay() -> League? {
+        defer { leagueFlightReplay = nil }
+        return leagueFlightReplay
+    }
+
+    func cueLeagueFlight() { leagueFlightCue += 1 }
 
     // MARK: In-progress games
 

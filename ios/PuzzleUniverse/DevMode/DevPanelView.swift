@@ -73,7 +73,10 @@ struct DevPanelView: View {
             }
         }
         // A daily level cleared or replayed from here flies on once the panel is out of the way.
-        .onDisappear { store.cueLevelClear() }
+        .onDisappear {
+            store.cueLevelClear()
+            store.cueLeagueFlight()
+        }
     }
 
     private var saveSection: some View {
@@ -230,6 +233,15 @@ struct DevPanelView: View {
             .buttonStyle(.bordered)
             Button("Skip to next Monday (ends the week)") { dev.skipToNextLeagueWeek() }
             Button("Show last week's result again") { dev.showLastLeagueResult() }
+            Menu("Replay a promotion flight") {
+                ForEach(League.allCases.filter { $0 < .singularity }, id: \.self) { league in
+                    let next = League(rawValue: league.rawValue + 1) ?? league
+                    Button("\(league.displayName) to \(next.displayName)") {
+                        store.replayLeaguePromotion(from: league)
+                        dev.status = "It flies when you close this panel, on League."
+                    }
+                }
+            }
             Button("Leave the league", role: .destructive) { dev.leaveLeague() }
         } header: { Text("League") } footer: {
             Text("A league try plays for real: open one from League in Explore and use Solve it. Tap Start first; its time is the real time since Start.")
