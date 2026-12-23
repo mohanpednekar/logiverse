@@ -58,6 +58,10 @@ struct RootView: View {
         .onChange(of: store.unannouncedAchievements) { _, earned in
             if !earned.isEmpty { showToast() }
         }
+        // Full screen, as a game: no status bar, and the home indicator fades until it's needed.
+        // Pages still keep to the safe area, clear of the notch, the island and the indicator.
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
     }
 
     /// Counts the visit (for Spaced Out) and shows anything it earned.
@@ -433,7 +437,9 @@ struct TabScreen<Bar: View, Content: View>: View {
                     TokenStatus()
                 }
                 .padding(.horizontal, 20)
-                .padding(.vertical, 2)
+                // With no status bar, a phone with a square screen has nothing above this.
+                .padding(.top, 8)
+                .padding(.bottom, 2)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {

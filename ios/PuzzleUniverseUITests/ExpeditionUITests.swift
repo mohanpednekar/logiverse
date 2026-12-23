@@ -6,6 +6,8 @@ final class ExpeditionUITests: XCTestCase {
     @MainActor
     func testLandingOnAPlanetStartsItsFirstSite() throws {
         let app = XCUIApplication()
+        // Site 1 is Easy, which opens once Beginner of its type is solved: the sample save has that.
+        app.launchArguments += ["-sample-world-mastery", "-test-store", "-reset-test-store"]
         app.launch()
         app.openTab("Expedition")
 

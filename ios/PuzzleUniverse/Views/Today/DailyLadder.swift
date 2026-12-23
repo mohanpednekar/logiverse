@@ -518,6 +518,9 @@ private struct DailyPlanet: View {
     var body: some View {
         Button(action: action) {
             PlanetCell(kind: kind, done: done, isExtra: isExtra, size: size)
+                // In the orbit it takes the whole width its name may use. At its own exact width a
+                // name could still wrap once drawn, and pull its planet off the ring.
+                .frame(maxWidth: isExtra ? nil : .infinity)
         }
         .buttonStyle(PressableStyle())
         .dailyAccessibility(kind, level: level, done: done, isExtra: isExtra)

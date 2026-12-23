@@ -11,6 +11,7 @@ struct WebSave: Codable {
     var cleared: Set<Difficulty> = []
     var solved = 0
     var attempted = Set<String>()
+    var pendingAd: String? = nil
 }
 
 struct WebReply: Encodable {
@@ -35,6 +36,7 @@ struct WebReply: Encodable {
     let solved: Int
     let best: Double?
     let unlocked: [String]
+    let adCredit: Int?
 }
 
 func encode<T: Encodable>(_ value: T) throws -> String {
@@ -45,7 +47,7 @@ func unlocked(_ state: WebSave, _ difficulty: Difficulty) -> Bool {
     Difficulty.allCases.filter { $0 < difficulty }.allSatisfy { state.cleared.contains($0) }
 }
 
-func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil) -> String {
+func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil, adCredit: Int? = nil) -> String {
     let s = state.session, b = state.bank.settled(at: now)
     return (try? encode(WebReply(save: try encode(state), error: error,
         size: s?.puzzle.size ?? 0, entries: s?.entries ?? [], givens: s?.puzzle.givens ?? [],
@@ -55,7 +57,7 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil)
         elapsed: s?.elapsed ?? 0, core: b.stored, capacity: b.capacity, vault: b.reserve,
         hint: hint?.look, hintCells: hint?.area ?? [], solved: state.solved,
         best: s.flatMap { state.best[$0.puzzle.difficulty.rawValue] },
-        unlocked: Difficulty.allCases.filter { unlocked(state, $0) }.map(\.rawValue)))) ?? "{}"
+        unlocked: Difficulty.allCases.filter { unlocked(state, $0) }.map(\.rawValue), adCredit: adCredit))) ?? "{}"
 }
 
 struct WebCommand: Decodable {
@@ -66,6 +68,22 @@ struct WebCommand: Decodable {
     var value: Int? = nil
     var elapsed: Double? = nil
     var cost: Int? = nil
+    var adID: String? = nil
+}
+
+func validSoloSession(_ s: GameSession) -> Bool {
+    let validValues: (Int?) -> Bool = { $0.map { (1...9).contains($0) } ?? true }
+    let validNotes: (Set<Int>) -> Bool = { $0.allSatisfy { (1...9).contains($0) } }
+    guard s.puzzle.kind == .sudoku, s.puzzle.size == 9,
+          s.dailyDay == nil, s.packLevel == nil, s.leagueAttempt == nil,
+          s.puzzle.givens.count == 81, s.puzzle.solution.count == 81,
+          s.entries.count == 81, s.notes.count == 81,
+          s.puzzle.givens.allSatisfy(validValues), s.puzzle.solution.allSatisfy({ (1...9).contains($0) }),
+          s.entries.allSatisfy(validValues), s.notes.allSatisfy(validNotes),
+          zip(s.puzzle.givens, s.entries).allSatisfy({ $0.0 == nil || $0.0 == $0.1 }),
+          s.history.allSatisfy({ (0..<81).contains($0.cell) && s.puzzle.givens[$0.cell] == nil && validValues($0.oldValue) && validNotes($0.oldNotes) }),
+          s.hintsUsed >= 0, s.checksUsed >= 0, s.elapsed.isFinite, s.elapsed >= 0 else { return false }
+    return true
 }
 
 @JS func sudokuCommand(_ saved: String, _ command: String, _ timestamp: Double) -> String {
@@ -74,17 +92,14 @@ struct WebCommand: Decodable {
     var state: WebSave
     if saved.isEmpty { state = WebSave(bank: TokenBank(since: now)) }
     else {
+        // A malformed private pending edit index must never reach GameSession.
+        let raw = (try? JSONSerialization.jsonObject(with: Data(saved.utf8))) as? [String: Any]
+        if let pending = (raw?["session"] as? [String: Any])?["pendingCells"] as? [Int], !pending.allSatisfy({ (0..<81).contains($0) }) { return "{}" }
         guard let decoded = try? JSONDecoder().decode(WebSave.self, from: Data(saved.utf8)),
               decoded.schema == 1, decoded.bank.plan == .standard, decoded.bank.leagueBonus == 0,
-              (0...TokenBank.capacity).contains(decoded.bank.stored), decoded.bank.purchased == 0,
+              (0...TokenBank.capacity).contains(decoded.bank.stored), decoded.bank.purchased == 0, decoded.bank.earned == 0,
               decoded.bank.since.timeIntervalSince1970.isFinite, decoded.solved >= 0,
-              decoded.session.map({
-                  $0.puzzle.kind == .sudoku && $0.puzzle.size == 9 &&
-                  $0.puzzle.givens.count == 81 && $0.puzzle.solution.count == 81 &&
-                  $0.entries.count == 81 && $0.notes.count == 81 &&
-                  $0.history.allSatisfy { (0..<81).contains($0.cell) } &&
-                  $0.elapsed.isFinite && $0.elapsed >= 0
-              }) ?? true else { return "{}" }
+              decoded.session.map(validSoloSession) ?? true else { return "{}" }
         state = decoded
     }
     guard let c = try? JSONDecoder().decode(WebCommand.self, from: Data(command.utf8)) else {
@@ -96,12 +111,29 @@ struct WebCommand: Decodable {
         if let next = state.bank.refillingFromReserve(at: now) { state.bank = next }
         return reply(state, now: now)
     }
-    // Called only on completed, explicitly requested demo ads. This is a local
-    // solo economy, not a purchase receipt or competitive record.
-    if c.type == "adViewed" {
-        guard let cost = c.cost, (1...3).contains(cost), state.bank.canOfferAd(for: cost, at: now)
+    // Authorize a single provider placement at the actual shortfall boundary.
+    // A naturally refilled Photon while the video plays cannot invalidate it.
+    if c.type == "adReset" {
+        state.pendingAd = nil
+        return reply(state, now: now)
+    }
+    if c.type == "adAuthorize" {
+        guard let id = c.adID, UUID(uuidString: id) != nil,
+              state.pendingAd == nil, let cost = c.cost, (1...3).contains(cost),
+              state.bank.canOfferAd(for: cost, at: now)
         else { return reply(state, now: now, error: "Reserve or Core can cover this action") }
-        state.bank = state.bank.addingAdTokens(at: now)
+        state.pendingAd = id
+        return reply(state, now: now)
+    }
+    if c.type == "adCancel" || c.type == "adViewed" {
+        guard let id = c.adID, state.pendingAd == id
+        else { return reply(state, now: now, error: "No matching ad placement") }
+        state.pendingAd = nil
+        if c.type == "adViewed" {
+            let previous = state.bank.stored
+            state.bank = state.bank.addingAdTokens(at: now)
+            return reply(state, now: now, adCredit: state.bank.stored - previous)
+        }
         return reply(state, now: now)
     }
     if c.type == "start" {

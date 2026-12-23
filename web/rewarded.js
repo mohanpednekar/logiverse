@@ -1,20 +1,21 @@
-// The caller enables only a private H5 test configuration. No live ads or purchase APIs.
-// Start the placement directly in a visible user click, not after a network await.
-export function createRewardedFlow({ adBreak, onPause, onResume, onAward, onFinish, timeoutMs = 15_000 }) {
+// Private test-only placement. Only one owner; late callbacks cannot credit.
+export function createRewardedFlow({ adBreak, onPause, onAward, onCancel, onFinish, timeoutMs = 15_000, videoTimeoutMs = 180_000 }) {
   let owner
   return function show({ cost, stillEligible }) {
     if (owner || typeof adBreak !== 'function' || !stillEligible()) return false
     const token = {}
     owner = token
-    let offered = false, shown = false, earned = false, dismissed = false, paused = false, timedOut = false, timer
+    let offered = false, shown = false, earned = false, dismissed = false, timedOut = false, timer
     const current = () => owner === token
     const finish = (message, reward = false) => {
       if (!current()) return
       owner = null
       clearTimeout(timer)
-      if (reward) onAward(cost)
-      if (paused) onResume()
-      onFinish(message)
+      if (reward) {
+        const credited = onAward(cost)
+        message = Number.isInteger(credited) ? (credited > 0 ? `${credited} Photons credited.` : 'Core already full.') : 'Reward could not be saved.'
+      } else if (!timedOut) onCancel()
+      onFinish(message, false)
     }
     timer = setTimeout(() => finish('No ad available.'), timeoutMs)
     try {
@@ -24,25 +25,24 @@ export function createRewardedFlow({ adBreak, onPause, onResume, onAward, onFini
           if (!current() || offered || !stillEligible()) return
           offered = true
           clearTimeout(timer)
-          // Release the player UI after a watchdog, but keep the placement locked
-          // until the actual terminal callback; late success cannot grant a reward.
           timer = setTimeout(() => {
             if (!current()) return
             timedOut = true
-            if (paused) { paused = false; onResume() }
-            onFinish('Test ad timed out. No reward.')
-          }, 180_000)
+            onCancel()
+            onFinish('Test ad timed out. No reward. Close the placement or reload.', true)
+          }, videoTimeoutMs)
           try { showAdFn() } catch { finish('No ad available.') }
         },
         beforeAd() {
-          if (current() && offered && !shown && !timedOut) { shown = true; paused = true; onPause() }
+          if (current() && offered && !shown && !timedOut) { shown = true; onPause() }
         },
         adViewed() { if (current() && shown && !dismissed && !timedOut) earned = true },
         adDismissed() { if (current()) { dismissed = true; earned = false } },
-        afterAd() { if (current() && paused) { paused = false; onResume() } },
+        // Never automatically resume the player's puzzle after the provider closes.
+        afterAd() {},
         adBreakDone(info) {
           const complete = shown && earned && !dismissed && !timedOut && info?.breakStatus === 'viewed'
-          finish(complete ? 'Photons credited.' : 'Ad ended. No reward.', complete)
+          finish('Ad ended. No reward.', complete)
         },
       })
     } catch { finish('No ad available.') }

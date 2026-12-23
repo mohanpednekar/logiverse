@@ -6,7 +6,7 @@ const $ = id => document.getElementById(id)
 const saveKey = 'logiverse.web.v1'
 const difficultyCosts = { beginner: 1, easy: 1, medium: 1, hard: 2, expert: 3 }
 let api, saved = '', model, selected = null, pencil = false, running = false, elapsed = 0, startClock = 0, busy = false
-let resumeAfterAd = false
+let stale = false, placementLocked = false, adID = null
 let h5Test = null
 const now = () => Date.now()/1000
 function seconds() { return elapsed + (running ? (performance.now()-startClock)/1000 : 0) }
@@ -17,35 +17,43 @@ function updateClock() { const n=Math.floor(seconds()); $('clock').textContent=`
 function cost() { return model?.size && !model.completed ? 1 : difficultyCosts[$('difficulty').value] ?? 1 }
 function eligible() { return !!model && model.core+model.vault<cost() }
 function command(type, extra={}, paint=true) {
-  if (!api) return false
+  if (!api || stale) return false
   try {
+    if ((localStorage.getItem(saveKey)??'') !== saved) {
+      stale=true; stop(); render(); status('Another tab changed your save. Reload to continue.'); return false
+    }
     const result=JSON.parse(api.sudokuCommand(saved, JSON.stringify({type,...extra,elapsed:seconds()}), now()))
     if (!result.save || typeof result.core!=='number') throw Error('Saved game or engine is invalid. Existing save retained.')
     localStorage.setItem(saveKey,result.save)
     saved=result.save; model=result
     if (type==='start'&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false }
-    if (result.completed) { stop(); elapsed=result.elapsed; status('Puzzle solved!') }
-    else if (paint) status(result.error??'')
-    if (paint) render()
+    if (result.completed) { stop(); elapsed=result.elapsed }
+    if (paint) { status(result.error??(result.completed?'Puzzle solved!':'')); render() }
+    else renderHUD()
     return !result.error
   } catch(e) { status(String(e.message??e)); return false }
 }
-function render() {
+function renderHUD() {
   if (!model) return
   $('core').textContent=`Core ${model.core}/${model.capacity}`; $('vault').textContent=`Vault ${model.vault}`
   $('record').textContent=`Solved ${model.solved} · Best ${model.best==null?'—':Math.round(model.best)+' s'}`
+  $('refill').hidden=model.vault===0||model.core>=model.capacity
+  $('refill').disabled=stale||busy||$('refill').hidden
+  $('ad').hidden=!eligible()||typeof h5Test!=='function'
+  $('ad').disabled=stale||busy||placementLocked||$('ad').hidden
+  $('ad').textContent=placementLocked?'Waiting for ad to close…':'Watch a test ad · 5 Photons'
+}
+function render() {
+  if (!model) return
+  renderHUD()
   const has=!!model.size, paused=has&&model.started&&!running&&!model.completed
   for (const o of $('difficulty').options) o.disabled=!model.unlocked.includes(o.value)
   if (!model.unlocked.includes($('difficulty').value)) $('difficulty').value='beginner'
-  $('start').disabled=busy||(has&&!model.completed)
-  $('difficulty').disabled=busy||(has&&!model.completed)
-  $('pause').disabled=busy||!has||!model.started||model.completed
+  $('start').disabled=stale||busy||(has&&!model.completed)
+  $('difficulty').disabled=stale||busy||(has&&!model.completed)
+  $('pause').disabled=stale||busy||!has||!model.started||model.completed
   $('pause').textContent=running?'Pause':'Resume'
-  for (const id of ['undo','erase','notes','hint','check']) $(id).disabled=busy||!has||model.completed||paused||(id==='undo'&&!model.canUndo)
-  $('refill').hidden=model.vault===0||model.core>=model.capacity
-  $('refill').disabled=busy||$('refill').hidden
-  $('ad').hidden=!eligible()||typeof h5Test!=='function'
-  $('ad').disabled=busy||$('ad').hidden
+  for (const id of ['undo','erase','notes','hint','check']) $(id).disabled=stale||busy||!has||model.completed||paused||(id==='undo'&&!model.canUndo)
   $('notes').setAttribute('aria-pressed',String(pencil))
   $('hintText').textContent=model.hint??''
   $('board').setAttribute('aria-hidden',String(paused))
@@ -59,15 +67,15 @@ function render() {
     if (selected===i) b.classList.add('selected')
     if (model.conflicts.includes(i)) b.classList.add('conflict')
     if (model.hintCells.includes(i)) b.classList.add('focus')
-    b.disabled=busy||paused||model.completed||given
+    b.disabled=stale||busy||paused||model.completed||given
     b.onclick=()=>{selected=i;render();$('board').querySelector(`[data-cell="${i}"]`)?.focus()}
     return b
   }))
-  for (const b of $('pad').children) b.disabled=busy||!has||paused||model.completed||selected===null
+  for (const b of $('pad').children) b.disabled=stale||busy||!has||paused||model.completed||selected===null
   updateClock()
 }
 function move(value) {
-  if (selected===null||!model||busy||model.completed||(model.started&&!running)) return
+  if (selected===null||!model||stale||busy||model.completed||(model.started&&!running)) return
   const wasStarted=model.started
   const ok=command(pencil&&value!=null?'note':'set',{cell:selected,value})
   if(ok&&!wasStarted&&model.started&&!model.completed) {resume();render()}
@@ -92,27 +100,40 @@ document.addEventListener('keydown',e=>{
   if(/^[1-9]$/.test(e.key)){e.preventDefault();move(Number(e.key))}
   else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();move(null)}
 })
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&model&&running){stop();command('tick')}})
-setInterval(()=>{updateClock();if(running&&model&&!busy)command('tick',{},false)},5000)
-setInterval(()=>{if(model&&!running&&!busy&&!model.completed) command('view')},60000)
+function persistPaused() { if(model&&running&&!stale){stop();command('tick')} }
+document.addEventListener('visibilitychange',()=>{if(document.hidden)persistPaused()})
+window.addEventListener('pagehide',persistPaused)
+window.addEventListener('storage',e=>{
+  if(e.key===saveKey&&e.newValue!==saved){stale=true;stop();render();status('Another tab changed your save. Reload to continue.')}
+})
+setInterval(()=>{updateClock();if(running&&model&&!busy&&!stale)command('tick',{},false)},5000)
+setInterval(()=>{if(model&&!running&&!busy&&!stale)command('view',{},false)},60000)
 // A private preview can provide a test-only, already initialized H5 function.
 // Production has no publisher tag, no SDK network traffic and no ad button.
 const showReward=createRewardedFlow({
   adBreak: options => h5Test(options),
-  onPause:()=>{resumeAfterAd=running;stop();if(model?.started)command('tick',{},false)},
-  onResume:()=>{if(resumeAfterAd&&!model.completed)resume();resumeAfterAd=false},
-  onAward:rewardCost=>command('adViewed',{cost:rewardCost}),
-  onFinish:message=>{busy=false;render();status(message)}
+  onPause:()=>{stop();if(model?.started&&!model.completed)command('tick',{},false)},
+  onAward:()=> {
+    if(!command('adViewed',{adID},false))return null
+    return model.adCredit
+  },
+  onCancel:()=> { if(adID)command('adCancel',{adID},false) },
+  onFinish:(message,locked=false)=>{busy=false;placementLocked=locked;if(!locked)adID=null;render();if(!stale)status(message)}
 })
 $('ad').onclick=()=>{
-  if(busy||!eligible()||typeof h5Test!=='function') return
+  if(stale||busy||placementLocked||!eligible()||typeof h5Test!=='function') return
+  const requestCost=cost()
+  adID=crypto.randomUUID()
+  if(!command('adAuthorize',{cost:requestCost,adID},false)){adID=null;render();return}
   busy=true;render()
-  if(!showReward({cost:cost(),stillEligible:eligible})){busy=false;render()}
+  if(!showReward({cost:requestCost,stillEligible:()=>!stale})){
+    command('adCancel',{adID},false);adID=null;busy=false;render()
+  }
 }
 try {
   saved=localStorage.getItem(saveKey)??''
-  api=(await init({})).exports
-  if(!command('view'))throw Error('Could not restore the local game')
+  api=(await init({getImports:()=>({})})).exports
+  if(!command('adReset'))throw Error('Could not restore the local game')
   elapsed=model.elapsed
   render()
   void loadPrivateH5Test().then(provider=>{h5Test=provider;render()})

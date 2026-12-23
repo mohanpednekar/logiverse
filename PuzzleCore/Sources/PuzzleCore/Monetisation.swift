@@ -79,8 +79,7 @@ public struct StoreRules: Codable, Hashable, Sendable {
     /// The bundled rules. Never fails at runtime: `MonetisationTests` checks the shipped file,
     /// and a broken file falls back to `standard`.
     public static let bundled: StoreRules = {
-        guard let url = Bundle.module.url(forResource: "store", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
+        guard let data = bundledPuzzleResource("store"),
               let rules = try? decode(data)
         else { return standard }
         return rules

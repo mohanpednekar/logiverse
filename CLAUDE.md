@@ -68,7 +68,10 @@ The owner's rule: "anything that is allowed in competition should be at the bott
 
 ### The tab bar is our own
 
-`CosmicTabBar` (`Views/Root/TabBar.swift`) draws the five tabs, with Today as the large centre one; the system tab view underneath only keeps each tab's place.
+`CosmicTabBar` (`Views/Root/TabBar.swift`) draws the five tabs as a spaceship's console, with Today as the large centre one; the system tab view underneath only keeps each tab's place.
+
+- **The tabs' pictures are our own drawings** (`TabArt.swift`), never SF Symbols or anyone else's art. A new tab gets a drawing in the same style.
+- **The app is full screen:** `RootView` hides the status bar and lets the home indicator fade. Lay pages out inside the safe area, and check them on an iPhone SE, where nothing is left above the page.
 
 - **Every page inside a tab ends with `.clearsTabBar()`**, pushed pages too, or its last rows sit under the bar. `TabScreen` has it already. Games don't need it: the bar hides while a tab has a game open.
 - **UI tests open tabs with `openTab("Worlds")`** (identifiers `tab-worlds` and so on), never through `app.tabBars`.
@@ -85,6 +88,12 @@ Internal TestFlight builds have a dev mode (`ios/PuzzleUniverse/DevMode/`), comp
 ### Shipping
 
 Merging to `main` ships to internal TestFlight only. Nothing in this repository submits to the App Store; production releases are a manual decision by the owner.
+
+**Nothing holds back TestFlight** (Mohan, 2026-12-23: "No amount of parallel work should eternally hold back testflight"; "Once something reaches TestFlight (or fails), only after that ci should check whether anything new is merged"). One chain at a time: `testflight-conductor.yml` starts a chain for main's newest commit only when none is in flight; a started chain (tests, Swift scan, upload) always finishes its own commit, however far main moves; when it ends, the conductor looks at main again. Keep it that way:
+- A merge, PR run or other workflow never starts, queues behind or cancels a TestFlight chain. Don't add `push` back to `testflight.yml`, a "main moved on" skip, or anything that makes a newer commit replace a chain in flight.
+- Other Mac work yields: put it behind a Linux job that waits while a TestFlight chain is queued or running (as `screenshots.yml` does), and never in TestFlight's `logiverse-macos` concurrency group.
+- Jobs GitHub drops for want of a Mac are re-run by the conductor; a job that ran and failed is never retried, and a failed commit isn't rebuilt until main moves.
+- `tools/native-queue.test.mjs` checks these rules; extend it with any change to these workflows.
 
 ### Mock Photon consumables
 

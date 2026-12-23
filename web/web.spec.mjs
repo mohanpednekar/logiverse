@@ -4,7 +4,7 @@ test('shared WASM engine and resources', async ({ page })=>{
   await page.goto('/')
   const result=await page.evaluate(async()=>{
     const {init}=await import('/engine/index.js')
-    return JSON.parse((await init({})).exports.webEngineSmoke())
+    return JSON.parse((await init({getImports:()=>({})})).exports.webEngineSmoke())
   })
   expect(result.valid).toBe('true')
   expect(result.size).toBe('9')
@@ -53,4 +53,46 @@ test('real seeded board, local balance, difficulty progression and reload',async
   await expect(page.locator('#record')).toContainText('Solved 1')
   await expect(page.getByRole('option',{name:'Solar'})).toBeEnabled()
   await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+})
+
+test('explicit test ad dismissal and completion, actual local balance, paused board',async({page})=>{
+  // Only the provider is mocked. Real shared engine, normal board/actions and actual save.
+  await page.clock.install()
+  await page.route('**/?seed=43',async route=>{
+    const response=await route.fetch()
+    const body=(await response.text()).replace('<head>','<head><meta name="logiverse-h5-test-publisher" content="ca-pub-0000000000000000">')
+    await route.fulfill({response,body})
+  })
+  await page.route('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?*',route=>route.fulfill({contentType:'application/javascript',body:`
+    const old=window.adsbygoogle;
+    window.adsbygoogle={push(options){
+      if(options.onReady){options.onReady();return}
+      options.beforeReward(()=>{options.beforeAd();window.testPlacement=options})
+    }};
+    old.forEach(item=>window.adsbygoogle.push(item));
+  `}))
+  await page.goto('/?seed=43')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  const cell=page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first()
+  await cell.click()
+  await page.getByRole('button',{name:'Enter 1',exact:true}).click()
+  for(let i=0;i<9;i++) await page.getByRole('button',{name:'Check · 1',exact:true}).click()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 0/10')
+  const ad=page.getByRole('button',{name:/Watch a test ad/})
+  await expect(ad).toBeEnabled()
+  await ad.click()
+  await page.evaluate(()=>{window.testPlacement.adDismissed();window.testPlacement.afterAd();window.testPlacement.adBreakDone({breakStatus:'dismissed'})})
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 0/10')
+  await expect(page.getByRole('button',{name:'Resume'})).toBeEnabled()
+  await ad.click()
+  // Advance only wall time, so a legitimate natural refill happens while the ad is open.
+  await page.clock.setSystemTime(new Date((await page.evaluate(()=>Date.now()))+3600000))
+  await page.evaluate(()=>{window.testPlacement.adViewed();window.testPlacement.afterAd();window.testPlacement.adBreakDone({breakStatus:'viewed'});window.testPlacement.adBreakDone({breakStatus:'viewed'})})
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 6/10')
+  await expect(page.getByRole('button',{name:'Resume'})).toBeEnabled()
+  await expect(page.locator('#status')).toHaveText('5 Photons credited.')
+  await page.reload()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 6/10',{timeout:30000})
+  await expect(page.getByRole('button',{name:'Resume'})).toBeEnabled()
 })
