@@ -485,23 +485,13 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(start.waitForNonExistence(timeout: 5))
     }
 
-    /// Opens League: its own tab where there is one, otherwise from the top of Explore.
+    /// Opens the actual League tab through the same visible button used by players.
     @MainActor
     private func launchLeague(_ extra: [String]) -> XCUIApplication {
         let app = XCUIApplication.onTestDay()
         app.launchArguments += extra
         app.launch()
-        if app.tabButton("League").waitForExistence(timeout: 5) {
-            app.tabButton("League").tap()
-        } else {
-            app.openTab("Explore")
-            // Explore remembers League was open: it is showing, and the flight is already up.
-            if app.descendants(matching: .any)["space-flight"].waitForExistence(timeout: 2)
-                || app.buttons["league-close"].exists { return app }
-            app.leaveExploreModes()
-            app.scrollToTop()
-            app.buttons["explore-league"].tap()
-        }
+        app.openTab("League")
         return app
     }
 
