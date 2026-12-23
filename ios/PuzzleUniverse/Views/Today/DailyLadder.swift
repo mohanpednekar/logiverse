@@ -20,6 +20,9 @@ struct DailyLadder: View {
     @State private var showPlus = false
     @Environment(FlightDeck.self) private var deck
     @State private var isOnScreen = false
+    /// The day on show as it is now: a flight outlives the view value that started it, and midnight
+    /// can pass meanwhile.
+    @State private var shownDay: DayKey?
     /// Where the level's body sits, for a flight to leave from and land on. Nil in the plain list.
     @State private var middle: CGRect?
     /// False while a flight brings in a new level; then its planets settle into their places.
@@ -42,12 +45,16 @@ struct DailyLadder: View {
         .frame(maxWidth: .infinity)
         .onAppear {
             isOnScreen = true
+            shownDay = day
             if chosen == nil { chosen = store.currentDailyTier(day) }
             flyIfCleared()
         }
         .onDisappear { isOnScreen = false }
         .onChange(of: store.levelClearCue) { flyIfCleared() }
-        .onChange(of: day) { chosen = store.currentDailyTier(day) }
+        .onChange(of: day) {
+            shownDay = day
+            chosen = store.currentDailyTier(day)
+        }
         .sheet(isPresented: $showPlus) {
             PlusView(reason: "With Logiverse Infinity, play every daily type once you clear your five, just for fun, and Galactic and Cosmic with no ads.")
                 .presentationBackground(.ultraThinMaterial)
@@ -67,7 +74,7 @@ struct DailyLadder: View {
         Task {
             // The game is still sliding away, and the last planet lighting up is worth a look.
             try? await Task.sleep(for: .seconds(0.7))
-            guard isOnScreen, store.takeLevelClear(clear) else { return }
+            guard isOnScreen, shownDay == clear.day, store.takeLevelClear(clear) else { return }
             fly(clear)
         }
     }
@@ -95,7 +102,8 @@ struct DailyLadder: View {
                              departure: .launch, arrival: .arrive,
                              onHidden: {
                                  settled = false
-                                 chosen = next
+                                 // A new day that began on the way keeps its own level.
+                                 if shownDay == clear.day { chosen = next }
                              }, onFinish: land), from: middle)
     }
 
