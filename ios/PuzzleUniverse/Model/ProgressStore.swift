@@ -136,6 +136,8 @@ final class ProgressStore {
             data.tokens = TokenBank(stored: 0, since: now(), purchased: 5)
         } else if ProcessInfo.processInfo.arguments.contains("-sample-photon-empty") {
             data.tokens = TokenBank(stored: 0, since: now())
+        } else if ProcessInfo.processInfo.arguments.contains("-sample-photon-one") {
+            data.tokens = TokenBank(stored: 1, since: now())
         }
         if let level = Self.launchReplayedClear() { replayLevelClear(level, day: DayKey(date: now())) }
         if let league = Self.launchReplayedPromotion() { replayLeaguePromotion(from: league) }
@@ -278,10 +280,11 @@ final class ProgressStore {
         guard key != saveKey else { return }
         willChangeSave()
         let reserve = data.tokens?.purchased ?? 0
+        let earned = data.tokens?.earned ?? 0
         let receipts = data.creditedPhotonReceipts
         data = Self.load(key, from: defaults)
         let bank = data.tokens ?? TokenBank(since: now(), plan: tokenPlan)
-        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve)
+        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, leagueBonus: data.league?.leagueBonus ?? 0)
         data.creditedPhotonReceipts = receipts
         saveChanged()
         saveGeneration += 1
@@ -293,12 +296,13 @@ final class ProgressStore {
         let settings = data.settings
         let seed = data.playerSeed
         let reserve = data.tokens?.purchased ?? 0
+        let earned = data.tokens?.earned ?? 0
         let receipts = data.creditedPhotonReceipts
         data = save
         data.settings = settings
         data.playerSeed = save.playerSeed ?? seed
         let bank = data.tokens ?? TokenBank(since: now(), plan: tokenPlan)
-        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve)
+        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, leagueBonus: data.league?.leagueBonus ?? 0)
         data.creditedPhotonReceipts = receipts
         saveChanged()
         saveGeneration += 1
@@ -625,41 +629,65 @@ final class ProgressStore {
     }
 
     private(set) var tokenPlan: TokenPlan = .standard
+
+    /// A member's old weekly eligibility must be settled before wallet actions use the new week.
+    var walletReady: Bool {
+        guard league.hasJoined, let week = league.week else { return true }
+        return week >= LeagueWeek(containing: DayKey(date: now()))
+    }
+
+    private func bank(at date: Date) -> TokenBank {
+        let raw = data.tokens ?? TokenBank(since: date, plan: tokenPlan)
+        return raw.changingLeagueBonus(to: league.leagueBonus, at: date).changingPlan(to: tokenPlan, at: date)
+    }
+
     func setTokenPlan(_ plan: TokenPlan) {
-        let date = now()
-        let bank = (data.tokens ?? TokenBank(since: date, plan: plan)).changingPlan(to: plan, at: date)
-        if data.tokens != bank { data.tokens = bank }
         tokenPlan = plan
+        guard walletReady else { return } // settle prior weeks under the recorded plan first
+        let refreshed = bank(at: now())
+        if data.tokens != refreshed { data.tokens = refreshed }
     }
 
-    /// The token bank as of now.
+    /// Do not advance an old week's Core cap while rollover is in flight.
     var tokensNow: TokenBank {
-        (data.tokens ?? TokenBank(since: now(), plan: tokenPlan)).changingPlan(to: tokenPlan, at: now()).settled(at: now())
+        guard !walletReady, let week = league.week else { return bank(at: now()) }
+        let boundary = week.next.monday.date()
+        return (data.tokens ?? TokenBank(since: boundary, plan: tokenPlan)).settled(at: boundary)
     }
 
-    /// Adds an ad's tokens (`TokenBank.perAd`), up to ten.
     func earnAdTokens() {
-        guard tokenPlan == .standard else { return }
-        data.tokens = (data.tokens ?? TokenBank(since: now(), plan: tokenPlan)).changingPlan(to: tokenPlan, at: now()).addingAdTokens(at: now())
+        guard tokenPlan == .standard, walletReady else { return }
+        let date = now()
+        data.tokens = bank(at: date).addingAdTokens(at: date)
     }
 
-    /// Spends `count` tokens. Returns false, spending none, if too few are left.
+    /// If an ad finishes during a week transition, settle the wallet before crediting
+    /// and performing the requested action. An old save can never credit the new save.
+    func creditCompletedAd(generation: Int) async -> Bool {
+        guard generation == saveGeneration, tokenPlan == .standard else { return false }
+        if !walletReady { guard await settleLeague(today: DayKey(date: now())) else { return false } }
+        guard generation == saveGeneration, walletReady, tokenPlan == .standard else { return false }
+        earnAdTokens()
+        flush()
+        return true
+    }
+
     @discardableResult
     func spendTokens(_ count: Int) -> Bool {
         if count == 0 { return true }
-        guard let after = (data.tokens ?? TokenBank(since: now(), plan: tokenPlan)).changingPlan(to: tokenPlan, at: now()).spending(count, at: now()) else { return false }
+        guard walletReady else { return false }
+        let date = now()
+        guard let after = bank(at: date).spending(count, at: date) else { return false }
         data.tokens = after
         return true
     }
 
-    /// A purchase credits reserve, never the active counter. Flush balance and transaction ID
-    /// together before acknowledging the backend receipt.
+    /// A purchase credits reserve, never the active counter. Persist its receipt with the balance.
     func creditMockPhotons(_ receipt: MockPhotonReceipt) -> Bool {
-        guard receipt.saveKey == saveKey else { return false }
+        guard receipt.saveKey == saveKey, walletReady else { return false }
         if hasCreditedMockPhoton(receipt.id) { return true }
         let date = now()
-        let bank = (data.tokens ?? TokenBank(since: date, plan: tokenPlan)).changingPlan(to: tokenPlan, at: date)
-        guard let credited = bank.addingPurchased(receipt.pack.amount, at: date) else { return false }
+        guard let credited = bank(at: date).addingPurchased(receipt.pack.amount, at: date) else { return false }
         var updated = data
         updated.tokens = credited
         updated.creditedPhotonReceipts = (updated.creditedPhotonReceipts ?? []).union([receipt.id])
@@ -671,22 +699,21 @@ final class ProgressStore {
 
     func hasCreditedMockPhoton(_ id: UUID) -> Bool { data.creditedPhotonReceipts?.contains(id) == true }
 
-    /// Only a deliberate player action transfers Photons from reserve into the active bank.
     @discardableResult
     func refillFromReserve() -> Bool {
+        guard walletReady else { return false }
         let date = now()
-        let bank = (data.tokens ?? TokenBank(since: date, plan: tokenPlan)).changingPlan(to: tokenPlan, at: date)
-        guard let refilled = bank.refillingFromReserve(at: date) else { return false }
+        guard let refilled = bank(at: date).refillingFromReserve(at: date) else { return false }
         data.tokens = refilled
         flush()
         return true
     }
 
-    /// Explicit test-purchase reset; normal game reset never removes purchased Photons.
+    /// Explicit mock reset clears purchased reserve only, not rewards or refill eligibility.
     func resetMockPhotonReserve() {
-        let bank = tokensNow
-        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan)
-        // Keep old receipt IDs to prevent an interrupted receipt from re-crediting.
+        let current = tokensNow
+        data.tokens = TokenBank(stored: current.stored, since: current.since, plan: current.plan,
+                               earned: current.earned, leagueBonus: current.leagueBonus)
         flush()
     }
 
@@ -952,7 +979,7 @@ final class ProgressStore {
 
     var league: LeagueState { data.league ?? LeagueState() }
 
-    /// Joins the league the first time and settles every finished week. Settling a week with
+    /// Prepares trial attempts and settles every finished week. Settling a week with
     /// solves builds its rivals (seven boards), so it runs off the main thread. Returns false when
     /// the save changed meanwhile (dev mode turned on or off): `today` belonged to the old save's
     /// clock, so nothing is written and the caller stops.
@@ -964,24 +991,41 @@ final class ProgressStore {
         for _ in 0..<3 {
             guard saveGeneration == generation else { return false }
             let before = league
-            let after = await Task.detached(priority: .userInitiated) { () -> LeagueState in
+            let requestedDay = DayKey(date: now())
+            let (after, newResults) = await Task.detached(priority: .userInitiated) { () -> (LeagueState, [LeagueResult]) in
                 var state = before
-                state.join(today: today)
-                state.settle(today: today)
-                return state
+                state.join(today: requestedDay)
+                let results = state.settle(today: requestedDay)
+                return (state, results)
             }.value
             guard saveGeneration == generation else { return false }
-            guard league == before else { continue }
-            if after != data.league { data.league = after }
-            reportLeagueResults(after.results.filter { !before.results.contains($0) })
+            guard league == before, DayKey(date: now()) == requestedDay else { continue }
+            if after != before || data.tokens?.leagueBonus != after.leagueBonus {
+                let date = now()
+                var wallet = data.tokens ?? TokenBank(since: date, plan: tokenPlan)
+                // Each completed week changes the cap at its Monday boundary, not the return date.
+                for result in newResults {
+                    let boundary = result.week.next.monday.date()
+                    wallet = wallet.changingLeagueBonus(to: result.leftLeague == true ? 0 : LeagueState.basePhotonReward(in: result.next), at: boundary)
+                    wallet = wallet.addingLeagueReward(result.photonReward ?? 0, at: boundary)
+                }
+                wallet = wallet.changingLeagueBonus(to: after.leagueBonus, at: date).changingPlan(to: tokenPlan, at: date)
+                var updated = data
+                updated.league = after
+                updated.tokens = wallet
+                data = updated
+                // Results, first-promotion ledger and reward reserve commit together.
+                flush()
+                reportLeagueResults(newResults)
+            }
             return true
         }
-        return saveGeneration == generation
+        return false // no commit happened; caller must not start a paid action
     }
 
     /// Settled weeks count toward Promoted, Event Horizon and Retrograde.
     private func reportLeagueResults(_ results: [LeagueResult]) {
-        for result in results {
+        for result in results where result.leftLeague != true {
             let move: LeagueMove = switch result.outcome {
             case .up: .promoted
             case .stay: .stayed
@@ -1016,6 +1060,7 @@ final class ProgressStore {
         if state.openAttempt(today: today) == attempt, state.elapsed(attempt, at: 0) == nil {
             state.markOpened(attempt, at: now().timeIntervalSince1970)
             data.league = state
+            flush()
             return true
         }
         guard state.nextAttempt(today: today) == attempt else { return false }
@@ -1025,6 +1070,7 @@ final class ProgressStore {
         guard state.startAttempt(today: today) == attempt else { return false }
         state.markOpened(attempt, at: now().timeIntervalSince1970)
         data.league = state
+        flush()
         return true
     }
 
@@ -1045,10 +1091,16 @@ final class ProgressStore {
         let counted = state.recordSolve(attempt, at: now().timeIntervalSince1970, played: session.elapsed,
                                         aided: session.hintsUsed > 0, today: DayKey(date: now()))
         guard counted else { return false }
-        data.league = state
+        let date = now()
+        let wallet = bank(at: date).changingLeagueBonus(to: state.leagueBonus, at: date)
+        var updated = data
+        updated.league = state
+        updated.tokens = wallet
+        data = updated
+        flush() // membership, score and Core eligibility persist together
         // The dev save never reaches the real leaderboard.
         if saveKey != Self.devSaveKey, let week = state.week {
-            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week))
+            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week, from: state.firstDay(of: week)))
         }
         return true
     }
@@ -1170,13 +1222,15 @@ final class ProgressStore {
     func resetAll() {
         let settings = data.settings
         let seed = data.playerSeed
-        let reserve = data.tokens?.purchased ?? 0
+        let wallet = walletReady ? tokensNow : data.tokens
         let receipts = data.creditedPhotonReceipts
+        let league = data.league
         data = SaveData()
+        data.league = league // don't reset competitive membership or replay weekly awards
         data.settings = settings
         data.playerSeed = seed
         data.creditedPhotonReceipts = receipts
-        if reserve > 0 { data.tokens = TokenBank(since: now(), plan: tokenPlan, purchased: reserve) }
+        data.tokens = wallet // Core, Vault, rate and pending rollover survive a progress reset
         flush()
     }
 

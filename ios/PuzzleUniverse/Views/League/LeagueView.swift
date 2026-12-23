@@ -72,10 +72,12 @@ struct LeagueView: View {
                 ResultCard(result: result, shown: state.promotionToFly == result ? result.league : result.next,
                            emblemFrame: $resultEmblem) { acknowledge(result) }
             }
-            LeagueCard(league: state.league, version: version)
+            LeagueCard(league: state.league, version: version, joined: state.hasJoined)
             RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
-            StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league, version) ? field : nil)
-            LadderCard(current: state.league, version: version)
+            if state.hasJoined {
+                StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league, version) ? field : nil)
+            }
+            LadderCard(current: state.hasJoined ? state.league : nil, version: version)
             Text("Time is the score. Your best time each day adds up over the week, and a day without a solve counts as \(LeagueRules.dayCapSeconds.clockString). League puzzles are free for everyone and have no Hint or Check. Each try is a new board. The week ends on Sunday at midnight.")
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.6))
@@ -96,7 +98,8 @@ struct LeagueView: View {
             try? await Task.sleep(for: .seconds(max(1, wait + 1)))
             if !Task.isCancelled { midnightTick += 1 }
         }
-        .task(id: key(week, state.league, version)) {
+        .task(id: key(week, state.league, version) + "-\(state.hasJoined)") {
+            guard state.hasJoined else { return }
             let league = state.league
             let built = await Task.detached(priority: .userInitiated) {
                 LeagueField.rivals(week: week, league: league, version: version)
@@ -208,7 +211,8 @@ private struct ResultCard: View {
     let onDone: () -> Void
 
     private var headline: String {
-        switch result.outcome {
+        if result.leftLeague == true { return "Out of the league" }
+        return switch result.outcome {
         case .up: "Up to \(result.next.displayName)!"
         case .down: "Down to \(result.next.displayName)"
         case .stay: "Staying in \(result.next.displayName)"
@@ -230,10 +234,16 @@ private struct ResultCard: View {
                             .font(.title3.bold())
                     }
                 }
-                Text("You finished \(ordinal(result.rank)) of \(LeagueRules.groupSize) in \(result.league.displayName), with \(result.seconds.clockString) in all.")
+                Text(result.leftLeague == true ? "No completed League puzzle last week. Complete one to rejoin Asteroid." : "You finished \(ordinal(result.rank)) of \(LeagueRules.groupSize) in \(result.league.displayName), with \(result.seconds.clockString) in all.")
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.8))
                     .fixedSize(horizontal: false, vertical: true)
+                if let reward = result.photonReward, reward > 0 {
+                    Label("+\(reward) Photons to Vault", systemImage: "sun.max.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.hint)
+                        .accessibilityIdentifier("league-photon-reward")
+                }
                 Button(action: onDone) {
                     Text("Onward")
                         .font(.headline)
@@ -252,6 +262,7 @@ private struct ResultCard: View {
 private struct LeagueCard: View {
     let league: League
     let version: LeagueRulesVersion
+    let joined: Bool
 
     var body: some View {
         let bands = LeagueRules.bands(in: league, version: version)
@@ -262,13 +273,18 @@ private struct LeagueCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(league.displayName)
                         .font(.title2.bold())
-                    Text(movement(bands))
+                    Text(joined ? movement(bands) : "Complete a League puzzle to join Asteroid.")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.75))
                         .fixedSize(horizontal: false, vertical: true)
                     Text("\(version.difficulty(in: league).displayName) · \(tries) \(tries == 1 ? "try" : "tries") a day")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(league.color)
+                    if joined {
+                        Text("\(LeagueState.basePhotonReward(in: league)) extra Core capacity")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -480,7 +496,7 @@ private struct StandingsCard: View {
 }
 
 private struct LadderCard: View {
-    let current: League
+    let current: League?
     let version: LeagueRulesVersion
 
     var body: some View {
@@ -490,7 +506,7 @@ private struct LadderCard: View {
                 ForEach(version.order) { league in
                     VStack(spacing: 6) {
                         LeagueEmblem(league: league, size: 34)
-                            .opacity(version.rank(league) <= version.rank(current) ? 1 : 0.45)
+                            .opacity(current.map { version.rank(league) <= version.rank($0) } == true ? 1 : 0.45)
                         Text(league.displayName)
                             .font(.caption2.weight(league == current ? .bold : .medium))
                             .lineLimit(1)

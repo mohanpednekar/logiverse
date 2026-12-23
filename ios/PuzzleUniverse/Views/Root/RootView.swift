@@ -39,6 +39,11 @@ struct RootView: View {
             }
         }
         .task { opened() }
+        .task(id: today) {
+            let next = today.offset(by: 1).date()
+            try? await Task.sleep(for: .seconds(max(1, next.timeIntervalSince(store.now()) + 1)))
+            if !Task.isCancelled { today = DayKey(date: store.now()) }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 today = DayKey(date: store.now())
@@ -111,7 +116,7 @@ private struct AppTabs: View {
             .animation(.easeOut(duration: 0.2), value: isPlaying)
         }
         // Settle a finished league week as the app opens, so League can say its result is in.
-        // Only for a player who has joined: opening League is what joins.
+        // Only for a player who has joined by completing a League puzzle.
         .task(id: today) {
             if store.league.hasJoined { await store.settleLeague(today: DayKey(date: store.now())) }
         }
@@ -172,6 +177,7 @@ struct GameStack<Content: View>: View {
     @State private var locked: LockedRoute?
     @State private var paymentRoute: LockedRoute?
     @State private var pendingAttempts: [GameRoute: PendingAttempt] = [:]
+    @State private var routeOwners: [GameRoute: UUID] = [:]
     private let content: Content
 
     init(path: Binding<[GameRoute]>, @ViewBuilder content: () -> Content) {
@@ -184,10 +190,11 @@ struct GameStack<Content: View>: View {
             content
                 .navigationDestination(for: GameRoute.self) { route in
                     let ticket = pendingAttempts[route]
+                    let owner = routeOwners[route]
                     GameView(route: route, store: store, authorizeNewAttempt: { session in
                         guard let ticket else { return false }
                         return authorize(route, ticket: ticket, session: session)
-                    }) { next in
+                    }, isRouteCurrent: { owner != nil && routeOwners[route] == owner && path.last == route }) { next in
                         // "Next puzzle" from the completion screen replaces the current game.
                         if !path.isEmpty { path.removeLast() }
                         if let next, open(next) { Haptics.shared.play(.confirm, soundTheme: next.soundTheme(in: store)) }
@@ -200,7 +207,10 @@ struct GameStack<Content: View>: View {
         }, adUnlocked: { route in
             if open(route) { Haptics.shared.play(.confirm, soundTheme: route.soundTheme(in: store)) }
         }))
-        .onChange(of: path) { _, routes in pendingAttempts = pendingAttempts.filter { routes.contains($0.key) } }
+        .onChange(of: path) { _, routes in
+            pendingAttempts = pendingAttempts.filter { routes.contains($0.key) }
+            routeOwners = routeOwners.filter { routes.contains($0.key) }
+        }
         .sheet(item: $locked) { item in
             UnlockSheet(lock: item.lock)
                 .presentationDragIndicator(.visible)
@@ -210,7 +220,7 @@ struct GameStack<Content: View>: View {
             let generation = store.saveGeneration
             AdUnlockView(difficulty: item.route.attemptDifficulty, tokenCost: cost(item.route), allowVoucher: canVoucher(item.route), allowKey: canKey(item.route)) { payment in
                 guard generation == store.saveGeneration, paymentRoute?.id == item.id,
-                      access(item.route).isPlayable, purchases.hasLoaded, path.last != item.route else { return }
+                      access(item.route).isPlayable, purchases.hasLoaded, store.walletReady, path.last != item.route else { return }
                 let affordable: Bool
                 switch payment {
                 case .tokens: affordable = store.tokensNow.stored >= cost(item.route)
@@ -265,7 +275,7 @@ struct GameStack<Content: View>: View {
             locked = LockedRoute(lock: lock, route: route)
             return false
         }
-        guard purchases.hasLoaded || attempt(route) == nil else { return false }
+        guard (purchases.hasLoaded && store.walletReady) || attempt(route) == nil else { return false }
         guard path.last != route else { return false }
         // Reconcile the observed entitlement immediately, before any charge.
         if purchases.hasLoaded { store.setTokenPlan(purchases.hasPlus ? .infinity : .standard) }
@@ -284,12 +294,13 @@ struct GameStack<Content: View>: View {
         if attempt(route) != nil {
             pendingAttempts[route] = PendingAttempt(payment: payment, generation: store.saveGeneration)
         }
+        routeOwners[route] = UUID()
         path.append(route)
     }
 
     private func authorize(_ route: GameRoute, ticket: PendingAttempt, session: GameSession) -> Bool {
         guard pendingAttempts[route]?.id == ticket.id, path.last == route,
-              ticket.generation == store.saveGeneration, purchases.hasLoaded, access(route).isPlayable,
+              ticket.generation == store.saveGeneration, purchases.hasLoaded, store.walletReady, access(route).isPlayable,
               let entry = attempt(route) else { return false }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         let tokenCost = purchases.policy(for: store).attemptCost(entry.difficulty, retry: entry.retry)
@@ -518,15 +529,15 @@ struct TokenStatus: View {
                 Image(systemName: "sun.max.fill")
                     .foregroundStyle(Theme.hint)
                     .accessibilityHidden(true)
-                Text(purchases.hasLoaded ? (compact ? "\(bank.stored)" : "\(bank.stored)/\(bank.plan.capacity)") : "…")
+                Text((purchases.hasLoaded && store.walletReady) ? (compact ? "\(bank.stored)" : "\(bank.stored)/\(bank.capacity)") : "…")
                     .fontWeight(.semibold)
                     .monospacedDigit()
-                if !compact, purchases.hasLoaded, bank.purchased > 0 {
-                    Text("+\(bank.purchased.formatted()) reserve")
+                if !compact, purchases.hasLoaded, store.walletReady, bank.reserve > 0 {
+                    Text("+\(bank.reserve.formatted()) Vault")
                         .foregroundStyle(.white.opacity(0.75))
                         .monospacedDigit()
                 }
-                if !compact, let remaining, purchases.hasLoaded {
+                if !compact, let remaining, purchases.hasLoaded, store.walletReady {
                     Text("+1 in \(remaining)m")
                         .foregroundStyle(.white.opacity(0.65))
                         .monospacedDigit()
@@ -536,8 +547,8 @@ struct TokenStatus: View {
             .foregroundStyle(.white)
             .lineLimit(1)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(purchases.hasLoaded ? "\(bank.stored) of \(bank.plan.capacity) photons" + (bank.purchased > 0 ? ", \(bank.purchased) in reserve" : "") : "Loading photons")
-            .accessibilityHint(purchases.hasLoaded ? (remaining.map { "One more in \($0) minutes" } ?? "Photon bank full") : "")
+            .accessibilityLabel((purchases.hasLoaded && store.walletReady) ? "\(bank.stored) of \(bank.capacity) photons" + (bank.reserve > 0 ? ", \(bank.reserve) in Vault" : "") : "Loading photons")
+            .accessibilityHint((purchases.hasLoaded && store.walletReady) ? (remaining.map { "One more in \($0) minutes" } ?? "Photon bank full") : "")
             .accessibilityIdentifier("token-bank")
         }
     }
