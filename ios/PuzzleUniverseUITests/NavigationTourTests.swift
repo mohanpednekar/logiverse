@@ -21,6 +21,7 @@ final class NavigationTourTests: XCTestCase {
         app.assertReachable(glimmer, "mock Glimmer pack")
         glimmer.tap()
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "50"), object: reserve)], timeout: 5)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: glimmer)], timeout: 5)
         glimmer.tap()
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "100"), object: reserve)], timeout: 5)
         XCTAssertTrue(active.label.contains("10/10"))
@@ -48,6 +49,9 @@ final class NavigationTourTests: XCTestCase {
         app.launchArguments += ["-sample-dailies", "0", "-sample-photon-reserve", "-test-store", "-reset-test-store"]
         app.launch()
         XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 10))
+        let status = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "0 of 10"), object: status)], timeout: 5)
         app.buttons["daily-sudoku"].tap()
         let refill = app.buttons["photon-refill"]
         XCTAssertTrue(refill.waitForExistence(timeout: 5))
@@ -63,6 +67,8 @@ final class NavigationTourTests: XCTestCase {
         app.launchArguments = app.launchArguments.filter { $0 != "-sample-photon-reserve" } + ["-sample-photon-empty"]
         app.launch()
         XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 10))
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "0 of 10"), object: status)], timeout: 5)
         app.buttons["daily-sudoku"].tap()
         XCTAssertTrue(app.buttons["ad-unlock-watch"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["photon-refill"].exists)

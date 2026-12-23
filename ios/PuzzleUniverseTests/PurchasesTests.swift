@@ -81,6 +81,19 @@ final class PurchasesTests: XCTestCase {
         XCTAssertEqual(relaunched.tokensNow.purchased, 0, "explicit mock reset clears mock reserve")
     }
 
+    func testResetInvalidatesSuspendedReceiptRecovery() async throws {
+        let store = ProgressStore(defaults: defaults)
+        let backend = HeldPhotonBackend(receipt: MockPhotonReceipt(id: UUID(), pack: .glimmer, saveKey: store.saveKey))
+        let purchases = Purchases(backend: backend, rules: .standard)
+        let recovery = Task { await purchases.recoverMockPhotons(in: store) }
+        await backend.waitForSnapshot()
+        await purchases.resetTestPurchases(store: store)
+        backend.releaseSnapshot()
+        await recovery.value
+        XCTAssertEqual(store.tokensNow.purchased, 0)
+        XCTAssertFalse(store.hasCreditedMockPhoton(backend.receipt.id))
+    }
+
     func testPendingReceiptDoesNotCreditWrongSave() async throws {
         let initial = ProgressStore(defaults: defaults)
         let backend = TestStoreBackend(defaults: defaults)
@@ -341,5 +354,34 @@ final class LooksAndStatsTests: XCTestCase {
         XCTAssertEqual(level.unaided, 1)
         XCTAssertEqual(level.averageTime, 60)
         XCTAssertEqual(level.unaidedShare, 0.5)
+    }
+}
+
+@MainActor
+private final class HeldPhotonBackend: PurchaseBackend {
+    let isTestStore = true
+    let receipt: MockPhotonReceipt
+    private var snapshot: CheckedContinuation<[MockPhotonReceipt], Never>?
+    private var ready: CheckedContinuation<Void, Never>?
+    init(receipt: MockPhotonReceipt) { self.receipt = receipt }
+    func loadItems(_ ids: [String], kinds: [String: StoreItem.Kind]) async -> [StoreItem] { [] }
+    func ownedProductIDs() async -> Set<String> { [] }
+    func purchase(_ item: StoreItem) async -> PurchaseOutcome { .cancelled }
+    func restore() async -> String? { nil }
+    func observeUpdates(_ changed: @escaping @MainActor () async -> Void) {}
+    func pendingMockPhotons() async -> [MockPhotonReceipt] {
+        await withCheckedContinuation { continuation in
+            snapshot = continuation
+            ready?.resume()
+            ready = nil
+        }
+    }
+    func waitForSnapshot() async {
+        if snapshot != nil { return }
+        await withCheckedContinuation { ready = $0 }
+    }
+    func releaseSnapshot() {
+        snapshot?.resume(returning: [receipt])
+        snapshot = nil
     }
 }

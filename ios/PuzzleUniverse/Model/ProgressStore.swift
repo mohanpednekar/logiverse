@@ -660,9 +660,12 @@ final class ProgressStore {
         let date = now()
         let bank = (data.tokens ?? TokenBank(since: date, plan: tokenPlan)).changingPlan(to: tokenPlan, at: date)
         guard let credited = bank.addingPurchased(receipt.pack.amount, at: date) else { return false }
-        data.tokens = credited
-        data.creditedPhotonReceipts = (data.creditedPhotonReceipts ?? []).union([receipt.id])
-        flush()
+        var updated = data
+        updated.tokens = credited
+        updated.creditedPhotonReceipts = (updated.creditedPhotonReceipts ?? []).union([receipt.id])
+        guard let blob = try? JSONEncoder().encode(updated) else { return false }
+        defaults.set(blob, forKey: saveKey)
+        data = updated
         return true
     }
 

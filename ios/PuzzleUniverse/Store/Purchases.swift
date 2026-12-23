@@ -85,6 +85,7 @@ final class Purchases {
     private(set) var hasLoaded = false
     private var annualEternity = false
     private(set) var buyingPhotons = false
+    @ObservationIgnored private var photonResetEpoch = 0
     @ObservationIgnored private let backend: PurchaseBackend
 
     init(backend: PurchaseBackend, rules: StoreRules = StoreRulesSource.current()) {
@@ -178,12 +179,13 @@ final class Purchases {
         defer { buyingPhotons = false }
         let key = store.saveKey
         let generation = store.saveGeneration
+        let epoch = photonResetEpoch
         guard let receipt = await backend.purchaseMockPhotons(pack, saveKey: key) else {
             return .failed("The mock Photon purchase could not be recorded.")
         }
-        guard store.saveKey == key, store.saveGeneration == generation else { return .pending }
+        guard photonResetEpoch == epoch, store.saveKey == key, store.saveGeneration == generation else { return .pending }
         await recoverMockPhotons(in: store)
-        guard store.saveKey == key, store.saveGeneration == generation,
+        guard photonResetEpoch == epoch, store.saveKey == key, store.saveGeneration == generation,
               store.hasCreditedMockPhoton(receipt.id) else { return .pending }
         Haptics.shared.play(.reward)
         return .purchased
@@ -195,9 +197,10 @@ final class Purchases {
         guard isTestStore else { return }
         let key = store.saveKey
         let generation = store.saveGeneration
+        let epoch = photonResetEpoch
         let pending = await backend.pendingMockPhotons()
         for receipt in pending where receipt.saveKey == key {
-            guard store.saveKey == key, store.saveGeneration == generation else { return }
+            guard photonResetEpoch == epoch, store.saveKey == key, store.saveGeneration == generation else { return }
             if store.creditMockPhotons(receipt) { await backend.finishMockPhotons(receipt.id) }
         }
     }
@@ -217,7 +220,8 @@ final class Purchases {
 
     /// Test store only: forget every test purchase.
     func resetTestPurchases(store: ProgressStore? = nil) async {
-        guard isTestStore else { return }
+        guard isTestStore, !buyingPhotons else { return }
+        photonResetEpoch &+= 1
         (backend as? TestStoreBackend)?.reset()
         store?.resetMockPhotonReserve()
         await refreshOwned()
