@@ -124,6 +124,24 @@ final class MonetisationTests: XCTestCase {
         XCTAssertEqual(free.access(toSite: lumen.levels[4], started: false), .locked(.difficulty))
     }
 
+    func testGeneratedSiteAccessUsesItsOwnSystem() throws {
+        var moved = rules
+        moved.freeSystems = ["lumen", "vesper"]
+        let policy = AccessPolicy(rules: moved, entitlements: .none)
+        let cosmos = ExpeditionCosmos(id: .weekly(containing: day(12, 21)))
+        for system in cosmos.systems {
+            for kind in system.kinds {
+                let pack = try XCTUnwrap(cosmos.pack(for: kind))
+                let freeSystem = ["lumen", "vesper"].contains(system.id)
+                XCTAssertEqual(policy.access(toSite: pack.levels[0], started: false),
+                               freeSystem ? .free : .locked(.odyssey))
+                XCTAssertEqual(policy.access(toSite: pack.levels[4], started: false),
+                               freeSystem ? .locked(.difficulty) : .locked(.odyssey))
+                XCTAssertEqual(policy.access(toSite: pack.levels[0], started: true), .free)
+            }
+        }
+    }
+
     func testTheOdysseySplitCanMoveAndOlderFilesKeepIt() throws {
         XCTAssertNil(rules.packID(forProduct: rules.odysseyProductID), "Odyssey isn't a pack")
         XCTAssertFalse(rules.plusProductIDs.contains(rules.odysseyProductID))

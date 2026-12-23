@@ -58,6 +58,8 @@ Last reviewed: 2026-12-22. Markets considered: India, United States, European Un
 
 Expedition adds no puzzle type and no pack: its landing sites are newly generated levels of the types cleared above, shown under their cleared player-facing names, with the same credit lines for named puzzles. The star system names (*Lumen*, *Vesper*, *Halcyon*, *Orrery*, *Far Reach*) are ordinary English and Latin words used as in-game place names, like the planet names above, never as the app's or a product's name; no puzzle brand appears on the map. The map art (nebulae, stars, routes) is drawn in code. Decision: **keep**. If a system name is ever used outside the app (store listing, marketing), search it first as in the steps below.
 
+Weekly Cosmos generation (2026-12-23): no new puzzle mechanic, branded name, pack title or third-party content is introduced. Reuses the cleared 23 types, original five system names and originally authored code-drawn art, with fresh deterministic seeds and altered layout. Same credit lines and market-specific name decisions apply; no additional brand is displayed. Decision: **keep within the existing Expedition clearance**.
+
 ## Open decisions for the owner
 
 1. **Sudoku in Japan.** Decided 2026-12-21: the app shows *Number Place* on devices set to the Japan region and *Sudoku* elsewhere. Still open: whether to offer the app in the Japan storefront at the first App Store release, and keeping Sudoku and 数独 out of that storefront's listing.

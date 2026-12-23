@@ -272,9 +272,9 @@ struct DevPanelView: View {
             Button("Explore every site") { dev.exploreEverySite() }
             Button("Back to the start", role: .destructive) { dev.resetExpedition() }
         } header: {
-            Text("Expedition (\(store.expeditionOpenSystems)/\(Expedition.systems.count) systems charted)")
+            Text("Expedition (\(store.expeditionOpenSystems)/\(store.expeditionCosmos.systems.count) systems charted)")
         } footer: {
-            Text("To see the locked systems, pick Not owned here and turn Infinity off above.")
+            Text("Explore every site, then use the real next-Cosmos button in Expedition. Use the clock controls to test another week.")
         }
     }
 
