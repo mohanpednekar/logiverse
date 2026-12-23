@@ -297,7 +297,13 @@ struct SettingsView: View {
                 Toggle("Highlight row, column & box", isOn: $store.settings.highlightPeers)
                 Toggle("Haptic feedback", isOn: $store.settings.haptics)
                     // Turning haptics on gives a taste of them; turning them off stays silent.
-                    .onChange(of: store.settings.haptics) { _, isOn in if isOn { Haptics.shared.play(.toggle) } }
+                    .onChange(of: store.settings.haptics) { _, isOn in if isOn { Haptics.shared.play(.toggle, playsSound: false) } }
+                Toggle("Sound effects", isOn: $store.settings.sounds)
+                    .accessibilityIdentifier("settings-sounds")
+                    .onChange(of: store.settings.sounds) { _, enabled in
+                        if enabled { GameSounds.shared.play(.toggle) }
+                        else { GameSounds.shared.stopAll() }
+                    }
             }
             Section {
                 SkyPicker(today: DayKey(date: store.now()))

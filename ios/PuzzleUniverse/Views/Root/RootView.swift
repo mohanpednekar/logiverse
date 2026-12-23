@@ -180,23 +180,23 @@ struct GameStack<Content: View>: View {
                     GameView(route: route, store: store) { next in
                         // "Next puzzle" from the completion screen replaces the current game.
                         if !path.isEmpty { path.removeLast() }
-                        if let next, open(next) { Haptics.shared.play(.confirm) }
+                        if let next, open(next) { Haptics.shared.play(.confirm, soundTheme: next.soundTheme(in: store)) }
                     }
                 }
         }
         .environment(\.playGame, PlayGameAction(run: { route in
             // Every way into a puzzle feels the same; a locked one opens what unlocks it instead.
-            if open(route) { Haptics.shared.play(.confirm) }
+            if open(route) { Haptics.shared.play(.confirm, soundTheme: route.soundTheme(in: store)) }
         }, adUnlocked: { route in
             path.append(route)
-            Haptics.shared.play(.confirm)
+            Haptics.shared.play(.confirm, soundTheme: route.soundTheme(in: store))
         }))
         .sheet(item: $locked) { item in
             UnlockSheet(lock: item.lock, adUnlock: item.lock == .difficulty ? {
                 // An ad paid for this one attempt: open it past the lock.
                 locked = nil
                 path.append(item.route)
-                Haptics.shared.play(.confirm)
+                Haptics.shared.play(.confirm, soundTheme: item.route.soundTheme(in: store))
             } : nil, attemptDifficulty: item.route.attemptDifficulty)
                 .presentationDragIndicator(.visible)
                 .presentationBackground(.ultraThinMaterial)

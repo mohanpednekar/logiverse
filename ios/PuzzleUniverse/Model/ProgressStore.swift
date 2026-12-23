@@ -24,6 +24,9 @@ struct DifficultyStats: Codable, Hashable {
 
 struct Settings: Codable, Hashable {
     var haptics = true
+    /// Optional for legacy saves; effects are independently adjustable.
+    var soundEffects: Bool?
+    var sounds: Bool { get { soundEffects ?? true } set { soundEffects = newValue } }
     var highlightConflicts = true
     var highlightPeers = true
     /// The chosen sky's id (see `Sky`). Optional so older saves still decode.
