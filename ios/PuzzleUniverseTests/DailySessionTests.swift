@@ -99,6 +99,21 @@ final class DailySessionTests: XCTestCase {
         XCTAssertEqual(later.gameToContinue?.puzzle.id, sudoku, "played again, so it's back")
     }
 
+    /// Looking at an older game, hidden or not, leaves the one played last on offer.
+    @MainActor
+    func testLookingAtAnOlderGameKeepsTheLatestOne() async throws {
+        let (store, _, clean) = try freshStore("continue-looking")
+        defer { clean() }
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        let older = try await play(.daily(.sudoku, day), store, moves: true)
+        let latest = try await play(.daily(.futoshiki, day), store, moves: true)
+        for hidden in [false, true] {
+            if hidden { store.hideFromContinue(id: older) }
+            try await play(.daily(.sudoku, day), store, moves: false)
+            XCTAssertEqual(store.gameToContinue?.puzzle.id, latest, "hidden: \(hidden)")
+        }
+    }
+
     /// Free play makes a new puzzle every time, so an unfinished one is only found by its planet.
     @MainActor
     func testAHiddenFreePlayGameIsFoundByItsPlanet() async throws {

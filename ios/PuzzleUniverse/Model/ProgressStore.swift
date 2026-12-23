@@ -862,8 +862,10 @@ final class ProgressStore {
 
     func save(_ session: GameSession) {
         guard !session.completed else { return }
-        // Playing on brings a game back to Continue; only opening it changes nothing.
-        if data.inProgress[session.puzzle.id] != session { data.hiddenFromContinue?.remove(session.puzzle.id) }
+        // Only opening a game changes nothing: neither which one was played last, nor whether it's
+        // hidden from Continue. Playing on brings it back.
+        guard data.inProgress[session.puzzle.id] != session else { return }
+        data.hiddenFromContinue?.remove(session.puzzle.id)
         data.inProgress[session.puzzle.id] = session
         data.recentIDs.removeAll { $0 == session.puzzle.id }
         data.recentIDs.append(session.puzzle.id)
