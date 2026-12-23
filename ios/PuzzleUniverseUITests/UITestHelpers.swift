@@ -75,6 +75,9 @@ extension XCUIApplication {
     func openArchive(file: StaticString = #filePath, line: UInt = #line) {
         openTab("Profile", file: file, line: line)
         let archive = buttons["profile-archive"]
+        // A tab keeps its place, so Profile may still show a page opened earlier. Pressing the
+        // current tab goes back to its first page.
+        if !archive.waitForExistence(timeout: 5) { openTab("Profile", file: file, line: line) }
         XCTAssertTrue(archive.waitForExistence(timeout: 5), "Archive on Profile", file: file, line: line)
         archive.tap()
     }
@@ -112,7 +115,17 @@ extension XCUIApplication {
         let cell = descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'number-grid-cell-' AND label CONTAINS ', empty'")).firstMatch
         XCTAssertTrue(cell.waitForExistence(timeout: 30), "an empty cell", file: file, line: line)
-        cell.tap()
+        // By its place on the board: an empty Sudoku cell draws nothing, and has reported no frame.
+        let cells = descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'number-grid-cell-'"))
+        let count = cells.count, size = Int(Double(count).squareRoot().rounded())
+        guard size > 1, let index = Int(cell.identifier.dropFirst("number-grid-cell-".count)) else {
+            XCTFail("no number board", file: file, line: line)
+            return
+        }
+        let first = cells["number-grid-cell-0"].frame, last = cells["number-grid-cell-\(count - 1)"].frame
+        let step = (last.midX - first.midX) / CGFloat(size - 1)
+        coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: first.midX + step * CGFloat(index % size),
+                                                                    dy: first.midY + step * CGFloat(index / size))).tap()
         buttons["number-pad-1"].tap()
     }
 
@@ -135,8 +148,8 @@ extension XCUIApplication {
     func assertReachable(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         // Lazy grids only create a tile once it scrolls near the screen, so scroll before waiting.
         let top = element.exists ? contentBottom(for: element) : tabBarTop
-        // Worlds lists every pack, so its last one can be twenty-odd slow swipes away on a small phone.
-        for _ in 0..<24 {
+        // Worlds lists every pack, so its last one is twenty-odd slow swipes away.
+        for _ in 0..<40 {
             if element.exists && element.isHittable && element.frame.maxY <= (top ?? .infinity) + 1 { break }
             swipeUp(velocity: .slow)
         }
