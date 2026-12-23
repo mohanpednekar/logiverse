@@ -74,6 +74,9 @@ final class GameModel: SaveWriter {
     private(set) var earnedTierReward = false
     /// Whether this solve cleared the day's last tier: all 25 puzzles.
     private(set) var earnedFullClear = false
+    /// Whether this solve made the week's tier rewards into a Galaxy, or its full clears into a Starburst.
+    private(set) var earnedGalaxy = false
+    private(set) var earnedStarburst = false
     /// Whether this solve joined a week of streak stars into a constellation: a meteor shower.
     private(set) var earnedMeteorShower = false
     /// Where the player's sky goes when it gains something (on this device only, for now).
@@ -627,6 +630,9 @@ final class GameModel: SaveWriter {
             earnedTierReward = clearedBefore < ProgressStore.tierRewardTiers
                 && clearedAfter >= ProgressStore.tierRewardTiers
             earnedFullClear = clearedBefore < DailyChallenge.tiers.count && clearedAfter == DailyChallenge.tiers.count
+            // Both are false away from the dailies, where neither reward can be earned.
+            earnedGalaxy = earnedTierReward && (s.dailyDay.map { DailyRewards.completesGroup($0, among: store.tierRewardDays) } ?? false)
+            earnedStarburst = earnedFullClear && (s.dailyDay.map { DailyRewards.completesGroup($0, among: store.fullClearDays) } ?? false)
             let after = s.dailyDay != nil ? store.streak(today: today) : StreakSummary()
             // Only a star the streak accepts counts: a tier cleared after the repair window earns none.
             earnedStar = s.dailyDay.map { !before.stars.contains($0) && after.stars.contains($0) } ?? false

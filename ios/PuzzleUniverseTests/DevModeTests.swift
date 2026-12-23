@@ -138,6 +138,20 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
+    func testOneMorePerfectDayMakesAGalaxyAndAStarburst() async {
+        let (dev, store, _) = makeDev()
+        dev.setActive(true)
+        dev.oneDayShortOfGroups()
+        let before = store.publicSky(today: realToday)
+        XCTAssertEqual(before.supernovae.count, 6)
+        XCTAssertTrue(before.galaxies.isEmpty && before.starbursts.isEmpty)
+        await dev.solveAllDailies()
+        let after = store.publicSky(today: realToday)
+        XCTAssertEqual(after.galaxies.count, 1)
+        XCTAssertEqual(after.starbursts.count, 1)
+    }
+
+    @MainActor
     func testMissingYesterdaySpendsAFreeze() {
         let (dev, store, _) = makeDev()
         dev.setActive(true)

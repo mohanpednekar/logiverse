@@ -65,7 +65,7 @@ The owner's rule: "anything that is allowed in competition should be at the bott
 
 Internal TestFlight builds have a dev mode (`ios/PuzzleUniverse/DevMode/`), compiled in only when the TestFlight workflow passes `LOGIVERSE_DEV_MODE=YES` to an internal-only archive. It plays on its own save (`ProgressStore.devSaveKey`) and clock.
 
-- **New progression features add their dev controls in the same PR**: daily ladder tiers, leagues, rewards (stars, Nebula, Supernova, meteor showers, the sky they fill), expedition, anything a tester would otherwise wait days for. Add a section to `DevPanelView` with methods on `DevModeController`.
+- **New progression features add their dev controls in the same PR**: daily ladder tiers, leagues, rewards (stars, Nebula, Supernova, Galaxies, Starbursts, meteor showers, the sky they fill), expedition, anything a tester would otherwise wait days for. Add a section to `DevPanelView` with methods on `DevModeController`.
 - **Press the real game where it has a control.** Solve goes through `GameModel.solveForDev()`, so completion, streaks, rewards and haptics run for real. Only shortcuts the game has no button for (time skips, streak presets, pretend purchases) write the save directly, through `ProgressStore.editSave`. Raw JSON editing is the last resort.
 - **Read today's date from `store.now()`, never `Date()`/`.now`**, so dev mode's time skips reach it. Screens that hold a `today` refresh on `store.clockRevision`.
 - **Never gate player-facing behaviour on dev mode**, and never compile it into a build that can reach external testers or the App Store. Dev controls play no haptic of their own.

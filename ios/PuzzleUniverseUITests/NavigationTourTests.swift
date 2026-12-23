@@ -236,7 +236,8 @@ final class NavigationTourTests: XCTestCase {
         let caption = app.descendants(matching: .any)["sky-caption"]
         settle()
         attachScreenshot(app, "14-sky")
-        for (reward, word) in [("constellation", "Constellation"), ("tierReward", "Nebula"), ("fullClear", "Supernova")] {
+        for (reward, word) in [("constellation", "Constellation"), ("tierReward", "Nebula"), ("fullClear", "Supernova"),
+                               ("galaxy", "Galaxy"), ("starburst", "Starburst")] {
             app.buttons["sky-visit-\(reward)"].tap()
             settle()
             XCTAssertTrue(caption.label.contains(word), "the caption names the \(reward): \(caption.label)")
