@@ -1,0 +1,3 @@
+# Logiverse public landing
+
+Static Cloudflare Pages project (production branch `main`, framework None, no build command, output `site`). Custom domain `logiverse.mohanpednekar.com`, HTTPS. The landing, platform status, and contact pages contain no playable game or ad scripts. Keep the actual native and browser status accurate. `/web/` is held as an honest coming-soon route until a verified browser artifact is published. When replacing it, use relative game asset URLs, update CSP/privacy for only the necessary routes and do not claim ads are live until the provider and consent checks pass. No hosted backend or shared purchases.
