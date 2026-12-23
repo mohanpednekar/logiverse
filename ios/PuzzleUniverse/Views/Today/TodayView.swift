@@ -9,7 +9,6 @@ struct TodayView: View {
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
-    @Environment(\.selectTab) private var selectTab
 
     var body: some View {
         let summary = store.streak(today: today)
@@ -51,38 +50,11 @@ struct TodayView: View {
                 ContinueCard(session: last) { play(.resume(last.puzzle.id)) }
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                // Side by side where they fit; at large text sizes, one above the other.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        SectionTitle(text: "Daily Challenge").lineLimit(1).fixedSize()
-                        Spacer(minLength: 0)
-                        archiveLink
-                    }
-                    VStack(alignment: .leading, spacing: 0) {
-                        SectionTitle(text: "Daily Challenge")
-                        archiveLink
-                    }
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle(text: "Daily Challenge")
                 DailyLadder(day: today)
             }
         }
-    }
-
-    /// Opening the Archive tab is navigation: no haptic.
-    private var archiveLink: some View {
-        Button { selectTab(.archive) } label: {
-            HStack(spacing: 4) {
-                Text("Past dailies").font(.subheadline.weight(.semibold))
-                Image(systemName: "chevron.right").font(.caption.weight(.bold))
-            }
-            .lineLimit(1)
-            .foregroundStyle(.white.opacity(0.75))
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityIdentifier("today-archive")
     }
 
     /// The newest missed day that can still mend the streak: after the first day the player
