@@ -6,8 +6,11 @@ final class TinyPuzzleUITests: XCTestCase {
         app.launch()
         let latin = app.buttons["Latin Square"]
         XCTAssertTrue(latin.waitForExistence(timeout: 12))
-        // The menu starts right under the title row, not halfway down an empty screen.
-        XCTAssertLessThanOrEqual(latin.frame.minY / app.frame.height, 0.4, "menu frame \(latin.frame) in \(app.frame)")
+        // The menu starts right under the title row, not halfway down an empty screen. Its first row is
+        // Resume when an earlier test (or player) left a puzzle unfinished, so measure that row.
+        let resumeRow = app.buttons["Resume"]
+        let firstRow = resumeRow.exists ? resumeRow : latin
+        XCTAssertLessThanOrEqual(firstRow.frame.minY / app.frame.height, 0.4, "first menu row \(firstRow.frame) in \(app.frame)")
         capture(app, named: "01-watch-menu")
         latin.tap()
         let startNew = app.buttons["Start new"]
