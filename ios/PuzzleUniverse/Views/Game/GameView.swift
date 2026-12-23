@@ -98,7 +98,6 @@ struct GameView: View {
             }
         }
         .sheet(isPresented: $showRules, onDismiss: {
-            model.rulesClosed()
             if rulesPausedClock {
                 rulesPausedClock = false
                 model.isPaused = false
@@ -145,7 +144,9 @@ struct GameView: View {
                 board(session)
                     .blur(radius: model.isLocked ? 18 : 0)
                     .allowsHitTesting(!model.isLocked)
-                if let left = model.countdown, !model.isPaused {
+                if model.leagueAwaitingStart {
+                    leagueStartCard(color: puzzle.kind.color)
+                } else if let left = model.countdown, !model.isPaused {
                     countdownBadge(left, color: puzzle.kind.color)
                 } else if model.isPaused {
                     Button {
@@ -274,13 +275,55 @@ struct GameView: View {
                 .background(Theme.panel, in: Capsule())
             }
             .buttonStyle(PressableStyle())
+            .disabled(model.leagueAwaitingStart)
             .accessibilityLabel(clockLabel(session))
         }
         .padding(.horizontal, 8)
     }
 
+    /// A league try's board stays hidden until the player taps Start: the clock never starts by
+    /// itself, and opening the board spends no try. Starting plays `confirm`, like opening a game.
+    private func leagueStartCard(color: Color) -> some View {
+        VStack(spacing: 12) {
+            if model.leagueStartFailed {
+                Text("This try is no longer available. Go back to see today's league puzzle.")
+                    .font(.subheadline.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("league-start-failed")
+            } else {
+                Text(leagueStartText)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    model.startLeagueTry()
+                } label: {
+                    Label("Start", systemImage: "flag.checkered")
+                        .font(.title3.bold())
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 14)
+                        .background(color, in: Capsule())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("league-start")
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: 320)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private var leagueStartText: String {
+        let base = "The board shows and the clock starts when you tap Start. It keeps running until you finish, even if you pause or leave."
+        guard let attempt = model.league, let open = store.league.openAttempt(today: attempt.day),
+              open != attempt else { return base }
+        return base + " Starting gives up try \(open.number)."
+    }
+
     private func clockLabel(_ session: GameSession) -> String {
         if model.isPaused { return "Resume, \(model.shownElapsed.clockString)" }
+        if model.leagueAwaitingStart { return "The clock starts when you tap Start" }
         if model.countdown != nil { return "Pause, the clock starts after the countdown" }
         if !model.clockRunning { return "Pause, the clock starts with your first move" }
         return "Pause, \(model.shownElapsed.clockString)"
@@ -527,10 +570,10 @@ struct GameView: View {
         }
     }
 
-    /// Opens How to play. Reading the rules isn't playing: a running clock (or countdown) waits
-    /// while they're open and carries on when they close. A league try's real-time clock keeps
-    /// running, except when the rules open by themselves before its board was ever shown: then it
-    /// starts once they close. Opening them plays no haptic.
+    /// Opens How to play. Reading the rules isn't playing: a running solo clock stops while they're
+    /// open and waits for the next move after they close; a countdown holds. A league try's
+    /// real-time clock keeps running once started, and before Start there's no clock to stop.
+    /// Opening them plays no haptic.
     private func openRules() {
         if (model.clockRunning || model.countdown != nil), !model.isPaused {
             model.isPaused = true

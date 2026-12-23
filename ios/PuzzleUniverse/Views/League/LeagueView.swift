@@ -107,8 +107,9 @@ struct LeagueView: View {
         return "Week of \(week.monday.date().formatted(.dateTime.month(.abbreviated).day())) · \(ends)"
     }
 
-    /// A new try: any try under way is given up (the button says so first). Settles first in
-    /// case midnight passed since the screen was drawn.
+    /// Opens the next try's board, hidden behind Start. Nothing is spent until the player taps
+    /// Start there, which also gives up any try under way. Settles first in case midnight passed
+    /// since the screen was drawn.
     private func start() {
         guard !starting else { return }
         starting = true
@@ -117,7 +118,7 @@ struct LeagueView: View {
             defer { starting = false }
             // A save switch meanwhile (dev mode on or off) ends this tap: its day was the old save's.
             guard await store.settleLeague(today: now) else { return }
-            guard let attempt = store.startLeagueAttempt(today: now) else { return }
+            guard let attempt = store.nextLeagueAttempt(today: now) else { return }
             play(.league(attempt))
         }
     }
@@ -285,7 +286,7 @@ private struct RoundCard: View {
             return day.bestSeconds == nil ? "No tries left today. A new league puzzle comes at midnight."
                 : "That's all your tries for today. A new league puzzle comes at midnight."
         }
-        return "No Hint or Check. The clock starts as soon as the board opens and keeps running until you finish, even if you pause or leave. Finish before midnight for it to count. Your best try counts. \(tries)."
+        return "No Hint or Check. The clock starts when you tap Start and keeps running until you finish, even if you pause or leave. Finish before midnight for it to count. Your best try counts. \(tries)."
     }
 
     private func primary(_ title: String, color: Color, id: String, action: @escaping () -> Void) -> some View {

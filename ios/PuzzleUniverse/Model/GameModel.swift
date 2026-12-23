@@ -44,7 +44,18 @@ final class GameModel: SaveWriter {
     /// Shape fit: the piece the player is placing (pieces are numbered from 1). Map colouring:
     /// the colour the player is painting with.
     private(set) var brush = 1
-    var isPaused = false
+    /// Pausing in a solo game: once the player resumes, the clock waits for their next move
+    /// rather than starting by itself (CLAUDE.md, "Clocks never start by themselves").
+    var isPaused = false {
+        didSet {
+            guard oldValue, !isPaused, clockStart.countdownSeconds == 0, league == nil else { return }
+            clockRunning = false
+        }
+    }
+    /// A league try whose board waits behind Start: no clock, no try spent, board hidden.
+    private(set) var leagueAwaitingStart = false
+    /// Set when Start found the try was no longer today's next one (midnight passed meanwhile).
+    private(set) var leagueStartFailed = false
     /// When the clock starts: solo games wait for the first move, multiplayer counts down.
     let clockStart: ClockStart
     /// Whether the clock is counting. Solo games start it with their first move.
@@ -75,11 +86,11 @@ final class GameModel: SaveWriter {
     private(set) var newAchievements: [AchievementID] = []
     /// For a league try: whether its solve counted toward the week (it must finish on its day).
     private(set) var leagueSolveCounted = false
-    /// For a league try: the real time since its board showed, which keeps running while paused.
+    /// For a league try: the real time since Start, which keeps running while paused.
     private(set) var leagueWallSeconds: TimeInterval = 0
 
-    /// The time the clock shows. A league try shows the longer of the real time since its board
-    /// showed and the time played, the same time that will count.
+    /// The time the clock shows. A league try shows the longer of the real time since its Start
+    /// and the time played, the same time that will count.
     var shownElapsed: TimeInterval {
         let played = session?.elapsed ?? 0
         return league != nil ? max(played, leagueWallSeconds) : played
@@ -141,7 +152,7 @@ final class GameModel: SaveWriter {
     }
 
     /// Input is ignored while paused or while the countdown runs.
-    var isLocked: Bool { isPaused || countdown != nil }
+    var isLocked: Bool { isPaused || countdown != nil || leagueAwaitingStart }
 
     var daily: DayKey? {
         if let day = session?.dailyDay { return day }
@@ -234,10 +245,6 @@ final class GameModel: SaveWriter {
             store.markRulesSeen(s.puzzle.kind)
             rulesDue = true
         }
-        // A league try's real-time clock starts the first time its board shows, never again. When
-        // How to play opens by itself first, it starts once that closes (`rulesClosed`), so
-        // meeting a new puzzle type in the league costs no time.
-        if !rulesDue { startLeagueClock() }
         if isNew, ownsSave, s.dailyDay.map({ !store.dailyCompleted($0, tier: s.puzzle.difficulty).contains(s.puzzle.kind) }) ?? true {
             store.recordStart(s.puzzle.kind)
         }
@@ -245,14 +252,23 @@ final class GameModel: SaveWriter {
         countdownTask?.cancel()
         countdown = nil
         clockRunning = false
-        if ClockStart.isRunning(s) || s.leagueAttempt != nil {
-            // A game already under way (resumed) carries on at once. A league try's clock runs
-            // from the moment its board shows, since the time is the score.
-            startClock()
+        leagueAwaitingStart = false
+        leagueStartFailed = false
+        // No clock starts by itself, except a live multiplayer round's countdown.
+        if let attempt = s.leagueAttempt {
+            if store.leagueTryStarted(attempt) {
+                // A try already under way: its real-time clock has run since Start.
+                leagueWallSeconds = store.leagueElapsed(attempt) ?? 0
+                startClock()
+            } else {
+                // The board stays hidden until Start, which spends the try and starts its clock.
+                leagueAwaitingStart = true
+            }
         } else if clockStart.countdownSeconds > 0 {
-            startCountdown(clockStart.countdownSeconds)
+            if ClockStart.isRunning(s) { startClock() } else { startCountdown(clockStart.countdownSeconds) }
         }
-        // Otherwise the clock waits for the first move (see `commit`).
+        // Otherwise the clock waits for the next move, in a new game or a reopened one (see
+        // `commit`).
     }
 
     private func startClock() {
@@ -316,7 +332,8 @@ final class GameModel: SaveWriter {
     }
 
     func suspend() {
-        guard ownsSave else { return }
+        // A league board behind Start hasn't been played: nothing to keep.
+        guard ownsSave, !leagueAwaitingStart else { return }
         if let s = session, !s.completed { store.save(s) }
         store.flush()
     }
@@ -641,13 +658,19 @@ final class GameModel: SaveWriter {
 
     func dismissCompletion() { showCompletion = false }
 
-    /// How to play closed. Starts a league try's clock if it waited for the rules.
-    func rulesClosed() { startLeagueClock() }
-
-    private func startLeagueClock() {
-        guard let attempt = session?.leagueAttempt else { return }
-        if ownsSave { store.markLeagueBoardOpened(attempt) }
-        leagueWallSeconds = store.leagueElapsed(attempt) ?? 0
+    /// The player tapped Start on a league try: it spends the try, shows the board and starts
+    /// the clock, which then runs until the solve, even when paused or left.
+    func startLeagueTry() {
+        guard leagueAwaitingStart, ownsSave, let attempt = session?.leagueAttempt else { return }
+        guard store.startLeagueAttempt(attempt) else {
+            leagueStartFailed = true
+            return
+        }
+        leagueAwaitingStart = false
+        leagueWallSeconds = 0
+        isPaused = false
+        haptics.play(.confirm)
+        startClock()
     }
 
     /// Dev mode only: finishes the puzzle as if the player had, so completion, streaks, rewards
@@ -659,8 +682,8 @@ final class GameModel: SaveWriter {
     func solveForDev() -> Bool {
         guard var s = session, !s.completed, countdown == nil else { return false }
         isPaused = false
-        startLeagueClock()
-        guard s.solveForDev() else { return false }
+        if leagueAwaitingStart { startLeagueTry() }
+        guard !leagueAwaitingStart, s.solveForDev() else { return false }
         commit(s)
         return true
     }

@@ -391,8 +391,15 @@ public struct LeagueState: Codable, Hashable, Sendable {
         return LeagueAttempt(day: today, number: n)
     }
 
+    /// The try that starting a new one would spend (its board can be shown before it's spent),
+    /// or nil when none are left. Changes nothing.
+    public func nextAttempt(today: DayKey) -> LeagueAttempt? {
+        guard triesLeft(today: today) > 0 else { return nil }
+        return LeagueAttempt(day: today, number: day(today).triesUsed + 1)
+    }
+
     /// Spends a try on today's puzzle and returns it, or nil when none are left. A try under way
-    /// is abandoned (it never scores). Its clock starts when its board first shows (`markOpened`).
+    /// is abandoned (it never scores). Its clock starts when the player taps Start (`markOpened`).
     public mutating func startAttempt(today: DayKey) -> LeagueAttempt? {
         guard triesLeft(today: today) > 0 else { return nil }
         var record = day(today)
@@ -404,7 +411,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
         return LeagueAttempt(day: today, number: record.triesUsed)
     }
 
-    /// Starts the open try's clock at `time` (seconds since 1970) the first time its board shows.
+    /// Starts the open try's clock at `time` (seconds since 1970), when the player taps Start.
     /// Later calls change nothing, so reopening the board never restarts the clock.
     public mutating func markOpened(_ attempt: LeagueAttempt, at time: Double) {
         var record = day(attempt.day)

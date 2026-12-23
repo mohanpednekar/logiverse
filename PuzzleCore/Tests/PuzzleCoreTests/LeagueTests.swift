@@ -135,6 +135,20 @@ final class LeagueTests: XCTestCase {
 
     // MARK: State
 
+    func testTheNextTryIsShownBeforeItIsSpent() {
+        let today = day(2026, 12, 22)
+        var state = LeagueState()
+        XCTAssertNil(state.nextAttempt(today: today), "must join first")
+        state.join(today: today)
+        XCTAssertEqual(state.nextAttempt(today: today), LeagueAttempt(day: today, number: 1))
+        XCTAssertEqual(state.triesLeft(today: today), 8, "looking spends nothing")
+        let first = state.startAttempt(today: today)
+        XCTAssertEqual(first, LeagueAttempt(day: today, number: 1), "Start spends the try that was shown")
+        XCTAssertEqual(state.nextAttempt(today: today)?.number, 2)
+        for _ in 0..<7 { _ = state.startAttempt(today: today) }
+        XCTAssertNil(state.nextAttempt(today: today), "none left")
+    }
+
     func testTriesAreSpentAndOnlyTheOpenTryScores() {
         let today = day(2026, 12, 22)
         var state = LeagueState()

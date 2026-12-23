@@ -636,7 +636,7 @@ final class GameHapticsTests: XCTestCase {
         let clock = TestClock(day.date().addingTimeInterval(3600 * 12))
         store.now = { clock.now }
         await store.settleLeague(today: day)
-        let attempt = try XCTUnwrap(store.startLeagueAttempt(today: day))
+        let attempt = try XCTUnwrap(store.nextLeagueAttempt(today: day))
         let recorder = RecordingHapticPlayer()
         let haptics = Haptics(player: recorder, isEnabled: { true }, reduceMotion: { false }, clock: { recorder.tick() })
         let model = GameModel(route: .league(attempt), store: store, haptics: haptics)
@@ -644,14 +644,24 @@ final class GameHapticsTests: XCTestCase {
         defer { model.stop() }
 
         XCTAssertEqual(model.league, attempt)
-        // Meeting this puzzle type for the first time opens How to play, which costs no league time:
-        // the clock starts once the rules close.
+        // The board waits behind Start: no clock, no try spent, however long the player looks
+        // (How to play opens by itself here, the first meeting with this puzzle type).
         XCTAssertTrue(model.rulesDue)
+        XCTAssertTrue(model.leagueAwaitingStart)
+        XCTAssertTrue(model.isLocked)
+        XCTAssertFalse(model.clockRunning)
         clock.now += 60
-        XCTAssertNil(store.leagueElapsed(attempt), "reading the first-meeting rules costs no league time")
-        model.rulesClosed()
+        XCTAssertNil(store.leagueElapsed(attempt), "opening the board starts no clock")
+        XCTAssertEqual(store.league.triesLeft(today: day), League.asteroid.triesPerDay, "opening the board spends no try")
+        model.suspend()
+        XCTAssertNil(store.savedSession(id: LeagueRound.puzzleID(for: attempt)), "an unstarted board isn't saved")
+
+        model.startLeagueTry()
+        XCTAssertFalse(model.leagueAwaitingStart)
         XCTAssertEqual(store.leagueElapsed(attempt), 0)
-        XCTAssertTrue(model.clockRunning, "a league try's clock runs from the moment the board shows")
+        XCTAssertTrue(model.clockRunning, "Start starts the clock")
+        XCTAssertEqual(store.league.triesLeft(today: day), League.asteroid.triesPerDay - 1)
+        XCTAssertEqual(recorder.events, [.confirm], "Start feels like opening a game")
         XCTAssertFalse(model.hintsAllowed)
         XCTAssertFalse(model.checkAllowed)
         XCTAssertFalse(model.canRestart)
@@ -660,7 +670,7 @@ final class GameHapticsTests: XCTestCase {
         model.hint()
         XCTAssertEqual(model.clearMistakes(), 0)
         model.restart()
-        XCTAssertEqual(recorder.events, [], "Hint, Check and Restart do nothing in a league game")
+        XCTAssertEqual(recorder.events, [.confirm], "Hint, Check and Restart do nothing in a league game")
 
         let puzzle = try XCTUnwrap(model.puzzle)
         let open = (0..<puzzle.cellCount).filter { puzzle.givens[$0] == nil }
@@ -668,7 +678,7 @@ final class GameHapticsTests: XCTestCase {
             model.tap(c)
             model.enter(puzzle.solution[c])
             if i == 0 {
-                // Pausing doesn't stop a league clock: the real time since the board opened counts.
+                // Pausing doesn't stop a league clock: the real time since Start counts.
                 model.togglePause()
                 clock.now += 300
                 model.secondPassed()
@@ -697,10 +707,11 @@ final class GameHapticsTests: XCTestCase {
         let store = ProgressStore(defaults: defaults)
         store.now = { day.date().addingTimeInterval(3600 * 12) }
         await store.settleLeague(today: day)
-        let first = try XCTUnwrap(store.startLeagueAttempt(today: day))
-        let model = GameModel(route: .league(first), store: store, haptics: Haptics(player: RecordingHapticPlayer(),
-                              isEnabled: { false }, reduceMotion: { false }, clock: { 0 }))
+        let quiet = { Haptics(player: RecordingHapticPlayer(), isEnabled: { false }, reduceMotion: { false }, clock: { 0 }) }
+        let first = try XCTUnwrap(store.nextLeagueAttempt(today: day))
+        let model = GameModel(route: .league(first), store: store, haptics: quiet())
         await model.load()
+        model.startLeagueTry()
         let puzzle = try XCTUnwrap(model.puzzle)
         let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
         model.tap(cell)
@@ -709,10 +720,40 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertNotNil(store.savedSession(id: puzzle.id))
         XCTAssertEqual(store.league.openAttempt(today: day), first)
 
-        let second = try XCTUnwrap(store.startLeagueAttempt(today: day))
+        let second = try XCTUnwrap(store.nextLeagueAttempt(today: day))
         XCTAssertEqual(second.number, 2)
+        let next = GameModel(route: .league(second), store: store, haptics: quiet())
+        await next.load()
+        defer { next.stop() }
+        XCTAssertEqual(store.league.openAttempt(today: day), first, "opening the next board gives up nothing")
+        XCTAssertNotNil(store.savedSession(id: puzzle.id))
+        next.startLeagueTry()
+        XCTAssertEqual(store.league.openAttempt(today: day), second)
         XCTAssertNil(store.savedSession(id: puzzle.id), "the abandoned board is dropped")
         XCTAssertNotEqual(LeagueRound.puzzle(for: second).id, puzzle.id, "each try is a new board")
+    }
+
+    @MainActor
+    func testStartAfterMidnightSpendsNothing() async throws {
+        let day = try numberPadLeagueDay()
+        let suite = "GameHaptics-league-midnight"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        let store = ProgressStore(defaults: defaults)
+        let clock = TestClock(day.date().addingTimeInterval(3600 * 23.9))
+        store.now = { clock.now }
+        await store.settleLeague(today: day)
+        let attempt = try XCTUnwrap(store.nextLeagueAttempt(today: day))
+        let model = GameModel(route: .league(attempt), store: store, haptics: Haptics(player: RecordingHapticPlayer(),
+                              isEnabled: { false }, reduceMotion: { false }, clock: { 0 }))
+        await model.load()
+        defer { model.stop() }
+        clock.now = day.offset(by: 1).date().addingTimeInterval(60)
+        model.startLeagueTry()
+        XCTAssertTrue(model.leagueStartFailed)
+        XCTAssertTrue(model.leagueAwaitingStart, "the board stays hidden")
+        XCTAssertFalse(model.clockRunning)
+        XCTAssertNil(store.league.openAttempt(today: day))
     }
 
     @MainActor

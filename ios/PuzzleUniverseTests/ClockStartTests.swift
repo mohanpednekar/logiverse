@@ -3,7 +3,8 @@ import PuzzleCore
 import XCTest
 @testable import PuzzleUniverse
 
-/// When the clock starts: solo games on the first move, multiplayer after a countdown.
+/// When the clock starts: solo games on the player's move, never by themselves; multiplayer
+/// after a countdown (the one exception, for live rounds).
 final class ClockStartTests: XCTestCase {
     @MainActor
     private func makeStore(_ suite: String) throws -> ProgressStore {
@@ -52,7 +53,27 @@ final class ClockStartTests: XCTestCase {
     }
 
     @MainActor
-    func testAResumedGameKeepsItsClockRunning() async throws {
+    func testEverySoloModeWaitsForTheFirstMove() async throws {
+        let day = DayKey(year: 2026, month: 5, day: 12)
+        let pack = try XCTUnwrap(PackCatalog.bundled.packs.first)
+        let routes: [GameRoute] = [
+            .new(.futoshiki, .easy), .daily(.sudoku, day), .daily(.takuzu, day.offset(by: -3)),
+            .pack(PackLevelRef(packID: pack.id, index: 0)),
+            .expedition(PackLevelRef(packID: Expedition.packID(for: .sudoku), index: 0)),
+        ]
+        for (i, route) in routes.enumerated() {
+            let model = GameModel(route: route, store: try makeStore("ClockStart-mode-\(i)"))
+            await model.load()
+            XCTAssertNotNil(model.puzzle, "\(route) loads")
+            XCTAssertFalse(model.clockRunning, "\(route) waits for the first move")
+            model.secondPassed()
+            XCTAssertEqual(model.session?.elapsed, 0, "\(route) counts no time before a move")
+            model.stop()
+        }
+    }
+
+    @MainActor
+    func testAReopenedGameWaitsForTheNextMove() async throws {
         let suite = "ClockStart-resume"
         let store = try makeStore(suite)
         let first = GameModel(route: .daily(.sudoku, DayKey(year: 2026, month: 5, day: 8)), store: store)
@@ -67,7 +88,38 @@ final class ClockStartTests: XCTestCase {
         let resumed = GameModel(route: .resume(saved.puzzle.id), store: store)
         await resumed.load()
         defer { resumed.stop() }
-        XCTAssertTrue(resumed.clockRunning)
+        XCTAssertFalse(resumed.clockRunning, "a reopened game never starts its clock by itself")
+        let elapsed = resumed.session?.elapsed
+        resumed.secondPassed()
+        XCTAssertEqual(resumed.session?.elapsed, elapsed)
+        let next = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil && $0 != cell })
+        resumed.tap(next)
+        resumed.enter(puzzle.solution[next])
+        XCTAssertTrue(resumed.clockRunning, "the next move starts it again")
+    }
+
+    @MainActor
+    func testAfterAPauseTheClockWaitsForTheNextMove() async throws {
+        let store = try makeStore("ClockStart-pause")
+        let model = GameModel(route: .daily(.sudoku, DayKey(year: 2026, month: 5, day: 13)), store: store)
+        await model.load()
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        let open = (0..<puzzle.cellCount).filter { puzzle.givens[$0] == nil }
+        model.tap(open[0])
+        model.enter(puzzle.solution[open[0]])
+        XCTAssertTrue(model.clockRunning)
+
+        // Pausing covers coming back from the background, an ad, How to play and the Resume button.
+        model.isPaused = true
+        model.isPaused = false
+        XCTAssertFalse(model.clockRunning, "resuming never restarts the clock by itself")
+        let elapsed = model.session?.elapsed
+        model.secondPassed()
+        XCTAssertEqual(model.session?.elapsed, elapsed)
+        model.tap(open[1])
+        model.enter(puzzle.solution[open[1]])
+        XCTAssertTrue(model.clockRunning)
     }
 
     @MainActor
