@@ -89,11 +89,12 @@ Internal TestFlight builds have a dev mode (`ios/PuzzleUniverse/DevMode/`), comp
 
 Merging to `main` ships to internal TestFlight only. Nothing in this repository submits to the App Store; production releases are a manual decision by the owner.
 
-**Nothing holds back TestFlight** (Mohan, 2026-12-23: "No amount of parallel work should eternally hold back testflight"; "Once something reaches TestFlight (or fails), only after that ci should check whether anything new is merged"). One chain at a time: `testflight-conductor.yml` starts a chain for main's newest commit only when none is in flight; a started chain (tests, Swift scan, upload) always finishes its own commit, however far main moves; when it ends, the conductor looks at main again. Keep it that way:
-- A merge, PR run or other workflow never starts, queues behind or cancels a TestFlight chain. Don't add `push` back to `testflight.yml`, a "main moved on" skip, or anything that makes a newer commit replace a chain in flight.
-- Other Mac work yields: put it behind a Linux job that waits while a TestFlight chain is queued or running (as `screenshots.yml` does), and never in TestFlight's `logiverse-macos` concurrency group.
-- Jobs GitHub drops for want of a Mac are re-run by the conductor; a job that ran and failed is never retried, and a failed commit isn't rebuilt until main moves.
-- `tools/native-queue.test.mjs` checks these rules; extend it with any change to these workflows.
+**Nothing holds back TestFlight** (Mohan, 2026-12-23). All Mac work is admitted by the account-wide shared queue; never start another native chain while the current one is active, or cancel an active chain because main moved. The admission guard runs on Linux.
+- PRs and main run Linux CI/CodeQL. Fast Dev requires exact Linux checks, then a signed archive with verified Watch companion, upload and confirmed distribution. No routine native test or screenshot gate on Dev upload.
+- Daily native validation uses the exact confirmed Dev receipt; both full suites must pass before the exact same build enters Nightly. A newer Dev build or failed tests cannot change that target. No rebuild.
+- Swift CodeQL is a separate weekly queue task. Screenshots are on request, not part of automatic Dev. A release candidate still runs full native and Swift checks before archive.
+- All automatic and manual Mac jobs use the same shared queue; direct GitHub reruns can bypass retained prerequisites and must not be used. The controller owns bounded retries of dropped runner jobs, never a real failed test.
+- Keep `tools/native-queue.test.mjs` current; shared controller and exact receipt tests live in the shared repository.
 
 ### Mock Photon consumables
 

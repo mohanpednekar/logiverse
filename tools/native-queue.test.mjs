@@ -1,67 +1,61 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const workflow = name => fs.readFileSync(new URL('../.github/workflows/' + name + '.yml', import.meta.url), 'utf8');
-test('PR CI never uses a macOS runner', () => {
-  assert.doesNotMatch(workflow('ci'), /runs-on:.*(?:macos|xcode)/);
-  assert.match(workflow('codeql'), /inputs\.swift-only &&/);
-  assert.match(workflow('codeql'), /github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'/);
+const root=new URL('../.github/workflows/',import.meta.url);
+const workflow=name=>fs.readFileSync(new URL(name+'.yml',root),'utf8');
+const direct=['testflight','native-validation','swift-review','screenshots'];
+test('PR checks stay Linux-only and direct CodeQL never includes Swift',()=>{
+  assert.doesNotMatch(workflow('ci'),/runs-on:.*(?:macos|xcode)/);
+  const c=workflow('codeql');
+  assert.match(c,/inputs\.swift-only && '\[\{"language":"swift"/);
+  assert.doesNotMatch(c,/github\.event_name == 'schedule'|^  schedule:/m);
 });
-test('TestFlight runs one chain at a time, started only by the conductor or by hand', () => {
-  const tf = workflow('testflight');
-  assert.doesNotMatch(tf, /^  pull_request:/m);
-  assert.doesNotMatch(tf, /^  push:/m); // a merge must not start, queue behind or replace a chain
-  assert.doesNotMatch(tf, /moved on|Main moved/i); // a started chain finishes its own commit
-  assert.match(tf, /branch: \$\{\{ github\.event_name == 'workflow_dispatch' && github\.ref_name \|\| 'main' \}\}/);
-  assert.match(tf, /^concurrency:\n  group: .*logiverse-macos.*\n  queue: single\n  cancel-in-progress: false/m);
-  assert.equal((tf.match(/runs-on: \$\{\{ vars\.MAC_RUNNER \|\| 'macos-26' \}\}/g) ?? []).length, 1);
-  assert.match(tf, /runner: \$\{\{ vars\.MAC_RUNNER \|\| 'macos-26' \}\}/);
-  assert.doesNotMatch(tf, /xcode-27'?\s*$/m);
-  assert.match(tf, /native-tests:\n[^\n]+\n    needs: preflight/);
-  assert.doesNotMatch(tf, /still-current/);
-  assert.match(tf, /swift-codeql:\n[^\n]+\n    needs: native-tests/);
-  assert.match(tf, /testflight:\n    needs: \[preflight, native-tests, swift-codeql\]/);
-  assert.match(tf, /needs\.native-tests\.result == 'success' && needs\.swift-codeql\.result == 'success'/);
-});
-test('No other Mac work can evict the pending TestFlight build', () => {
-  assert.match(workflow('screenshots'), /group: logiverse-macos-screenshots\n/);
-  assert.match(workflow('codeql'), /'logiverse-macos-codeql'/);
-  for (const name of ['screenshots', 'codeql']) {
-    assert.doesNotMatch(workflow(name), /group:.*logiverse-macos(?!-)/);
+test('all native dispatch entrypoints have an exact Linux admission prerequisite',()=>{
+  for(const name of direct){
+    const w=workflow(name);
+    assert.match(w,/^run-name: macq:\$\{\{ inputs\.queue_id \}\}/m);
+    assert.match(w,/^  workflow_dispatch:/m);
+    assert.doesNotMatch(w,/^  (pull_request|push|schedule|workflow_run):/m);
+    assert.match(w,/admission:\n    runs-on: ubuntu-latest[\s\S]*actions\/mac-admission@main/);
+    assert.match(w,/attempt: \$\{\{ steps\.admit\.outputs\.attempt \}\}/);
+    assert.match(w,/needs\.admission\.outputs\.attempt == format\('\{0\}', github\.run_attempt\)/);
+    assert.match(w,/expected-sha: \$\{\{ inputs\.expected_sha \}\}/);
   }
+  for(const [file,job] of [['testflight','preflight'],['native-validation','pin'],['swift-review','swift'],['screenshots','ios-screenshots']]){
+    assert.match(workflow(file),new RegExp(job+':\\n(?:[^\\n]+\\n)?    needs: admission'));
+  }
+  const retired=workflow('testflight-conductor');
+  assert.doesNotMatch(retired,/^  (push|schedule|workflow_run):|gh api|rerun-failed-jobs|runs-on:.*macos/m);
+  assert.match(retired,/intentionally a no-op/);
 });
-test('A Swift scan called by TestFlight cannot wait on a standalone CodeQL run', () => {
-  assert.match(workflow('codeql'), /group: codeql-.*inputs\.swift-only && format\('call-\{0\}', github\.run_id\)/);
+test('fast Dev waits exact Linux checks only; candidate retains full native and Swift gates',()=>{
+  const tf=workflow('testflight');
+  assert.match(tf,/for workflow in ci\.yml codeql\.yml/);
+  assert.match(tf,/native-tests:\n    needs: \[admission, preflight\]\n    if: .*needs\.preflight\.outputs\.ship == 'true' && !inputs\.internal_only/);
+  assert.match(tf,/swift-codeql:\n[\s\S]*needs: \[admission, native-tests\][\s\S]*!inputs\.internal_only/);
+  assert.match(tf,/inputs\.internal_only \|\| \(needs\.native-tests\.result == 'success' && needs\.swift-codeql\.result == 'success'\)/);
+  assert.match(tf,/pinned-sha: \$\{\{ inputs\.expected_sha \}\}/);
+  assert.match(tf,/admitted-attempt: \$\{\{ needs\.admission\.outputs\.attempt \}\}/);
+  assert.match(tf,/verify-watch-companion: true/);
+  assert.doesNotMatch(tf,/nightly-group:|wait-for-workflows:|hand-back:/);
 });
-test('The conductor starts the next chain only after the last one ends, and re-runs dropped jobs', () => {
-  assert.ok(!fs.existsSync(new URL('../.github/workflows/mac-retry.yml', import.meta.url)));
-  const c = workflow('testflight-conductor');
-  assert.match(c, /workflow_run:\n    workflows: \[TestFlight\]\n    types: \[completed\]/);
-  assert.match(c, /^  push:\n    branches: \[main\]/m);
-  assert.match(c, /^  schedule:/m);
-  assert.doesNotMatch(c, /runs-on:.*(?:macos|xcode)/);
-  assert.doesNotMatch(c, /cancel-in-progress: true/);
-  // The only run the conductor may cancel is one it just dispatched that picked up the wrong commit.
-  assert.equal(c.split('/cancel"').length - 1, 1);
-  assert.ok(c.includes('runs/$wrong/cancel"'));
-  assert.match(c, /hasn't stopped; the next conductor looks again/);
-  assert.match(c, /^  checks: read/m);
-  assert.match(c, /annotations[\s\S]*not acquired by Runner/); // only GitHub's own drops are re-run
-  assert.doesNotMatch(c, /since=/); // new runs are told apart by id, not by time
-  assert.match(c, /commits\/testflight" --jq \.sha\)" == "\$head"/);
-  assert.match(c, /\.head_sha == \$sha and \.conclusion == "success"/); // an uploaded commit is never re-run
-  assert.match(c, /status != "completed"/); // nothing starts while a chain is in flight
-  assert.match(c, /rerun-failed-jobs/);
-  assert.doesNotMatch(c, /runs\/\$\w+\/rerun"/);
-  assert.match(c, /MAX_ATTEMPTS: \d+/);
-  assert.match(c, /git\/refs\/heads\/testflight/);
-  assert.match(c, /workflows\/testflight\.yml\/dispatches/);
-  // GitHub sends no workflow_run for token-dispatched runs, so each chain wakes the conductor itself.
-  assert.match(workflow('testflight'), /hand-back:\n[\s\S]*if: \$\{\{ always\(\)[\s\S]*testflight-conductor\.yml\/dispatches[\s\S]*inputs\[after\]=\$GITHUB_RUN_ID/);
-  assert.match(c, /inputs\.after/);
+test('nightly tests the exact confirmed receipt and only promotes that version/build on success',()=>{
+  const daily=workflow('native-validation');
+  assert.match(daily,/pin-dev-receipt@main/);
+  assert.match(daily,/source_sha: \$\{\{ needs\.pin\.outputs\.sha \}\}/);
+  assert.match(daily,/needs\.native-tests\.result == 'success' && !inputs\.capture_watch/);
+  assert.match(daily,/command: promote-exact[\s\S]*version: \$\{\{ needs\.pin\.outputs\.version \}\}\n          build: \$\{\{ needs\.pin\.outputs\.build \}\}/);
+  assert.doesNotMatch(daily,/ios-testflight\.yml|promote-nightly/);
 });
-test('Screenshots wait on Linux while a TestFlight chain is in flight', () => {
-  const s = workflow('screenshots');
-  assert.match(s, /yield-to-testflight:\n[^\n]+\n    runs-on: ubuntu-latest/);
-  assert.match(s, /ios-screenshots:\n[^\n]+\n    needs: yield-to-testflight/);
+test('native suite is one reusable job, exact checkout, full iPhone and Watch tests; screenshots on demand',()=>{
+  const n=workflow('native-tests');
+  assert.match(n,/^  workflow_call:/m);
+  assert.match(n,/if: inputs\.admitted_attempt == format\('\{0\}', github\.run_attempt\)/);
+  assert.doesNotMatch(n,/^  (push|schedule|workflow_dispatch|pull_request):/m);
+  assert.equal((n.match(/runs-on:.*macos/g)||[]).length,1);
+  assert.match(n,/git merge-base --is-ancestor/); assert.match(n,/git checkout --detach/);
+  assert.match(n,/Test iOS session persistence and visible gameplay/);
+  assert.match(n,/Test tiny puzzles on Apple Watch/);
+  assert.match(n,/Export native Watch screenshots on request\n        if: inputs\.capture_watch && always\(\)/);
+  assert.match(n,/if: failure\(\)[\s\S]*name: native-failure-logs/);
 });

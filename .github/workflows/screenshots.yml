@@ -1,43 +1,34 @@
 name: Screenshots
-
-# On request only (Actions › Screenshots › Run workflow, on any branch). Runs the navigation
-# tour on the smallest and largest iPhone, checks every tab fits without scrolling, and keeps
-# the screenshots as an artifact (and in the log). It takes about 25 minutes of Mac time, and
-# the same tour already runs in CI's iOS app build, so it doesn't run on every pull request.
+# On demand through the shared queue. Native tour at the smallest and largest iPhone.
+run-name: macq:${{ inputs.queue_id }}
 on:
   workflow_dispatch:
-
+    inputs:
+      queue_id:
+        required: true
+        type: string
+      expected_sha:
+        required: true
+        type: string
 permissions:
   contents: read
-  actions: read # to see whether a TestFlight chain is in flight
-
+  actions: read
 jobs:
-  # TestFlight goes first: while a chain is queued or running, screenshots wait here on Linux instead
-  # of taking a Mac the chain needs (CLAUDE.md, "Nothing holds back TestFlight").
-  yield-to-testflight:
-    name: Wait for any TestFlight chain to finish
+  admission:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    outputs:
+      attempt: ${{ steps.admit.outputs.attempt }}
     steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          while [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/testflight.yml/runs?per_page=30" \
-                      --jq '[.workflow_runs[] | select(.event != "schedule" and .status != "completed")] | length')" -gt 0 ]]; do
-            echo "A TestFlight chain is in flight; waiting for it to finish."
-            sleep 60
-          done
-
+      - id: admit
+        uses: mohanpednekar/.github/actions/mac-admission@main
+        with:
+          queue-id: ${{ inputs.queue_id }}
+          expected-sha: ${{ inputs.expected_sha }}
   ios-screenshots:
     name: iOS screenshots on the smallest and largest iPhone
-    needs: yield-to-testflight
+    needs: admission
+    if: needs.admission.outputs.attempt == format('{0}', github.run_attempt)
     runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
-    # Not TestFlight's lock: there a newer pending entry replaces the waiting one, so asking for
-    # screenshots could drop the newest build.
-    concurrency:
-      group: logiverse-macos-screenshots
-      queue: single
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - name: Generate Xcode project
