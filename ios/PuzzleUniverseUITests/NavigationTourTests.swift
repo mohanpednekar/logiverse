@@ -7,6 +7,74 @@ import XCTest
 /// one iPhone; the Screenshots workflow (on request) runs it on the smallest and largest.
 final class NavigationTourTests: XCTestCase {
     @MainActor
+    func testPhotonShopRepeatPurchaseAndManualRefill() {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]
+        app.launch()
+        app.openTab("Profile")
+        app.assertReachable(app.buttons["profile-photons"], "Photon shop")
+        app.buttons["profile-photons"].tap()
+        let reserve = app.descendants(matching: .any)["photons-reserve"]
+        let active = app.descendants(matching: .any)["photons-active"]
+        let glimmer = app.buttons["photons-buy-glimmer"]
+        XCTAssertTrue(glimmer.waitForExistence(timeout: 5))
+        app.assertReachable(glimmer, "mock Glimmer pack")
+        glimmer.tap()
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "50"), object: reserve)], timeout: 5)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: glimmer)], timeout: 5)
+        glimmer.tap()
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "100"), object: reserve)], timeout: 5)
+        XCTAssertTrue(active.label.contains("10/10"))
+        XCTAssertFalse(app.buttons["photons-refill"].isEnabled, "no refill when active bank is full")
+        app.closeSheet()
+        app.openTab("Today")
+        app.buttons["daily-sudoku"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["number-grid-cell-0"].waitForExistence(timeout: 30))
+        app.dismissFirstRules()
+        app.goBack()
+        app.openTab("Profile")
+        app.assertReachable(app.buttons["profile-photons"], "Photon shop")
+        app.buttons["profile-photons"].tap()
+        XCTAssertTrue(active.waitForExistence(timeout: 5))
+        XCTAssertTrue(active.label.contains("9/10"))
+        XCTAssertTrue(reserve.label.contains("100"), "attempt never auto-spends reserve")
+        app.buttons["photons-refill"].tap()
+        XCTAssertTrue(active.label.contains("10/10"))
+        XCTAssertTrue(reserve.label.contains("99"))
+    }
+
+    @MainActor
+    func testReserveReplacesAdUntilCombinedBalanceIsInsufficient() {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-sample-photon-reserve", "-test-store", "-reset-test-store"]
+        app.launch()
+        XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 10))
+        let status = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "0 of 10"), object: status)], timeout: 5)
+        app.buttons["daily-sudoku"].tap()
+        let refill = app.buttons["photon-refill"]
+        XCTAssertTrue(refill.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["ad-unlock-watch"].exists)
+        refill.tap()
+        let play = app.buttons["ad-unlock-tokens"]
+        XCTAssertTrue(play.isEnabled)
+        XCTAssertFalse(app.buttons["ad-unlock-watch"].exists)
+        play.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["number-grid-cell-0"].waitForExistence(timeout: 30))
+
+        app.terminate()
+        app.launchArguments = app.launchArguments.filter { $0 != "-sample-photon-reserve" } + ["-sample-photon-empty"]
+        app.launch()
+        XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 10))
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "0 of 10"), object: status)], timeout: 5)
+        app.buttons["daily-sudoku"].tap()
+        XCTAssertTrue(app.buttons["ad-unlock-watch"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["photon-refill"].exists)
+    }
+
+    @MainActor
     func testTokenStatusStaysVisibleAboveSoloBoard() {
         let app = XCUIApplication.onTestDay()
         app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]

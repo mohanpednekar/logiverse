@@ -19,12 +19,16 @@ struct PuzzleUniverseApp: App {
                 .task {
                     await purchases.load()
                     store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
+                    await purchases.recoverMockPhotons(in: store)
                 }
                 .onChange(of: purchases.hasPlus) { _, _ in
                     if purchases.hasLoaded { store.setTokenPlan(purchases.hasPlus ? .infinity : .standard) }
                 }
                 .onChange(of: store.saveGeneration) { _, _ in
-                    if purchases.hasLoaded { store.setTokenPlan(purchases.hasPlus ? .infinity : .standard) }
+                    if purchases.hasLoaded {
+                        store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
+                        Task { await purchases.recoverMockPhotons(in: store) }
+                    }
                 }
                 .preferredColorScheme(.dark)
                 .tint(Color(red: 0.69, green: 0.58, blue: 1.0))

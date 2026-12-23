@@ -19,11 +19,15 @@ final class PurchasesTests: XCTestCase {
 
     private func level(_ index: Int) -> PackLevelRef { PackLevelRef(packID: "lo-shu", index: index) }
 
-    func testMockStoreOffersExactlyThreeProducts() async throws {
+    func testMockStoreOffersThreeEntitlementsAndThreeConsumables() async throws {
         let store = ProgressStore(defaults: defaults)
         let purchases = Purchases(backend: TestStoreBackend(defaults: defaults), rules: .standard)
         await purchases.load()
-        XCTAssertEqual(purchases.items.count, 3)
+        XCTAssertEqual(purchases.items.count, 6)
+        for pack in PhotonPack.allCases {
+            XCTAssertEqual(purchases.items[pack.productID]?.kind, .photons(pack))
+            XCTAssertEqual(purchases.items[pack.productID]?.displayPrice, pack.mockPrice)
+        }
         XCTAssertNil(purchases.item(forPack: "lo-shu"))
         for index in 0..<12 { XCTAssertEqual(purchases.policy(for: store).access(to: level(index)), .free) }
         XCTAssertTrue(purchases.policy(for: store).hintNeedsAd)
@@ -37,6 +41,73 @@ final class PurchasesTests: XCTestCase {
         await relaunched.resetTestPurchases()
         XCTAssertFalse(relaunched.hasPlus)
         XCTAssertTrue(relaunched.ownedPacks.isEmpty)
+    }
+
+    func testMockPacksRepeatAndCreditReserveExactlyOnce() async throws {
+        let store = ProgressStore(defaults: defaults)
+        let backend = TestStoreBackend(defaults: defaults)
+        let purchases = Purchases(backend: backend, rules: .standard)
+        await purchases.load()
+        let first = await purchases.buyPhotons(.glimmer, store: store)
+        XCTAssertEqual(first, .purchased)
+        XCTAssertEqual(store.tokensNow.purchased, 50)
+        XCTAssertEqual(store.tokensNow.stored, 10)
+        let second = await purchases.buyPhotons(.glimmer, store: store)
+        XCTAssertEqual(second, .purchased)
+        XCTAssertEqual(store.tokensNow.purchased, 100)
+        // Simulate process interruption after a pending local receipt but before credit.
+        let pendingReceipt = await backend.purchaseMockPhotons(.flare, saveKey: store.saveKey)
+        let receipt = try XCTUnwrap(pendingReceipt)
+        let relaunched = ProgressStore(defaults: defaults)
+        await purchases.recoverMockPhotons(in: relaunched)
+        XCTAssertEqual(relaunched.tokensNow.purchased, 1100)
+        XCTAssertTrue(relaunched.creditMockPhotons(receipt))
+        XCTAssertEqual(relaunched.tokensNow.purchased, 1100, "duplicate receipt cannot credit again")
+        XCTAssertTrue(relaunched.spendTokens(10))
+        XCTAssertFalse(relaunched.spendTokens(1), "reserve can only be manually transferred")
+        XCTAssertTrue(relaunched.refillFromReserve())
+        XCTAssertEqual(relaunched.tokensNow.stored, 10)
+        XCTAssertEqual(relaunched.tokensNow.purchased, 1090)
+        relaunched.resetAll()
+        XCTAssertEqual(relaunched.tokensNow.purchased, 1090, "ordinary progress reset preserves purchased reserve")
+        XCTAssertTrue(relaunched.creditMockPhotons(receipt))
+        XCTAssertEqual(relaunched.tokensNow.purchased, 1090)
+        relaunched.setTokenPlan(.infinity)
+        XCTAssertEqual(relaunched.tokensNow.plan, .infinity)
+        XCTAssertTrue(relaunched.refillFromReserve())
+        XCTAssertEqual(relaunched.tokensNow.stored, 30)
+        XCTAssertEqual(relaunched.tokensNow.purchased, 1070)
+        await purchases.resetTestPurchases(store: relaunched)
+        XCTAssertEqual(relaunched.tokensNow.purchased, 0, "explicit mock reset clears mock reserve")
+    }
+
+    func testResetInvalidatesSuspendedReceiptRecovery() async throws {
+        let store = ProgressStore(defaults: defaults)
+        let backend = HeldPhotonBackend(receipt: MockPhotonReceipt(id: UUID(), pack: .glimmer, saveKey: store.saveKey))
+        let purchases = Purchases(backend: backend, rules: .standard)
+        let recovery = Task { await purchases.recoverMockPhotons(in: store) }
+        await backend.waitForSnapshot()
+        await purchases.resetTestPurchases(store: store)
+        backend.releaseSnapshot()
+        await recovery.value
+        XCTAssertEqual(store.tokensNow.purchased, 0)
+        XCTAssertFalse(store.hasCreditedMockPhoton(backend.receipt.id))
+    }
+
+    func testPendingReceiptDoesNotCreditWrongSave() async throws {
+        let initial = ProgressStore(defaults: defaults)
+        let backend = TestStoreBackend(defaults: defaults)
+        let purchases = Purchases(backend: backend, rules: .standard)
+        await purchases.load()
+        let pending = await backend.purchaseMockPhotons(.beam, saveKey: initial.saveKey)
+        let receipt = try XCTUnwrap(pending)
+        initial.switchSave(to: ProgressStore.devSaveKey)
+        XCTAssertFalse(initial.creditMockPhotons(receipt))
+        await purchases.recoverMockPhotons(in: initial)
+        XCTAssertEqual(initial.tokensNow.purchased, 0)
+        initial.switchSave(to: ProgressStore.playerSaveKey)
+        await purchases.recoverMockPhotons(in: initial)
+        XCTAssertEqual(initial.tokensNow.purchased, 250)
     }
 
     func testMockAnnualCanExpireAndKeepsEternityUntilRefund() async throws {
@@ -283,5 +354,34 @@ final class LooksAndStatsTests: XCTestCase {
         XCTAssertEqual(level.unaided, 1)
         XCTAssertEqual(level.averageTime, 60)
         XCTAssertEqual(level.unaidedShare, 0.5)
+    }
+}
+
+@MainActor
+private final class HeldPhotonBackend: PurchaseBackend {
+    let isTestStore = true
+    let receipt: MockPhotonReceipt
+    private var snapshot: CheckedContinuation<[MockPhotonReceipt], Never>?
+    private var ready: CheckedContinuation<Void, Never>?
+    init(receipt: MockPhotonReceipt) { self.receipt = receipt }
+    func loadItems(_ ids: [String], kinds: [String: StoreItem.Kind]) async -> [StoreItem] { [] }
+    func ownedProductIDs() async -> Set<String> { [] }
+    func purchase(_ item: StoreItem) async -> PurchaseOutcome { .cancelled }
+    func restore() async -> String? { nil }
+    func observeUpdates(_ changed: @escaping @MainActor () async -> Void) {}
+    func pendingMockPhotons() async -> [MockPhotonReceipt] {
+        await withCheckedContinuation { continuation in
+            snapshot = continuation
+            ready?.resume()
+            ready = nil
+        }
+    }
+    func waitForSnapshot() async {
+        if snapshot != nil { return }
+        await withCheckedContinuation { ready = $0 }
+    }
+    func releaseSnapshot() {
+        snapshot?.resume(returning: [receipt])
+        snapshot = nil
     }
 }

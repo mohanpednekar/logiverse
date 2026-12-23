@@ -11,6 +11,9 @@ struct GameView: View {
     @State private var showHintAd = false
     @State private var showCheckAd = false
     @State private var showRetryAd = false
+    @State private var pendingPhotonAction: PhotonAction?
+    @State private var showPhotonOptions = false
+    @State private var showPhotonShop = false
     @State private var adGeneration: Int?
     @State private var adPuzzle: String?
     private let onFinish: (GameRoute?) -> Void
@@ -119,10 +122,37 @@ struct GameView: View {
                 if earned && validAd {
                     adGeneration = nil
                     store.earnAdTokens()
-                    restart(allowAd: false)
+                    restart()
                 }
             }
         }
+        .confirmationDialog("More Photons needed", isPresented: $showPhotonOptions, titleVisibility: .visible) {
+            let bank = store.tokensNow
+            let refill = min(bank.purchased, max(0, bank.plan.capacity - bank.stored))
+            if refill > 0 {
+                Button("Refill \(refill) from reserve") {
+                    if store.refillFromReserve() { Haptics.shared.play(.confirm) }
+                }
+                .accessibilityIdentifier("game-photon-refill")
+            }
+            if purchases.hasLoaded, hintNeedsAd, bank.canOfferAd(for: shortfallCost, at: store.now()) {
+                Button("Watch ad for \(TokenBank.perAd) Photons") { watchAdForShortfall() }
+                    .accessibilityIdentifier("game-photon-watch")
+            }
+            if purchases.isTestStore {
+                Button("Get Photons") { showPhotonShop = true }
+                    .accessibilityIdentifier("game-photon-shop")
+            }
+            Button("Wait", role: .cancel) {}
+        } message: {
+            let bank = store.tokensNow
+            if bank.purchased > 0 && bank.total >= shortfallCost {
+                Text("Refill your active balance from reserve instead of watching an ad. Resume when ready.")
+            } else {
+                Text("Active: \(bank.stored). Reserve: \(bank.purchased). One Photon returns every \(purchases.hasPlus ? "20 minutes" : "hour").")
+            }
+        }
+        .sheet(isPresented: $showPhotonShop) { PhotonShopView() }
         // A clock that How to play paused stays paused until the player taps Resume.
         .sheet(isPresented: $showRules) {
             if let kind = model.puzzle?.kind ?? model.route.kind {
@@ -215,20 +245,43 @@ struct GameView: View {
         adPuzzle = model.puzzle?.id
         model.isPaused = true
     }
-    private func shortOfTokens() {
-        toast = "No photons left. One refills every \(purchases.hasPlus ? "20 minutes" : "hour")."
-        Task {
-            try? await Task.sleep(for: .seconds(3))
-            toast = nil
+    private enum PhotonAction { case hint, check, retry }
+
+    private var shortfallCost: Int {
+        switch pendingPhotonAction {
+        case .hint: TokenBank.perHint
+        case .check: TokenBank.perCheck
+        case .retry:
+            if let session = model.session {
+                purchases.policy(for: store).attemptCost(session.puzzle.difficulty, retry: true)
+            } else { 1 }
+        case nil: 1
         }
     }
-    private func restart(allowAd: Bool = true) {
+
+    private func shortOfTokens(_ action: PhotonAction) {
+        pendingPhotonAction = action
+        model.isPaused = true
+        showPhotonOptions = true
+    }
+
+    private func watchAdForShortfall() {
+        guard purchases.hasLoaded, hintNeedsAd,
+              store.tokensNow.canOfferAd(for: shortfallCost, at: store.now()) else { return }
+        markAd()
+        switch pendingPhotonAction {
+        case .hint: showHintAd = true
+        case .check: showCheckAd = true
+        case .retry: showRetryAd = true
+        case nil: break
+        }
+    }
+    private func restart() {
         guard purchases.hasLoaded, model.canRestart, let session = model.session, !session.completed else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         let cost = purchases.policy(for: store).attemptCost(session.puzzle.difficulty, retry: true)
         if store.spendTokens(cost) { model.restart(preservePaid: cost > 0); return }
-        if hintNeedsAd && allowAd { markAd(); showRetryAd = true }
-        else { shortOfTokens() }
+        shortOfTokens(.retry)
     }
 
     /// Hints are unlimited for everyone. A free player's new hint costs a token from the hourly
@@ -245,7 +298,7 @@ struct GameView: View {
             model.hint()
             return
         }
-        if hintNeedsAd { markAd(); showHintAd = true } else { shortOfTokens() }
+        shortOfTokens(.hint)
     }
 
     /// What the hint on show says. It points the way and never gives the answer.
@@ -602,7 +655,7 @@ struct GameView: View {
         guard purchases.hasLoaded, model.checkAllowed, model.session?.completed == false, !model.isLocked else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         if store.spendTokens(TokenBank.perCheck) { return runCheck() }
-        if hintNeedsAd { markAd(); showCheckAd = true } else { shortOfTokens() }
+        shortOfTokens(.check)
     }
 
     private func runCheck() {
@@ -643,13 +696,13 @@ struct GameView: View {
                 // help the others don't.
                 if model.checkAllowed && model.clockStart.allowsHints {
                     TopBarTool(title: "Check", symbol: "checkmark.circle", tint: kind.color,
-                               badge: hintNeedsAd && store.tokensNow.stored < TokenBank.perCheck ? "Ad" : "1") { check() }
+                               badge: hintNeedsAd && store.tokensNow.canOfferAd(for: TokenBank.perCheck, at: store.now()) ? "Ad" : "1") { check() }
                         .disabled(idle)
                 }
                 if model.hintsAllowed {
                     TopBarTool(title: "Hint", symbol: model.shownHint == nil ? "lightbulb" : "lightbulb.fill",
                                tint: kind.color, isOn: model.shownHint != nil,
-                               badge: (model.hintCanOpenFurther || model.hintFullyOpen) ? nil : (hintNeedsAd && store.tokensNow.stored < TokenBank.perHint ? "Ad" : "1")) { requestHint() }
+                               badge: (model.hintCanOpenFurther || model.hintFullyOpen) ? nil : (hintNeedsAd && store.tokensNow.canOfferAd(for: TokenBank.perHint, at: store.now()) ? "Ad" : "1")) { requestHint() }
                         .disabled(idle)
                 }
             }

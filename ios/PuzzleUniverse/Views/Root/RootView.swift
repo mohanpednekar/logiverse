@@ -521,6 +521,11 @@ struct TokenStatus: View {
                 Text(purchases.hasLoaded ? (compact ? "\(bank.stored)" : "\(bank.stored)/\(bank.plan.capacity)") : "…")
                     .fontWeight(.semibold)
                     .monospacedDigit()
+                if !compact, purchases.hasLoaded, bank.purchased > 0 {
+                    Text("+\(bank.purchased.formatted()) reserve")
+                        .foregroundStyle(.white.opacity(0.75))
+                        .monospacedDigit()
+                }
                 if !compact, let remaining, purchases.hasLoaded {
                     Text("+1 in \(remaining)m")
                         .foregroundStyle(.white.opacity(0.65))
@@ -531,7 +536,7 @@ struct TokenStatus: View {
             .foregroundStyle(.white)
             .lineLimit(1)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(purchases.hasLoaded ? "\(bank.stored) of \(bank.plan.capacity) photons" : "Loading photons")
+            .accessibilityLabel(purchases.hasLoaded ? "\(bank.stored) of \(bank.plan.capacity) photons" + (bank.purchased > 0 ? ", \(bank.purchased) in reserve" : "") : "Loading photons")
             .accessibilityHint(purchases.hasLoaded ? (remaining.map { "One more in \($0) minutes" } ?? "Photon bank full") : "")
             .accessibilityIdentifier("token-bank")
         }
