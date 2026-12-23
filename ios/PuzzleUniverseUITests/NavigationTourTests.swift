@@ -8,6 +8,7 @@ import XCTest
 final class NavigationTourTests: XCTestCase {
     @MainActor
     func testPhotonShopRepeatPurchaseAndManualRefill() {
+        continueAfterFailure = false
         let app = XCUIApplication.onTestDay()
         app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]
         app.launch()
@@ -17,8 +18,10 @@ final class NavigationTourTests: XCTestCase {
         let reserve = app.descendants(matching: .any)["photons-reserve"]
         let active = app.descendants(matching: .any)["photons-active"]
         let glimmer = app.buttons["photons-buy-glimmer"]
-        XCTAssertTrue(glimmer.waitForExistence(timeout: 5))
-        app.assertReachable(glimmer, "mock Glimmer pack")
+        XCTAssertTrue(active.waitForExistence(timeout: 10), "Photon shop opens from the visible Profile row")
+        XCTAssertTrue(app.buttons["sheet-close"].isHittable)
+        XCTAssertTrue(glimmer.waitForExistence(timeout: 10), "mock Glimmer pack exists")
+        XCTAssertTrue(glimmer.isHittable, "mock Glimmer pack is on screen")
         glimmer.tap()
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "50"), object: reserve)], timeout: 5)
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: glimmer)], timeout: 5)
@@ -76,6 +79,7 @@ final class NavigationTourTests: XCTestCase {
 
     @MainActor
     func testMockAdCreditsCoreAndDeliversRequestedHint() {
+        continueAfterFailure = false
         let app = XCUIApplication.onTestDay()
         app.launchArguments += ["-sample-dailies", "0", "-sample-photon-one", "-test-store", "-reset-test-store"]
         app.launch()
@@ -91,8 +95,11 @@ final class NavigationTourTests: XCTestCase {
         let hint = app.buttons["game-tool-hint"]
         XCTAssertTrue(hint.isHittable)
         hint.tap()
-        let ad = app.buttons["Watch ad for 5 Photons"]
-        XCTAssertTrue(ad.waitForExistence(timeout: 5))
+        let watchButtons = app.buttons.matching(identifier: "game-photon-watch")
+        let ad = app.buttons["game-photon-watch"]
+        XCTAssertTrue(ad.waitForExistence(timeout: 10))
+        XCTAssertEqual(watchButtons.count, 1, "only a single visible ad action")
+        XCTAssertTrue(ad.isHittable)
         ad.tap()
         let done = app.buttons["hint-ad-done"]
         XCTAssertTrue(done.waitForExistence(timeout: 10))
@@ -372,7 +379,9 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(cleared, "23-dailies-second-level")
         cleared.buttons["daily-level-beginner"].tap()
         XCTAssertTrue(cleared.buttons["daily-next"].waitForExistence(timeout: 5))
-        XCTAssertTrue(cleared.buttons["daily-extras-plus-beginner"].exists, "one line about the extras")
+        let extrasOffer = cleared.buttons["daily-extras-plus-beginner"]
+        XCTAssertTrue(extrasOffer.waitForExistence(timeout: 5), "one line about the extras")
+        XCTAssertTrue(extrasOffer.isHittable)
         settle()
         assertBalanced(cleared, testDayKinds.map { "daily-\($0)" })
         attachScreenshot(cleared, "24-dailies-cleared")
@@ -522,7 +531,7 @@ final class NavigationTourTests: XCTestCase {
     @MainActor
     private func launchDailies(solved: Int, _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication.onTestDay()
-        app.launchArguments += ["-sample-dailies", "\(solved)"] + extra
+        app.launchArguments += ["-sample-dailies", "\(solved)", "-test-store", "-reset-test-store"] + extra
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'daily-level'")).firstMatch
             .waitForExistence(timeout: 10))

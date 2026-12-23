@@ -128,8 +128,11 @@ final class ProgressStore {
             if ProcessInfo.processInfo.arguments.contains("-sample-promotion") { startSamplePromotion() }
             if let sample = Self.launchSampleLeague() { startSampleLeague(sample) }
         }
-        if ProcessInfo.processInfo.arguments.contains("-sample-expedition-complete") {
-            startSampleExpedition()
+        if ProcessInfo.processInfo.arguments.contains("-sample-expedition-complete") ||
+            ProcessInfo.processInfo.arguments.contains("-sample-expedition-mastery") ||
+            ProcessInfo.processInfo.arguments.contains("-sample-expedition-fresh") {
+            startSampleExpedition(completed: ProcessInfo.processInfo.arguments.contains("-sample-expedition-complete"),
+                                  mastered: ProcessInfo.processInfo.arguments.contains("-sample-expedition-mastery"))
         }
         if ProcessInfo.processInfo.arguments.contains("-sample-world-mastery") ||
             ProcessInfo.processInfo.arguments.contains("-sample-world-complete") {
@@ -178,14 +181,19 @@ final class ProgressStore {
         data.league = state
     }
 
-    /// Isolated completed original map, to exercise the real next-Cosmos action in UI tests.
-    private func startSampleExpedition() {
+    /// Isolated expedition histories for real navigation tests, including a genuine prior solve.
+    private func startSampleExpedition(completed: Bool, mastered: Bool) {
         saveKey = "puzzle-universe.save.sample-expedition"
         var save = SaveData()
         save.playerSeed = data.playerSeed
-        save.packsSolved = Dictionary(uniqueKeysWithValues: Expedition.kinds.map {
-            (Expedition.packID(for: $0), Set(Expedition.siteDifficulties.indices))
-        })
+        if completed {
+            save.packsSolved = Dictionary(uniqueKeysWithValues: Expedition.kinds.map {
+                (Expedition.packID(for: $0), Set(Expedition.siteDifficulties.indices))
+            })
+        }
+        if mastered {
+            save.stats[.sudoku] = KindStats(started: 1, solved: 1, byDifficulty: [.beginner: DifficultyStats(solved: 1)])
+        }
         data = save
     }
 

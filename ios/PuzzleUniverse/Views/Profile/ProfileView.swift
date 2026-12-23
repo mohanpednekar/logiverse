@@ -72,6 +72,8 @@ struct ProfileView: View {
                     Text(store.tokensNow.reserve.formatted()).font(.subheadline.monospacedDigit())
                     Image(systemName: "chevron.right").font(.caption)
                 }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("profile-photons")
@@ -79,7 +81,8 @@ struct ProfileView: View {
             Button { showEternity = true } label: {
                 Label(purchases.ownsOdyssey ? "Eternity · Owned" : "Eternity · One-time unlock", systemImage: "infinity")
                     .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("profile-eternity")
