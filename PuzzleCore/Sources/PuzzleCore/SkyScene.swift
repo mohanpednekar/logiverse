@@ -28,7 +28,7 @@ public struct SkyPoint: Hashable, Sendable {
 /// shape its seven stars will make, so a constellation takes form star by star and nothing moves
 /// when the last one lands. (Mending a missed day can regroup the last few days' stars, because
 /// it regroups the constellation itself.) A Nebula glows behind its day's star, and a Supernova
-/// burns in its place. Galaxies and Starbursts hang farther out, in directions of their own.
+/// burns in its place. Galaxies and Superbubbles hang farther out, in directions of their own.
 public struct SkyMap: Sendable {
     public struct Constellation: Hashable, Sendable {
         public let days: [DayKey]
@@ -36,7 +36,7 @@ public struct SkyMap: Sendable {
         public var center: SkyPoint { SkyMap.middle(points) }
     }
 
-    /// A Galaxy or a Starburst: a tilted disc in the far sky, facing its own way.
+    /// A Galaxy or a Superbubble: a tilted disc in the far sky, facing its own way.
     public struct Landmark: Hashable, Sendable {
         public let days: [DayKey]
         public let center: SkyPoint
@@ -172,7 +172,7 @@ public struct SkyMap: Sendable {
         positions[day].map { $0 * (1 + 0.9 / $0.length) }
     }
 
-    /// What a touch lands on: a day's reward first, then the Galaxy or Starburst under it.
+    /// What a touch lands on: a day's reward first, then the Galaxy or Superbubble under it.
     public func target(atX x: Double, y: Double, through lens: SkyLens) -> Target? {
         if let day = day(atX: x, y: y, through: lens) { return .day(day) }
         var best: (target: Target, distance: Double)?

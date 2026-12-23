@@ -104,7 +104,7 @@ final class GameModel: SaveWriter {
     private(set) var earnedTierReward = false
     /// Whether this solve cleared the day's last tier: all 25 puzzles.
     private(set) var earnedFullClear = false
-    /// Whether this solve made the week's tier rewards into a Galaxy, or its full clears into a Starburst.
+    /// Whether this solve made the week's tier rewards into a Galaxy, or its full clears into a Superbubble.
     private(set) var earnedGalaxy = false
     private(set) var earnedStarburst = false
     /// Whether this solve joined a week of streak stars into a constellation: a meteor shower.

@@ -202,9 +202,9 @@ struct SkyPainter {
         ctx.stroke(circle(spot, max(16, 0.16 * spot.scale)), with: .color(.white.opacity(0.7)), lineWidth: 1.5)
     }
 
-    // MARK: Galaxies and Starbursts
+    // MARK: Galaxies and Superbubbles
 
-    /// A speck of a Galaxy or Starburst, in its own units (see `SkyMap.Landmark.point`).
+    /// A speck of a Galaxy or Superbubble, in its own units (see `SkyMap.Landmark.point`).
     private struct Speck {
         let x: Double, y: Double, z: Double
         /// 0..<1.
@@ -238,7 +238,7 @@ struct SkyPainter {
                 Swarm(color: Color(red: 1, green: 0.60, blue: 0.85), specks: pink)]
     }()
 
-    /// The disc of a Starburst: gold, white and rose.
+    /// The disc of a Superbubble: gold, white and rose.
     private static let burstDisc: [Swarm] = {
         var rng = SeededRandom(seed: 0x42_53_54)  // "BST"
         let colors = [Color(red: 1, green: 0.85, blue: 0.60), Color(red: 1, green: 0.95, blue: 0.90), Color(red: 1, green: 0.60, blue: 0.70)]
@@ -251,7 +251,7 @@ struct SkyPainter {
         }
     }()
 
-    /// The gas a Starburst blows out along its axis, each filament a list of points from the middle.
+    /// The gas a Superbubble blows out along its axis, each filament a list of points from the middle.
     private static let filaments: [[Speck]] = {
         var rng = SeededRandom(seed: 0x46_49_4C)  // "FIL"
         return (0..<32).map { i -> [Speck] in
