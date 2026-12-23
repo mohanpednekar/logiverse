@@ -175,8 +175,9 @@ struct LeagueView: View {
 
     private func fly(from: League, to: League, subtitle: String, landing: CGRect?, onHidden: @escaping () -> Void) {
         isFlying = true
-        deck.fly(SpaceFlight(route: .travel(from: FlightBody { LeagueBody(league: from, size: $0, glow: 1) },
-                                            to: FlightBody { LeagueBody(league: to, size: $0, glow: 1) }),
+        // Drawn as `LeagueEmblem` draws them, so nothing changes as the flight lands.
+        deck.fly(SpaceFlight(route: .travel(from: FlightBody { LeagueBody(league: from, size: $0) },
+                                            to: FlightBody { LeagueBody(league: to, size: $0) }),
                              title: "Promoted to \(to.displayName)", subtitle: subtitle,
                              departure: .launch, arrival: .promoted,
                              onHidden: onHidden,
