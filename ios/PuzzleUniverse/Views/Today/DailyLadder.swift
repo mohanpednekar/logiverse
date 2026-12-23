@@ -378,12 +378,13 @@ private struct OrbitLayout: Layout {
     }
 }
 
-/// Small planets in centred lines of five, or four where names need more room (`CenteredLines`).
-/// Every line keeps the same spacing, so a short last line sits in the middle under the others.
-private struct CenteredLinesLayout: Layout {
+/// Small planets in a still honeycomb, as on an Apple Watch: centred lines of five and four, or
+/// four and three where names need more room (`Honeycomb`). Every line keeps the same spacing, so
+/// each sits in the gaps of the one above.
+private struct HoneycombLayout: Layout {
     /// The least width a planet with its name needs.
     let minimum: CGFloat
-    private static let gap: CGFloat = 4, lineGap: CGFloat = 12
+    private static let gap: CGFloat = 4, lineGap: CGFloat = 8
 
     private struct Line {
         let items: Range<Int>
@@ -392,7 +393,7 @@ private struct CenteredLinesLayout: Layout {
 
     private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (cell: CGFloat, lines: [Line], height: CGFloat) {
         let most = (width + Self.gap) / 5 - Self.gap >= minimum ? 5 : 4
-        let split = CenteredLines.split(subviews.count, most: most)
+        let split = Honeycomb.lines(subviews.count, most: most)
         let longest = CGFloat(split.max() ?? 1)
         // Wide pages don't spread them out: they stay close under the ring.
         let cell = min((width + Self.gap) / longest - Self.gap, 84)
@@ -679,8 +680,8 @@ private extension Text {
     }
 }
 
-/// Once a level is cleared, the rest of its puzzle types. With Plus: small planets in centred
-/// lines of four or five, so any number looks right. They earn nothing and don't count toward
+/// Once a level is cleared, the rest of its puzzle types. With Plus: small planets in a
+/// honeycomb, so any number looks right. They earn nothing and don't count toward
 /// the ladder or streak. Without it, one line about them.
 private struct DailyExtras: View {
     let day: DayKey
@@ -710,7 +711,7 @@ private struct DailyExtras: View {
                         DailyRow(kind: kind, level: level, done: isDone(kind), isExtra: true) { start(kind) }
                     }
                 } else {
-                    CenteredLinesLayout(minimum: cellWidth) {
+                    HoneycombLayout(minimum: cellWidth) {
                         ForEach(extras) { kind in
                             DailyPlanet(kind: kind, level: level, done: isDone(kind), isExtra: true, size: 42) { start(kind) }
                         }

@@ -101,22 +101,36 @@ public struct DailyOrbit: Hashable, Sendable {
     }
 }
 
-/// Puzzles in lines of four or five, each line centred.
-public enum CenteredLines {
-    /// How many go on each line, first to last, with at most `most` on one. Lines are full but
-    /// for the last, which is never a single one if that can be helped: slightly shorter lines
-    /// are tried first, then the line above gives one up.
-    public static func split(_ count: Int, most: Int) -> [Int] {
-        guard count > 0, most > 0 else { return [] }
-        func lines(_ length: Int) -> [Int] {
-            let full = Array(repeating: length, count: count / length)
-            return count % length == 0 ? full : full + [count % length]
+/// Puzzles in a honeycomb, as on an Apple Watch: centred lines whose lengths alternate by one, so
+/// each line sits in the gaps of the one above.
+public enum Honeycomb {
+    /// How many go on each line, first to last, with at most `most` on one: 18 is 5, 4, 5, 4, or
+    /// 4, 3, 4, 3, 4. When a count doesn't come out even, the last line is kept from being a
+    /// single one, then the lines from lining up, where that can be helped.
+    public static func lines(_ count: Int, most: Int) -> [Int] {
+        guard count > 0, most > 1 else { return count > 0 ? Array(repeating: 1, count: count) : [] }
+        var choices: [[Int]] = []
+        for first in [most, most - 1] {
+            var lines: [Int] = [], left = count, length = first
+            while left > 0 {
+                lines.append(min(length, left))
+                left -= length
+                length = 2 * most - 1 - length
+            }
+            choices.append(lines)
+            if lines.count > 1, lines.last == 1 {
+                // The line above can give one up.
+                lines[lines.count - 2] -= 1
+                lines[lines.count - 1] += 1
+                choices.append(lines)
+            }
         }
-        guard count > most, most > 2, count % most == 1 else { return lines(most) }
-        if most > 4, count % (most - 1) != 1 { return lines(most - 1) }
-        var split = lines(most)
-        split[split.count - 2] -= 1
-        split[split.count - 1] += 1
-        return split
+        func flaws(_ lines: [Int]) -> Int {
+            let last = lines[lines.count - 1]
+            let alone = lines.count > 1 && last == 1 ? 100 : 0
+            let linedUp = zip(lines, lines.dropFirst()).filter { ($0 - $1) % 2 == 0 }.count
+            return alone + 10 * linedUp + max(0, most - 1 - last)
+        }
+        return choices.min { flaws($0) < flaws($1) } ?? []
     }
 }

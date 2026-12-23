@@ -115,26 +115,25 @@ final class DailyOrbitTests: XCTestCase {
     }
 }
 
-final class CenteredLinesTests: XCTestCase {
-    func testEighteenExtras() {
-        XCTAssertEqual(CenteredLines.split(18, most: 5), [5, 5, 5, 3])
-        XCTAssertEqual(CenteredLines.split(18, most: 4), [4, 4, 4, 4, 2])
+final class HoneycombTests: XCTestCase {
+    func testEighteenExtrasFillAHoneycomb() {
+        XCTAssertEqual(Honeycomb.lines(18, most: 5), [5, 4, 5, 4])
+        XCTAssertEqual(Honeycomb.lines(18, most: 4), [4, 3, 4, 3, 4])
     }
 
-    func testTheLastLineIsNeverASingleOne() {
-        XCTAssertEqual(CenteredLines.split(16, most: 5), [4, 4, 4, 4], "shorter lines first")
-        XCTAssertEqual(CenteredLines.split(21, most: 5), [5, 5, 5, 4, 2], "else the line above gives one up")
-        XCTAssertEqual(CenteredLines.split(17, most: 4), [4, 4, 4, 3, 2])
+    func testEveryCountIsCentredWithoutALoneLastOne() {
         for most in [4, 5] {
             for count in 1...40 {
-                let split = CenteredLines.split(count, most: most)
-                XCTAssertEqual(split.reduce(0, +), count, "\(count) in lines of \(most)")
-                XCTAssertLessThanOrEqual(split.max() ?? 0, most)
-                if count > 1 { XCTAssertGreaterThan(split.last ?? 0, 1, "\(count) in lines of \(most)") }
+                let lines = Honeycomb.lines(count, most: most), what = "\(count) in \(lines)"
+                XCTAssertEqual(lines.reduce(0, +), count, what)
+                XCTAssertLessThanOrEqual(lines.max() ?? 0, most, what)
+                if count > 1 { XCTAssertGreaterThan(lines.last ?? 0, 1, what) }
+                // Lines fit into each other's gaps, all but one pair near the end at most.
+                let linedUp = zip(lines, lines.dropFirst()).filter { ($0 - $1) % 2 == 0 }.count
+                XCTAssertLessThanOrEqual(linedUp, 1, what)
             }
         }
-        XCTAssertEqual(CenteredLines.split(1, most: 5), [1])
-        XCTAssertEqual(CenteredLines.split(0, most: 5), [])
+        XCTAssertEqual(Honeycomb.lines(0, most: 5), [])
     }
 }
 
