@@ -7,7 +7,7 @@ const saveKey = 'logiverse.web.v1'
 const difficultyCosts = { beginner: 1, easy: 1, medium: 1, hard: 2, expert: 3 }
 let api, saved = '', model, selected = null, pencil = false, running = false, elapsed = 0, startClock = 0, busy = false
 let stale = false, placementLocked = false, adID = null
-let h5Test = null
+let h5Test = null, hintText = '', hintCells = []
 const now = () => Date.now()/1000
 function seconds() { return elapsed + (running ? (performance.now()-startClock)/1000 : 0) }
 function stop() { elapsed=seconds(); running=false }
@@ -26,6 +26,8 @@ function command(type, extra={}, paint=true) {
     if (!result.save || typeof result.core!=='number') throw Error('Saved game or engine is invalid. Existing save retained.')
     localStorage.setItem(saveKey,result.save)
     saved=result.save; model=result
+    if (!result.error && type==='hint') { hintText=result.hint??''; hintCells=result.hintCells??[] }
+    if (!result.error && ['start','set','note','undo','check'].includes(type)) {hintText='';hintCells=[]}
     if (type==='start'&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false }
     if (result.completed) { stop(); elapsed=result.elapsed }
     if (paint) { status(result.error??(result.completed?'Puzzle solved!':'')); render() }
@@ -55,7 +57,7 @@ function render() {
   $('pause').textContent=running?'Pause':'Resume'
   for (const id of ['undo','erase','notes','hint','check']) $(id).disabled=stale||busy||!has||model.completed||paused||(id==='undo'&&!model.canUndo)
   $('notes').setAttribute('aria-pressed',String(pencil))
-  $('hintText').textContent=model.hint??''
+  $('hintText').textContent=hintText
   $('board').setAttribute('aria-hidden',String(paused))
   $('board').replaceChildren(...model.entries.map((value,i)=>{
     const b=document.createElement('button'), given=model.givens[i]!=null
@@ -66,7 +68,7 @@ function render() {
     if (given) b.classList.add('given')
     if (selected===i) b.classList.add('selected')
     if (model.conflicts.includes(i)) b.classList.add('conflict')
-    if (model.hintCells.includes(i)) b.classList.add('focus')
+    if (hintCells.includes(i)) b.classList.add('focus')
     b.disabled=stale||busy||paused||model.completed||given
     b.onclick=()=>{selected=i;render();$('board').querySelector(`[data-cell="${i}"]`)?.focus()}
     return b

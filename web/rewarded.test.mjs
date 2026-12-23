@@ -37,3 +37,16 @@ test('timeout cancels once and locks placement until actual terminal callback',a
   p.adViewed();p.adBreakDone({breakStatus:'viewed'})
   assert.equal(awarded,0);assert.equal(canceled,1);assert.equal(messages.at(-1)[1],false)
 })
+
+test('earned callback credits immediately once, even if terminal callback is lost',async()=>{
+  const requests=[],messages=[];let canceled=0,awarded=0
+  const show=createRewardedFlow({adBreak:o=>requests.push(o),onPause(){},onAward:()=>{awarded++;return 5},onCancel:()=>canceled++,onFinish:(m,locked)=>messages.push([m,locked]),videoTimeoutMs:5})
+  show({cost:1,stillEligible:()=>true})
+  const p=requests[0];p.beforeReward(()=>{});p.beforeAd();p.adViewed();p.adViewed()
+  assert.equal(awarded,1)
+  await new Promise(resolve=>setTimeout(resolve,20))
+  assert.equal(canceled,0);assert.equal(messages.at(-1)[1],true)
+  assert.match(messages.at(-1)[0],/5 Photons credited/)
+  p.adBreakDone({breakStatus:'viewed'});assert.equal(awarded,1)
+  assert.equal(messages.at(-1)[1],false)
+})

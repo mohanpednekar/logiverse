@@ -5,16 +5,15 @@ export function createRewardedFlow({ adBreak, onPause, onAward, onCancel, onFini
     if (owner || typeof adBreak !== 'function' || !stillEligible()) return false
     const token = {}
     owner = token
-    let offered = false, shown = false, earned = false, dismissed = false, timedOut = false, timer
+    let offered = false, shown = false, earned = false, dismissed = false, timedOut = false, timer, credit = null
     const current = () => owner === token
-    const finish = (message, reward = false) => {
+    const creditMessage = () => Number.isInteger(credit) ? (credit > 0 ? `${credit} Photons credited.` : 'Core already full.') : 'Reward could not be saved.'
+    const finish = (message) => {
       if (!current()) return
       owner = null
       clearTimeout(timer)
-      if (reward) {
-        const credited = onAward(cost)
-        message = Number.isInteger(credited) ? (credited > 0 ? `${credited} Photons credited.` : 'Core already full.') : 'Reward could not be saved.'
-      } else if (!timedOut) onCancel()
+      if (earned) message = creditMessage()
+      else if (!timedOut) onCancel()
       onFinish(message, false)
     }
     timer = setTimeout(() => finish('No ad available.'), timeoutMs)
@@ -28,22 +27,26 @@ export function createRewardedFlow({ adBreak, onPause, onAward, onCancel, onFini
           timer = setTimeout(() => {
             if (!current()) return
             timedOut = true
-            onCancel()
-            onFinish('Test ad timed out. No reward. Close the placement or reload.', true)
+            if (!earned) onCancel()
+            onFinish(earned ? creditMessage() + ' Close the placement or reload.' : 'Test ad timed out. No reward. Close the placement or reload.', true)
           }, videoTimeoutMs)
           try { showAdFn() } catch { finish('No ad available.') }
         },
         beforeAd() {
           if (current() && offered && !shown && !timedOut) { shown = true; onPause() }
         },
-        adViewed() { if (current() && shown && !dismissed && !timedOut) earned = true },
-        adDismissed() { if (current()) { dismissed = true; earned = false } },
+        // Google's adViewed is the earned-reward event; a lost terminal callback
+        // must not forfeit a completed ad. Only the first matching view can credit.
+        adViewed() {
+          if (current() && shown && !dismissed && !timedOut && !earned) {
+            earned = true
+            credit = onAward(cost)
+          }
+        },
+        adDismissed() { if (current()) dismissed = true },
         // Never automatically resume the player's puzzle after the provider closes.
         afterAd() {},
-        adBreakDone(info) {
-          const complete = shown && earned && !dismissed && !timedOut && info?.breakStatus === 'viewed'
-          finish('Ad ended. No reward.', complete)
-        },
+        adBreakDone() { finish('Ad ended. No reward.') },
       })
     } catch { finish('No ad available.') }
     return true
