@@ -166,7 +166,7 @@ struct DevPanelView: View {
             .buttonStyle(.bordered)
             Button("One day short of a \(DailyRewards.tierRewardGroup) and a \(DailyRewards.fullClearGroup)") { dev.oneDayShortOfGroups() }
         } header: { Text("Sky") } footer: {
-            Text("Fills the sky with sample rewards up to yesterday, replacing the daily challenges solved so far. Clear the streak above for an empty sky.")
+            Text("Fills the sky and the Archive calendar with sample rewards up to yesterday, replacing the daily challenges solved so far. Clear the streak above for an empty sky.")
         }
     }
 

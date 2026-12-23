@@ -124,6 +124,8 @@ final class NavigationTourTests: XCTestCase {
         let todayKey = testDay
         let todayRow = app.buttons["archive-\(todayKey)"]
         XCTAssertTrue(todayRow.waitForExistence(timeout: 5), "today is the newest day in the archive")
+        XCTAssertTrue(app.staticTexts["archive-month"].exists, "By date is a month calendar")
+        XCTAssertFalse(app.buttons["archive-month-next"].isEnabled, "there is no month after today's")
         attachScreenshot(app, "10-archive-by-date")
         todayRow.tap()
         XCTAssertTrue(app.buttons["daily-sudoku"].waitForExistence(timeout: 5), "a day lists its ladder")
@@ -133,7 +135,7 @@ final class NavigationTourTests: XCTestCase {
         app.scrollToTop()
         app.buttons["archive-kind-futoshiki"].tap()
         XCTAssertTrue(app.buttons["archive-futoshiki-\(todayKey)"].waitForExistence(timeout: 5),
-                      "a puzzle lists every archive day")
+                      "a puzzle shows every archive day in the calendar")
         attachScreenshot(app, "11-archive-by-puzzle")
     }
 
