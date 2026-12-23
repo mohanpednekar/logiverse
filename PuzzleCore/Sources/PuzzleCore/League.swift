@@ -304,10 +304,12 @@ public struct LeagueState: Codable, Hashable, Sendable {
     /// The latest day the league has seen. Tries and solves on any earlier day are refused, so
     /// setting the date back never reopens a missed day.
     public private(set) var latestDay: DayKey?
+    /// The newest week whose promotion flight has played, so the flight plays only once.
+    public private(set) var flownResult: LeagueWeek?
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case league, week, days, results, seenResult, joinedDay, latestDay }
+    private enum CodingKeys: String, CodingKey { case league, week, days, results, seenResult, joinedDay, latestDay, flownResult }
 
     /// Lenient, so a field added later never makes an older save unreadable.
     public init(from decoder: Decoder) throws {
@@ -319,6 +321,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
         seenResult = try c.decodeIfPresent(LeagueWeek.self, forKey: .seenResult)
         joinedDay = try c.decodeIfPresent(DayKey.self, forKey: .joinedDay)
         latestDay = try c.decodeIfPresent(DayKey.self, forKey: .latestDay)
+        flownResult = try c.decodeIfPresent(LeagueWeek.self, forKey: .flownResult)
     }
 
     /// Whether `today` is a day the league can still be played on: in the week being played and
@@ -483,6 +486,19 @@ public struct LeagueState: Codable, Hashable, Sendable {
     public mutating func markResultSeen() {
         seenResult = results.last?.week ?? seenResult
     }
+
+    /// The newest result, when it's a promotion the player hasn't been flown through yet: the
+    /// space flight from the old league to the new one plays once, the first time it shows.
+    public var promotionToFly: LeagueResult? {
+        guard let last = unseenResult, last.outcome == .up,
+              flownResult.map({ $0 < last.week }) ?? true else { return nil }
+        return last
+    }
+
+    public mutating func markPromotionFlown(_ result: LeagueResult) {
+        guard promotionToFly == result else { return }
+        flownResult = result.week
+    }
 }
 
 // MARK: Dev mode
@@ -503,6 +519,7 @@ extension LeagueState {
     /// Dev mode only: shows the newest settled week's result again.
     public mutating func devShowLastResult() {
         seenResult = nil
+        flownResult = nil
     }
 }
 

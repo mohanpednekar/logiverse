@@ -431,6 +431,60 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(caption.label.contains("25 daily challenges"), caption.label)
     }
 
+    /// A week that ends in promotion flies from the old league's body to the new one when League
+    /// opens: pictures along the way, then a flight that lands by itself on the result.
+    @MainActor
+    func testAPromotionFliesToTheNextLeague() throws {
+        continueAfterFailure = true
+        for (name, at) in [("takeoff", "0.24"), ("passing", "0.45"), ("arriving", "0.72")] {
+            let app = launchLeague(["-replay-promotion", "moon", "-flight-at", at])
+            XCTAssertTrue(app.descendants(matching: .any)["space-flight"].waitForExistence(timeout: 8), name)
+            attachScreenshot(app, "40-promotion-\(name)")
+        }
+        let app = launchLeague(["-replay-promotion", "quasar"])
+        let flight = app.descendants(matching: .any)["space-flight"]
+        XCTAssertTrue(flight.waitForExistence(timeout: 8))
+        XCTAssertTrue(flight.waitForNonExistence(timeout: 10), "the flight lands by itself")
+        settle()
+        attachScreenshot(app, "41-promotion-landed")
+    }
+
+    @MainActor
+    func testReplayDoesNotDropPendingPromotion() {
+        let app = launchLeague(["-sample-dailies", "0", "-sample-promotion", "-replay-promotion", "moon", "-flight-at", "0.3"])
+        let all = app.descendants(matching: .any)
+        let replay = all.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@",
+                                               "space-flight", "Promoted to Planet")).firstMatch
+        let actual = all.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@",
+                                               "space-flight", "Promoted to Comet")).firstMatch
+        XCTAssertTrue(replay.waitForExistence(timeout: 8))
+        replay.tap()
+        XCTAssertTrue(actual.waitForExistence(timeout: 8), "the pending real promotion follows the replay")
+        actual.tap()
+        XCTAssertTrue(actual.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Up to Comet!"].exists)
+    }
+
+    /// Opens League: its own tab where there is one, otherwise from the top of Explore.
+    @MainActor
+    private func launchLeague(_ extra: [String]) -> XCUIApplication {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += extra
+        app.launch()
+        if app.tabButton("League").waitForExistence(timeout: 5) {
+            app.tabButton("League").tap()
+        } else {
+            app.openTab("Explore")
+            // Explore remembers League was open: it is showing, and the flight is already up.
+            if app.descendants(matching: .any)["space-flight"].waitForExistence(timeout: 2)
+                || app.buttons["league-close"].exists { return app }
+            app.leaveExploreModes()
+            app.scrollToTop()
+            app.buttons["explore-league"].tap()
+        }
+        return app
+    }
+
     /// Lets a flight through the sky finish.
     private func settle() { Thread.sleep(forTimeInterval: 2.5) }
 }
