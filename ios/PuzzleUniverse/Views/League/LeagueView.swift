@@ -439,23 +439,15 @@ private struct LadderCard: View {
     }
 }
 
-/// A league's mark: its symbol on a glowing disc.
+/// A league's body, drawn a little larger than its frame so its glow reaches past the edge.
 struct LeagueEmblem: View {
     let league: League
     var size: CGFloat = 44
 
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(RadialGradient(colors: [league.color.opacity(0.9), league.color.opacity(0.35)],
-                                     center: UnitPoint(x: 0.35, y: 0.3), startRadius: 1, endRadius: size * 0.7))
-                .shadow(color: league.color.opacity(0.5), radius: size * 0.12)
-            Image(systemName: league.symbol)
-                .font(.system(size: size * 0.45, weight: .bold))
-                .foregroundStyle(.black.opacity(0.7))
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        LeagueBody(league: league, size: size * 1.25)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 
