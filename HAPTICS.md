@@ -20,7 +20,7 @@ Every vibration in Logiverse comes from one small vocabulary of **semantic event
 | --- | --- | --- |
 | ambient | Constant, tiny confirmations of touch | `select`, `mark`, `paint`, `toggle`, `countdownTick`, `clockTick` |
 | feedback | The result of a deliberate action | `place`, `clear`, `undo`, `hint`, `confirm`, `destructive`, `move` |
-| signal | Puzzle state the player should notice | `conflict`, `lineComplete`, `checkClean`, `mistakesRemoved`, `reward`, `stuck`, `countdownGo`, `relegated` |
+| signal | Puzzle state the player should notice | `conflict`, `lineComplete`, `checkClean`, `mistakesRemoved`, `reward`, `stuck`, `countdownGo`, `relegated`, `launch`, `arrive` |
 | celebration | Rare moments worth feeling | `solved`, `streakExtended`, `personalBest`, `unlock`, `promoted` |
 
 A higher tier wins when several fire together and shields lower tiers for its *hold* time.
@@ -54,6 +54,8 @@ A higher tier wins when several fire together and shields lower tiers for its *h
 | `clockTick` | ambient | soft impact, 0.2: the faintest event | Each second of a multiplayer round's running clock (not while paused). Solo play has no clock tick | Used: `GameModel.secondPassed` |
 | `promoted` | celebration | four taps rising in strength and brightness, then a warm swell (Reduce Motion: success) | A settled league week moved the player up a league. Plays when they tap *Onward* on last week's result, never by itself on opening League. At most once a week | Used: `LeagueView.acknowledge` |
 | `relegated` | signal | two soft taps sinking away (fallback: soft impact) | A settled league week dropped the player a league, on the same *Onward* tap. Gentler than a warning: it's news, not a mistake. Staying in a league plays nothing | Used: `LeagueView.acknowledge` |
+| `launch` | signal | one low rumble that swells for just under a second (fallback and Reduce Motion: soft impact) | The view takes off through space from one body to the next: back on Today or an Archive day after clearing a daily level. The clear itself already played `unlock` on the board. The caller of a `SpaceFlight` chooses its haptics, or none | Used: `DailyLadder` |
+| `arrive` | signal | a deep thud that settles (fallback: heavy impact; Reduce Motion: medium impact) | That flight lands on the next level's body, by itself or because the player tapped to skip | Used: `DailyLadder` |
 | `reward` | signal | three quick sparkles (fallback and Reduce Motion: light impact) | The player earns something: stars, coins, a badge, a purchase. Today: a pack, Logiverse Odyssey or Logiverse Infinity is bought (a cancelled, pending or failed purchase plays nothing; opening the Infinity or Odyssey page, the archive or an unlock sheet is navigation) | Used: `Purchases.buy` |
 
 Exact intensities, timings, repeat limits and holds are in `HapticSpec.of(_:)`.
@@ -103,6 +105,7 @@ The simulator plays no haptics, so after a haptics change, try on an iPhone 8 or
 - A peg jump or a sowing feels like a lift and a landing; a move that leaves nothing to do falls away softly.
 - A multiplayer countdown ticks gently once a second, fainter than a cell tap, then *go* lands as one sharp tap. During the round the clock keeps ticking, fainter still; a solo game's clock is silent.
 - Solving plays the crescendo once, with no stray tap after it. A first clean solve adds the sparkle.
+- Clearing a daily level and going back rumbles as the view takes off and lands with one deep thud, also when skipped.
 - With Reduce Motion on, a solve is a single success tap. With *Haptic feedback* off, nothing plays.
 
 ## Apple Watch

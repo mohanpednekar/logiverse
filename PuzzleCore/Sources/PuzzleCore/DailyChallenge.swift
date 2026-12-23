@@ -165,6 +165,15 @@ public enum DailyChallenge {
         return open
     }
 
+    /// Where a player goes from a level they just cleared: the next open one up still to clear,
+    /// else the lowest one still to clear. Nil after the top level, or once every level is
+    /// cleared: the ladder ends there.
+    public static func next(after level: Difficulty, open: [Difficulty], cleared: (Difficulty) -> Bool) -> Difficulty? {
+        if let up = open.first(where: { $0 > level && !cleared($0) }) { return up }
+        if level == tiers.last { return nil }
+        return open.first { !cleared($0) }
+    }
+
     public static func seed(for kind: PuzzleKind, day: DayKey) -> UInt64 {
         Seeds.combine(Seeds.code(for: kind), UInt64(day.year), UInt64(day.month), UInt64(day.day))
     }
