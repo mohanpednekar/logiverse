@@ -91,7 +91,8 @@ final class NavigationTourTests: XCTestCase {
         let hint = app.buttons["game-tool-hint"]
         XCTAssertTrue(hint.isHittable)
         hint.tap()
-        let ad = app.buttons["Watch ad for 5 Photons"]
+        // iOS 26 lists a dialog's action twice (its wrapper and the button itself).
+        let ad = app.buttons["game-photon-watch"].firstMatch
         XCTAssertTrue(ad.waitForExistence(timeout: 5))
         ad.tap()
         let done = app.buttons["hint-ad-done"]
@@ -471,7 +472,8 @@ final class NavigationTourTests: XCTestCase {
     @MainActor
     private func launchDailies(solved: Int, _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication.onTestDay()
-        app.launchArguments += ["-sample-dailies", "\(solved)"] + extra
+        // The test store keeps purchases between launches, and Eternity opens the extras, so start clean.
+        app.launchArguments += ["-sample-dailies", "\(solved)", "-reset-test-store"] + extra
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'daily-level'")).firstMatch
             .waitForExistence(timeout: 10))
