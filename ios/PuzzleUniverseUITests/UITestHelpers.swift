@@ -75,6 +75,9 @@ extension XCUIApplication {
     func openArchive(file: StaticString = #filePath, line: UInt = #line) {
         openTab("Profile", file: file, line: line)
         let archive = buttons["profile-archive"]
+        // A tab keeps its place, so Profile may still show a page opened earlier. Pressing the
+        // current tab goes back to its first page.
+        if !archive.waitForExistence(timeout: 5) { openTab("Profile", file: file, line: line) }
         XCTAssertTrue(archive.waitForExistence(timeout: 5), "Archive on Profile", file: file, line: line)
         archive.tap()
     }
@@ -135,8 +138,9 @@ extension XCUIApplication {
     func assertReachable(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         // Lazy grids only create a tile once it scrolls near the screen, so scroll before waiting.
         let top = element.exists ? contentBottom(for: element) : tabBarTop
-        // Worlds lists every pack, so its last one can be twenty-odd slow swipes away on a small phone.
-        for _ in 0..<24 {
+        // Worlds lists every pack, so its last one is more than twenty slow swipes away. The loop ends
+        // as soon as the element is in view.
+        for _ in 0..<40 {
             if element.exists && element.isHittable && element.frame.maxY <= (top ?? .infinity) + 1 { break }
             swipeUp(velocity: .slow)
         }

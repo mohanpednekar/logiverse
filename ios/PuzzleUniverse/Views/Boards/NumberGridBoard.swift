@@ -260,7 +260,9 @@ struct NumberGridBoard: View {
             if let v = session.entries[s], session.entries[i] == v { return accent.opacity(0.28) }
             if highlightPeers, isPeer(i, of: s) { return Color.white.opacity(isBlockGrid ? 0.07 : 0.12) }
         }
-        return isBlockGrid ? .clear : Theme.boardBackground
+        // A block grid's own background shows through its plain cells. They are never fully clear: an
+        // empty cell would then draw nothing, and accessibility would have no frame to find it by.
+        return isBlockGrid ? Color.white.opacity(0.01) : Theme.boardBackground
     }
 
     @ViewBuilder
