@@ -697,6 +697,13 @@ final class ProgressStore {
         guard attempt.day == today else { return false }
         var state = league
         state.join(today: today)
+        // A try spent by an older version before its board showed has no clock yet: Start starts
+        // it without spending another.
+        if state.openAttempt(today: today) == attempt, state.elapsed(attempt, at: 0) == nil {
+            state.markOpened(attempt, at: now().timeIntervalSince1970)
+            data.league = state
+            return true
+        }
         guard state.nextAttempt(today: today) == attempt else { return false }
         if let open = state.openAttempt(today: today) {
             clearSession(id: LeagueRound.puzzleID(for: open))

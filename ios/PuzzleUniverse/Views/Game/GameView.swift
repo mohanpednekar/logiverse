@@ -5,7 +5,6 @@ struct GameView: View {
     @State private var model: GameModel
     @State private var showRules = false
     /// Whether opening the rules paused a running clock, so closing them resumes it.
-    @State private var rulesPausedClock = false
     @State private var toast: String?
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
@@ -76,12 +75,15 @@ struct GameView: View {
         .fullScreenCover(isPresented: $showHintAd) {
             HintAdView { earned in
                 showHintAd = false
-                // The clock waited while the ad showed, so an ad never costs time.
-                model.isPaused = false
+                // The clock waited while the ad showed, so an ad never costs time. The hint the
+                // player asked for resumes play; without it the game stays paused until Resume.
                 // The ad's tokens land first, then the hint is paid from them like any other.
                 if earned {
                     store.earnAdTokens()
-                    if store.spendTokens(TokenBank.perHint) { model.hint() }
+                    if store.spendTokens(TokenBank.perHint) {
+                        model.isPaused = false
+                        model.hint()
+                    }
                 }
             }
         }
@@ -90,19 +92,18 @@ struct GameView: View {
                        waiting: "Check in", reward: "Check now", plusPitch: "No tokens for checks with Logiverse Infinity",
                        plusReason: "With Logiverse Infinity, checks and hints come straight away with no ad or token.") { earned in
                 showCheckAd = false
-                model.isPaused = false
+                // As for a hint: the Check the player asked for resumes play, otherwise Resume does.
                 if earned {
                     store.earnAdTokens()
-                    if store.spendTokens(TokenBank.perCheck) { runCheck() }
+                    if store.spendTokens(TokenBank.perCheck) {
+                        model.isPaused = false
+                        runCheck()
+                    }
                 }
             }
         }
-        .sheet(isPresented: $showRules, onDismiss: {
-            if rulesPausedClock {
-                rulesPausedClock = false
-                model.isPaused = false
-            }
-        }) {
+        // A clock that How to play paused stays paused until the player taps Resume.
+        .sheet(isPresented: $showRules) {
             if let kind = model.puzzle?.kind ?? model.route.kind {
                 RulesSheet(kind: kind)
                     .presentationDetents([.medium, .large])
@@ -325,7 +326,7 @@ struct GameView: View {
         if model.isPaused { return "Resume, \(model.shownElapsed.clockString)" }
         if model.leagueAwaitingStart { return "The clock starts when you tap Start" }
         if model.countdown != nil { return "Pause, the clock starts after the countdown" }
-        if !model.clockRunning { return "Pause, the clock starts with your first move" }
+        if !model.clockRunning { return "Pause, the clock starts with your next move" }
         return "Pause, \(model.shownElapsed.clockString)"
     }
 
@@ -570,14 +571,13 @@ struct GameView: View {
         }
     }
 
-    /// Opens How to play. Reading the rules isn't playing: a running solo clock stops while they're
-    /// open and waits for the next move after they close; a countdown holds. A league try's
-    /// real-time clock keeps running once started, and before Start there's no clock to stop.
-    /// Opening them plays no haptic.
+    /// Opens How to play. Reading the rules isn't playing: a running clock (or countdown) pauses,
+    /// and stays paused until the player taps Resume. A league try's real-time clock keeps
+    /// running once started, and before Start there's no clock to stop. Opening them plays no
+    /// haptic.
     private func openRules() {
         if (model.clockRunning || model.countdown != nil), !model.isPaused {
             model.isPaused = true
-            rulesPausedClock = true
         }
         showRules = true
     }

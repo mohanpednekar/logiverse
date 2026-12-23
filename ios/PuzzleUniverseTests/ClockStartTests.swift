@@ -88,18 +88,18 @@ final class ClockStartTests: XCTestCase {
         let resumed = GameModel(route: .resume(saved.puzzle.id), store: store)
         await resumed.load()
         defer { resumed.stop() }
-        XCTAssertFalse(resumed.clockRunning, "a reopened game never starts its clock by itself")
-        let elapsed = resumed.session?.elapsed
+        XCTAssertTrue(resumed.isPaused, "a reopened game opens paused, its board hidden")
+        XCTAssertTrue(resumed.isLocked)
+        let elapsed = try XCTUnwrap(resumed.session?.elapsed)
         resumed.secondPassed()
-        XCTAssertEqual(resumed.session?.elapsed, elapsed)
-        let next = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil && $0 != cell })
-        resumed.tap(next)
-        resumed.enter(puzzle.solution[next])
-        XCTAssertTrue(resumed.clockRunning, "the next move starts it again")
+        XCTAssertEqual(resumed.session?.elapsed, elapsed, "no time counts until Resume")
+        resumed.togglePause()
+        resumed.secondPassed()
+        XCTAssertEqual(resumed.session?.elapsed, elapsed + 1, "Resume carries the clock on")
     }
 
     @MainActor
-    func testAfterAPauseTheClockWaitsForTheNextMove() async throws {
+    func testAPausedGameStaysPausedUntilResume() async throws {
         let store = try makeStore("ClockStart-pause")
         let model = GameModel(route: .daily(.sudoku, DayKey(year: 2026, month: 5, day: 13)), store: store)
         await model.load()
@@ -110,16 +110,18 @@ final class ClockStartTests: XCTestCase {
         model.enter(puzzle.solution[open[0]])
         XCTAssertTrue(model.clockRunning)
 
-        // Pausing covers coming back from the background, an ad, How to play and the Resume button.
-        model.isPaused = true
-        model.isPaused = false
-        XCTAssertFalse(model.clockRunning, "resuming never restarts the clock by itself")
-        let elapsed = model.session?.elapsed
+        // Coming back from the background, an ad or How to play leaves the game paused; only the
+        // player's Resume (or the hint or Check they paid an ad for) carries the clock on.
+        model.togglePause()
+        let elapsed = try XCTUnwrap(model.session?.elapsed)
         model.secondPassed()
-        XCTAssertEqual(model.session?.elapsed, elapsed)
         model.tap(open[1])
         model.enter(puzzle.solution[open[1]])
-        XCTAssertTrue(model.clockRunning)
+        XCTAssertEqual(model.session?.elapsed, elapsed, "a paused game neither counts nor takes moves")
+        XCTAssertNil(model.session?.entries[open[1]] ?? nil)
+        model.togglePause()
+        model.secondPassed()
+        XCTAssertEqual(model.session?.elapsed, elapsed + 1)
     }
 
     @MainActor

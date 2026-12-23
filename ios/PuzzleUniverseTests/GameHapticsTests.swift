@@ -734,6 +734,33 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
+    func testAnOlderTryWithNoClockStartsWithoutSpendingAnother() async throws {
+        let day = try numberPadLeagueDay()
+        let suite = "GameHaptics-league-older-try"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        let store = ProgressStore(defaults: defaults)
+        store.now = { day.date().addingTimeInterval(3600 * 12) }
+        await store.settleLeague(today: day)
+        // An older version spent the try before its board showed, and never started its clock.
+        var state = store.league
+        let open = try XCTUnwrap(state.startAttempt(today: day))
+        store.editSave { $0.league = state }
+        XCTAssertFalse(store.leagueTryStarted(open))
+
+        let model = GameModel(route: .league(open), store: store, haptics: Haptics(player: RecordingHapticPlayer(),
+                              isEnabled: { false }, reduceMotion: { false }, clock: { 0 }))
+        await model.load()
+        defer { model.stop() }
+        XCTAssertTrue(model.leagueAwaitingStart)
+        model.startLeagueTry()
+        XCTAssertFalse(model.leagueStartFailed)
+        XCTAssertTrue(model.clockRunning)
+        XCTAssertEqual(store.leagueElapsed(open), 0)
+        XCTAssertEqual(store.league.triesLeft(today: day), League.asteroid.triesPerDay - 1, "no second try spent")
+    }
+
+    @MainActor
     func testStartAfterMidnightSpendsNothing() async throws {
         let day = try numberPadLeagueDay()
         let suite = "GameHaptics-league-midnight"

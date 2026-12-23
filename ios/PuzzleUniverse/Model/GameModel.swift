@@ -44,14 +44,10 @@ final class GameModel: SaveWriter {
     /// Shape fit: the piece the player is placing (pieces are numbered from 1). Map colouring:
     /// the colour the player is painting with.
     private(set) var brush = 1
-    /// Pausing in a solo game: once the player resumes, the clock waits for their next move
-    /// rather than starting by itself (CLAUDE.md, "Clocks never start by themselves").
-    var isPaused = false {
-        didSet {
-            guard oldValue, !isPaused, clockStart.countdownSeconds == 0, league == nil else { return }
-            clockRunning = false
-        }
-    }
+    /// The board is hidden and no time counts until the player taps Resume. Nothing unpauses by
+    /// itself (CLAUDE.md, "Clocks never start by themselves"): a reopened game, and a game coming
+    /// back from the background, an ad or How to play, stay paused until Resume.
+    var isPaused = false
     /// A league try whose board waits behind Start: no clock, no try spent, board hidden.
     private(set) var leagueAwaitingStart = false
     /// Set when Start found the try was no longer today's next one (midnight passed meanwhile).
@@ -266,9 +262,12 @@ final class GameModel: SaveWriter {
             }
         } else if clockStart.countdownSeconds > 0 {
             if ClockStart.isRunning(s) { startClock() } else { startCountdown(clockStart.countdownSeconds) }
+        } else {
+            // A reopened game opens paused, its board hidden, and its clock carries on only when
+            // the player taps Resume. A new one waits for the first move (see `commit`).
+            isPaused = ClockStart.isRunning(s)
+            if isPaused { startClock() }
         }
-        // Otherwise the clock waits for the next move, in a new game or a reopened one (see
-        // `commit`).
     }
 
     private func startClock() {
