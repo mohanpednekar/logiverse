@@ -58,16 +58,18 @@ final class GameHapticsTests: XCTestCase {
         defer { model.stop() }
         let p = try XCTUnwrap(model.puzzle)
         let cell = try XCTUnwrap(p.givens.firstIndex(where: { $0 == nil }))
+        let other = try XCTUnwrap(p.givens.lastIndex(where: { $0 == nil }))
         model.tap(cell)
         model.enter(p.solution[cell])
-        model.undo()
-        model.enter(p.solution[cell])
-        model.undo()
+        model.tap(other)
+        model.enter(p.solution[other])
+        model.undo() // The latest: free.
+        model.undo() // An earlier one adds a second.
         let restored = ProgressStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
         let saved = try XCTUnwrap(restored.savedSession(id: p.id))
         XCTAssertEqual(saved.undoCount, 2)
         XCTAssertEqual(saved.undoPenaltySeconds, 1)
-        XCTAssertEqual(saved.nextUndoPenaltySeconds, 2)
+        XCTAssertEqual(saved.nextUndoPenaltySeconds, 0)
         XCTAssertNil(saved.entries[cell])
     }
 

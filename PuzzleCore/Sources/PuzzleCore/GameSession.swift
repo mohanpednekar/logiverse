@@ -34,6 +34,19 @@ public struct GameSession: Codable, Hashable, Sendable {
     private var batchTouched: Bool?
     /// Optional for older saves: successful manual Undo actions, not reverted cells.
     private var manualUndoCount: Int?
+    /// Seconds added for taking back earlier entries, before the league multiplier, and how
+    /// many times that has happened since the last new move. Optional for older saves.
+    private var penaltyUnits: Int?
+    private var takeBackStreak: Int?
+    /// The cells filled by the latest move that put an entry on the board: taking those back
+    /// is free. Optional for older saves.
+    private var lastEntryCells: Set<Int>?
+    private var lastEntryGroup: Int?
+    /// On boards where a tap steps through a value on the way to a mark, the latest entry
+    /// before the cell just filled from empty.
+    private var entryBeforeLast: Set<Int>?
+    /// One stroke or region adds its time once.
+    private var penalisedGroup: Int?
     private var frozenUndoMultiplier: Int?
     public var elapsed: TimeInterval = 0
     public private(set) var completed = false
@@ -77,10 +90,25 @@ public struct GameSession: Codable, Hashable, Sendable {
         frozenUndoMultiplier = LeagueRules.undoPenaltyMultiplier(in: league)
     }
 
-    public var nextUndoPenaltySeconds: Int { undoCount * undoMultiplier }
-    public var undoPenaltySeconds: TimeInterval {
-        let n = Double(undoCount)
-        return n * (n - 1) / 2 * Double(undoMultiplier)
+    /// What the next Undo adds: nothing for the latest entry or move, or a note.
+    public var nextUndoPenaltySeconds: Int { undoTakesBackEarlier ? takeBackSeconds : 0 }
+    /// What erasing or overwriting `cell` with `value` (nil erases) adds: nothing for an empty
+    /// cell, a mark or the latest entry.
+    public func editPenaltySeconds(_ cell: Int, to value: Int?) -> Int {
+        guard !completed, entries.indices.contains(cell), !isGiven(cell),
+              takesBackEarlier(cell, becoming: value) else { return 0 }
+        return takeBackSeconds
+    }
+    public var undoPenaltySeconds: TimeInterval { Double(addedUnits) * Double(undoMultiplier) }
+
+    private var streak: Int { min(1_000_000, max(0, takeBackStreak ?? 0)) }
+    private var takeBackSeconds: Int { (streak + 1) * undoMultiplier }
+    /// Saves from before take-backs were counted this way added 0, 1, 2… per Undo.
+    private var addedUnits: Int { max(0, penaltyUnits ?? undoCount * (undoCount - 1) / 2) }
+
+    private mutating func addTakeBack() {
+        penaltyUnits = min(1_000_000_000_000, addedUnits + streak + 1)
+        takeBackStreak = streak + 1
     }
     /// Recorded time, separate from the actual clock.
     public var effectiveElapsed: TimeInterval { elapsed + undoPenaltySeconds }
@@ -146,6 +174,8 @@ public struct GameSession: Codable, Hashable, Sendable {
             history.append(Move(cell: cell, oldValue: entries[cell], oldNotes: notes[cell], group: nextGroup))
             entries[cell] = next[cell]
         }
+        lastEntryGroup = nextGroup
+        takeBackStreak = 0
         checkCompletion()
         if isStuck { mistakesCount = mistakesMade + 1 } // A move with nothing left after it.
         return true
@@ -178,6 +208,15 @@ public struct GameSession: Codable, Hashable, Sendable {
         guard !completed, !isGiven(cell), entries[cell] != value else { return false }
         trackEdit(cell)
         record(cell)
+        if takesBackEarlier(cell, becoming: value) {
+            if penalisedGroup != nextGroup {
+                addTakeBack()
+                penalisedGroup = nextGroup
+            }
+        } else if !isEntry(entries[cell]) && isEntry(value) && penalisedGroup != nextGroup {
+            takeBackStreak = 0 // A new move: the next take-back starts small again.
+        }
+        trackLastEntry(cell, to: value)
         entries[cell] = value
         if value != nil { notes[cell] = [] }
         if let v = value, puzzle.kind.usesNumberPad {
@@ -216,9 +255,55 @@ public struct GameSession: Codable, Hashable, Sendable {
         return true
     }
 
+    // MARK: Taking back earlier entries
+
+    /// Crosses and circles are annotations, like pencil notes: changing them adds no time.
+    private func isEntry(_ value: Int?) -> Bool {
+        guard let value else { return false }
+        return value != 0 || ![.nonogram, .queens, .lightUp, .loneNumbers].contains(puzzle.kind)
+    }
+
+    private func takesBackEarlier(_ cell: Int, becoming value: Int?) -> Bool {
+        isEntry(entries[cell]) && entries[cell] != value && !(lastEntryCells ?? []).contains(cell)
+    }
+
+    private var undoTakesBackEarlier: Bool {
+        guard canUndo, let group = history.last?.group else { return false }
+        if puzzle.kind.isMoveBased { return group != lastEntryGroup }
+        var restored: [Int: Int?] = [:]
+        for move in history.reversed() {
+            guard move.group == group else { break }
+            restored.updateValue(move.oldValue, forKey: move.cell)
+        }
+        return restored.contains { takesBackEarlier($0.key, becoming: $0.value) }
+    }
+
+    private mutating func trackLastEntry(_ cell: Int, to value: Int?) {
+        let before = entryBeforeLast
+        entryBeforeLast = nil
+        if isEntry(value) {
+            if lastEntryGroup == nextGroup {
+                lastEntryCells = (lastEntryCells ?? []).union([cell])
+                return
+            }
+            if entries[cell] == nil && [.queens, .lightUp, .loneNumbers].contains(puzzle.kind) {
+                entryBeforeLast = lastEntryCells ?? []
+            }
+            lastEntryCells = [cell]
+            lastEntryGroup = nextGroup
+        } else if value != nil, let before, lastEntryCells == [cell] {
+            // A queen or bulb only passed through to reach a cross was never an entry: the
+            // one before it is still latest, and this square is still being tried.
+            lastEntryCells = before.union([cell])
+            lastEntryGroup = nil
+        }
+    }
+
     @discardableResult
     public mutating func undo() -> Int? {
+        let earlier = undoTakesBackEarlier
         guard let cell = restoreLastMove() else { return nil }
+        if earlier { addTakeBack() } else { penaltyUnits = addedUnits }
         manualUndoCount = min(1_000_000, undoCount + 1)
         return cell
     }
@@ -226,6 +311,7 @@ public struct GameSession: Codable, Hashable, Sendable {
     /// Check is a separate paid aid; its internal rewind isn't manual Undo.
     private mutating func restoreLastMove() -> Int? {
         guard canUndo, let group = history.last?.group else { return nil }
+        entryBeforeLast = nil
         var cell: Int?
         while let move = history.last, move.group == group {
             history.removeLast()
@@ -257,6 +343,9 @@ public struct GameSession: Codable, Hashable, Sendable {
     /// takes back moves until the position can be finished again, and returns how many.
     public mutating func clearMistakes() -> Int {
         guard leagueAttempt == nil else { return 0 } // League games have no Check.
+        // Check is paid for with a Photon: what it clears adds no time.
+        let added = (penaltyUnits, takeBackStreak)
+        defer { (penaltyUnits, takeBackStreak) = added }
         settlePending()
         checksCount = checksUsed + 1
         if puzzle.kind.isMoveBased {

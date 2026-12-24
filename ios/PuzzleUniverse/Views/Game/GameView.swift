@@ -673,7 +673,8 @@ struct GameView: View {
                            costSeconds: session.nextUndoPenaltySeconds) { model.undo() }
                     .disabled(!session.canUndo)
                 if kind.usesNumberPad {
-                    ToolButton(title: "Erase", symbol: "eraser", tint: kind.color) { model.erase() }
+                    ToolButton(title: "Erase", symbol: "eraser", tint: kind.color,
+                               costSeconds: model.erasePenaltySeconds) { model.erase() }
                     ToolButton(title: "Notes", symbol: model.noteMode ? "pencil.circle.fill" : "pencil.circle",
                                tint: kind.color, isOn: model.noteMode) { model.toggleNoteMode() }
                 }
@@ -988,6 +989,10 @@ struct RulesSheet: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
+                    Text("Undoing, erasing or overwriting your latest move is free. Going further back adds time, more each time until your next move.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
+                        .fixedSize(horizontal: false, vertical: true)
                     if let credit = kind.credit {
                         Text(credit)
                             .font(.caption)
