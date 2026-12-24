@@ -110,6 +110,9 @@ jobs:
       internal-only: ${{ inputs.internal_only }}
       # Dev requires exact Linux success. Candidates also require native + Swift validation.
       # Dev mode is compiled into internal-only builds alone (see ios/PuzzleUniverse/DevMode).
-      internal-build-settings: LOGIVERSE_DEV_MODE=YES
+      internal-build-settings: |-
+        LOGIVERSE_DEV_MODE=YES
+        LOGIVERSE_CANONICAL_SIGNING=YES
+      verify-internal-cloudkit-container: iCloud.com.mohanpednekar.logiverse.canonical-internal
     secrets: inherit
 

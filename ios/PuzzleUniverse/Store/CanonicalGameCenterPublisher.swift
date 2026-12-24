@@ -3,7 +3,7 @@ import GameKit
 import PuzzleCore
 
 /// A mirror, never the account authority. No auth handler is installed here.
-/// Configuration is intentionally absent until the owner approves signed Apple setup.
+/// The approved private test configuration is compiled only into the signed-internal phone target.
 /// No rank migration or reward is inferred from a current score or synthetic rivals.
 @MainActor
 final class CanonicalGameCenterPublisher {
@@ -17,15 +17,48 @@ final class CanonicalGameCenterPublisher {
     init(map: CanonicalLeagueBoardMap) { self.map = map }
 
     static func configured() -> CanonicalGameCenterPublisher? {
+        #if LOGIVERSE_DEV_MODE && LOGIVERSE_CANONICAL_INTERNAL
         guard CanonicalCloudRollout.isEnabled, DevMode.isCompiledIn,
               Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt",
-              // Deliberate signed-config attestation: GameKit does not expose the ASC
-              // score direction/keep-best settings through this read API.
-              Bundle.main.object(forInfoDictionaryKey: "LogiverseCanonicalLeagueAscendingBestVerified") as? Bool == true,
-              let boards = Bundle.main.object(forInfoDictionaryKey: "LogiverseCanonicalLeagueLeaderboards") as? [String: String],
+              Bundle.main.object(forInfoDictionaryKey: "LogiverseCanonicalContainer") as? String
+                == CanonicalCloudRollout.internalContainerIdentifier else { return nil }
+
+        // Verified in the approved internal App Store Connect setup. All 18 boards
+        // are hidden/unsubmitted, recurring Monday 00:00 UTC, 7d duration + 7d
+        // recurrence, ascending seconds and Best Score. GameKit cannot read the
+        // direction/keep-best setting; this is the exact source attestation.
+        // Keys use saved raw values, not ladder positions (v2 reorders 5/6/9/10).
+        let boards: [String: String] = [
+            "1:1": "logiverse.internal.league.v1.asteroid",
+            "1:2": "logiverse.internal.league.v1.comet",
+            "1:3": "logiverse.internal.league.v1.moon",
+            "1:4": "logiverse.internal.league.v1.planet",
+            "1:5": "logiverse.internal.league.v1.magnetar",
+            "1:6": "logiverse.internal.league.v1.pulsar",
+            "1:7": "logiverse.internal.league.v1.quasar",
+            "1:8": "logiverse.internal.league.v1.singularity",
+            "2:1": "logiverse.internal.league.v2.asteroid",
+            "2:2": "logiverse.internal.league.v2.comet",
+            "2:3": "logiverse.internal.league.v2.moon",
+            "2:4": "logiverse.internal.league.v2.planet",
+            "2:5": "logiverse.internal.league.v2.magnetar",
+            "2:6": "logiverse.internal.league.v2.pulsar",
+            "2:7": "logiverse.internal.league.v2.quasar",
+            "2:8": "logiverse.internal.league.v2.singularity",
+            "2:9": "logiverse.internal.league.v2.protostar",
+            "2:10": "logiverse.internal.league.v2.hypergiant",
+        ]
+        let expected = Set([LeagueRulesVersion.classic, .expanded].flatMap { version in
+            version.order.map { CanonicalLeagueBoardMap.key(version: version, league: $0) }
+        })
+        guard boards.count == 18, Set(boards.keys) == expected,
+              Set(boards.values).count == 18,
               !boards.values.contains(LeagueGameCenter.weeklyLeaderboardID),
               let map = CanonicalLeagueBoardMap(boards: boards) else { return nil }
         return CanonicalGameCenterPublisher(map: map)
+        #else
+        return nil
+        #endif
     }
 
     func publish(score: CanonicalLeagueScore, scope: CanonicalScope, calendar: CanonicalCalendar,

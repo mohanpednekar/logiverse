@@ -20,8 +20,8 @@ settings:
     # Dev mode (see ios/PuzzleUniverse/DevMode/DevMode.swift). The TestFlight workflow passes
     # LOGIVERSE_DEV_MODE=YES to internal-only archives alone; every other build leaves it NO.
     LOGIVERSE_DEV_MODE: "NO"
-    # Separate, dormant signing opt-in. Do not set in the upload workflow until
-    # the exact internal Apple container, capabilities and profile are approved.
+    # Separate signing opt-in, passed only by the guarded internal upload caller.
+    # Defaults remain off; the runtime rollout is a separate source gate.
     LOGIVERSE_CANONICAL_SIGNING: "NO"
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -47,7 +47,7 @@ targets:
         GCSupportsGameMode: true
         LSSupportsGameMode: true
         ITSAppUsesNonExemptEncryption: false
-        # Empty in every normal build, including Dev. Never use a default container.
+        # Empty unless both internal flags are passed. Never use a default container.
         LogiverseCanonicalContainer: $(LOGIVERSE_CANONICAL_CONTAINER_EFFECTIVE)
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -65,7 +65,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(LOGIVERSE_BUNDLE_ID)
         PRODUCT_NAME: PuzzleUniverse
         # Compiles in dev mode when LOGIVERSE_DEV_MODE is YES (internal TestFlight builds only).
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(LOGIVERSE_DEV_MODE_CONDITION_$(LOGIVERSE_DEV_MODE))
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(LOGIVERSE_DEV_MODE_CONDITION_$(LOGIVERSE_DEV_MODE)) $(LOGIVERSE_CANONICAL_INTERNAL_CONDITION_$(LOGIVERSE_DEV_MODE)_$(LOGIVERSE_CANONICAL_SIGNING))
+        LOGIVERSE_CANONICAL_INTERNAL_CONDITION_NO_NO: ""
+        LOGIVERSE_CANONICAL_INTERNAL_CONDITION_NO_YES: ""
+        LOGIVERSE_CANONICAL_INTERNAL_CONDITION_YES_NO: ""
+        LOGIVERSE_CANONICAL_INTERNAL_CONDITION_YES_YES: LOGIVERSE_CANONICAL_INTERNAL
         LOGIVERSE_DEV_MODE_CONDITION_YES: LOGIVERSE_DEV_MODE
         LOGIVERSE_DEV_MODE_CONDITION_NO: ""
         # Only the phone target can carry the isolated CloudKit/Game Center entitlement
