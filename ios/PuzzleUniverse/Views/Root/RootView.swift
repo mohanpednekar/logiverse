@@ -11,6 +11,14 @@ struct RootView: View {
     @State private var toast: [AchievementID] = []
     /// The space flight on screen, if any (see `SpaceFlight`).
     @State private var deck = FlightDeck()
+    @State private var shoulderLayout: ShoulderLayout?
+    @State private var shoulderReadout: ShoulderReadout?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    private var showsShoulders: Bool {
+        shoulderLayout != nil && sizeClass == .compact && !typeSize.isAccessibilitySize
+    }
 
     /// The chosen sky while the player still has it: a Plus sky ends with Plus; a streak sky,
     /// once earned, stays.
@@ -32,6 +40,36 @@ struct RootView: View {
         .devModeButton(tab: tab)
         // A journey carries the whole screen into space and back (`SpaceFlight.journey`).
         .modifier(FlightScreen(deck: deck))
+        .environment(\.shoulderHUD, showsShoulders)
+        .onGeometryChange(for: ShoulderLayout?.self) { geometry in
+            ShoulderLayout(width: geometry.size.width, height: geometry.size.height,
+                           top: geometry.safeAreaInsets.top, leading: geometry.safeAreaInsets.leading,
+                           trailing: geometry.safeAreaInsets.trailing)
+        } action: { shoulderLayout = $0 }
+        .onPreferenceChange(ShoulderPreference.self) { shoulderReadout = $0 }
+        .overlay {
+            if showsShoulders, deck.flight == nil, let layout = shoulderLayout {
+                GeometryReader { geometry in
+                    // Use the physical safe-area measurement, not a guessed device model.
+                    // Leave a conservative 240pt central corridor entirely empty.
+                    TokenStatus(compact: true)
+                        .frame(width: layout.width)
+                        .position(x: 5 + layout.width / 2, y: layout.top / 2)
+                    if let shoulderReadout, !shoulderReadout.text.isEmpty {
+                        Label(shoulderReadout.text, systemImage: shoulderReadout.symbol)
+                            .font(.caption2.monospacedDigit().weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(width: layout.width)
+                            .accessibilityLabel(shoulderReadout.label)
+                            .accessibilityIdentifier(shoulderReadout.identifier)
+                            .position(x: geometry.size.width - 5 - layout.width / 2, y: layout.top / 2)
+                    }
+                }
+                .ignoresSafeArea(.container, edges: .top)
+                .allowsHitTesting(false)
+            }
+        }
         .overlay {
             if let flight = deck.flight { SpaceFlightView(flight: flight).id(flight.id) }
         }
@@ -116,6 +154,7 @@ private struct AppTabs: View {
                         .id(visits[place, default: 0])
                 }
                 .toolbar(.hidden, for: .tabBar)
+                .environment(\.shoulderTabActive, place == tab)
                 .tag(place)
             }
         }
@@ -428,6 +467,7 @@ private struct LockedRoute: Identifiable {
 ///
 /// A `bar` stays put just above the tab bar while the content scrolls behind it.
 struct TabScreen<Bar: View, Content: View>: View {
+    @Environment(\.shoulderHUD) private var shoulderHUD
     private let title: String?
     private let bar: Bar?
     private let content: Content
@@ -453,7 +493,7 @@ struct TabScreen<Bar: View, Content: View>: View {
         .scrollBounceBehavior(.basedOnSize)
         .background { StarfieldBackground() }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if title == nil {
+            if title == nil && !shoulderHUD {
                 HStack {
                     Spacer(minLength: 0)
                     TokenStatus()
@@ -469,11 +509,12 @@ struct TabScreen<Bar: View, Content: View>: View {
         }
         .clearsTabBar()
         .measuresPageRoom()
+        .shoulderReadout(title == nil ? nil : ShoulderReadout(text: "", symbol: "", label: "", priority: 5))
         .toolbar(title == nil ? .hidden : .automatic, for: .navigationBar)
         .navigationTitle(title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if title != nil { ToolbarItem(placement: .topBarTrailing) { TokenStatus(compact: true) } }
+            if title != nil && !shoulderHUD { ToolbarItem(placement: .topBarTrailing) { TokenStatus(compact: true) } }
         }
     }
 }
@@ -532,6 +573,66 @@ private struct PageRoomReader: ViewModifier {
 extension View {
     /// Tells a page's content how tall the page is (`pageRoom`). Goes after `clearsTabBar`.
     func measuresPageRoom() -> some View { modifier(PageRoomReader()) }
+}
+
+/// A shoulder HUD is only attempted on a tall compact display with a genuine top
+/// safe area and enough space outside the central camera corridor. In uncertain
+/// geometries (including SE, landscape, iPad and accessibility text), use the old HUD.
+struct ShoulderLayout: Equatable, Sendable {
+    let top: CGFloat
+    let width: CGFloat
+    init?(width: CGFloat, height: CGFloat, top: CGFloat, leading: CGFloat, trailing: CGFloat) {
+        guard top >= 44, top <= 66, width >= 350, width <= 460, height > width,
+              leading < 1, trailing < 1 else { return nil }
+        let available = (width - 240) / 2 - 5
+        guard available >= 50 else { return nil }
+        self.top = top
+        self.width = available
+    }
+}
+
+struct ShoulderReadout: Equatable, Sendable {
+    let text: String
+    let symbol: String
+    let label: String
+    var priority = 1
+    var identifier = "shoulder-context"
+}
+
+struct ShoulderPreference: PreferenceKey {
+    static let defaultValue: ShoulderReadout? = nil
+    static func reduce(value: inout ShoulderReadout?, nextValue: () -> ShoulderReadout?) {
+        guard let next = nextValue(), next.priority >= (value?.priority ?? 0) else { return }
+        value = next
+    }
+}
+
+private struct ShoulderHUDKey: EnvironmentKey { static let defaultValue = false }
+private struct ShoulderTabKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    var shoulderHUD: Bool {
+        get { self[ShoulderHUDKey.self] }
+        set { self[ShoulderHUDKey.self] = newValue }
+    }
+    var shoulderTabActive: Bool {
+        get { self[ShoulderTabKey.self] }
+        set { self[ShoulderTabKey.self] = newValue }
+    }
+}
+
+private struct ShoulderReadoutModifier: ViewModifier {
+    @Environment(\.shoulderHUD) private var enabled
+    @Environment(\.shoulderTabActive) private var active
+    let readout: ShoulderReadout?
+    func body(content: Content) -> some View {
+        content.preference(key: ShoulderPreference.self, value: enabled && active ? readout : nil)
+    }
+}
+
+extension View {
+    func shoulderReadout(_ readout: ShoulderReadout?) -> some View {
+        modifier(ShoulderReadoutModifier(readout: readout))
+    }
 }
 
 /// Small resource HUD at the top of the safe content area, not drawn over the status bar.
@@ -593,7 +694,7 @@ struct TabHeader<Trailing: View>: View {
     let subtitle: String
     private let trailing: Trailing
 
-    init(title: String, subtitle: String, @ViewBuilder trailing: () -> Trailing) {
+    init(title: String, subtitle: String = "", @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.subtitle = subtitle
         self.trailing = trailing()
@@ -607,11 +708,15 @@ struct TabHeader<Trailing: View>: View {
                     .foregroundStyle(
                         LinearGradient(colors: [.white, Color(red: 0.78, green: 0.70, blue: 1.0)], startPoint: .leading, endPoint: .trailing)
                     )
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .accessibilityAddTraits(.isHeader)
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.65))
-                    .fixedSize(horizontal: false, vertical: true)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.65))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 0)
             trailing
@@ -621,7 +726,7 @@ struct TabHeader<Trailing: View>: View {
 }
 
 extension TabHeader where Trailing == EmptyView {
-    init(title: String, subtitle: String) {
+    init(title: String, subtitle: String = "") {
         self.init(title: title, subtitle: subtitle) { EmptyView() }
     }
 }

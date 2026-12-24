@@ -29,7 +29,7 @@ struct OdysseyView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .accessibilityAddTraits(.isHeader)
-                    Text(reason ?? "Eternal puzzle access. Buy once, keep playing.")
+                    Text(reason ?? "One-time unlock")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.75))
                         .fixedSize(horizontal: false, vertical: true)

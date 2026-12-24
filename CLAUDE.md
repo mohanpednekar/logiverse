@@ -63,7 +63,7 @@ The owner's rule: "anything that is allowed in competition should be at the bott
 
 - **Bottom bar (`GameView.controls`):** plain play tools that every mode allows, competitive ones included, such as Undo, Erase, Notes and paint or mode toggles. They cost no Photons. Successful Undo adds time: first free, then +1s, +2s, etc.; league ranks 1–4, 5–7, 8–9, 10 multiply this by 1, 2, 3, 4. Display positive next Undo cost on its button, omit zero, persist across resume, and use penalized time for records. Check's internal rewind is not manual Undo.
 - **Top bar (`GameView.toolbarContent`):** anything that helps, costs a token or an ad, or is barred in competitive rounds or leagues, such as Hint and Check (and Reveal, if it is ever added). Gate them the way Hint is gated, so they disappear where they aren't allowed.
-- **How to play is a top-bar button**, one tap away on every puzzle, and opens by itself the first time a player meets a puzzle type (`ProgressStore.isFirstMeeting`). Restart stays in the ⋯ menu.
+- **How to play is a top-bar button**, one tap away on every puzzle, and opens by itself the first time a player meets a puzzle type (`ProgressStore.isFirstMeeting`). Restart is a directly accessible solo top-bar icon with destructive confirmation and the current retry cost; it never appears in competitive modes.
 - **Every new control picks its side by this rule** in the same PR that adds it. Keep tool identifiers (`game-tool-…`) stable when a control moves, so UI tests and VoiceOver still find it.
 
 ### The tab bar is our own

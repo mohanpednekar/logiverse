@@ -76,15 +76,11 @@ struct FreePlayView: View {
 
     var body: some View {
         TabScreen(title: "Free play") {
-            Text("Start a fresh puzzle on any planet. Every one is provably solvable.")
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.65))
-                .fixedSize(horizontal: false, vertical: true)
             grid(Self.plain)
             if !Self.branded.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Named puzzles").font(.headline)
-                    Text("Puzzles best known by a brand name. Each one credits its creator and brand.")
+                    Text("Creator and brand credits in puzzle details.")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.6))
                 }

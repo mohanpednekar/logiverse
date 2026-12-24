@@ -12,17 +12,20 @@ struct WorldsView: View {
     @Environment(\.playGame) private var play
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.shoulderHUD) private var shoulderHUD
     @State private var openPack: PuzzlePack?
     @State private var selectedLevel: PackLevelRef?
 
     var body: some View {
         let complete = catalog.packs.reduce(0) { $0 + (WorldCollectionID.parse(store.activeWorldCollection($1, catalog: catalog).id)?.cycle ?? 0) }
         TabScreen {
-            TabHeader(title: "Worlds", subtitle: "Any puzzle, any time. Endless collections from around the world.") {
-                Label("\(complete)", systemImage: "rosette")
-                    .font(.subheadline.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .accessibilityLabel("\(complete) collections complete")
+            TabHeader(title: "Worlds") {
+                if !shoulderHUD {
+                    Label("\(complete)", systemImage: "rosette")
+                        .font(.subheadline.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .accessibilityLabel("\(complete) collections complete")
+                }
             }
 
             FreePlayShelf()
@@ -47,6 +50,7 @@ struct WorldsView: View {
                 }
             }
         }
+        .shoulderReadout(ShoulderReadout(text: "\(complete)", symbol: "rosette", label: "\(complete) collections complete"))
         .sheet(item: $openPack, onDismiss: {
             if let ref = selectedLevel {
                 selectedLevel = nil

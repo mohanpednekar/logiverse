@@ -589,3 +589,17 @@ final class FlightDeckTests: XCTestCase {
         XCTAssertEqual(log, ["cancelled finished", "new hidden", "new finished"])
     }
 }
+
+
+final class ShoulderLayoutTests: XCTestCase {
+    func testOnlySupportedPortraitSafeAreasUseShoulders() throws {
+        let notch = try XCTUnwrap(ShoulderLayout(width: 390, height: 780, top: 59, leading: 0, trailing: 0))
+        XCTAssertEqual(notch.width, 70)
+        XCTAssertEqual(notch.top, 59)
+        XCTAssertNil(ShoulderLayout(width: 375, height: 650, top: 20, leading: 0, trailing: 0))
+        XCTAssertNil(ShoulderLayout(width: 780, height: 360, top: 50, leading: 44, trailing: 44))
+        XCTAssertNil(ShoulderLayout(width: 768, height: 1024, top: 50, leading: 0, trailing: 0))
+        XCTAssertNil(ShoulderLayout(width: 320, height: 600, top: 50, leading: 0, trailing: 0))
+        XCTAssertNil(ShoulderLayout(width: 390, height: 780, top: 59, leading: 20, trailing: 0))
+    }
+}

@@ -4,6 +4,8 @@ import SwiftUI
 struct GameView: View {
     @State private var model: GameModel
     @State private var showRules = false
+    @State private var confirmRestart = false
+    @Environment(\.shoulderHUD) private var shoulderHUD
     @State private var toast: String?
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
@@ -74,6 +76,19 @@ struct GameView: View {
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.showCompletion)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
+        .shoulderReadout(model.session == nil || model.showCompletion || model.leagueAwaitingStart
+            ? ShoulderReadout(text: "", symbol: "", label: "", priority: 10)
+            : ShoulderReadout(text: model.shownElapsed.clockString, symbol: "timer",
+                              label: "Time \(model.shownElapsed.clockString)", priority: 10))
+        .confirmationDialog("Restart puzzle?", isPresented: $confirmRestart, titleVisibility: .visible) {
+            Button(restartCost == 0 ? "Restart" : "Restart · \(restartCost) Photon\(restartCost == 1 ? "" : "s")", role: .destructive) {
+                restart()
+            }
+            .accessibilityIdentifier("restart-confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Current progress and time will be lost.")
+        }
         .task {
             let shop = purchases, progress = store
             model.canEnterSystem = { shop.policy(for: progress).access(to: $0).isPlayable }
@@ -187,7 +202,7 @@ struct GameView: View {
         VStack(spacing: 16) {
             header(session)
             if let total = puzzle.magicConstant {
-                Text("Every row, column and long diagonal adds up to \(total)")
+                Text("Sum = \(total)")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(puzzle.kind.color)
                     .multilineTextAlignment(.center)
@@ -326,6 +341,11 @@ struct GameView: View {
         case nil: break
         }
     }
+    private var restartCost: Int {
+        guard let difficulty = model.session?.puzzle.difficulty else { return 0 }
+        return purchases.policy(for: store).attemptCost(difficulty, retry: true)
+    }
+
     private func restart() {
         guard purchases.hasLoaded, store.walletReady, model.canRestart, let session = model.session, !session.completed else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
@@ -414,11 +434,12 @@ struct GameView: View {
                 model.togglePause()
             } label: {
                 HStack(spacing: 6) {
-                    Text(model.shownElapsed.clockString)
-                        .font(.body.monospacedDigit().weight(.semibold))
-                        .contentTransition(.numericText())
-                        // Dimmed until the clock runs: solo play starts it with the first move.
-                        .opacity(model.clockRunning ? 1 : 0.55)
+                    if !shoulderHUD {
+                        Text(model.shownElapsed.clockString)
+                            .font(.body.monospacedDigit().weight(.semibold))
+                            .contentTransition(.numericText())
+                            .opacity(model.clockRunning ? 1 : 0.55)
+                    }
                     Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
                         .font(.caption)
                 }
@@ -429,6 +450,7 @@ struct GameView: View {
             .buttonStyle(PressableStyle())
             .disabled(model.leagueAwaitingStart)
             .accessibilityLabel(clockLabel(session))
+            .accessibilityIdentifier("game-clock")
         }
         .padding(.horizontal, 8)
     }
@@ -467,7 +489,7 @@ struct GameView: View {
     }
 
     private var leagueStartText: String {
-        let base = "The board shows and the clock starts when you tap Start. It keeps running until you finish, even if you pause or leave."
+        let base = "Start begins a continuous timer, even if you pause or leave."
         guard let attempt = model.league, let open = store.league.openAttempt(today: attempt.day),
               open != attempt else { return base }
         return base + " Starting gives up try \(open.number)."
@@ -738,7 +760,7 @@ struct GameView: View {
     /// play, each one tap away. The bottom keeps Undo, Erase and Notes, beside the board.
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        if model.league == nil && !model.clockStart.isCompetitive { ToolbarItem(placement: .principal) { TokenStatus(compact: true) } }
+        if !shoulderHUD && model.league == nil && !model.clockStart.isCompetitive { ToolbarItem(placement: .principal) { TokenStatus(compact: true) } }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if let session = model.session {
                 let kind = session.puzzle.kind
@@ -761,15 +783,11 @@ struct GameView: View {
                 .accessibilityLabel("How to play")
                 .accessibilityIdentifier("game-rules")
                 .disabled(model.session == nil)
-            // League tries can't restart, so they have no More menu.
             if model.canRestart {
-                Menu {
-                    Button(role: .destructive) { restart() } label: { Label("Restart puzzle", systemImage: "arrow.counterclockwise") }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .accessibilityLabel("More")
-                .disabled(model.session == nil || !purchases.hasLoaded)
+                Button { confirmRestart = true } label: { Image(systemName: "arrow.counterclockwise") }
+                    .accessibilityLabel("Restart puzzle")
+                    .accessibilityIdentifier("game-tool-restart")
+                    .disabled(model.session == nil || model.session?.completed == true || !purchases.hasLoaded || !store.walletReady)
             }
         }
     }

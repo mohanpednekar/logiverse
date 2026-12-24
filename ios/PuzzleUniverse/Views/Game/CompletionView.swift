@@ -10,6 +10,7 @@ struct CompletionView: View {
     var earnedVoyage = false
     var grandeur: FlightGrandeur = .quiet
     @State private var musicMoment = UUID()
+    @Environment(ProgressStore.self) private var store
     /// The daily tier this solve opened, if it finished the tier before.
     var openedTier: Difficulty? = nil
     var earnedStar = false
@@ -110,10 +111,17 @@ struct CompletionView: View {
                         .foregroundStyle(.yellow)
                         .accessibilityIdentifier("completion-tier-reward")
                 } else if earnedStar {
-                    Label("A star for your streak", systemImage: "star.fill")
-                        .font(.headline)
-                        .foregroundStyle(.yellow)
-                        .accessibilityIdentifier("completion-star")
+                    NavigationLink {
+                        StreakDetailView(today: DayKey(date: store.now()))
+                    } label: {
+                        Label("Streak star", systemImage: "star.fill")
+                            .font(.headline)
+                            .foregroundStyle(.yellow)
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Streak star, open day streak")
+                    .accessibilityIdentifier("completion-star")
                 }
                 if let openedTier {
                     Label("\(openedTier.displayName) daily challenges unlocked", systemImage: "lock.open.fill")

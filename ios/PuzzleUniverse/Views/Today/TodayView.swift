@@ -10,6 +10,7 @@ struct TodayView: View {
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
+    @Environment(\.shoulderHUD) private var shoulderHUD
 
     var body: some View {
         let summary = store.streak(today: today)
@@ -17,25 +18,34 @@ struct TodayView: View {
         TabScreen(bar: store.gameToContinue.map { last in
             ContinueBar(session: last) { play(.resume(last.puzzle.id)) } hide: { store.hideFromContinue(id: last.puzzle.id) }
         }) {
-            TabHeader(title: "Logiverse", subtitle: today.date().formatted(date: .complete, time: .omitted)) {
-                if streak > 0 {
+            TabHeader(title: "Logiverse", subtitle: today.date().formatted(date: .abbreviated, time: .omitted)) {
+                NavigationLink {
+                    StreakDetailView(today: today)
+                } label: {
                     Label("\(streak)", systemImage: "flame.fill")
                         .font(.headline.monospacedDigit())
                         .foregroundStyle(.orange)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(.orange.opacity(0.15), in: Capsule())
-                        .overlay(Capsule().strokeBorder(.orange.opacity(0.4)))
-                        .accessibilityLabel("\(streak) day streak")
-                }
-                if summary.freezes > 0 {
-                    Label("\(summary.freezes)", systemImage: "snowflake")
-                        .font(.headline.monospacedDigit())
-                        .foregroundStyle(.cyan)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(.cyan.opacity(0.15), in: Capsule())
-                        .accessibilityLabel("\(summary.freezes) streak freeze\(summary.freezes == 1 ? "" : "s")")
+                        .frame(minHeight: 44)
+                        .background(.orange.opacity(0.15), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(streak) day streak, open streak")
+                .accessibilityIdentifier("today-streak")
+                if summary.freezes > 0 {
+                    NavigationLink {
+                        StreakDetailView(today: today)
+                    } label: {
+                        Label("\(summary.freezes)", systemImage: "snowflake")
+                            .font(.headline.monospacedDigit())
+                            .foregroundStyle(.cyan)
+                            .padding(.horizontal, 8)
+                            .frame(minHeight: 44)
+                            .background(.cyan.opacity(0.15), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(summary.freezes) streak freezes, open streak")
+                    .accessibilityIdentifier("today-freezes")
                 }
             }
 
@@ -53,14 +63,18 @@ struct TodayView: View {
                 HStack(alignment: .firstTextBaseline) {
                     SectionTitle(text: "Daily Challenge")
                     Spacer(minLength: 4)
-                    Label("\(store.dailyStardustCount(today)) Stardust", systemImage: "sparkle")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.hint)
-                        .accessibilityIdentifier("daily-stardust")
+                    if !shoulderHUD {
+                        Label("\(store.dailyStardustCount(today)) Stardust", systemImage: "sparkle")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.hint)
+                            .accessibilityIdentifier("daily-stardust")
+                    }
                 }
                 DailyLadder(day: today)
             }
         }
+        .shoulderReadout(ShoulderReadout(text: "\(store.dailyStardustCount(today))", symbol: "sparkle",
+                                        label: "\(store.dailyStardustCount(today)) Stardust", identifier: "daily-stardust"))
     }
 
     /// The newest missed day that can still mend the streak: after the first day the player
@@ -86,7 +100,7 @@ private struct RepairCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Mend your streak")
                     .font(.subheadline.weight(.semibold))
-                Text("You missed \(day.date().formatted(.dateTime.weekday(.wide))). Clear five of its puzzles \(daysLeft == 0 ? "today" : "within \(daysLeft + 1) days") to count it.")
+                Text("\(day.date().formatted(.dateTime.weekday(.wide))) · 5 puzzles · \(daysLeft == 0 ? "Today" : "\(daysLeft + 1)d left")")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)
