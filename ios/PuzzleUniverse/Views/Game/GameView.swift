@@ -989,7 +989,7 @@ struct RulesSheet: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    Text("Undoing, erasing or overwriting your latest move is free. Going further back adds time, more each time until your next move.")
+                    Text("Undoing, erasing or overwriting your latest move is free. Going further back adds time: 1 second, then 2, and so on through the puzzle.")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.6))
                         .fixedSize(horizontal: false, vertical: true)

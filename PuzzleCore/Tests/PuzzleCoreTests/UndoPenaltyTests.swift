@@ -23,7 +23,7 @@ final class UndoPenaltyTests: XCTestCase {
         XCTAssertEqual(s.undoCount, 1)
     }
 
-    func testEarlierEntriesAddMoreEachTimeUntilTheNextMove() {
+    func testEarlierEntriesAddMoreEachTimeAndANewMoveKeepsTheLevel() {
         var s = GameSession(puzzle: puzzle)
         let cells = empties(s)
         for cell in cells.prefix(4) { fill(&s, cell) }
@@ -36,8 +36,8 @@ final class UndoPenaltyTests: XCTestCase {
         XCTAssertEqual(s.elapsed, 12)
         XCTAssertEqual(s.effectiveElapsed, 15)
         fill(&s, cells[4])
-        XCTAssertEqual(s.editPenaltySeconds(cells[2], to: nil), 1, "a new move starts small again")
-        XCTAssertEqual(s.undoPenaltySeconds, 3, "time already added stays")
+        XCTAssertEqual(s.nextUndoPenaltySeconds, 0, "the new move is free to take back")
+        XCTAssertEqual(s.editPenaltySeconds(cells[2], to: nil), 3, "going back again carries on from where it was")
     }
 
     func testUndoIsTheSameAsErase() {
@@ -146,7 +146,7 @@ final class UndoPenaltyTests: XCTestCase {
         fill(&s, empties(s)[0])
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(s)) as? [String: Any])
         json["manualUndoCount"] = 4
-        json.removeValue(forKey: "penaltyUnits")
+        json.removeValue(forKey: "takeBackCount")
         let restored = try JSONDecoder().decode(GameSession.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertEqual(restored.undoPenaltySeconds, 6)
     }

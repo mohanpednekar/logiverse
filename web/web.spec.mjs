@@ -164,7 +164,7 @@ test('a paid hint opens to its rule for free on the same board',async({page})=>{
   await expect(page.locator('#hintText')).toHaveText(rule)
 })
 
-test('Only earlier entries cost time to undo, and the next move resets it',async({page})=>{
+test('Only earlier entries cost time to undo, and the level carries over a new move',async({page})=>{
   await page.goto('/?seed=42')
   await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
   await page.getByRole('button',{name:'New puzzle'}).click()
@@ -182,6 +182,7 @@ test('Only earlier entries cost time to undo, and the next move resets it',async
   await page.getByRole('button',{name:'Resume'}).click()
   await expect(page.getByRole('button',{name:'Undo +2s',exact:true})).toBeEnabled()
   await fill(labels[1])
-  await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeEnabled()
+  await page.getByRole('button',{name:'Undo',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Undo +2s',exact:true})).toBeEnabled()
   await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
 })

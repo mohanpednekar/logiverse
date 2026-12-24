@@ -34,10 +34,9 @@ public struct GameSession: Codable, Hashable, Sendable {
     private var batchTouched: Bool?
     /// Optional for older saves: successful manual Undo actions, not reverted cells.
     private var manualUndoCount: Int?
-    /// Seconds added for taking back earlier entries, before the league multiplier, and how
-    /// many times that has happened since the last new move. Optional for older saves.
-    private var penaltyUnits: Int?
-    private var takeBackStreak: Int?
+    /// Times the player has gone back to an earlier entry or move: each adds a second more
+    /// than the one before, for the whole game. Optional for older saves.
+    private var takeBackCount: Int?
     /// The cells filled by the latest move that put an entry on the board: taking those back
     /// is free. Optional for older saves.
     private var lastEntryCells: Set<Int>?
@@ -99,17 +98,14 @@ public struct GameSession: Codable, Hashable, Sendable {
               takesBackEarlier(cell, becoming: value) else { return 0 }
         return takeBackSeconds
     }
-    public var undoPenaltySeconds: TimeInterval { Double(addedUnits) * Double(undoMultiplier) }
-
-    private var streak: Int { min(1_000_000, max(0, takeBackStreak ?? 0)) }
-    private var takeBackSeconds: Int { (streak + 1) * undoMultiplier }
-    /// Saves from before take-backs were counted this way added 0, 1, 2… per Undo.
-    private var addedUnits: Int { max(0, penaltyUnits ?? undoCount * (undoCount - 1) / 2) }
-
-    private mutating func addTakeBack() {
-        penaltyUnits = min(1_000_000_000_000, addedUnits + streak + 1)
-        takeBackStreak = streak + 1
+    public var undoPenaltySeconds: TimeInterval {
+        let n = Double(takeBacks)
+        return n * (n + 1) / 2 * Double(undoMultiplier)
     }
+
+    // Saves from before this added 0, 1, 2… seconds for each Undo.
+    private var takeBacks: Int { min(1_000_000, max(0, takeBackCount ?? undoCount - 1)) }
+    private var takeBackSeconds: Int { (takeBacks + 1) * undoMultiplier }
     /// Recorded time, separate from the actual clock.
     public var effectiveElapsed: TimeInterval { elapsed + undoPenaltySeconds }
 
@@ -175,7 +171,6 @@ public struct GameSession: Codable, Hashable, Sendable {
             entries[cell] = next[cell]
         }
         lastEntryGroup = nextGroup
-        takeBackStreak = 0
         checkCompletion()
         if isStuck { mistakesCount = mistakesMade + 1 } // A move with nothing left after it.
         return true
@@ -208,13 +203,9 @@ public struct GameSession: Codable, Hashable, Sendable {
         guard !completed, !isGiven(cell), entries[cell] != value else { return false }
         trackEdit(cell)
         record(cell)
-        if takesBackEarlier(cell, becoming: value) {
-            if penalisedGroup != nextGroup {
-                addTakeBack()
-                penalisedGroup = nextGroup
-            }
-        } else if !isEntry(entries[cell]) && isEntry(value) && penalisedGroup != nextGroup {
-            takeBackStreak = 0 // A new move: the next take-back starts small again.
+        if takesBackEarlier(cell, becoming: value) && penalisedGroup != nextGroup {
+            takeBackCount = takeBacks + 1
+            penalisedGroup = nextGroup
         }
         trackLastEntry(cell, to: value)
         entries[cell] = value
@@ -303,7 +294,7 @@ public struct GameSession: Codable, Hashable, Sendable {
     public mutating func undo() -> Int? {
         let earlier = undoTakesBackEarlier
         guard let cell = restoreLastMove() else { return nil }
-        if earlier { addTakeBack() } else { penaltyUnits = addedUnits }
+        takeBackCount = takeBacks + (earlier ? 1 : 0) // Before `undoCount` moves on.
         manualUndoCount = min(1_000_000, undoCount + 1)
         return cell
     }
@@ -344,8 +335,8 @@ public struct GameSession: Codable, Hashable, Sendable {
     public mutating func clearMistakes() -> Int {
         guard leagueAttempt == nil else { return 0 } // League games have no Check.
         // Check is paid for with a Photon: what it clears adds no time.
-        let added = (penaltyUnits, takeBackStreak)
-        defer { (penaltyUnits, takeBackStreak) = added }
+        let added = takeBackCount
+        defer { takeBackCount = added }
         settlePending()
         checksCount = checksUsed + 1
         if puzzle.kind.isMoveBased {
