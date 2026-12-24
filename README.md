@@ -1,134 +1,91 @@
 # Logiverse
 
-Logiverse (formerly Puzzle Universe) is a collection of procedurally generated logic and number puzzles, with a variety of puzzle types, difficulty levels and daily challenges. Every puzzle should be automatically validated for solvability.
+**A universe of logic puzzles.**
 
-## What's in the first draft
+Logiverse brings classic logic, number, spatial and strategy puzzles together in one cosmic journey. Explore puzzle worlds, build a daily streak, discover new star systems and climb a weekly league. New puzzles are generated from seeds, so there is always another challenge waiting.
 
-| Planet | Puzzle | Easy | Medium | Hard |
-| --- | --- | --- | --- | --- |
-| Planet Nine | **Sudoku** | 9×9, ~40 clues, singles only | 9×9, ~31 clues, singles only | 9×9, minimal clues |
-| The Inequal Moons | **Futoshiki** | 4×4, singles and inequality logic | 5×5, singles and inequality logic | 6×6, redundant signs stripped |
-| Binary Star | **Binary Puzzle** (suns & moons; Takuzu in code) | 6×6, pure logic | 8×8, pure logic | 10×10, minimal clues |
-| Pixel Nebula | **Nonogram** | 5×5, line logic | 8×8, line logic | 10×10 |
-| The Officers' Ring | **Latin Square** | 5×5, singles | 6×6, singles | 7×7, stripped as far as singles allow |
-| The Labyrinth Belt | **Maze** | 7×7, long corridors | 10×10, more forks | 13×13, many dead ends |
-| Solitaire Station | **Peg Solitaire** | 21 holes, 6 jumps | English 33-hole board, 9 jumps | French 37-hole board, 13 jumps |
-| Seven Board Nebula | **Shape Fit** | 5×5, 4 pieces | 6×6, 5 pieces | 7×7, 7 pieces |
-| The Seed Ring | **Sowing** | 7 pits, 3 spare sowings | 11 pits, 2 spare | 11 pits, 1 spare |
-| The Queens' Court | **Eight Queens** | 6×6, by logic | 7×7, by logic | 8×8, fewest queens given |
-| The Four Colour Globe | **Map Colouring** | 6×6, 10 regions, by logic | 7×7, 14 regions, by logic | 9×9, 22 regions |
-| The Knight's Orbit | **Knight's Tour** | 5×5, by logic | 6×6, by logic | 6×6, 8 numbers given |
-| The Storehouse Isles | **Storehouse Sowing** | 2 rows of 3, 3 spare sowings | 2 rows of 4, 2 spare | 2 rows of 5, 1 spare |
-| The Brahma Towers | **Tower of Hanoi** | 4 discs, 2 spare moves | 5 discs, 1 spare | 6 discs, none spare |
-| The Water Moons | **Water Jugs** | 3 jugs, 2 spare pours | bigger jugs, 1 spare | deep targets, none spare |
-| Skyline Station | **Skyscrapers** | 4×4, by logic | 5×5, by logic | 6×6, fewest clues |
-| The Dotted Rings | **Dots** | 4×4, by logic | 5×5, by logic | 6×6, fewest numbers |
-| The Jigsaw Nebula | **Jigsaw Sudoku** | 6×6, by logic | 7×7, by logic | 8×8, fewest numbers |
-| The Cage Cluster | **Sum Cages** | 6×6, small cages | 6×6, bigger cages | 9×9, bigger cages |
-| The Arithmetic Moons | **Cage Math** | 4×4, + and − | 5×5, all signs | 6×6, deeper logic |
-| The Lantern Belt | **Light Up** | 7×7, by logic | 8×8, fewer numbers | 10×10, fewest numbers |
-| The Lone Stars | **Lone Numbers** | 5×5, by logic | 6×6, by logic | 8×8, one answer |
-| Turtle Shell Cluster | **Magic Square** | 3×3, line totals | 4×4, line totals | 4×4, minimal clues (packs also have 5×5, solved by forced deductions alone) |
+## What you can play
 
-- **Endless puzzles:** every game is generated on device from a seed.
-- **Guaranteed solvable:** each puzzle passes `PuzzleValidator` before it reaches the player. The validator checks that the stored solution obeys the rules, that the givens agree with it, and that the clues allow **exactly one** solution. Five levels shape every type. Players see cosmic names, gentlest first: Lunar, Solar, Stellar, Galactic and Cosmic (internally `beginner`, `easy`, `medium`, `hard`, `expert`, the names seeds, saves and the JSON files use). Lunar number grids are the Solar puzzle with a third of its gaps filled in from the answer (more numbers never take away a deduction); other types get a smaller board or more spare moves. Lunar to Stellar puzzles also need no guessing: they are graded with human-style solvers (naked/hidden singles for Sudoku and Futoshiki (including inequality bounds), forced-move rules for Takuzu, line logic for Nonograms, last squares and blocked lines for Eight Queens, a region left with one colour for map colouring, a number with one square in reach for the knight's tour, singles plus line-by-line tower counting for Skyscrapers, dot checks for Dots, singles across rows, columns and regions for Jigsaw Sudoku, cage totals for Sum Cages, cage targets with their signs for Cage Math, lit cells and wall counts for Light Up, and kept twins, pairs, sandwiches, joined cells and one step of trial for Lone Numbers, whose uniqueness check allows any legal shading, not just repeats). Sum Cages is solved by deductions alone at every difficulty, which also proves its one answer. Mazes are perfect: the validator proves their passages form a tree, so exactly one route joins the entrance and the exit. Shape fit outlines are kept only when the pieces (no two alike) fit them in exactly one way. Peg solitaire, the sowing games, the Tower of Hanoi and water jugs are move puzzles with one finish but many ways to reach it: peg boards are built backwards from the finish, and the validator searches for a winning line from the start (within the sowing limit, which the generator sets from the fewest possible sowings). Nonogram generation attempts at most 400 random pictures; its deterministic fallback is still uniquely solvable by line logic.
-- **Named puzzles:** a type best known by a brand name (so far Cage Math) keeps a generic name and sits in its own group in free play. Its rules end with a credit line naming the creator and the brand's owner and saying Logiverse isn't affiliated with them. Types with a known creator or first publisher (Sudoku, Nonogram, Futoshiki, Binary Puzzle, Light Up, Lone Numbers) credit them the same way.
-- **Puzzles of the World:** packs of 12 levels grouped by where each puzzle comes from (the Lo Shu square of China, the magic square of Khajuraho in India, the 5×5 squares of medieval Baghdad, Dürer's square, the Labyrinth of Crete, peg solitaire from the court of Louis XIV, the tangram's seven boards, mancala sowing from across Africa, Bezzel's eight queens, Guthrie's four colour maps, Rudrata's knight's path, the storehouse sowing games of Southeast Asia, Bachet's jugs and Lucas's tower, Skyscrapers and Dots from European puzzle pages, Sum Cages and Jigsaw Sudoku from Japanese puzzle books, Tetsuya Miyamoto's arithmetic cages, Light Up and Lone Numbers from the Nikoli magazine, Choi Seok-jeong's and Euler's Latin squares, and the modern grids from Japan, Belgium and the United States), plus a mixed *Grand Tour*. Each pack opens with a short note on its history, and its levels unlock in order. Levels are not stored puzzles: each is a fixed seed, generated and validated on device like any other puzzle, so a pack is the same for everyone. See *Adding a pack* below.
-- **Expedition:** the puzzle planets laid out as a cosmos to cross, in a tab of its own. Five star systems (Lumen, Vesper, Halcyon, Orrery and Far Reach) each hold the planets of one family of puzzles, every type exactly once. The map pans and pinches; tapping a planet in a charted system flies the ship there and shows its five landing sites (Easy, Easy, Medium, Medium, Hard), which open in order. Landing on 3 sites anywhere in a system charts the route to the next. Sites are seeded levels like pack levels (pack ids `expedition.<type>`, pinned in `DailyPinTests`), so they resume and stay the same for everyone. Lumen is free; the other four systems, and any added later, are in *Logiverse Eternity*, a one-time purchase that Infinity includes. They stay on the map, and owning Eternity doesn't skip the route. Inside a system, a site keeps its difficulty gate, as for any puzzle. Sites a player has already explored or started stay theirs in a locked system. Rules and layout live in `PuzzleCore/Sources/PuzzleCore/Expedition.swift`, in map units, so the Android port can draw the same cosmos. Completing all 115 sites opens the first weekly Cosmos. Each subsequently generated Cosmos is available once per Gregorian week only after the current one is complete. Unfinished maps never expire; a completed map stays browsable and playable in the history menu. Weekly v1 maps use the same 23 cleared types, system capacities and difficulty gates, seeded new planet placements and puzzles; original pack IDs remain unchanged. No missed-week backlog. The deterministic recipe lives in `ExpeditionCosmos.swift`.
-- **Daily Challenge:** one puzzle of each type per Gregorian civil day, the same for every player on that date regardless of device calendar or locale. The day rolls over at local midnight. Difficulty rises through the week (Mon–Tue easy, Wed–Fri medium, weekends hard). The app tracks your streak.
-- **Achievements:** 22 cosmic badges on *Profile*, all earnable for free, including the harder difficulties. Skill ones skip Lunar, and timed ones are measured against how long that puzzle type and size usually takes. One engine (`Achievements.swift`) takes events from every mode; Game Center mirroring is ready but off until the achievements exist in App Store Connect.
-- **Weekly leagues:** ten leagues, Asteroid, Comet, Moon, Planet, Protostar, Hypergiant, Pulsar, Magnetar, Quasar and Singularity, ported from the Tens Hackathon ladder (`League.swift`). League has a tab of its own. A valid completed League puzzle enrolls a new or returning player in Asteroid. Opening, starting or abandoning a board does not enroll them. Only the days from the first counted completion onward count in that week, for both the player and the field. A whole week without a completed League puzzle relegates higher leagues normally and removes Asteroid membership; rejoin by completing a fresh League puzzle. Each day has its own league puzzle, apart from the dailies: a free grid puzzle with league-specific seeds, identical within a league and try; adjacent pairs climb from Lunar, Solar, Stellar, Galactic to Cosmic, played with no Hint and no Check. A try's board stays hidden behind Start, and opening it spends nothing. A try's time is the longer of the real time since Start and the time played, so pausing or leaving the game never shortens it, and setting the clock back during play doesn't either. A try counts only if it's finished on its own day. Scores live on the device, so someone who leaves the game, solves elsewhere and then sets the clock back can still shorten a try; closing that needs a server, which matters once scores go to Game Center. Time is the score: a week adds up each day's best solve time, and a day without a solve (or a slower one) counts as 30 minutes. A league allows 11 minus its rank tries a day (10 in Asteroid, 1 in Singularity), each a new board, and restarting isn't allowed. A week that ends in promotion flies the player through space from the old league's body to the new one, once, the first time its result shows, and stays on the arrival until the player taps (a tap before then skips to it). The first promotion to each league is a journey, the whole screen flying into space and back; higher leagues fly grander. Groups are 100: in league n the fastest (10 − n) tenths move up, the slowest (n − 1) tenths drop, and 10% stay, so Singularity settles at the top 1 in 512 under random rankings. For now every group is the player and 99 seeded rivals drawn from the ladder's long-run spread; grouping real players needs a server. Weeks run Monday to Sunday on the player's own calendar, and setting the date back never reopens a day the league has already moved past. League rules are versioned: the expanded ladder starts on Monday 28 December 2026 for new weeks after upgrading. A week already started (including on an older app after that date) settles under its saved classic eight-league rules, with the same tries, Medium boards, rival seeds and historical result direction. The following week adopts the expanded ladder. Older versions keep their classic offline simulation until updated. All old enum IDs, attempts and saved results remain readable. A Game Center weekly board (`LeagueGameCenter`) is ready but off until its leaderboard exists in App Store Connect.
-- **Five tabs:** *Worlds*, *Expedition*, *Today*, *League* and *Profile*, in a bar of our own (`CosmicTabBar`), drawn as a spaceship's console with a picture for each tab, with Today in the middle as a large body, the same one its current level shows (`LevelBody`). *Today* (your last game to continue, once its clock has started, in a bar that stays just above the tabs until you swipe it away or close it; the game stays saved, and its planet in free play lists every unfinished game of that type; and the daily ladder: five puzzles per level, picked at random for each player from that day's puzzles (every player who gets a type gets the same puzzle). Clearing a level's five opens the next, from Lunar through Stellar, then Galactic and Cosmic for everyone; clearing a level three days in a row lets the player start one level higher. Eternity and Infinity players can also play the rest of a cleared level's types, for fun and no reward. Clearing five earns the day's streak star, seven stars in a row make a constellation, and 15 and 25 in a day earn a Nebula and a Supernova (names in `DailyRewards`). Everything earned shows in the player's sky (Profile, Day streak, Your sky), a full-screen 3D sky to look around in: drag to turn, pinch to travel, tap a reward for its day. Each week of stars shares one patch and takes its constellation's shape star by star, a Nebula glows behind its day's star, a Supernova burns in its place, seven Nebulae in a row also form a Galaxy and seven Supernovae a Superbubble (each its own object farther out), and a finished constellation brings a meteor shower that fades over a week. The layout, camera and motion are in `SkyScene.swift` in the engine (the same for every viewer and for the Android port); `SkyPainter` draws it and rests when nothing moves. `SkyPublishing` is the seam for sharing it with other players once a shared store exists. Today shows one level at a time: a row of the five levels, each a word and a five-bar meter, and the chosen level's five puzzles in orbit around the level's own body (a moon, a sun, a blue-white star, a spiral galaxy, the wider cosmos: `LevelBody`), which counts them. `DailyOrbit` in the engine places them, so names of any length and larger text never collide; accessibility text sizes get a plain list. Clearing a level and going back flies through space to the next one: past the moon, on to the sun (`SpaceFlight`, over the whole screen, moved by `FlightPath` in the engine; a tap skips it, Reduce Motion gets a cross-fade). The first time to each level is a journey: the whole screen tips back into space, rushes away, and the next level's screen flies back in (`FlightPath.screen`); after that it is the ordinary flight. Higher levels fly grander, with more stars, a flash, rings and rays (`FlightGrandeur`). Clearing Cosmic brings all five bodies together instead. An Archive day shows the same ladder), *Worlds* (free play on any puzzle type, as a row of planets to swipe along with a page of them all behind it, then every pack in one list, grouped by region) and *Profile* (totals, the streak and sky, the Archive with every daily since launch, browsed by date with a jump to any month, or by puzzle with every day of one type, achievements, per-planet records, settings). The sheets fit one iPhone screen at the default text size; Today's five dailies fit one too; the archive, the pack list on Worlds and the puzzle lists in free play and on Profile grow with every new day, pack or type, so they scroll. Games open full screen with the tab bar hidden.
-- **Play features:** pencil notes with automatic cleanup, unlimited undo (a nonogram drag stroke undoes in one step), hints that point at the easiest next step without solving it (tap once for where to look, again for the rule; off in competitive rounds and league games), a clock that never starts by itself (it starts with your first move; a reopened or interrupted game stays paused until *Resume*; a league try starts it with *Start*), "check for mistakes", conflict highlighting, pause, resume of unfinished games, best times and statistics, designed haptics (see [HAPTICS.md](HAPTICS.md)), VoiceOver labels and Reduce Motion support. The layout adapts to iPhone and iPad.
+- **Worlds** — endless practice and themed collections inspired by the history and origins of puzzles around the world. Unlock higher difficulties by solving the previous one.
+- **Today** — a fresh daily ladder of five difficulty tiers: Lunar, Solar, Stellar, Galactic and Cosmic. Collect Stardust, build constellations and watch your personal sky grow.
+- **Expedition / Odyssey** — travel across systems and planets by solving landing-site puzzles. Complete a Cosmos to eventually begin a new, procedurally generated Voyage. Explore earlier voyages again whenever you like.
+- **League** — weekly time-based rankings, with ten leagues from Asteroid to Singularity. All players follow the same competitive rules; paid perks cannot buy a ranking advantage.
+- **Profile** — streaks, achievements, puzzle records, the daily archive and your personal sky.
 
-## Repository layout
+### A growing puzzle universe
 
-```
-PuzzleCore/          Pure-Swift engine (no UI): generators, solvers, validator, daily seeds, game session, haptic vocabulary
-  Sources/PuzzleCore
-  Tests/PuzzleCoreTests
-ios/
-  project.yml        XcodeGen spec (the .xcodeproj is generated, not committed)
-  PuzzleUniverse/    SwiftUI app: App, Model, Haptics, Theme, Views (Root tabs, Today, Archive, Worlds with free play, Expedition, League, Profile, Game, Boards), Resources
-tools/make_icon.py   Renders the app icon
-tools/haptics.test.mjs  Guards the haptics design (see HAPTICS.md)
-.github/workflows/   CI (pull requests run only the Linux checks: engine tests with coverage and script tests; the shared queue uploads a signed Dev build after exact Linux checks, and daily native validation tests the exact uploaded build before Nightly promotion), TestFlight upload, Screenshots (on request: the tour on the smallest and largest iPhone), plus auto-merge, release notes, stale cleanup and cross review (Claude and Codex review each other's PRs and set the `cross-review` status); most call shared workflows in mohanpednekar/.github. CodeQL scans Actions, JavaScript and Python on PRs; Swift runs in the shared queue weekly or inside a fully validated release-candidate chain. Each scan fails on high/critical security findings or errors.
-```
+The native game features 23 puzzle types:
 
-### Architecture
+| Numbers and logic | Space and movement |
+| --- | --- |
+| Sudoku, Jigsaw Sudoku, Latin Square, Futoshiki | Maze, Shape Fit, Peg Solitaire, Eight Queens |
+| Binary Puzzle, Nonogram, Skyscrapers, Dots | Map Colouring, Knight’s Tour, Light Up, Lone Numbers |
+| Magic Square, Sum Cages, Cage Math | Sowing, Storehouse Sowing, Tower of Hanoi, Water Jugs |
 
-- **`PuzzleCore`** is platform-neutral Swift with no UIKit or SwiftUI. It builds and tests on Linux, which is how CI runs it. All randomness goes through `SeededRandom` (SplitMix64), so a seed always produces the same puzzle.
-- **The iOS app** is native SwiftUI for iOS 17+, using `@Observable` models. `GameModel` is the bridge between the UI and `GameSession` (a pure value type: entries, notes, undo history, hints, completion). It also runs the clock: solo games start it on the first move, and multiplayer rounds (`ClockStart.multiplayer`) count down ten seconds with haptic ticks first, then tick faintly each second of play. `ProgressStore` persists stats, streaks, settings and in-progress games as one JSON blob.
-- **Haptics** are semantic events (`HapticEvent` in `PuzzleCore`) played through one service, `Haptics`, in `ios/PuzzleUniverse/Haptics/`. [HAPTICS.md](HAPTICS.md) documents the vocabulary, the rules for adding to it, and the Android mapping.
-- **Android (next):** the plan is a native Kotlin + Jetpack Compose app. To keep daily challenges identical across platforms, the engine will be ported 1:1. The algorithms are deterministic and use only `SeededRandom` draws in a fixed order, and `testSeededRandomGoldenValues` pins the RNG output. The Kotlin port should use golden-file tests that compare the generated puzzles for fixed seeds. An alternative is to move the engine to Kotlin Multiplatform and call it from Swift. We can decide this after the first TestFlight round.
+Puzzles are generated and validated on-device. Grid puzzles are checked for a unique solution; move puzzles are checked for a valid route to the goal. Seeded challenges retain their identity across app updates.
 
-## Free and paid
+## Progress and accessibility
 
-Eternity starts each current day's ladder at Solar, with Lunar pre-cleared; Infinity starts at Stellar, with Lunar and Solar pre-cleared. These head starts persist for that day, but never synthesize a solve or time record. A pre-cleared tier's five Stardust are earned only after at least one genuine primary Daily solve that day at the same or higher difficulty. A Stellar solve for Infinity activates 10 skipped Stardust plus the actual Stellar puzzle's Stardust. Actual replay of pre-cleared puzzles earns real solve/time records, never duplicate Stardust. Existing sky rewards count completed Stardust tiers: one whole qualified tier (5 Stardust) for a Star, three (15) for a Nebula, five (25) for a Supernova. Qualifying an archived pre-clear by actually playing it follows the usual late-solve streak repair window. Actual mastery and unaided level achievements still require real clears.
+Play with pencil notes, contextual hints, checks and undo in solo modes. Higher difficulties are earned through play. League puzzles have their own rules, without hints or checks; undo carries a time penalty that increases in the higher leagues.
 
-The player-facing currency is **Photons** (internal token identifiers are unchanged). The rules live in `AccessPolicy`, `TokenBank` and `PuzzleCore/Sources/PuzzleCore/Resources/store.json`. Competitive League play is equal and token-free.
+Photons power solo attempts and assistance. The rechargeable Photon Core is what you spend; the Vault holds reserve Photons that can be transferred manually. Eternity unlocks premium puzzle content permanently, while Infinity includes that content during the subscription and adds ongoing benefits. The current TestFlight purchase and ad flows are **mock/test-only**; live monetization is not enabled.
 
-- **Free:** every World collection, all five solo difficulty levels after mastery, today's Daily ladder and the last seven archived days. Each fresh Lunar/Solar/Stellar attempt costs one token; a first Galactic/Cosmic attempt costs two/three, retry one. Lumen is the free Expedition system.
-- **Logiverse Eternity:** permanent access to the entire Daily archive and extras, all Expedition systems, and newly generated content. Lunar attempts are free; every other solo attempt costs one. No skip of mastery or journey progression.
-- **Logiverse Infinity:** monthly or annual mock subscription with Eternity access while active, ad-free, a 30-token bank replenished one per twenty minutes, free attempts for the first three difficulties and one token for Galactic/Cosmic. Hints and Check cost one for everyone. Standard bank: ten, one/hour; optional rewarded ad adds five. Excess earned tokens remain spendable after expiry.
-- **Worlds:** the original regional collections keep their IDs and seeds; completing one immediately opens another with stable versioned seeds. Prior collections remain replayable. Streak keys waive one World entry charge; high-tier streak attempts remain earned and cannot alter League rankings.
-- **Photon packs:** Glimmer (50/$0.99), Beam (250/$3.99), Flare (1,000/$9.99), illustrative prices in the device-local mock store. The Photon Core is the only spendable, automatically rechargeable balance: base 10 (30 with Infinity) plus 10–100 league capacity. Any excess after relegation, leaving League or plan downgrade is retained until spent. The Photon Vault holds uncapped purchased and weekly earned Photons; participation awards 10–100 based on the destination league (double on the first-ever promotion into that league). Manually transfer Vault Photons into the Core, earned before paid; the Vault never auto-spends. Ads are offered only if active plus reserve cannot cover the cost, and never to Infinity. The normal game reset preserves paid reserve.
-- **Mock purchases only:** the standalone Eternity ID remains `…odyssey`, Infinity remains `…plus.monthly` and `…plus.yearly`. The mock annual subscription grants permanent Eternity unless refunded. Legacy pack purchase IDs remain readable, but no individual pack is sold. The TestStore backend is used in debug and TestFlight; a non-TestFlight public build has purchases disabled until real products, pricing and receipt/restore verification are configured. Ads are simulated placeholders.
+Logiverse is designed for iPhone and iPad, with adaptive layouts, VoiceOver labels, Reduce Motion support, sound and haptic feedback. The Apple Watch companion offers quick, one-handed mini puzzles, using touch gestures and the Digital Crown.
 
-## Adding a pack
+## Availability
 
-Every new pack or puzzle type needs a row in [docs/puzzle-clearance.md](docs/puzzle-clearance.md) before merge (see CLAUDE.md).
+| Platform | Status |
+| --- | --- |
+| iPhone and iPad (iOS/iPadOS 17+) | Internal TestFlight development builds |
+| Apple Watch (watchOS 10+) | Companion included with internal iOS builds |
+| Web | [Technical Sudoku preview](web/README.md); full native-game parity is in development |
+| Android | Planned; not released |
 
-Packs are data. Add an entry to `PuzzleCore/Sources/PuzzleCore/Resources/packs.json`: an id (never rename a shipped one; it's in save data), name, region, origin, a short history blurb, and a `curve` of stages, each a puzzle `kind`, `difficulty` and `count`, plus an optional grid `size` where the type allows one (`PuzzleGenerator.supportedSizes`; today 5×5 magic squares). Level seeds derive from the pack id and level number, or can be pinned with `seeds`. `PackTests` generates and validates every level of every pack, so `swift test --package-path PuzzleCore` proves a new pack is solvable. A new puzzle type needs its own engine (generator, solver, validator rules) and board, then packs can use it; an app that doesn't know a pack's type skips that pack.
+The App Store release and public beta are separate from internal TestFlight. Shared native online progress and live Game Center rankings are still in development; they are not represented as released features.
 
-## Building locally
+## Getting started as a developer
 
-Requirements: Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+Logiverse uses a reusable, platform-neutral Swift puzzle engine and a native SwiftUI app.
 
-```sh
-cd ios && xcodegen generate && open PuzzleUniverse.xcodeproj
-```
+### Run the engine tests
 
-Choose your team under *Signing & Capabilities*, then run. To test the engine on its own:
+From the repository root:
 
 ```sh
 swift test --package-path PuzzleCore
 ```
 
-## TestFlight
+### Run the native app (macOS)
 
-The `TestFlight` workflow (which calls the shared `ios-testflight.yml` in [mohanpednekar/.github](https://github.com/mohanpednekar/.github)) creates an ad-hoc archive, checks the embedded Apple Watch app, and uses Xcode's automatic cloud signing when exporting to App Store Connect. CI does not need a local development certificate or a provisioning profile in the repository.
+Install Xcode 16 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen), then generate the project:
 
-One-time setup:
+```sh
+cd ios
+xcodegen generate
+open PuzzleUniverse.xcodeproj
+```
 
-1. **Create the app record.** In [App Store Connect](https://appstoreconnect.apple.com) → *Apps* → *+ New App*: platform iOS, name *Logiverse: Logic Puzzles* (subtitle *A universe of logic puzzles*; the home-screen name stays *Logiverse*), bundle ID `com.mohanpednekar.logiverse` (register it under *Certificates, IDs & Profiles → Identifiers* if it isn't listed), and any SKU. Register the companion Watch identifier `com.mohanpednekar.logiverse.watchkitapp` in the same Apple Developer team. To use another app identifier, update `LOGIVERSE_BUNDLE_ID` in `ios/project.yml`, register both identifiers, and set the repository variable `BUNDLE_ID` to match. The workflow does not override target IDs and rejects mismatched archives.
-2. **Create an API key.** Go to *Users and Access* → *Integrations* → *App Store Connect API* → *Team Keys*, and generate a key with the **Admin** role. Cloud-managed signing needs it. Download the `.p8` file.
-3. **Add repository secrets** (*Settings → Secrets and variables → Actions*):
-   - `ASC_KEY_ID`: the key ID
-   - `ASC_ISSUER_ID`: the issuer ID shown above the keys table
-   - `ASC_KEY_P8`: the full contents of the `.p8` file, including the `BEGIN`/`END` lines
-   - `APPLE_TEAM_ID`: your 10-character team ID (*Membership details* on developer.apple.com)
-4. **Create two internal testing groups** under *TestFlight* in the app: `Logiverse Dev` and `Logiverse Nightly`. Add yourself as a tester to both, and turn **off** automatic distribution for the nightly group. To use other names, set the repository variables `TESTFLIGHT_DEV_GROUP` and `TESTFLIGHT_NIGHTLY_GROUP`.
+Select your development team in Signing & Capabilities and run the iOS or Watch target. The internal target/directory name `PuzzleUniverse` is retained for compatibility; the displayed app name is Logiverse.
 
-How builds ship (the same flow as Tens, TestFlight only, never the App Store):
+### Repository
 
-- **Dev:** after exact-commit Linux CI and CodeQL pass, the shared Mac queue archives, verifies the Watch companion, uploads and confirms internal Dev distribution. One admitted chain finishes before the next is selected.
-- **Nightly:** daily queue work pins an already-distributed Dev receipt, runs the full iPhone and Watch native suites at that exact SHA, then promotes only that version/build. A failure leaves Nightly unchanged; no archive or rebuild, and an unchanged successfully promoted receipt skips repeat validation.
-- **Weekly:** separate Swift CodeQL review. Screenshots are on demand. Request any manual Mac work through the shared queue in the account's `.github` repo, never by rerunning an old job directly.
-- **Candidate:** a centrally requested `internal_only=false` build requires exact native and Swift checks before archive; external distribution/submission remains manual.
+| Directory | Purpose |
+| --- | --- |
+| [PuzzleCore](PuzzleCore/) | Puzzle generators, solvers, validation, seeds, rules, sessions and tests |
+| [ios](ios/) | SwiftUI iPhone/iPad and Apple Watch apps, XcodeGen config and native tests |
+| [web](web/) | Shared-engine WebAssembly preview |
+| [site](site/) | Project landing site |
+| [tools](tools/) | Development and validation tooling |
+| [.github/workflows](.github/workflows/) | Linux CI, serialized macOS builds, TestFlight and release automation |
 
-Until the secrets above exist, the automatic runs are skipped, not failed. The build number is the workflow run number.
+## Project documentation
 
-### Dev mode
+- [Development and release workflow](docs/DEVELOPMENT.md)
+- [Odyssey and procedural cosmos progression](docs/ODYSSEY.md)
+- [Puzzle names, origins and clearance](docs/puzzle-clearance.md)
+- [Haptics](HAPTICS.md) and [sound](SOUND.md)
+- [Contributor guidelines](CLAUDE.md) and [coding agent guidelines](AGENTS.md)
 
-Internal TestFlight builds (both internal groups get the same build) have a 🧪 Dev button, like Tens. It opens on the controls for the screen you're on (a game shows its own and its tab's), with *Show all* for the whole panel. It plays on a separate dev save, so your own progress is never touched, and offers time skips, streak and daily shortcuts, pretend Infinity and Eternity, league controls (move up or down the ladder, set this week's best, skip to next week's result, show the last result, leave the league), Solve for the open puzzle, and the raw save as a last resort. Builds uploaded with *internal_only* unticked, and anything that reaches the App Store, are compiled without it. In Xcode, launch a Debug build with `-dev-mode` to show it. See `ios/PuzzleUniverse/DevMode/` and CLAUDE.md.
+---
 
-## Repository automation
-
-- **Auto-merge:** once CI passes on the latest commit of one of the owner's PRs, it gets auto-merge (squash), so it merges and ships to internal TestFlight as soon as the branch rules allow. A new push or a CI failure turns it off until CI passes again; add the `hold` label to keep a PR open. It needs a repository secret `AUTO_MERGE_TOKEN`: a fine-grained personal access token for this repository with *Contents* and *Pull requests* read and write, and *Actions* read (to see whether CI passed). GitHub's own token can't be used, because its merges don't start CI and nothing would ship.
-- **Dependencies:** `renovate.json` uses the shared Renovate preset (one weekly PR for minor and patch updates, one per major). It needs the [Renovate GitHub app](https://github.com/apps/renovate) installed on the repository.
-- **Release notes:** each merge updates a draft release from the merged PR titles and labels. Publishing stays manual.
-- **Stale cleanup:** every Monday, issues untouched for 120 days and PRs for 60 days are marked stale and closed 30 days later. Community, pinned and security items, drafts, assigned and milestoned ones are skipped.
-
-The app declares `ITSAppUsesNonExemptEncryption = NO`, so builds don't wait for an export-compliance answer.
-
+Created by [Mohan Pednekar](https://github.com/mohanpednekar).
