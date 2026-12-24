@@ -184,9 +184,9 @@ final class CanonicalSoloAuthority {
               save.canonicalAttemptIDs?[id] != nil,
               let session = save.inProgress[id] else { return }
         if let attempt = session.leagueAttempt {
-            guard let date = save.canonicalConfirmedAt, let zone = save.canonicalTimeZoneID,
-                  let calendar = CanonicalCalendar(timeZoneID: zone),
-                  calendar.day(at: date) == attempt.day,
+            guard let date = save.canonicalConfirmedAt,
+                  save.canonicalLeagueCalendarVersion == CanonicalCalendar.leagueCalendarVersion,
+                  CanonicalCalendar.globalLeague.day(at: date) == attempt.day,
                   save.league?.openAttempt(today: attempt.day) == attempt else { return }
         }
         admittedSession = session
@@ -303,8 +303,9 @@ final class CanonicalSoloAuthority {
               let score = save.canonicalLeagueScores?[week.monday.description],
               score.week == week, score.league == league.league, score.version == league.rulesVersion,
               read.state.eventIDs.contains("league-score:\(score.identity)"),
-              let zone = save.canonicalTimeZoneID, let calendar = CanonicalCalendar(timeZoneID: zone),
+              save.canonicalLeagueCalendarVersion == CanonicalCalendar.leagueCalendarVersion,
               let date = save.canonicalConfirmedAt else { return }
+        let calendar = CanonicalCalendar.globalLeague
         let closed = date >= calendar.boundary(of: week.next.monday)
         let key = score.identity + (closed ? ":closed" : ":current")
         guard key != verifiedLeagueMirrorKey else { return }
@@ -385,11 +386,13 @@ final class CanonicalSoloAuthority {
                 throw error
             }
             var deadline = now.addingTimeInterval(30)
-            if reduction.session.leagueAttempt != nil || reduction.session.dailyDay != nil,
-               let save = try? JSONDecoder().decode(SaveData.self, from: reduction.snapshot),
-               let zone = save.canonicalTimeZoneID, let calendar = CanonicalCalendar(timeZoneID: zone) {
-                let end = calendar.boundary(of: calendar.day(at: now).offset(by: 1))
-                deadline = min(deadline, end)
+            if reduction.session.leagueAttempt != nil {
+                let calendar = CanonicalCalendar.globalLeague
+                deadline = min(deadline, calendar.boundary(of: calendar.day(at: now).offset(by: 1)))
+            } else if reduction.session.dailyDay != nil,
+                      let save = try? JSONDecoder().decode(SaveData.self, from: reduction.snapshot),
+                      let zone = save.canonicalTimeZoneID, let calendar = CanonicalCalendar(timeZoneID: zone) {
+                deadline = min(deadline, calendar.boundary(of: calendar.day(at: now).offset(by: 1)))
             }
             let incomplete = CanonicalIntent(scope: scope, id: operation, parentRevision: read.state.revision,
                                              writer: writer, fingerprint: Data(), eventIDs: reduction.eventIDs, notAfter: deadline)

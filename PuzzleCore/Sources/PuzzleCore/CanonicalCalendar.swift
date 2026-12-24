@@ -3,6 +3,10 @@ import Foundation
 /// An account's first approved canonical calendar is pinned. Device travel or a wall-clock
 /// change must not reopen a competitive day. Native observations supply server dates.
 public struct CanonicalCalendar: Sendable {
+    /// Game Center recurring boards have one global occurrence. Canonical
+    /// League dates use UTC; the player's pinned civil calendar is for Daily.
+    public static let globalLeague = CanonicalCalendar(timeZoneID: "Etc/UTC")!
+    public static let leagueCalendarVersion = 1
     public let timeZoneID: String
     public init?(timeZoneID: String) {
         guard TimeZone(identifier: timeZoneID) != nil else { return nil }

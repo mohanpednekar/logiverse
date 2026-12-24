@@ -58,7 +58,7 @@ struct LeagueView: View {
 
     /// The real day: `today` only refreshes when the app comes back, so an app left
     /// open past midnight would otherwise show yesterday's round.
-    private var day: DayKey { max(today, store.currentGameDay) }
+    private var day: DayKey { authority != nil ? store.currentLeagueDay : max(today, store.currentGameDay) }
 
     var body: some View {
         let state = { var snapshot = store.league; snapshot.join(today: day); return snapshot }()
@@ -95,8 +95,8 @@ struct LeagueView: View {
             DisclosureGroup("League rules") {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Weekly score = daily best times; missed day = \(LeagueRules.dayCapSeconds.clockString).")
-                    Text("Free puzzles. No Hint or Check. New board each try. Finish by midnight.")
-                    Text("Week ends Sunday at midnight.")
+                    Text(authority != nil ? "Free puzzles. No Hint or Check. New board each try. Finish by midnight UTC." : "Free puzzles. No Hint or Check. New board each try. Finish by midnight.")
+                    Text(authority != nil ? "Week ends Sunday at midnight UTC." : "Week ends Sunday at midnight.")
                 }.font(.footnote).foregroundStyle(.white.opacity(0.7))
             }
         }
@@ -155,7 +155,7 @@ struct LeagueView: View {
             } else {
                 guard await store.settleLeague(today: now) else { return }
             }
-            guard let attempt = store.nextLeagueAttempt(today: store.currentGameDay) else { return }
+            guard let attempt = store.nextLeagueAttempt(today: store.currentLeagueDay) else { return }
             play(.league(attempt))
         }
     }

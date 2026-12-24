@@ -473,3 +473,19 @@ scores, lost-ACK read-back, receipt basis and closed-entry validation. The nativ
 reducer test uses a real Sunday League admission/solve and proves the prior six
 capped days count. No haptic for silent external score publication; the existing
 board completion haptics stay tied to the canonical gameplay acknowledgement.
+
+
+### Global competition clock
+
+A recurring Game Center leaderboard has a single real occurrence worldwide.
+Canonical League admission, try expiry, weekly score, settlement and the
+Photon capacity boundary therefore share UTC Monday–Sunday. Daily puzzles
+and streaks still use the player's pinned civil calendar. The two modes can
+intentionally have different days around local midnight. The League screen
+labels the UTC cutoff, and provider proof rejects any non-UTC calendar or
+different occurrence. No previously retained unversioned League week is
+silently reinterpreted: equivalent old UTC boundaries can be upgraded in
+place; a different historical calendar requires explicit recovery. Legacy
+noncanonical gameplay is unchanged; there are no live canonical League users.
+The provider remains disabled until actual configured IDs and signed
+verification. No rating/reward thresholds are changed here.

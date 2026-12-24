@@ -131,4 +131,48 @@ final class CanonicalLeagueReductionTests: XCTestCase {
         XCTAssertThrowsError(try ProgressStore.reduceCanonicalSolo(snapshot: result.snapshot,
             command: .start(.daily(kind, day.offset(by: 1), tier: .beginner), seed: 99), operationID: UUID(), trustedDate: date))
     }
+    @MainActor
+    func testGlobalLeagueMidnightIsIndependentOfPinnedDailyTimezone() throws {
+        let local = try XCTUnwrap(CanonicalCalendar(timeZoneID: "Asia/Kolkata"))
+        let monday = DayKey(year: 2027, month: 1, day: 4)
+        let now = local.boundary(of: monday).addingTimeInterval(60)
+        let utc = CanonicalCalendar.globalLeague
+        let sunday = monday.offset(by: -1)
+        XCTAssertEqual(local.day(at: now), monday)
+        XCTAssertEqual(utc.day(at: now), sunday)
+        var initial = SaveData()
+        initial.playerSeed = 42
+        initial.canonicalTimeZoneID = local.timeZoneID
+        let refreshed = try ProgressStore.reduceCanonicalRefresh(snapshot: JSONEncoder().encode(initial), trustedDate: now)
+        let state = try JSONDecoder().decode(SaveData.self, from: refreshed.snapshot)
+        XCTAssertEqual(state.canonicalLeagueCalendarVersion, CanonicalCalendar.leagueCalendarVersion)
+        XCTAssertEqual(state.league?.week, LeagueWeek(containing: sunday))
+        let attempt = try XCTUnwrap(state.league?.nextAttempt(today: sunday))
+        let started = try ProgressStore.reduceCanonicalSolo(snapshot: refreshed.snapshot,
+            command: .start(.league(attempt), seed: 0), operationID: UUID(), trustedDate: now)
+        XCTAssertEqual(started.session.leagueAttempt?.day, sunday)
+        let dailyKind = try XCTUnwrap(DailyChallenge.kinds(on: monday, tier: .beginner, player: 42).first)
+        let daily = try ProgressStore.reduceCanonicalSolo(snapshot: refreshed.snapshot,
+            command: .start(.daily(dailyKind, monday, tier: .beginner), seed: 0), operationID: UUID(), trustedDate: now)
+        XCTAssertEqual(daily.session.dailyDay, monday)
+        let boundary = utc.boundary(of: monday)
+        let advanced = try ProgressStore.reduceCanonicalRefresh(snapshot: started.snapshot, trustedDate: boundary)
+        let after = try JSONDecoder().decode(SaveData.self, from: advanced.snapshot)
+        XCTAssertNil(after.inProgress[started.session.puzzle.id])
+        XCTAssertEqual(after.league?.week, LeagueWeek(containing: monday))
+    }
+
+    @MainActor
+    func testRefusesToReinterpretRetainedLocalLeagueWeekWithoutCalendarProvenance() throws {
+        var initial = SaveData()
+        initial.playerSeed = 42
+        initial.canonicalTimeZoneID = "Asia/Kolkata"
+        var league = LeagueState()
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        league.join(today: day)
+        initial.league = league
+        let now = CanonicalCalendar.globalLeague.boundary(of: day)
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalRefresh(snapshot: JSONEncoder().encode(initial), trustedDate: now))
+    }
+
 }

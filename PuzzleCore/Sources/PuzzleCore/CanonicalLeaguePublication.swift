@@ -62,6 +62,7 @@ public struct CanonicalLeaguePublication: Sendable {
     public init?(score: CanonicalLeagueScore, scope: CanonicalScope,
                  calendar: CanonicalCalendar, map: CanonicalLeagueBoardMap) {
         guard scope.isValid, scope.environment == .internalTest,
+              calendar.timeZoneID == CanonicalCalendar.globalLeague.timeZoneID,
               score.basis == CanonicalLeagueScore.fullWeekBasis,
               score.version.order.contains(score.league),
               score.week.monday.year >= 1970, score.week.monday.year < 10_000,
@@ -80,8 +81,8 @@ public struct CanonicalLeaguePublication: Sendable {
         context = score.week.monday.dayNumber * 256 + score.version.rawValue * 16 + score.league.rawValue
     }
 
-    /// An exact Apple occurrence must match the pinned account's boundaries.
-    /// DST and different local timezones can rule out a globally scheduled board.
+    /// An exact Apple occurrence must match the global UTC League boundaries.
+    /// A local Daily calendar cannot define a separate competitive occurrence.
     public func accepts(_ observed: CanonicalLeagueOccurrence, at date: Date) -> Bool {
         observed == occurrence && date >= occurrence.start && date < occurrence.end
     }
