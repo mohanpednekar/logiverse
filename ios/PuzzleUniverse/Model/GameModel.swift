@@ -252,6 +252,11 @@ final class GameModel: SaveWriter {
     }
 
     var isExpedition: Bool { packLevel.map { Expedition.isExpedition($0.packID) } ?? false }
+    /// Expeditions have no clock: nothing counts, shows or pauses.
+    var isTimed: Bool { !isExpedition }
+
+    /// Holds the clock until Resume. Without a clock there is nothing to hold.
+    func pause() { if isTimed { isPaused = true } }
 
     var puzzle: Puzzle? { session?.puzzle }
 
@@ -312,7 +317,7 @@ final class GameModel: SaveWriter {
                 try publishCanonical()
                 if firstMeeting { rulesDue = true }
                 if resumed, let session {
-                    isPaused = session.leagueAttempt == nil && ClockStart.isRunning(session)
+                    isPaused = isTimed && session.leagueAttempt == nil && ClockStart.isRunning(session)
                 }
                 else { feedback(.confirm) }
             } catch { onlineFailure = true }
@@ -398,12 +403,13 @@ final class GameModel: SaveWriter {
         } else {
             // A reopened game opens paused, its board hidden, and its clock carries on only when
             // the player taps Resume. A new one waits for the first move (see `commit`).
-            isPaused = ClockStart.isRunning(s)
+            isPaused = isTimed && ClockStart.isRunning(s)
             if isPaused { startClock() }
         }
     }
 
     private func startClock() {
+        guard isTimed else { return }
         clockRunning = true
         startTimer()
     }
@@ -468,7 +474,7 @@ final class GameModel: SaveWriter {
         if isCanonical {
             // CanonicalOnlineHost owns scene handoff/release. Stop visible input/timer
             // immediately without racing its checkpoint transaction.
-            isPaused = true
+            isPaused = isTimed
             timerTask?.cancel()
             timerTask = nil
             canonicalClockPreview = 0
@@ -523,7 +529,7 @@ final class GameModel: SaveWriter {
             canonicalLastPulseSecond = Int(confirmedSession.elapsed)
         }
         conflicts = confirmedSession.conflicts
-        clockRunning = confirmedSession.leagueAttempt != nil || ClockStart.isRunning(confirmedSession)
+        clockRunning = confirmedSession.leagueAttempt != nil || (confirmedSession.isTimed && ClockStart.isRunning(confirmedSession))
         if let attempt = confirmedSession.leagueAttempt {
             leagueAwaitingStart = false
             leagueWallSeconds = confirmedSession.elapsed
@@ -532,7 +538,7 @@ final class GameModel: SaveWriter {
         if previous?.entries != confirmedSession.entries { shownHint = nil }
         onlineFailure = false
         if confirmedSession.completed, previous?.completed != true {
-            isNewBest = confirmedSession.hintsUsed == 0 &&
+            isNewBest = confirmedSession.isTimed && confirmedSession.hintsUsed == 0 &&
                 (beforeBest.map { confirmedSession.effectiveElapsed < $0 } ?? true)
             newAchievements = AchievementID.allCases.filter { !previousAchievements.isEarned($0) && store.achievements.isEarned($0) }
             finishedPack = !beforePackComplete && (pack.map { store.isComplete($0) } ?? false)
@@ -634,7 +640,7 @@ final class GameModel: SaveWriter {
                 if authority.admittedSession == nil || authority.admittedSession?.completed == false,
                    let id = self.session?.puzzle.id { authority.resume(id: id) }
                 try self.publishCanonical()
-                self.isPaused = self.session.map(ClockStart.isRunning) ?? false
+                self.isPaused = self.isTimed && (self.session.map(ClockStart.isRunning) ?? false)
             } catch { self.onlineFailure = true } // Never recreate lost attempt on retry.
         }
     }
@@ -913,6 +919,7 @@ final class GameModel: SaveWriter {
     }
 
     func togglePause() {
+        guard isTimed else { return }
         if let authority {
             guard !onlinePending, !onlineFailure, authority.mayMutate else { return }
             if isPaused {

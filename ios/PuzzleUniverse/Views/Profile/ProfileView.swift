@@ -253,7 +253,7 @@ struct KindStatsView: View {
             }
             Section("Progress") {
                 LabeledContent("Solved", value: "\(s.solved) of \(s.started) started")
-                LabeledContent("Average time", value: s.solved > 0 ? (s.totalTime / Double(s.solved)).clockString : "—")
+                LabeledContent("Average time", value: s.averageTime?.clockString ?? "—")
             }
             Section("Best times") {
                 ForEach(Difficulty.allCases) { d in
@@ -297,8 +297,9 @@ struct KindStatsView: View {
     }
 
     private func detail(_ level: DifficultyStats) -> String {
-        guard level.solved > 0, let average = level.averageTime, let unaided = level.unaidedShare else { return "—" }
-        return "\(level.solved) solved · avg \(average.clockString) · \(Int((unaided * 100).rounded()))% without hints"
+        guard level.solved > 0, let unaided = level.unaidedShare else { return "—" }
+        let average = level.averageTime.map { " · avg \($0.clockString)" } ?? ""
+        return "\(level.solved) solved\(average) · \(Int((unaided * 100).rounded()))% without hints"
     }
 }
 

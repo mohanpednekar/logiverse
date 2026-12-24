@@ -10,6 +10,13 @@ struct KindStats: Codable, Hashable {
     /// Solves by difficulty, for the deeper stats in Plus. Optional so older saves still
     /// decode; it counts from the first solve after it was added.
     var byDifficulty: [Difficulty: DifficultyStats]?
+    /// Solves with no clock (Expeditions), left out of the average time.
+    var untimedSolved: Int?
+
+    var averageTime: TimeInterval? {
+        let timed = solved - (untimedSolved ?? 0)
+        return timed > 0 ? totalTime / Double(timed) : nil
+    }
 }
 
 struct DifficultyStats: Codable, Hashable {
@@ -17,8 +24,12 @@ struct DifficultyStats: Codable, Hashable {
     var totalTime: TimeInterval = 0
     /// Solves without a hint.
     var unaided = 0
+    var untimedSolved: Int?
 
-    var averageTime: TimeInterval? { solved > 0 ? totalTime / Double(solved) : nil }
+    var averageTime: TimeInterval? {
+        let timed = solved - (untimedSolved ?? 0)
+        return timed > 0 ? totalTime / Double(timed) : nil
+    }
     var unaidedShare: Double? { solved > 0 ? Double(unaided) / Double(solved) : nil }
 }
 
@@ -638,7 +649,7 @@ final class ProgressStore {
             }
             // Only the coordinator may supply an admitted monotonic active duration; a
             // disconnected/paused session never accrues it. The first action starts the clock.
-            if existing.leagueAttempt == nil && ClockStart.isRunning(existing) { result.elapsed += activeElapsed }
+            if existing.leagueAttempt == nil && existing.isTimed && ClockStart.isRunning(existing) { result.elapsed += activeElapsed }
             guard result.elapsed.isFinite, result.elapsed >= 0 else { throw CanonicalSyncError.invalidIntent }
             cost = action.photonCost
             guard scratch.spendTokens(cost) else { throw CanonicalSyncError.invalidIntent }
@@ -998,18 +1009,19 @@ final class ProgressStore {
             return false
         }
         var s = data.stats[kind] ?? KindStats()
+        let timed = session.isTimed
         s.solved += 1
-        s.totalTime += session.effectiveElapsed
+        if timed { s.totalTime += session.effectiveElapsed } else { s.untimedSolved = (s.untimedSolved ?? 0) + 1 }
         var byDifficulty = s.byDifficulty ?? [:]
         var level = byDifficulty[session.puzzle.difficulty] ?? DifficultyStats()
         level.solved += 1
-        level.totalTime += session.effectiveElapsed
+        if timed { level.totalTime += session.effectiveElapsed } else { level.untimedSolved = (level.untimedSolved ?? 0) + 1 }
         if session.hintsUsed == 0 { level.unaided += 1 }
         byDifficulty[session.puzzle.difficulty] = level
         s.byDifficulty = byDifficulty
         var isBest = false
         // Hinted solves still count, but don't set records.
-        if session.hintsUsed == 0, s.bestTimes[session.puzzle.difficulty].map({ session.effectiveElapsed < $0 }) ?? true {
+        if timed, session.hintsUsed == 0, s.bestTimes[session.puzzle.difficulty].map({ session.effectiveElapsed < $0 }) ?? true {
             s.bestTimes[session.puzzle.difficulty] = session.effectiveElapsed
             isBest = true
         }

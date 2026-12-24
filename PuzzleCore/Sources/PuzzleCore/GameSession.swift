@@ -76,6 +76,9 @@ public struct GameSession: Codable, Hashable, Sendable {
         dailyDay = dailyDay ?? day
     }
 
+    /// Expeditions are unhurried: no clock, so nothing to add time to either.
+    public var isTimed: Bool { packLevel.map { !Expedition.isExpedition($0.packID) } ?? true }
+
     public func isGiven(_ cell: Int) -> Bool { puzzle.givens[cell] != nil }
 
     public var conflicts: Set<Int> { Rules.conflicts(in: puzzle, entries: entries) }
@@ -88,6 +91,7 @@ public struct GameSession: Codable, Hashable, Sendable {
     // Defensive bound for corrupt saves, well beyond real play.
     public var undoCount: Int { min(1_000_000, max(0, manualUndoCount ?? 0)) }
     private var undoMultiplier: Int {
+        guard isTimed else { return 0 }
         if let league = leagueAttempt?.league { return LeagueRules.undoPenaltyMultiplier(in: league) }
         return leagueAttempt == nil ? 1 : min(4, max(1, frozenUndoMultiplier ?? 1))
     }
