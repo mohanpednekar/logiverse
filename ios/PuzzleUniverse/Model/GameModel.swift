@@ -127,12 +127,20 @@ final class GameModel: SaveWriter {
     private(set) var leagueSolveCounted = false
     /// For a league try: the real time since Start, which keeps running while paused.
     private(set) var leagueWallSeconds: TimeInterval = 0
+    /// Presentation only. Acknowledged session.elapsed remains the only
+    /// gameplay value; a pending write never persists this countdown preview.
+    private(set) var canonicalClockPreview: TimeInterval = 0
+    @ObservationIgnored private let canonicalPresentationClock = ContinuousClock()
+    @ObservationIgnored private var canonicalClockOrigin: ContinuousClock.Instant?
+    @ObservationIgnored private var canonicalLastPulseSecond: Int?
+
 
     /// The time the clock shows. A league try shows the longer of the real time since its Start
     /// and the time played, the same time that will count.
     var shownElapsed: TimeInterval {
         let played = session?.elapsed ?? 0
         return (league != nil ? max(played, leagueWallSeconds) : played) + (session?.undoPenaltySeconds ?? 0)
+            + (isCanonical ? canonicalClockPreview : 0)
     }
 
     /// Expedition: the star system this solve charted the jump to, if it opened one.
@@ -445,6 +453,8 @@ final class GameModel: SaveWriter {
             isPaused = true
             timerTask?.cancel()
             timerTask = nil
+            canonicalClockPreview = 0
+            canonicalClockOrigin = nil
             endCelebration()
             return
         }
@@ -488,6 +498,12 @@ final class GameModel: SaveWriter {
         let beforeBest = store.stats(for: confirmedSession.puzzle.kind).bestTimes[confirmedSession.puzzle.difficulty]
         try store.showCanonical(acknowledged)
         session = confirmedSession
+        canonicalClockPreview = 0
+        canonicalClockOrigin = canonicalPresentationClock.now
+        if previous == nil || previous?.puzzle.id != confirmedSession.puzzle.id ||
+            (previous?.elapsed ?? 0) > confirmedSession.elapsed {
+            canonicalLastPulseSecond = Int(confirmedSession.elapsed)
+        }
         conflicts = confirmedSession.conflicts
         clockRunning = confirmedSession.leagueAttempt != nil || ClockStart.isRunning(confirmedSession)
         if let attempt = confirmedSession.leagueAttempt {
@@ -545,12 +561,29 @@ final class GameModel: SaveWriter {
     }
 
     private func scheduleCanonicalCheckpoint() {
-        guard isCanonical, timerTask == nil, !isPaused, clockRunning else { return }
+        guard isCanonical, timerTask == nil, clockRunning, !isPaused || league != nil else { return }
         timerTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
+                try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled, let authority = self.authority else { return }
-                guard !self.isPaused, !self.onlinePending, !self.onlineFailure, authority.mayMutate else { continue }
+                guard !self.onlinePending, !self.onlineFailure, authority.mayMutate,
+                      self.clockRunning, let origin = self.canonicalClockOrigin else { continue }
+                // A paused solo board doesn't accrue. A League countdown is a
+                // real elapsed clock even during pause, but this readout is
+                // never sent in a mutation or used to award a score.
+                if self.isPaused && self.league == nil { continue }
+                let parts = origin.duration(to: self.canonicalPresentationClock.now).components
+                let preview = max(0, Double(parts.seconds) + Double(parts.attoseconds) / 1e18)
+                self.canonicalClockPreview = self.league != nil ? preview : min(preview, 15)
+                if self.isPaused { continue }
+                let second = Int(self.shownElapsed)
+                if second > (self.canonicalLastPulseSecond ?? second - 1) {
+                    self.canonicalLastPulseSecond = second
+                    self.haptics.play(.clockTick, soundTheme: self.soundTheme, playsSound: self.clockStart.isCompetitive)
+                }
+                // Keep the five-second authority checkpoint, not a cloud
+                // write per visual tick. No missed haptics are replayed.
+                guard preview >= 5 else { continue }
                 self.onlinePending = true
                 do {
                     try await authority.checkpoint(pausing: false)
@@ -827,6 +860,10 @@ final class GameModel: SaveWriter {
             guard !onlinePending, !onlineFailure, authority.mayMutate else { return }
             if isPaused {
                 authority.resumeClock()
+                if league == nil {
+                    canonicalClockPreview = 0
+                    canonicalClockOrigin = canonicalPresentationClock.now
+                }
                 isPaused = false
                 scheduleCanonicalCheckpoint()
             } else {
