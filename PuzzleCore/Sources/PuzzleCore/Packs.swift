@@ -146,8 +146,7 @@ public struct PackCatalog: Sendable {
     /// The bundled catalog. Loading never fails at runtime: a broken file yields an empty
     /// catalog, and `PackTests` makes sure the shipped file is never broken.
     public static let bundled: PackCatalog = {
-        guard let url = Bundle.module.url(forResource: "packs", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
+        guard let data = bundledPuzzleResource("packs"),
               let catalog = try? decode(data)
         else { return PackCatalog(regions: [], packs: []) }
         return catalog

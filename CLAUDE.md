@@ -37,7 +37,7 @@ New puzzle types and packs are legal decisions as much as design ones. Read [doc
 - **Gate through `AccessPolicy` and centralized route/payment logic**, not ad hoc checks. Mock purchases stay on their test device.
 
 - **Clocks never start by themselves** (Mohan: "The timer shall never start automatically except if we play live multiplayer matches where it is necessary"). A solo game's clock starts with the player's first move (`ClockStart.solo`); a reopened game opens paused with its board hidden, and a game coming back from the background, an ad or How to play stays paused, until the player taps Resume (or takes the hint or Check they asked for) (`GameModel.isPaused`). A league try's board stays hidden behind Start, which spends the try and starts its clock (`GameModel.startLeagueTry`). Only a live multiplayer round counts down by itself (`ClockStart.multiplayer`). New modes follow this, with tests in `ClockStartTests`.
-- **Leagues stay level:** league puzzles (`LeagueRound` in `League.swift`) are free for everyone and have no Hint and no Check (enforced in `GameSession`) and no restart (`GameModel`). A try's time is the longer of the real time since its Start and the time played (`LeagueState.recordSolve`), so pausing or leaving never shortens it. Scores are on-device, so a device-clock change combined with leaving the game can't be fully stopped without a server. Change league balance only through `LeagueRules` and `LeagueRulesVersion`. League IDs are persistent raw integers, not ranks; order, attempt difficulty/seed, rival pacing and movement bands are frozen by a week's persisted rules version. Never change an active week's version on upgrade. Galactic/Cosmic league tries are free, unlike ordinary puzzles of those levels.
+- **Leagues stay level:** league puzzles (`LeagueRound` in `League.swift`) are free for everyone and have no Hint and no Check (enforced in `GameSession`) and no restart (`GameModel`). A try's time is the longer of the real time since its Start and the time played (`LeagueState.recordSolve`), plus any Undo time penalty, so pausing or leaving never shortens it. Scores are on-device, so a device-clock change combined with leaving the game can't be fully stopped without a server. Change league balance only through `LeagueRules` and `LeagueRulesVersion`. League IDs are persistent raw integers, not ranks; order, attempt difficulty/seed, rival pacing and movement bands are frozen by a week's persisted rules version. Never change an active week's version on upgrade. Galactic/Cosmic league tries are free, unlike ordinary puzzles of those levels.
 
 ### Achievements are earned, never bought, and keep up with the game
 
@@ -61,7 +61,7 @@ Dailies and pack levels are rebuilt from their seeds on every device, so players
 
 The owner's rule: "anything that is allowed in competition should be at the bottom and penalising actions go at the top".
 
-- **Bottom bar (`GameView.controls`):** plain play tools that every mode allows, competitive ones included, such as Undo, Erase, Notes and paint or mode toggles. They cost nothing.
+- **Bottom bar (`GameView.controls`):** plain play tools that every mode allows, competitive ones included, such as Undo, Erase, Notes and paint or mode toggles. They cost no Photons. Successful Undo adds time: first free, then +1s, +2s, etc.; league ranks 1–4, 5–7, 8–9, 10 multiply this by 1, 2, 3, 4. Display positive next Undo cost on its button, omit zero, persist across resume, and use penalized time for records. Check's internal rewind is not manual Undo.
 - **Top bar (`GameView.toolbarContent`):** anything that helps, costs a token or an ad, or is barred in competitive rounds or leagues, such as Hint and Check (and Reveal, if it is ever added). Gate them the way Hint is gated, so they disappear where they aren't allowed.
 - **How to play is a top-bar button**, one tap away on every puzzle, and opens by itself the first time a player meets a puzzle type (`ProgressStore.isFirstMeeting`). Restart stays in the ⋯ menu.
 - **Every new control picks its side by this rule** in the same PR that adds it. Keep tool identifiers (`game-tool-…`) stable when a control moves, so UI tests and VoiceOver still find it.
@@ -90,11 +90,12 @@ Internal TestFlight builds have a dev mode (`ios/PuzzleUniverse/DevMode/`), comp
 
 Merging to `main` ships to internal TestFlight only. Nothing in this repository submits to the App Store; production releases are a manual decision by the owner.
 
-**Nothing holds back TestFlight** (Mohan, 2026-12-23: "No amount of parallel work should eternally hold back testflight"; "Once something reaches TestFlight (or fails), only after that ci should check whether anything new is merged"). One chain at a time: `testflight-conductor.yml` starts a chain for main's newest commit only when none is in flight; a started chain (tests, Swift scan, upload) always finishes its own commit, however far main moves; when it ends, the conductor looks at main again. Keep it that way:
-- A merge, PR run or other workflow never starts, queues behind or cancels a TestFlight chain. Don't add `push` back to `testflight.yml`, a "main moved on" skip, or anything that makes a newer commit replace a chain in flight.
-- Other Mac work yields: put it behind a Linux job that waits while a TestFlight chain is queued or running (as `screenshots.yml` does), and never in TestFlight's `logiverse-macos` concurrency group.
-- Jobs GitHub drops for want of a Mac are re-run by the conductor; a job that ran and failed is never retried, and a failed commit isn't rebuilt until main moves.
-- `tools/native-queue.test.mjs` checks these rules; extend it with any change to these workflows.
+**Nothing holds back TestFlight** (Mohan, 2026-12-23). All Mac work is admitted by the account-wide shared queue; never start another native chain while the current one is active, or cancel an active chain because main moved. The admission guard runs on Linux.
+- PRs and main run Linux CI/CodeQL. Fast Dev requires exact Linux checks, then a signed archive with verified Watch companion, upload and confirmed distribution. No routine native test or screenshot gate on Dev upload.
+- Daily native validation uses the exact confirmed Dev receipt; both full suites must pass before the exact same build enters Nightly. A newer Dev build or failed tests cannot change that target. No rebuild.
+- Swift CodeQL is a separate weekly queue task. Screenshots are on request, not part of automatic Dev. A release candidate still runs full native and Swift checks before archive.
+- All automatic and manual Mac jobs use the same shared queue; direct GitHub reruns can bypass retained prerequisites and must not be used. The controller owns bounded retries of dropped runner jobs, never a real failed test.
+- Keep `tools/native-queue.test.mjs` current; shared controller and exact receipt tests live in the shared repository.
 
 ### Mock Photon consumables
 

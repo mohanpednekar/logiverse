@@ -292,7 +292,7 @@ struct DevPanelView: View {
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("dev-odyssey")
-            LabeledContent("Odyssey right now",
+            LabeledContent("Eternity right now",
                            value: purchases.ownsOdyssey ? "Owned" : purchases.hasPlus ? "Through Infinity" : "Not owned")
             Button("Chart the next system") { dev.chartNextSystem() }
             Button("Explore every site") { dev.exploreEverySite() }

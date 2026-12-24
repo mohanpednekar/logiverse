@@ -1,0 +1,187 @@
+import { test, expect } from '@playwright/test'
+
+test('shared WASM engine and resources', async ({ page })=>{
+  await page.goto('/')
+  const result=await page.evaluate(async()=>{
+    const {init}=await import('/engine/index.js')
+    return JSON.parse((await init({getImports:()=>({})})).exports.webEngineSmoke())
+  })
+  expect(result.valid).toBe('true')
+  expect(result.size).toBe('9')
+  expect(result.kindCount).toBe('23')
+  expect(Number(result.packCount)).toBeGreaterThan(0)
+  expect(result.id).toBe('sudoku-beginner-42')
+})
+function solve(board) {
+  const open=board.indexOf(0); if(open<0)return true
+  const r=Math.floor(open/9), c=open%9
+  for(let n=1;n<=9;n++){
+    let ok=true
+    for(let i=0;i<9;i++){
+      if(board[r*9+i]===n||board[i*9+c]===n||board[(Math.floor(r/3)*3+Math.floor(i/3))*9+Math.floor(c/3)*3+(i%3)]===n){ok=false;break}
+    }
+    if(ok){board[open]=n;if(solve(board))return true;board[open]=0}
+  }
+  return false
+}
+test('real seeded board, local balance, difficulty progression and reload',async({page})=>{
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 10/10')
+  await expect(page.getByRole('option',{name:'Solar'})).toBeDisabled()
+  await expect(page.getByRole('button',{name:/Watch a test ad/})).toHaveCount(0)
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+  const cells=page.getByRole('button',{name:/^Row \d+, column \d+, /})
+  await expect(cells).toHaveCount(81)
+  const labels=await cells.evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')))
+  const grid=labels.map(l=>Number(l.match(/given (\d+)$/)?.[1]??0)), solution=[...grid]
+  expect(solve(solution)).toBe(true)
+  const blanks=grid.map((n,i)=>n===0?i:-1).filter(i=>i>=0)
+  expect(blanks.length).toBeGreaterThan(0)
+  const enter=async i=>{
+    await page.getByRole('button',{name:`Row ${Math.floor(i/9)+1}, column ${i%9+1}, empty`,exact:true}).click()
+    await page.getByRole('button',{name:`Enter ${solution[i]}`,exact:true}).click()
+  }
+  await enter(blanks[0])
+  await page.reload()
+  await expect(page.getByRole('button',{name:'Resume'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'Resume'}).click()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+  for(const i of blanks.slice(1))await enter(i)
+  await expect(page.locator('#status')).toHaveText('Puzzle solved!')
+  await expect(page.locator('#record')).toContainText('Solved 1')
+  await expect(page.getByRole('option',{name:'Solar'})).toBeEnabled()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+})
+
+test('explicit test ad dismissal and completion, actual local balance, paused board',async({page})=>{
+  // Only the provider is mocked. Real shared engine, normal board/actions and actual save.
+  await page.clock.install()
+  await page.route('**/?seed=43',async route=>{
+    const response=await route.fetch()
+    const body=(await response.text()).replace('<head>','<head><meta name="logiverse-h5-test-publisher" content="ca-pub-0000000000000000">')
+    await route.fulfill({response,body})
+  })
+  await page.route('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?*',route=>route.fulfill({contentType:'application/javascript',body:`
+    const old=window.adsbygoogle;
+    window.adsbygoogle={push(options){
+      if(options.onReady){options.onReady();return}
+      options.beforeReward(()=>{options.beforeAd();window.testPlacement=options})
+    }};
+    old.forEach(item=>window.adsbygoogle.push(item));
+  `}))
+  await page.goto('/?seed=43')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  const cell=page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first()
+  await cell.click()
+  await page.getByRole('button',{name:'Enter 1',exact:true}).click()
+  for(let i=0;i<9;i++) await page.getByRole('button',{name:'Check · 1',exact:true}).click()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 0/10')
+  const ad=page.getByRole('button',{name:/Watch a test ad/})
+  await expect(ad).toBeEnabled()
+  await ad.click()
+  await page.evaluate(()=>{window.testPlacement.adDismissed();window.testPlacement.afterAd();window.testPlacement.adBreakDone({breakStatus:'dismissed'})})
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 0/10')
+  await expect(page.getByRole('button',{name:'Resume'})).toBeEnabled()
+  await ad.click()
+  // Advance only wall time, so a legitimate natural refill happens while the ad is open.
+  await page.clock.setSystemTime(new Date((await page.evaluate(()=>Date.now()))+3600000))
+  await page.evaluate(()=>{window.testPlacement.adViewed();window.testPlacement.afterAd();window.testPlacement.adBreakDone({breakStatus:'viewed'});window.testPlacement.adBreakDone({breakStatus:'viewed'})})
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 6/10')
+  await expect(page.getByRole('button',{name:'Resume'})).toBeEnabled()
+  await expect(page.locator('#status')).toHaveText('5 Photons credited.')
+  await page.reload()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 6/10',{timeout:30000})
+  await expect(page.getByRole('button',{name:'Resume'})).toBeEnabled()
+})
+
+test('purchased hint remains visible across HUD ticks and selection',async({page})=>{
+  await page.clock.install()
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  await page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first().click()
+  await page.getByRole('button',{name:'Enter 1',exact:true}).click()
+  await page.getByRole('button',{name:'Hint · 1',exact:true}).click()
+  await expect(page.locator('#hintText')).not.toBeEmpty()
+  const hint=await page.locator('#hintText').innerText()
+  await page.clock.fastForward(6000)
+  await page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first().click()
+  await expect(page.locator('#hintText')).toHaveText(hint)
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 8/10')
+})
+
+test('How to play opens on the first puzzle and reopens from above the board',async({page})=>{
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  const rules=page.getByRole('dialog',{name:'How to play Sudoku'})
+  await expect(rules).toBeVisible()
+  await expect(rules).toContainText('Each row, column and 3×3 box contains every digit exactly once.')
+  await page.getByRole('button',{name:'Got it'}).click()
+  await expect(rules).toBeHidden()
+  // Hint and Check sit above the board; the free play controls stay below it.
+  const boardTop=(await page.locator('#board').boundingBox()).y
+  for(const name of ['How to play',/^Hint/,/^Check/]) expect((await page.getByRole('button',{name}).boundingBox()).y).toBeLessThan(boardTop)
+  for(const name of ['Undo','Erase','Notes']) expect((await page.getByRole('button',{name,exact:true}).boundingBox()).y).toBeGreaterThan(boardTop)
+  // Number keys do nothing to the board while How to play is open.
+  const empty=page.getByRole('button',{name:/^Row \d+, column \d+, empty$/})
+  const blanks=await empty.count()
+  await empty.first().click()
+  await page.getByRole('button',{name:'How to play'}).click()
+  await expect(rules).toBeVisible()
+  await page.keyboard.press('5')
+  await page.getByRole('button',{name:'Got it'}).click()
+  await expect(empty).toHaveCount(blanks)
+  await expect(page.locator('#clock')).toHaveText('0:00')
+  await page.reload()
+  await expect(page.getByRole('button',{name:'How to play'})).toBeEnabled({timeout:30000})
+  await expect(rules).toBeHidden()
+})
+
+test('a paid hint opens to its rule for free on the same board',async({page})=>{
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  await page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first().click()
+  await page.getByRole('button',{name:'Enter 1',exact:true}).click()
+  await page.getByRole('button',{name:'Hint · 1',exact:true}).click()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 8/10')
+  const look=await page.locator('#hintText').innerText()
+  expect(look).not.toBe('')
+  await page.getByRole('button',{name:'Hint · free',exact:true}).click()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 8/10')
+  await expect(page.locator('#hintText')).not.toHaveText(look)
+  const rule=await page.locator('#hintText').innerText()
+  await page.getByRole('button',{name:'Hint · free',exact:true}).click()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 8/10')
+  await expect(page.locator('#hintText')).toHaveText(rule)
+})
+
+test('Undo advertises only positive costs and preserves escalation after reload',async({page})=>{
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  const empty=page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first()
+  const label=await empty.getAttribute('aria-label')
+  const fill=async()=>{await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('button',{name:'Enter 1',exact:true}).click()}
+  await fill()
+  await page.getByRole('button',{name:'Undo',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Undo +1s',exact:true})).toBeDisabled()
+  await fill()
+  await page.getByRole('button',{name:'Undo +1s',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Undo +2s',exact:true})).toBeDisabled()
+  await page.reload()
+  await expect(page.getByRole('button',{name:'Resume'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'Resume'}).click()
+  await fill()
+  await expect(page.getByRole('button',{name:'Undo +2s',exact:true})).toBeEnabled()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+})

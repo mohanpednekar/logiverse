@@ -1,0 +1,144 @@
+name: Full iPhone and Watch tests
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+      admitted_attempt:
+        required: true
+        type: string
+      capture_watch:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  native-tests:
+    name: iPhone and Apple Watch simulator tests
+    # macos-26 (Xcode 26) by default: GitHub stopped handing out xcode-27 Macs on 2026-12-22 and
+    # the app needs nothing from Xcode 27. Set the MAC_RUNNER variable to switch back.
+    if: inputs.admitted_attempt == format('{0}', github.run_attempt)
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
+    timeout-minutes: 105
+    # Use one runner and generate the Xcode project once for both native suites.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Verify checked out tested commit
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$SOURCE_SHA" HEAD
+          git checkout --detach "$SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
+            -destination 'generic/platform=iOS Simulator' -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/ios-build.log" | tail -n 60
+      - name: Test iOS session persistence and visible gameplay
+        # A passing run took 28 minutes on a slow hosted Mac, so 30 left no room for one more test.
+        timeout-minutes: 45
+        run: |
+          set -o pipefail
+          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for key in sorted(d,reverse=True) for x in d[key] if x["name"].startswith("iPhone") and x["isAvailable"]))')
+          # Boot the simulator before testing: a cold boot inside the first UI test
+          # can exceed XCUIApplication's launch timeout on hosted runners.
+          xcrun simctl boot "$DEVICE_ID" || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme PuzzleUniverse \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" -configuration Debug \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tee "$RUNNER_TEMP/ios-test.log"
+      - name: Show UI test failures
+        if: failure()
+        run: |
+          for log in "$RUNNER_TEMP/ios-build.log" "$RUNNER_TEMP/ios-test.log"; do
+            if [ -f "$log" ]; then
+              echo "Diagnostics from $(basename "$log"):"
+              grep -E 'error: |XCTAssert|Assertion Failure|failed \(' "$log" | head -n 80 || true
+            fi
+          done
+      # Build, boot and test are separate steps so the step times show which one stalls, and each
+      # command is killed by its own clock: the job has hung past its step limit before, with no log.
+      - name: Build tiny puzzles for Apple Watch testing
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          perl -e 'alarm shift; exec @ARGV' 840 \
+            xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
+            -destination 'generic/platform=watchOS Simulator' -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/watch-dd" CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee "$RUNNER_TEMP/watch-build.log" | tail -n 40
+      - name: Boot an Apple Watch simulator
+        timeout-minutes: 6
+        run: |
+          WATCH_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; watches=[x for k,v in d.items() if "watchOS" in k for x in v if x["isAvailable"] and x["name"].startswith("Apple Watch")]; print(min(watches,key=lambda x: 0 if "40mm" in x["name"] or "40 mm" in x["name"] else 1)["udid"])')
+          echo "WATCH_ID=$WATCH_ID" >> "$GITHUB_ENV"
+          xcrun simctl shutdown all || true
+          xcrun simctl boot "$WATCH_ID" || true
+          perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl bootstatus "$WATCH_ID" -b
+      - name: Test tiny puzzles on Apple Watch
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          # Each try is killed after 12 minutes (a full run takes about 5). A try that hangs is
+          # retried once on a freshly booted simulator; a test that fails is not.
+          watch_tests() {
+            rm -rf "$RUNNER_TEMP/watch-ui.xcresult"
+            perl -e 'alarm shift; exec @ARGV' 720 \
+              xcodebuild -project ios/PuzzleUniverse.xcodeproj -scheme LogiverseWatch \
+              -destination "platform=watchOS Simulator,id=$WATCH_ID" -configuration Debug \
+              -derivedDataPath "$RUNNER_TEMP/watch-dd" \
+              -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
+              CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/watch-ui.xcresult" test-without-building \
+              2>&1 | tee -a "$RUNNER_TEMP/watch-test.log" | { grep --line-buffered -E '^(Test Case|Test Suite|\*\*)|error:' || true; }
+          }
+          watch_tests && exit 0
+          status=$?
+          # perl's alarm ends xcodebuild with SIGALRM, exit status 142: that is a hang, not a failure.
+          if [ "$status" -ne 142 ]; then exit "$status"; fi
+          echo "::warning::Apple Watch tests hung for 12 minutes; rebooting the simulator and trying once more"
+          xcrun simctl shutdown all || true
+          xcrun simctl boot "$WATCH_ID" || true
+          perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl bootstatus "$WATCH_ID" -b
+          watch_tests
+      - name: Show Watch test output
+        if: failure()
+        run: |
+          for log in "$RUNNER_TEMP/watch-build.log" "$RUNNER_TEMP/watch-test.log"; do
+            if [ -f "$log" ]; then
+              grep -E 'error: |XCTAssert|Assertion Failure|failed \(' "$log" | head -n 80 || true
+              tail -n 60 "$log" || true
+            fi
+          done
+      - name: Export native Watch screenshots on request
+        if: inputs.capture_watch && always()
+        run: |
+          if [ -d "$RUNNER_TEMP/watch-ui.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/watch-ui.xcresult" --output-path "$RUNNER_TEMP/watch-attachments"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: inputs.capture_watch && always()
+        with:
+          name: watch-screenshots
+          path: |
+            ${{ runner.temp }}/watch-attachments/*.png
+            ${{ runner.temp }}/watch-attachments/manifest.json
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: native-failure-logs
+          path: ${{ runner.temp }}/*.log
+          if-no-files-found: warn
+

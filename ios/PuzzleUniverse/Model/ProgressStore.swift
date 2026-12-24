@@ -445,18 +445,18 @@ final class ProgressStore {
         }
         var s = data.stats[kind] ?? KindStats()
         s.solved += 1
-        s.totalTime += session.elapsed
+        s.totalTime += session.effectiveElapsed
         var byDifficulty = s.byDifficulty ?? [:]
         var level = byDifficulty[session.puzzle.difficulty] ?? DifficultyStats()
         level.solved += 1
-        level.totalTime += session.elapsed
+        level.totalTime += session.effectiveElapsed
         if session.hintsUsed == 0 { level.unaided += 1 }
         byDifficulty[session.puzzle.difficulty] = level
         s.byDifficulty = byDifficulty
         var isBest = false
         // Hinted solves still count, but don't set records.
-        if session.hintsUsed == 0, s.bestTimes[session.puzzle.difficulty].map({ session.elapsed < $0 }) ?? true {
-            s.bestTimes[session.puzzle.difficulty] = session.elapsed
+        if session.hintsUsed == 0, s.bestTimes[session.puzzle.difficulty].map({ session.effectiveElapsed < $0 }) ?? true {
+            s.bestTimes[session.puzzle.difficulty] = session.effectiveElapsed
             isBest = true
         }
         data.stats[kind] = s
@@ -1167,7 +1167,8 @@ final class ProgressStore {
         guard session.completed, let attempt = session.leagueAttempt else { return false }
         var state = league
         let counted = state.recordSolve(attempt, at: now().timeIntervalSince1970, played: session.elapsed,
-                                        aided: session.hintsUsed > 0, today: DayKey(date: now()))
+                                        aided: session.hintsUsed > 0, today: DayKey(date: now()),
+                                        undoPenalty: session.undoPenaltySeconds)
         guard counted else { return false }
         let date = now()
         let wallet = bank(at: date).changingLeagueBonus(to: state.leagueBonus, at: date)

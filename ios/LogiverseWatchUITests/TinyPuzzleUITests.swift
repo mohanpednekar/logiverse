@@ -29,10 +29,14 @@ final class TinyPuzzleUITests: XCTestCase {
         }
         editable.tap()
         XCTAssertTrue((editable.value as? String)?.hasPrefix("1") == true)
-        bar(app, "Undo").tap()
+        let undo = bar(app, "tiny-undo")
+        XCTAssertEqual(undo.label, "Undo")
+        undo.tap()
+        XCTAssertEqual(undo.label, "Undo, adds 1 second")
         XCTAssertEqual(editable.value as? String, "Empty")
         editable.tap()
         app.swipeLeft()
+        XCTAssertEqual(undo.label, "Undo, adds 2 seconds")
         XCTAssertEqual(editable.value as? String, "Empty", "Swipe left must undo without changing another cell")
 
         // The selected tile stays in place; rotating the physical Crown changes only that tile.
@@ -45,7 +49,7 @@ final class TinyPuzzleUITests: XCTestCase {
         XCTAssertEqual(otherCells.map { ($0.value as? String)?.components(separatedBy: ",").first }, beforeCrown)
         capture(app, named: "05-watch-crown-selection")
         for _ in 0..<20 where editable.value as? String != "Empty" {
-            bar(app, "Undo").tap()
+            bar(app, "tiny-undo").tap()
         }
         XCTAssertEqual(editable.value as? String, "Empty")
         editable.tap()
@@ -115,13 +119,18 @@ final class TinyPuzzleUITests: XCTestCase {
             }
             editable.tap()
             XCTAssertTrue((editable.value as? String)?.hasPrefix(firstSymbol) == true, title)
-            bar(app, "Undo").tap()
+            bar(app, "tiny-undo").tap()
             XCTAssertEqual(editable.value as? String, "Empty", title)
             app.buttons["Puzzle rules"].tap()
             XCTAssertTrue(bar(app, "OK").waitForExistence(timeout: 5), title)
             assertRulesFit(app)
             capture(app, named: title == "Magic Square" ? "12-magic-rules" : "13-queens-rules")
             bar(app, "OK").tap()
+            XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5), "Interruption must hide a started board")
+            XCTAssertFalse(cells[0].exists)
+            app.buttons["Resume"].tap()
+            XCTAssertTrue(cells[0].waitForExistence(timeout: 5))
+            XCTAssertEqual(bar(app, "tiny-undo").label, "Undo, adds 1 second")
             bar(app, "Puzzle menu").tap()
         }
     }
