@@ -48,10 +48,6 @@ enum GameRoute: Hashable {
     }
 }
 
-enum PaintMode: String, CaseIterable {
-    case fill
-    case cross
-}
 
 @MainActor
 @Observable

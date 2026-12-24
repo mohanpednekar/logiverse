@@ -2,7 +2,7 @@ import Foundation
 
 /// Online commands operate on the acknowledged board; no client-supplied solved board or
 /// balance is accepted. Selection, paint palette and view visibility are not board changes.
-public enum CanonicalBoardAction: Equatable, Sendable {
+public enum CanonicalBoardAction: Codable, Equatable, Sendable {
     case set(cell: Int, value: Int?)
     case paint(cells: [Int], value: Int?)
     case note(cell: Int, value: Int)
