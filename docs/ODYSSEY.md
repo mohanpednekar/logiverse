@@ -18,7 +18,7 @@ for full completion. No waiting within a map or fixed daily segments.
 The next Voyage opens only after completion and seven elapsed days from
 the current V2 start. An early finish sees the remaining wait; a late finish
 can start again immediately. Older maps remain playable. Missed weeks do not
-create backlogs. Existing mastery, access policies, Photon charges, and
+create backlogs. The most recent Voyage start and reward ledger survive progress reset and save copying, without altering the destination wallet. Existing mastery, access policies, Photon charges, and
 paid/free system gates apply; no additional entry fee or competitive perk.
 The actual final solve of an active V2 Voyage earns 50 earned Vault Photons
 once, recorded with its solve and wallet balance. Vault refill remains manual.

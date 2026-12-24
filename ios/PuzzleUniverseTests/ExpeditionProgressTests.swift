@@ -101,6 +101,13 @@ final class ExpeditionProgressTests: XCTestCase {
         restored.resetAll()
         XCTAssertTrue(restored.hasVoyageReward(voyage.id), "a progress reset preserves earned Vault reward identities")
         XCTAssertEqual(restored.tokensNow.reserve, previous.reserve + 50)
+        for kind in restored.expeditionCosmos.kinds {
+            for i in restored.expeditionCosmos.siteDifficulties(for: kind).indices {
+                restored.markPackLevelSolved(.init(packID: restored.expeditionCosmos.packID(for: kind), index: i))
+            }
+        }
+        XCTAssertFalse(restored.advanceExpedition(), "reset must not bypass the start-anchored cooldown")
+        XCTAssertEqual(restored.expeditionNextVoyageAt, start.addingTimeInterval(2 * ExpeditionCosmos.cooldown))
     }
 
 }
