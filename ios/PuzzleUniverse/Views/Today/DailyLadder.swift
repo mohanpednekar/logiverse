@@ -585,8 +585,9 @@ private struct PlanetCell: View {
             Text(kind.displayName)
                 .font(font.weight(.semibold))
                 .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
+                // A single word shrinks a little rather than break in two ("Skyscrap-ers").
+                .lineLimit(kind.displayName.contains(" ") ? 2 : 1)
+                .minimumScaleFactor(kind.displayName.contains(" ") ? 0.8 : 0.7)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
