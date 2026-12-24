@@ -63,11 +63,10 @@ Purchase receipt/refund policy remains separate (no live IAP).
 
 ## Required native work and verification
 
-`ios/project.yml` currently contains neither Game Center nor iCloud CloudKit entitlements.
+`ios/project.yml` selects no Game Center or iCloud CloudKit entitlements by default.
 The existing Game Center league/achievement helpers are disabled, and its authentication
 handler would conflict with a single canonical identity handler if enabled independently.
-The independently running Watch target also requires a safe online lifecycle, not an
-offline copy of the phone's canonical save. Set up/verify the private iCloud container and
+The Watch uses the paired phone relay, not an offline copy of the phone's canonical save. Set up/verify the private iCloud container and
 Game Center capability, record schema, signed internal profiles and an environment mapping
 before a native test. Do not make any signing/portal change without the separately approved
 capability change.
@@ -626,3 +625,95 @@ legacy branch while rollout is false); the real canonical pairing/latency,
 background/lock, repeated Crown moves, account/device handoff, receive-after-loss,
 and Watch UI geometry cannot be verified in this Linux workspace. No signing or
 provider configuration has changed.
+
+
+### Dormant internal signing and schema preparation (not authorization)
+
+The phone-only template `ios/CanonicalInternal.entitlements` is selected by
+XcodeGen only when both `LOGIVERSE_DEV_MODE=YES` and
+`LOGIVERSE_CANONICAL_SIGNING=YES` are passed. Both settings default to NO;
+the existing shared upload workflow still passes only the Dev setting for the
+internal-only archive. Public, legacy, simulator, Watch and ordinary internal
+archives retain their prior signing configuration (no canonical entitlements).
+The phone's Info.plist container value is empty in those builds. The shared
+source rollout remains false, independently of signing. No capability or
+provisioning changes, provider setup, or runtime activation has been performed.
+
+**Proposed exact internal-only container:**
+`iCloud.com.mohanpednekar.logiverse.canonical-internal`. This is a proposed
+identifier, not a claim it exists in the Apple account. The runtime requires
+that exact Info.plist identifier, never the default or an arbitrary container.
+Obtain approval and verify/register it for App ID
+`com.mohanpednekar.logiverse` (same team as the existing iOS app) before
+selecting the dormant template. The companion Watch App ID remains
+`com.mohanpednekar.logiverse.watchkitapp`: it does not access CloudKit or
+GameKit and needs no separate capability for the paired transport.
+
+Apple setup still needed, subject to separate authorization:
+1. Verify the existing iOS App ID and Game Center capability, including the
+   App Store Connect Game Center app record. Enable Game Center if absent.
+2. Register/verify exactly the isolated container above and associate it with
+   the iOS App ID's iCloud **CloudKit** service. Do not select an existing
+   production player container or add iCloud Documents/KVS.
+3. Define the record types and fields in
+   [canonical-internal-schema.json](canonical-internal-schema.json) using the
+   CloudKit development schema; validate by exact record ID in the private
+   custom zone, then deploy only this isolated container's schema to its
+   Production environment (TestFlight uses distribution credentials).
+   No public database records or public access grants are needed. The manifest
+   is a reviewable specification, not a CloudKit Dashboard export/import
+   format and has not been deployed. Existing code uses exact record IDs and
+   server change tags, so no custom query indexes are required.
+4. Regenerate/verify the iOS distribution provisioning profile for Game Center,
+   CloudKit and that exact container. Keep the Watch profile and its bundle
+   ID unchanged. A separate approved internal-only workflow update may add
+   `LOGIVERSE_CANONICAL_SIGNING=YES` alongside the existing Dev setting.
+   Do not set it account-wide or for release candidate/public builds.
+5. Before any upload, inspect Xcode build settings for all four flag
+   combinations and the exported phone and embedded Watch signing:
+   `codesign -d --entitlements :- <app>` against the signed distribution
+   archive and `security cms -D -i <app>/embedded.mobileprovision`.
+   Confirm matching phone application ID/team, Game Center true, exactly the
+   isolated container, CloudKit and Production environment; verify no canonical
+   entitlements on the embedded Watch and ordinary public/default archives.
+   The shared automatic export may refuse incomplete provisioning; do not
+   bypass that rejection, alter certificates, or fall back to another container.
+
+Official Apple references:
+[Configuring iCloud services](https://developer.apple.com/documentation/xcode/configuring-icloud-services),
+[Game Center entitlement and profile changes](https://developer.apple.com/help/account/reference/capability-entitlement-updates/),
+[CKContainer identifier matching](https://developer.apple.com/documentation/cloudkit/ckcontainer/init(identifier:)),
+[Schema deployment](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema),
+[Entitlements diagnostics](https://developer.apple.com/documentation/bundleresources/diagnosing-issues-with-entitlements).
+
+**Signed physical test checklist after separate runtime approval**, only on
+a dedicated internal TestFlight build and test accounts:
+- Fresh account startup on iPhone with Game Center and iCloud signed in,
+  existing account reopens the same revision on iPad; absent service,
+  wrong container or account change shows paused/unavailable rather than
+  falling back to a local writable save.
+- Legacy import prompts only when necessary; original file remains read-only.
+  Same source cannot migrate to two Game Center identities under the same
+  iCloud account; confirm wrong-account refusal and lost-create recovery.
+- Two physical devices: solo attempt/move/solve/restart, paid mock receipt,
+  refill/ad repeat and Daily/Voyage reward exactly once; simultaneous writer
+  admission, device handoff, take-over fencing, disconnected actions denied,
+  crash/lost acknowledgement at every write boundary; manual clock changes
+  cannot shorten League duration. Inspect actual server record and ledger.
+- Game Center competitive ranking remains unavailable unless the separate
+  approved recurring board map, UTC schedule, ascending/keep-best policy and
+  proof validation are configured. Do not invent rankings or rewards.
+- Physical Apple Watch paired to authenticated iPhone: first foreground
+  launch then lock/pocket phone, begin board, Crown/taps, Undo, solve and
+  checkpoint; disconnect, timeout, alternate Watch pairing, phone force
+  quit/relaunch, account swap, another device writer. Confirm no stale token,
+  duplicate completion, local fallback or unrelated Photon/League mutation.
+  Background wake and protected storage availability are not guaranteed.
+- Run native visible UI suites plus explicit default-off distribution archive
+  checks through the shared serialized Mac queue after approval. Simulator
+  and Linux tests do not certify a signed Apple service or a physical pairing.
+
+CloudKit (even with perfect client CAS) does not provide server-authoritative
+puzzle validation against a modified client. Ledger growth/archival,
+service quotas, data-protection behavior and tested recovery remain activation
+criteria; this template is intentionally insufficient to enable rollout by itself.

@@ -1,0 +1,21 @@
+{
+  "purpose": "Proposed internal TestFlight CloudKit configuration; not deployed",
+  "containerIdentifier": "iCloud.com.mohanpednekar.logiverse.canonical-internal",
+  "database": "private",
+  "environment": "Production",
+  "customZone": "LogiverseCanonicalV1",
+  "recordTypes": {
+    "LogiverseCanonicalStateV1": {
+      "fields": {"schema": "Int64", "payload": "Asset"},
+      "recordName": "state-<hex SHA256 of sorted encoded CanonicalScope>"
+    },
+    "LogiverseCanonicalClockV1": {
+      "fields": {"nonce": "String"},
+      "recordName": "state-<scope hash>-clock-<device UUID>"
+    },
+    "LogiverseLegacyClaimV1": {
+      "fields": {"ownerScope": "Bytes"},
+      "recordName": "legacy-<hex SHA256 of legacy source bytes>"
+    }
+  }
+}

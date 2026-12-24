@@ -10,6 +10,9 @@ import UIKit
 /// handoff must be verified together before replacing the existing local store.
 enum CanonicalCloudRollout {
     static let isEnabled = CanonicalOnlineRollout.isEnabled
+    /// Proposed isolated internal container; deliberately not registered/enabled by
+    /// this source patch. The signed archive must provide this exact Info.plist value.
+    static let internalContainerIdentifier = "iCloud.com.mohanpednekar.logiverse.canonical-internal"
 }
 
 @MainActor

@@ -115,7 +115,7 @@ struct CanonicalOnlineHost: View {
         // setup; never guess an iCloud container or silently use the default app database.
         guard DevMode.isCompiledIn, Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt",
               let identifier = Bundle.main.object(forInfoDictionaryKey: "LogiverseCanonicalContainer") as? String,
-              !identifier.isEmpty else {
+              identifier == CanonicalCloudRollout.internalContainerIdentifier else {
             status = "Online play is not configured for this build."
             return
         }
