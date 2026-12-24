@@ -3,7 +3,8 @@ import Observation
 import PuzzleCore
 import StoreKit
 
-/// Three repeatable consumable offers, deliberately mock-only for now.
+/// Three repeatable consumable offers. The mock names date from the test store, which DEBUG
+/// builds and UI tests still use.
 enum PhotonPack: String, CaseIterable, Codable, Hashable, Sendable {
     case glimmer, beam, flare
     var name: String { rawValue.capitalized }
@@ -14,6 +15,10 @@ enum PhotonPack: String, CaseIterable, Codable, Hashable, Sendable {
         switch self { case .glimmer: "$0.99"; case .beam: "$3.99"; case .flare: "$9.99" }
     }
     var productID: String { "com.mohanpednekar.logiverse.photons." + rawValue }
+    init?(productID: String) {
+        guard let pack = Self.allCases.first(where: { $0.productID == productID }) else { return nil }
+        self = pack
+    }
     var symbol: String {
         switch self { case .glimmer: "sparkle"; case .beam: "sun.max"; case .flare: "sun.max.fill" }
     }
@@ -53,6 +58,9 @@ enum PurchaseOutcome: Equatable {
 @MainActor
 protocol PurchaseBackend: AnyObject {
     var isTestStore: Bool { get }
+    var sellsPhotons: Bool { get }
+    /// Why the last Photon purchase gave no receipt.
+    var photonOutcome: PurchaseOutcome? { get }
     func loadItems(_ ids: [String], kinds: [String: StoreItem.Kind]) async -> [StoreItem]
     func ownedProductIDs() async -> Set<String>
     func hasMockPermanentEternity() async -> Bool
@@ -66,6 +74,8 @@ protocol PurchaseBackend: AnyObject {
 }
 
 extension PurchaseBackend {
+    var sellsPhotons: Bool { isTestStore }
+    var photonOutcome: PurchaseOutcome? { nil }
     func hasMockPermanentEternity() async -> Bool { false }
     func purchaseMockPhotons(_ pack: PhotonPack, saveKey: String) async -> MockPhotonReceipt? {
         nil
@@ -117,8 +127,8 @@ final class Purchases {
         self.rules = rules
     }
 
-    /// Mock purchases only for development and TestFlight. A public release has no
-    /// purchase backend until StoreKit is explicitly enabled for real products.
+    /// The App Store (its sandbox in TestFlight, which charges nothing). DEBUG builds and UI
+    /// tests use the test store.
     static func live() -> Purchases {
         #if DEBUG
         let purchases = Purchases(backend: TestStoreBackend())
@@ -130,8 +140,7 @@ final class Purchases {
         }
         return purchases
         #else
-        let isTestFlight = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
-        return Purchases(backend: isTestFlight ? TestStoreBackend() : DisabledPurchaseBackend())
+        return Purchases(backend: StoreKitBackend())
         #endif
     }
 
@@ -143,6 +152,7 @@ final class Purchases {
     var devAllPacks = false
 
     var isTestStore: Bool { backend.isTestStore }
+    var sellsPhotons: Bool { backend.sellsPhotons }
     var hasPlus: Bool { isCanonicalMock ? (onlineStore?.canonicalMockEntitlements.hasPlus ?? false) : (devPlus ?? owned.contains { rules.plusProductIDs.contains($0) }) }
     /// Bought Logiverse Eternity itself. Infinity includes it too: ask `policy(for:)` what's open.
     var ownsOdyssey: Bool { isCanonicalMock ? (onlineStore?.canonicalMockEntitlements.ownsOdyssey ?? false) : (devOdyssey ?? (owned.contains(rules.odysseyProductID) || annualEternity)) }
@@ -170,7 +180,7 @@ final class Purchases {
                                                rules.products.plusYearly: .plusYearly,
                                                rules.odysseyProductID: .odyssey]
         // Legacy pack receipts still decode, but collections are not sold separately.
-        if backend.isTestStore {
+        if backend.sellsPhotons {
             for pack in PhotonPack.allCases { kinds[pack.productID] = .photons(pack) }
         }
         let loaded = await backend.loadItems(Array(kinds.keys).sorted(), kinds: kinds)
@@ -210,8 +220,8 @@ final class Purchases {
     }
 
     func buyPhotons(_ pack: PhotonPack, store: ProgressStore) async -> PurchaseOutcome {
-        guard isTestStore, !buyingPhotons, items[pack.productID]?.kind == .photons(pack) else {
-            return .failed("This mock pack is not available.")
+        guard sellsPhotons, !buyingPhotons, items[pack.productID]?.kind == .photons(pack) else {
+            return .failed("This pack is not available.")
         }
         buyingPhotons = true
         defer { buyingPhotons = false }
@@ -223,7 +233,7 @@ final class Purchases {
         let generation = store.saveGeneration
         let epoch = photonResetEpoch
         guard let receipt = await backend.purchaseMockPhotons(pack, saveKey: key) else {
-            return .failed("The mock Photon purchase could not be recorded.")
+            return backend.photonOutcome ?? .failed("The Photon purchase could not be recorded.")
         }
         guard photonResetEpoch == epoch, store.saveKey == key, store.saveGeneration == generation else { return .pending }
         await recoverMockPhotons(in: store)
@@ -255,7 +265,7 @@ final class Purchases {
     /// Replaying a durable pending receipt after an interruption is harmless: the
     /// save's credited IDs are flushed with its reserve before the receipt is finished.
     func recoverMockPhotons(in store: ProgressStore) async {
-        guard isTestStore, !isCanonicalMock else { return }
+        guard sellsPhotons, !isCanonicalMock else { return }
         let key = store.saveKey
         let generation = store.saveGeneration
         let epoch = photonResetEpoch
@@ -294,7 +304,7 @@ final class Purchases {
     }
 }
 
-/// Public builds deliberately cannot make real purchases until launch configuration exists.
+/// Sells nothing: the online (canonical) host outside its internal mock.
 @MainActor
 final class DisabledPurchaseBackend: PurchaseBackend {
     let isTestStore = false
@@ -322,8 +332,11 @@ final class CanonicalMockCatalogBackend: PurchaseBackend {
 @MainActor
 final class StoreKitBackend: PurchaseBackend {
     let isTestStore = false
+    let sellsPhotons = true
+    private(set) var photonOutcome: PurchaseOutcome?
     private var products: [String: Product] = [:]
     private var updates: Task<Void, Never>?
+    private let defaults = UserDefaults.standard
 
     func loadItems(_ ids: [String], kinds: [String: StoreItem.Kind]) async -> [StoreItem] {
         guard let loaded = try? await Product.products(for: ids) else { return [] }
@@ -341,6 +354,81 @@ final class StoreKitBackend: PurchaseBackend {
             }
         }
         return ids
+    }
+
+    /// A year of Infinity bought once, and not refunded, keeps Eternity for good.
+    func hasMockPermanentEternity() async -> Bool {
+        let yearly = StoreRules.bundled.products.plusYearly
+        for await result in Transaction.all {
+            if case .verified(let transaction) = result, transaction.productID == yearly,
+               transaction.revocationDate == nil {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// A consumable stays unfinished until its Photons are saved, so an interrupted purchase is
+    /// delivered again. Its receipt ID comes from the transaction, so it is credited once.
+    private static func receiptID(_ transaction: Transaction) -> UUID {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        withUnsafeBytes(of: transaction.id.bigEndian) { bytes.replaceSubrange(8..<16, with: $0) }
+        return NSUUID(uuidBytes: bytes) as UUID
+    }
+
+    private static func saveKeyName(_ token: UUID) -> String { "logiverse.photon-save." + token.uuidString }
+
+    private func receipt(for transaction: Transaction) -> MockPhotonReceipt? {
+        guard let pack = PhotonPack(productID: transaction.productID), transaction.revocationDate == nil else { return nil }
+        let saveKey = transaction.appAccountToken.flatMap { defaults.string(forKey: Self.saveKeyName($0)) }
+        return MockPhotonReceipt(id: Self.receiptID(transaction), pack: pack,
+                                 saveKey: saveKey ?? ProgressStore.playerSaveKey)
+    }
+
+    func purchaseMockPhotons(_ pack: PhotonPack, saveKey: String) async -> MockPhotonReceipt? {
+        photonOutcome = nil
+        guard let product = products[pack.productID] else {
+            photonOutcome = .failed("This isn't available right now. Please try again later.")
+            return nil
+        }
+        let token = UUID()
+        defaults.set(saveKey, forKey: Self.saveKeyName(token))
+        do {
+            switch try await product.purchase(options: [.appAccountToken(token)]) {
+            case .success(.verified(let transaction)):
+                return receipt(for: transaction)
+            case .success(.unverified):
+                photonOutcome = .failed("The App Store couldn't confirm this purchase.")
+            case .pending:
+                photonOutcome = .pending
+            case .userCancelled:
+                photonOutcome = .cancelled
+            @unknown default:
+                photonOutcome = .cancelled
+            }
+        } catch {
+            photonOutcome = .failed(error.localizedDescription)
+        }
+        return nil
+    }
+
+    func pendingMockPhotons() async -> [MockPhotonReceipt] {
+        var pending: [MockPhotonReceipt] = []
+        for await result in Transaction.unfinished {
+            if case .verified(let transaction) = result, let receipt = receipt(for: transaction) {
+                pending.append(receipt)
+            }
+        }
+        return pending
+    }
+
+    func finishMockPhotons(_ id: UUID) async {
+        for await result in Transaction.unfinished {
+            if case .verified(let transaction) = result, Self.receiptID(transaction) == id {
+                await transaction.finish()
+                if let token = transaction.appAccountToken { defaults.removeObject(forKey: Self.saveKeyName(token)) }
+            }
+        }
     }
 
     func purchase(_ item: StoreItem) async -> PurchaseOutcome {
@@ -377,7 +465,11 @@ final class StoreKitBackend: PurchaseBackend {
         guard updates == nil else { return }
         updates = Task {
             for await result in Transaction.updates {
-                if case .verified(let transaction) = result { await transaction.finish() }
+                // Photons are finished only after they're saved (see `finishMockPhotons`).
+                if case .verified(let transaction) = result,
+                   PhotonPack(productID: transaction.productID) == nil || transaction.revocationDate != nil {
+                    await transaction.finish()
+                }
                 await changed()
             }
         }
