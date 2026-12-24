@@ -114,6 +114,7 @@ struct GameView: View {
             model.canEnterSystem = { shop.policy(for: progress).access(to: $0).isPlayable }
             await model.load()
         }
+        .modifier(CheckOfferAlert(model: model))
         .onDisappear { model.stop() }
         .devTracksGame(model)
         .onChange(of: scenePhase) { _, phase in
@@ -812,7 +813,7 @@ struct GameView: View {
         if model.isCanonical {
             guard model.checkAllowed else { return }
             if store.tokensNow.stored < TokenBank.perCheck { shortOfTokens(.check) }
-            else { _ = model.clearMistakes() }
+            else { model.check() }
             return
         }
         guard purchases.hasLoaded, store.walletReady, model.checkAllowed, model.session?.completed == false, !model.isLocked else { return }
@@ -821,14 +822,10 @@ struct GameView: View {
         shortOfTokens(.check)
     }
 
+    /// A Check that finds something asks before changing anything (`CheckOfferAlert`).
     private func runCheck() {
-        let removed = model.clearMistakes()
-        if model.puzzle?.kind.isMoveBased == true {
-            toast = removed == 0 ? "This can still be finished ✨"
-                : "Stepped back \(removed) move\(removed == 1 ? "" : "s") to where it can still be finished"
-        } else {
-            toast = removed == 0 ? "No mistakes so far ✨" : "Removed \(removed) mistake\(removed == 1 ? "" : "s")"
-        }
+        guard model.check() == nil else { return }
+        toast = model.puzzle?.kind.isMoveBased == true ? "This can still be finished ✨" : "No mistakes so far ✨"
         Task {
             try? await Task.sleep(for: .seconds(2))
             toast = nil
@@ -931,6 +928,35 @@ struct ToolButton: View {
         .accessibilityLabel(costSeconds > 0 ? "\(title), adds \(costSeconds) \(costSeconds == 1 ? "second" : "seconds")" : title)
         .accessibilityIdentifier("game-tool-\(title.lowercased())")
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// What Check found, and the choice to take it out or leave the board as it is.
+private struct CheckOfferAlert: ViewModifier {
+    let model: GameModel
+
+    private var moves: Bool { model.puzzle?.kind.isMoveBased == true }
+
+    private var title: String {
+        guard let found = model.checkOffer else { return "" }
+        if moves { return "This can't be finished from here" }
+        return "\(found.count) mistake\(found.count == 1 ? "" : "s")"
+    }
+
+    private func message(_ found: CheckFinding) -> String {
+        let cost = found.seconds == 0 ? "adds no time" : "adds \(found.seconds) second\(found.seconds == 1 ? "" : "s")"
+        if moves { return "Stepping back \(found.count) move\(found.count == 1 ? "" : "s") \(cost)." }
+        return "Undoing \(found.count == 1 ? "it" : "them") \(cost)."
+    }
+
+    func body(content: Content) -> some View {
+        content.alert(title, isPresented: Binding(get: { model.checkOffer != nil }, set: { if !$0 { model.keepMistakes() } }),
+                      presenting: model.checkOffer) { _ in
+            Button(moves ? "Step back" : "Undo") { model.takeBackMistakes() }
+            Button("Leave it", role: .cancel) { model.keepMistakes() }
+        } message: { found in
+            Text(message(found))
+        }
     }
 }
 

@@ -65,7 +65,7 @@ final class UndoPenaltyTests: XCTestCase {
         XCTAssertEqual(s.nextUndoPenaltySeconds, 1, "going back a move")
     }
 
-    func testNotesCrossesAndCheckAddNothing() {
+    func testNotesAndCrossesAddNothingAndCheckAsksFirst() {
         var s = GameSession(puzzle: puzzle)
         let cells = empties(s)
         s.toggleNote(1, at: cells[0])
@@ -76,8 +76,13 @@ final class UndoPenaltyTests: XCTestCase {
         let wrong = puzzle.symbols.first { $0 != puzzle.solution[cells[0]] }!
         s.set(cells[0], to: wrong)
         fill(&s, cells[1])
-        XCTAssertEqual(s.clearMistakes(), 1)
-        XCTAssertEqual(s.undoPenaltySeconds, 0, "Check is paid for")
+        let found = s.check()
+        XCTAssertEqual(found, CheckFinding(count: 1, seconds: 1))
+        XCTAssertEqual(s.entries[cells[0]], wrong, "Check only reports")
+        XCTAssertEqual(s.undoPenaltySeconds, 0)
+        XCTAssertEqual(s.takeBackMistakes(), 1)
+        XCTAssertEqual(s.undoPenaltySeconds, 1, "the same time as erasing it by hand")
+        XCTAssertEqual(s.takeBackMistakes(), 0, "one Check, one fix")
 
         var q = GameSession(puzzle: PuzzleGenerator.generate(kind: .queens, difficulty: .beginner, seed: 42))
         let squares = empties(q)

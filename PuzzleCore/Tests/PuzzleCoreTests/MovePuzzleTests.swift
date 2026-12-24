@@ -57,7 +57,7 @@ final class PegSolitaireTests: XCTestCase {
             XCTAssertGreaterThan(undone, 0)
             XCTAssertEqual(s.movesMade, made - undone)
             XCTAssertEqual(s.undoCount, 0, "paid Check is not manual Undo")
-            XCTAssertEqual(s.undoPenaltySeconds, 0)
+            XCTAssertEqual(s.undoPenaltySeconds, Double(undone * (undone - 1) / 2), "the latest move is free")
             XCTAssertTrue(s.canStillFinish)
         }
         // Hints point at the next jump from wherever the board stands, without making it.

@@ -11,6 +11,8 @@ public enum CanonicalBoardAction: Equatable, Sendable {
     case hint
     case deepenHint
     case check
+    /// Accepts what the last Check found. The Photon was paid for the Check itself.
+    case takeBackMistakes
 
     public var photonCost: Int {
         switch self {
@@ -35,7 +37,7 @@ public enum CanonicalBoardAction: Equatable, Sendable {
         if original.leagueAttempt != nil {
             // Never allow paid help in competition, even through a direct command.
             switch self {
-            case .hint, .deepenHint, .check: throw CanonicalSyncError.invalidIntent
+            case .hint, .deepenHint, .check, .takeBackMistakes: throw CanonicalSyncError.invalidIntent
             default: break
             }
         }
@@ -80,7 +82,9 @@ public enum CanonicalBoardAction: Equatable, Sendable {
             guard session.nextHint != nil else { throw CanonicalSyncError.invalidIntent }
             session.recordHint(deepening: true)
         case .check:
-            _ = session.clearMistakes()
+            session.check()
+        case .takeBackMistakes:
+            guard session.takeBackMistakes() > 0 else { throw CanonicalSyncError.invalidIntent }
         }
         return session
     }

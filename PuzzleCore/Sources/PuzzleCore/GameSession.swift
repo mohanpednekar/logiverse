@@ -1,5 +1,12 @@
 import Foundation
 
+/// What a Check found: the wrong entries (or, on move puzzles, the moves to step back) and
+/// the seconds that putting them right would add.
+public struct CheckFinding: Hashable, Sendable {
+    public let count: Int
+    public let seconds: Int
+}
+
 /// The player's progress on one puzzle: entries, pencil notes, undo history and stats.
 /// Pure value type so it can be saved, restored and unit-tested without UI.
 public struct GameSession: Codable, Hashable, Sendable {
@@ -46,6 +53,8 @@ public struct GameSession: Codable, Hashable, Sendable {
     private var entryBeforeLast: Set<Int>?
     /// One stroke or region adds its time once.
     private var penalisedGroup: Int?
+    /// A Check has been paid for and the board hasn't changed since.
+    private var checkOpen: Bool?
     private var frozenUndoMultiplier: Int?
     public var elapsed: TimeInterval = 0
     public private(set) var completed = false
@@ -171,6 +180,7 @@ public struct GameSession: Codable, Hashable, Sendable {
             entries[cell] = next[cell]
         }
         lastEntryGroup = nextGroup
+        checkOpen = nil
         checkCompletion()
         if isStuck { mistakesCount = mistakesMade + 1 } // A move with nothing left after it.
         return true
@@ -201,6 +211,7 @@ public struct GameSession: Codable, Hashable, Sendable {
     @discardableResult
     public mutating func set(_ cell: Int, to value: Int?) -> Bool {
         guard !completed, !isGiven(cell), entries[cell] != value else { return false }
+        checkOpen = nil
         trackEdit(cell)
         record(cell)
         if takesBackEarlier(cell, becoming: value) && penalisedGroup != nextGroup {
@@ -294,6 +305,7 @@ public struct GameSession: Codable, Hashable, Sendable {
     public mutating func undo() -> Int? {
         let earlier = undoTakesBackEarlier
         guard let cell = restoreLastMove() else { return nil }
+        checkOpen = nil
         takeBackCount = takeBacks + (earlier ? 1 : 0) // Before `undoCount` moves on.
         manualUndoCount = min(1_000_000, undoCount + 1)
         return cell
@@ -330,31 +342,64 @@ public struct GameSession: Codable, Hashable, Sendable {
     /// Different hints the player opened, however far (older saves: every tap).
     public var hintsOpened: Int { openedCount ?? hintsUsed }
 
-    /// Removes every wrong entry (a gentle "check" for stuck players). For move-based kinds,
-    /// takes back moves until the position can be finished again, and returns how many.
-    public mutating func clearMistakes() -> Int {
-        guard leagueAttempt == nil else { return 0 } // League games have no Check.
-        // Check is paid for with a Photon: what it clears adds no time.
-        let added = takeBackCount
-        defer { takeBackCount = added }
+    // MARK: Check
+
+    /// Counts a Check and says what putting the board right would take, leaving it as it is:
+    /// taking that out is the player's choice (`takeBackMistakes`). League games have no Check.
+    @discardableResult
+    public mutating func check() -> CheckFinding? {
+        guard leagueAttempt == nil, !completed else { return nil }
         settlePending()
         checksCount = checksUsed + 1
+        checkOpen = true
+        return checkFinding
+    }
+
+    /// What the last Check found, until the board changes. Nil when nothing is wrong.
+    public var checkFinding: CheckFinding? {
+        guard checkOpen == true, !completed else { return nil }
+        var trial = self
+        let count = trial.removeMistakes()
+        guard count > 0 else { return nil }
+        return CheckFinding(count: count, seconds: Int(trial.undoPenaltySeconds - undoPenaltySeconds))
+    }
+
+    /// Takes out what a Check found, adding the time that doing it by hand would add.
+    /// Returns the wrong entries removed, or for move-based kinds the moves taken back.
+    @discardableResult
+    public mutating func takeBackMistakes() -> Int {
+        guard checkOpen == true else { return 0 }
+        checkOpen = nil
+        return removeMistakes()
+    }
+
+    /// A Check accepted at once, for tools and tests.
+    @discardableResult
+    public mutating func clearMistakes() -> Int {
+        check()
+        return takeBackMistakes()
+    }
+
+    private mutating func removeMistakes() -> Int {
         if puzzle.kind.isMoveBased {
             var undone = 0
-            while !canStillFinish, restoreLastMove() != nil { undone += 1 }
+            while !canStillFinish {
+                let earlier = undoTakesBackEarlier
+                guard restoreLastMove() != nil else { break }
+                if earlier { takeBackCount = takeBacks + 1 }
+                undone += 1
+            }
             return undone
         }
         if puzzle.kind == .mapColouring {
             // A wrong region is one mistake, however many cells it covers.
-            var wrongRegions = Set<Int>()
+            var wrongRegions: [Int: Int] = [:]
             for cell in 0..<puzzle.cellCount where !isGiven(cell) && entries[cell] != nil && !cellIsCorrect(cell) {
-                wrongRegions.insert(puzzle.regions[cell])
+                wrongRegions[puzzle.regions[cell]] = cell
             }
-            beginBatch()
-            for cell in 0..<puzzle.cellCount where wrongRegions.contains(puzzle.regions[cell]) && !isGiven(cell) {
-                set(cell, to: nil)
+            for region in wrongRegions.keys.sorted() {
+                if let cell = wrongRegions[region] { setRegion(of: cell, to: nil) }
             }
-            endBatch()
             return wrongRegions.count
         }
         var removed = 0

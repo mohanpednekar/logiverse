@@ -35,6 +35,8 @@ struct WebReply: Encodable {
     let undoPenalty: Double
     let nextUndoPenalty: Int
     let erasePenalties: [Int]
+    let checkCount: Int
+    let checkSeconds: Int
     let core: Int
     let capacity: Int
     let vault: Int
@@ -71,7 +73,8 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
         puzzleID: s?.puzzle.id, difficulty: s?.puzzle.difficulty.rawValue,
         elapsed: s?.elapsed ?? 0, undoPenalty: s?.undoPenaltySeconds ?? 0,
         nextUndoPenalty: s?.nextUndoPenaltySeconds ?? 0,
-        erasePenalties: s.map { s in s.entries.indices.map { s.editPenaltySeconds($0, to: nil) } } ?? [], core: b.stored, capacity: b.capacity, vault: b.reserve,
+        erasePenalties: s.map { s in s.entries.indices.map { s.editPenaltySeconds($0, to: nil) } } ?? [], checkCount: s?.checkFinding?.count ?? 0, checkSeconds: s?.checkFinding?.seconds ?? 0,
+        core: b.stored, capacity: b.capacity, vault: b.reserve,
         hint: hint?.text(at: depth), hintCells: hint?.cells(at: depth) ?? [], hintShown: hintShown,
         rules: PuzzleKind.sudoku.rules, solved: state.solved,
         best: s.flatMap { state.best[$0.puzzle.difficulty.rawValue] },
@@ -211,7 +214,8 @@ func validSoloSession(_ s: GameSession) -> Bool {
         guard let bank = state.bank.spending(TokenBank.perCheck, at: now) else {
             return reply(state, now: now, error: "Not enough Core Photons")
         }
-        state.bank = bank; _ = session.clearMistakes()
+        state.bank = bank; session.check()
+    case "fix": _ = session.takeBackMistakes()
     default: return reply(state, now: now, error: "Unknown command")
     }
     if session.completed {
