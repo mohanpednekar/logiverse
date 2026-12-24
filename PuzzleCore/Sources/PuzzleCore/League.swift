@@ -90,6 +90,16 @@ public enum LeagueRulesVersion: Int, Codable, Hashable, Sendable {
 /// The ladder's numbers. Provisional balance: change them here, never ad hoc.
 public enum LeagueRules {
     public static let leagueCount = League.allCases.count
+
+    /// Four gentle Undo bands, based on the expanded ladder, not saved IDs.
+    public static func undoPenaltyMultiplier(in league: League) -> Int {
+        switch LeagueRulesVersion.expanded.rank(league) {
+        case 1...4: 1
+        case 5...7: 2
+        case 8...9: 3
+        default: 4
+        }
+    }
     /// The player plus this many minus one rivals.
     public static let groupSize = 100
     /// A day with no solve, or a slower one, counts as this many seconds (30 minutes).
@@ -574,12 +584,13 @@ public struct LeagueState: Codable, Hashable, Sendable {
     /// true when it counted.
     @discardableResult
     public mutating func recordSolve(_ attempt: LeagueAttempt, at time: Double, played: Double, aided: Bool,
-                                     today: DayKey) -> Bool {
+                                     today: DayKey, undoPenalty: TimeInterval = 0) -> Bool {
         var record = day(today)
         guard attempt.day == today, isPlayable(today), !aided, openAttempt(today: today) == attempt else { return false }
         if let opened = record.openedAt, time < opened { return false }
         let wall = record.openedAt.map { (time - $0).rounded(.down) } ?? 0
-        let seconds = max(wall, played.isFinite ? played : 0, 1)
+        // Add after choosing the longer clock; the wall clock cannot absorb the penalty.
+        let seconds = max(wall, played.isFinite ? played : 0, 1) + (undoPenalty.isFinite ? max(0, undoPenalty) : 0)
         let wasMember = hasJoined
         record.openTry = nil
         record.openedAt = nil

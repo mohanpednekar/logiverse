@@ -32,6 +32,8 @@ struct WebReply: Encodable {
     let puzzleID: String?
     let difficulty: String?
     let elapsed: Double
+    let undoPenalty: Double
+    let nextUndoPenalty: Int
     let core: Int
     let capacity: Int
     let vault: Int
@@ -66,7 +68,8 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
         notes: s?.notes.map { $0.sorted() } ?? [], conflicts: s?.conflicts.sorted() ?? [],
         completed: s?.completed ?? false, started: state.started, canUndo: s?.canUndo ?? false,
         puzzleID: s?.puzzle.id, difficulty: s?.puzzle.difficulty.rawValue,
-        elapsed: s?.elapsed ?? 0, core: b.stored, capacity: b.capacity, vault: b.reserve,
+        elapsed: s?.elapsed ?? 0, undoPenalty: s?.undoPenaltySeconds ?? 0,
+        nextUndoPenalty: s?.nextUndoPenaltySeconds ?? 0, core: b.stored, capacity: b.capacity, vault: b.reserve,
         hint: hint?.text(at: depth), hintCells: hint?.cells(at: depth) ?? [], hintShown: hintShown,
         rules: PuzzleKind.sudoku.rules, solved: state.solved,
         best: s.flatMap { state.best[$0.puzzle.difficulty.rawValue] },
@@ -215,7 +218,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
         state.cleared.insert(difficulty)
         let key = difficulty.rawValue
         if session.hintsUsed == 0 && session.checksUsed == 0,
-           state.best[key].map({ session.elapsed < $0 }) ?? true { state.best[key] = session.elapsed }
+           state.best[key].map({ session.effectiveElapsed < $0 }) ?? true { state.best[key] = session.effectiveElapsed }
     }
     state.session = session
     return reply(state, now: now, hint: hint, depth: depth)

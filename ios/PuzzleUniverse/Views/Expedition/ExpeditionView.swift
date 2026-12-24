@@ -6,10 +6,10 @@ import SwiftUI
 /// short run of landing sites (seeded puzzles that open in order). Landing on enough sites in
 /// a system charts the jump to the next. The route rules live in `Expedition` (PuzzleCore).
 /// The first system is free and the rest are in Logiverse Eternity (`AccessPolicy.access(to:)`):
-/// they stay on the map, and choosing one of their planets offers the Odyssey page.
+/// they stay on the map, and choosing one of their planets offers the Eternity page.
 ///
-/// Haptics: panning, zooming, choosing a planet, travelling to it and opening the Odyssey page
-/// are navigation and play nothing. Buying Odyssey is a `reward` (in `Purchases.buy`). Landing on a
+/// Haptics: panning, zooming, choosing a planet, travelling to it and opening the Eternity page
+/// are navigation and play nothing. Buying Eternity is a `reward` (in `Purchases.buy`). Landing on a
 /// site starts a game (`confirm`, through `playGame`), and a solve that charts a system the player
 /// can enter is an `unlock` (in `GameModel.commit`).
 struct ExpeditionView: View {
@@ -455,7 +455,7 @@ private struct PlanetMarker: View {
         switch gate {
         case .open: "\(solved) of \(total) sites explored"
         case .uncharted: "Not charted yet"
-        case .needsOdyssey: solved > 0 ? "In Odyssey, \(solved) of \(total) sites explored" : "In Odyssey"
+        case .needsOdyssey: solved > 0 ? "In Eternity, \(solved) of \(total) sites explored" : "In Eternity"
         }
     }
 
@@ -606,7 +606,7 @@ private struct PlanetPanel: View {
             case .needsOdyssey:
                 if hasOwnSites { siteRow }
                 note(odysseyNote, symbol: "lock.fill")
-                // Opening the Odyssey page is navigation: no haptic.
+                // Opening the Eternity page is navigation: no haptic.
                 Button(action: onOdyssey) {
                     Label("See Logiverse Eternity", systemImage: "location.north.circle.fill")
                         .font(.headline)

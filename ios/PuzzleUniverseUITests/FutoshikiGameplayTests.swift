@@ -46,9 +46,16 @@ final class FutoshikiGameplayTests: XCTestCase {
         let undo = app.buttons["game-tool-undo"]
         XCTAssertTrue(undo.isHittable)
         XCTAssertTrue(undo.isEnabled)
+        XCTAssertEqual(undo.label, "Undo")
         undo.tap()
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", initialLabel), object: selectedCell)
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
+
+        XCTAssertEqual(undo.label, "Undo, adds 1 second")
+        one.tap()
+        XCTAssertTrue(undo.isEnabled)
+        undo.tap()
+        XCTAssertEqual(undo.label, "Undo, adds 2 seconds")
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Daily Futoshiki after notes and undo"
