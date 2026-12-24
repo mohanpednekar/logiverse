@@ -57,6 +57,7 @@ function render() {
   $('pause').textContent=running?'Pause':'Resume'
   for (const id of ['undo','erase','notes','hint','check']) $(id).disabled=stale||busy||!has||model.completed||paused||(id==='undo'&&!model.canUndo)
   $('undo').textContent=model.nextUndoPenalty>0?`Undo +${model.nextUndoPenalty}s`:'Undo'
+  $('erase').textContent=model.erasePenalties?.[selected]>0?`Erase +${model.erasePenalties[selected]}s`:'Erase'
   $('notes').setAttribute('aria-pressed',String(pencil))
   $('hintText').textContent=hintText
   // A hint already paid for on this board opens to its rule, and shows again, for free.

@@ -4,27 +4,100 @@ import XCTest
 final class UndoPenaltyTests: XCTestCase {
     private let puzzle = PuzzleGenerator.generate(kind: .sudoku, difficulty: .easy, seed: 11)
 
-    private func editThenUndo(_ s: inout GameSession) {
-        let cell = s.puzzle.givens.firstIndex(where: { $0 == nil })!
+    private func empties(_ s: GameSession) -> [Int] { s.puzzle.givens.indices.filter { s.puzzle.givens[$0] == nil } }
+
+    private func fill(_ s: inout GameSession, _ cell: Int) {
         XCTAssertTrue(s.set(cell, to: s.puzzle.solution[cell]))
-        XCTAssertNotNil(s.undo())
     }
 
-    func testEscalationAndInvalidActions() {
+    func testTheLatestEntryIsFreeToTakeBack() {
         var s = GameSession(puzzle: puzzle)
-        XCTAssertNil(s.undo())
+        let cells = empties(s)
+        fill(&s, cells[0])
         XCTAssertEqual(s.nextUndoPenaltySeconds, 0)
+        XCTAssertEqual(s.editPenaltySeconds(cells[0], to: nil), 0)
+        XCTAssertTrue(s.set(cells[0], to: nil))
+        fill(&s, cells[0])
+        XCTAssertNotNil(s.undo())
+        XCTAssertEqual(s.undoPenaltySeconds, 0)
+        XCTAssertEqual(s.undoCount, 1)
+    }
+
+    func testEarlierEntriesAddMoreEachTimeAndANewMoveKeepsTheLevel() {
+        var s = GameSession(puzzle: puzzle)
+        let cells = empties(s)
+        for cell in cells.prefix(4) { fill(&s, cell) }
         s.elapsed = 12
-        for (count, total) in [(1, 0.0), (2, 1.0), (3, 3.0), (4, 6.0)] {
-            editThenUndo(&s)
-            XCTAssertEqual(s.undoCount, count)
-            XCTAssertEqual(s.undoPenaltySeconds, total)
-            XCTAssertEqual(s.nextUndoPenaltySeconds, count)
-            XCTAssertEqual(s.elapsed, 12)
-            XCTAssertEqual(s.effectiveElapsed, 12 + total)
-            XCTAssertNil(s.undo())
-            XCTAssertEqual(s.undoCount, count)
-        }
+        XCTAssertEqual(s.editPenaltySeconds(cells[0], to: nil), 1)
+        XCTAssertTrue(s.set(cells[0], to: nil))
+        XCTAssertEqual(s.undoPenaltySeconds, 1)
+        XCTAssertTrue(s.set(cells[1], to: nil))
+        XCTAssertEqual(s.undoPenaltySeconds, 3)
+        XCTAssertEqual(s.elapsed, 12)
+        XCTAssertEqual(s.effectiveElapsed, 15)
+        fill(&s, cells[4])
+        XCTAssertEqual(s.nextUndoPenaltySeconds, 0, "the new move is free to take back")
+        XCTAssertEqual(s.editPenaltySeconds(cells[2], to: nil), 3, "going back again carries on from where it was")
+    }
+
+    func testUndoIsTheSameAsErase() {
+        var s = GameSession(puzzle: puzzle)
+        let cells = empties(s)
+        for cell in cells.prefix(3) { fill(&s, cell) }
+        XCTAssertNotNil(s.undo())
+        XCTAssertEqual(s.undoPenaltySeconds, 0)
+        XCTAssertEqual(s.nextUndoPenaltySeconds, 1)
+        XCTAssertNotNil(s.undo())
+        XCTAssertNotNil(s.undo())
+        XCTAssertEqual(s.undoPenaltySeconds, 3)
+        XCTAssertNil(s.undo())
+        XCTAssertEqual(s.undoPenaltySeconds, 3)
+    }
+
+    func testTryingValuesOnTheCurrentCellIsFree() {
+        var s = GameSession(puzzle: puzzle)
+        let cells = empties(s)
+        fill(&s, cells[0])
+        for value in [1, 2, 3, nil, 4] where s.entries[cells[1]] != value { s.set(cells[1], to: value) }
+        XCTAssertEqual(s.undoPenaltySeconds, 0)
+        while s.entries[cells[1]] != nil || s.history.last?.cell == cells[1] { s.undo() }
+        XCTAssertEqual(s.undoPenaltySeconds, 0, "every step on the current cell")
+        XCTAssertEqual(s.nextUndoPenaltySeconds, 1, "going back a move")
+    }
+
+    func testNotesCrossesAndCheckAddNothing() {
+        var s = GameSession(puzzle: puzzle)
+        let cells = empties(s)
+        s.toggleNote(1, at: cells[0])
+        fill(&s, cells[1])
+        XCTAssertNotNil(s.undo())
+        XCTAssertNotNil(s.undo())
+        XCTAssertEqual(s.undoPenaltySeconds, 0)
+        let wrong = puzzle.symbols.first { $0 != puzzle.solution[cells[0]] }!
+        s.set(cells[0], to: wrong)
+        fill(&s, cells[1])
+        XCTAssertEqual(s.clearMistakes(), 1)
+        XCTAssertEqual(s.undoPenaltySeconds, 0, "Check is paid for")
+
+        var q = GameSession(puzzle: PuzzleGenerator.generate(kind: .queens, difficulty: .beginner, seed: 42))
+        let squares = empties(q)
+        q.set(squares[0], to: 1)
+        q.set(squares[1], to: 1)
+        q.set(squares[1], to: 0)
+        XCTAssertEqual(q.editPenaltySeconds(squares[0], to: 0), 0, "passing a queen to reach a cross")
+        XCTAssertEqual(q.editPenaltySeconds(squares[1], to: nil), 0)
+        XCTAssertNotNil(q.undo())
+        XCTAssertNotNil(q.undo())
+        XCTAssertEqual(q.undoPenaltySeconds, 0, "undoing the square being tried")
+    }
+
+    func testOnlyTheLatestMoveIsFreeToUndo() throws {
+        var s = GameSession(puzzle: PuzzleGenerator.generate(kind: .pegSolitaire, difficulty: .beginner, seed: 42))
+        s.make(try XCTUnwrap(s.legalMoves.first))
+        s.make(try XCTUnwrap(s.legalMoves.first))
+        XCTAssertEqual(s.nextUndoPenaltySeconds, 0)
+        XCTAssertNotNil(s.undo())
+        XCTAssertEqual(s.nextUndoPenaltySeconds, 1)
     }
 
     func testFourLeagueBandsAndFreezeAcrossEncoding() throws {
@@ -32,43 +105,50 @@ final class UndoPenaltyTests: XCTestCase {
         let day = DayKey(year: 2027, month: 1, day: 4)
         for (league, multiplier) in zip(League.allCases, multipliers) {
             var s = GameSession(puzzle: puzzle, leagueAttempt: LeagueAttempt(day: day, number: 1, league: league))
-            editThenUndo(&s)
+            let cells = empties(s)
+            for cell in cells.prefix(3) { fill(&s, cell) }
+            s = try JSONDecoder().decode(GameSession.self, from: JSONEncoder().encode(s))
+            XCTAssertNotNil(s.undo())
             XCTAssertEqual(s.undoPenaltySeconds, 0)
             XCTAssertEqual(s.nextUndoPenaltySeconds, multiplier)
-            s = try JSONDecoder().decode(GameSession.self, from: JSONEncoder().encode(s))
-            editThenUndo(&s)
-            editThenUndo(&s)
+            XCTAssertNotNil(s.undo())
+            XCTAssertNotNil(s.undo())
             XCTAssertEqual(s.undoPenaltySeconds, Double(3 * multiplier))
-            XCTAssertEqual(s.nextUndoPenaltySeconds, 3 * multiplier)
         }
     }
 
-    func testBatchUndoCountsOnceAndLegacyLeagueStaysFrozen() throws {
+    func testAStrokeCountsOnceAndLegacyLeagueStaysFrozen() throws {
         let day = DayKey(year: 2026, month: 12, day: 23)
         var s = GameSession(puzzle: puzzle, leagueAttempt: LeagueAttempt(day: day, number: 1))
         s.identifyLegacyUndoLeague(.singularity)
-        let cells = puzzle.givens.indices.filter { puzzle.givens[$0] == nil }
+        let cells = empties(s)
+        for cell in cells.prefix(4) { fill(&s, cell) }
         s.beginBatch()
-        for cell in cells.prefix(2) { XCTAssertTrue(s.set(cell, to: puzzle.solution[cell])) }
+        for cell in cells.prefix(2) { XCTAssertTrue(s.set(cell, to: nil)) }
         s.endBatch()
-        XCTAssertNotNil(s.undo())
-        XCTAssertEqual(s.undoCount, 1)
-        XCTAssertEqual(s.nextUndoPenaltySeconds, 4)
+        XCTAssertEqual(s.undoPenaltySeconds, 4)
         s = try JSONDecoder().decode(GameSession.self, from: JSONEncoder().encode(s))
         s.identifyLegacyUndoLeague(.asteroid) // stale/current state cannot replace it
-        editThenUndo(&s)
-        XCTAssertEqual(s.undoPenaltySeconds, 4)
-        XCTAssertEqual(s.nextUndoPenaltySeconds, 8)
+        XCTAssertTrue(s.set(cells[2], to: nil))
+        XCTAssertEqual(s.undoPenaltySeconds, 12)
     }
 
     func testResumeAndRestart() throws {
         var s = GameSession(puzzle: puzzle)
-        editThenUndo(&s)
+        fill(&s, empties(s)[0])
+        XCTAssertNotNil(s.undo())
         XCTAssertTrue(ClockStart.isRunning(s))
-        s = try JSONDecoder().decode(GameSession.self, from: JSONEncoder().encode(s))
-        editThenUndo(&s)
-        XCTAssertEqual(s.undoPenaltySeconds, 1)
         XCTAssertEqual(GameSession(puzzle: puzzle).nextUndoPenaltySeconds, 0)
+    }
+
+    func testOldSaveKeepsTheTimeItHadAdded() throws {
+        var s = GameSession(puzzle: puzzle)
+        fill(&s, empties(s)[0])
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(s)) as? [String: Any])
+        json["manualUndoCount"] = 4
+        json.removeValue(forKey: "takeBackCount")
+        let restored = try JSONDecoder().decode(GameSession.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(restored.undoPenaltySeconds, 6)
     }
 
     func testOldSaveMissingUndoFields() throws {

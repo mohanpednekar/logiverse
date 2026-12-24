@@ -812,6 +812,9 @@ final class GameModel: SaveWriter {
         apply(&s, cell: cell) { $0.set(cell, to: nil) }
     }
 
+    /// The seconds Erase would add on the selected cell.
+    var erasePenaltySeconds: Int { selected.flatMap { session?.editPenaltySeconds($0, to: nil) } ?? 0 }
+
     func undo() {
         if isCanonical { submitCanonical(.undo, feedback: .undo); return }
         guard var s = session, !isLocked else { return }
@@ -955,6 +958,13 @@ final class GameModel: SaveWriter {
         }
         commit(s)
         if s.completed { return } // The celebration already played.
+        // Keep added time with the board it was added for.
+        if s.undoPenaltySeconds != before.undoPenaltySeconds && ownsSave {
+            var kept = s
+            kept.endBatch() // A save mid-stroke mustn't reopen inside the stroke.
+            store.save(kept)
+            store.flush()
+        }
         if stepping?.cell != cell || s.entries[cell] == 1 { stepping = (cell, before.completedGroups) }
         var events = moveHaptics(from: before, to: s, cell: cell, touch: touch)
         if events.contains(.conflict) {

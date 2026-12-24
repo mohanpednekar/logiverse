@@ -32,11 +32,11 @@ final class TinyPuzzleUITests: XCTestCase {
         let undo = bar(app, "tiny-undo")
         XCTAssertEqual(undo.label, "Undo")
         undo.tap()
-        XCTAssertEqual(undo.label, "Undo, adds 1 second")
+        XCTAssertEqual(undo.label, "Undo")
         XCTAssertEqual(editable.value as? String, "Empty")
         editable.tap()
         app.swipeLeft()
-        XCTAssertEqual(undo.label, "Undo, adds 2 seconds")
+        XCTAssertEqual(undo.label, "Undo")
         XCTAssertEqual(editable.value as? String, "Empty", "Swipe left must undo without changing another cell")
 
         // The selected tile stays in place; rotating the physical Crown changes only that tile.
@@ -179,7 +179,7 @@ final class TinyPuzzleUITests: XCTestCase {
             XCTAssertFalse(cells[0].exists)
             app.buttons["Resume"].tap()
             XCTAssertTrue(cells[0].waitForExistence(timeout: 5))
-            XCTAssertEqual(bar(app, "tiny-undo").label, "Undo, adds 1 second")
+            XCTAssertEqual(bar(app, "tiny-undo").label, "Undo")
             bar(app, "Puzzle menu").tap()
         }
     }

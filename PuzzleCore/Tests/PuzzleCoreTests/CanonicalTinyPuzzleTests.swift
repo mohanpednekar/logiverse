@@ -66,6 +66,7 @@ final class CanonicalTinyPuzzleTests: XCTestCase {
         _ = try practice.apply(.init(id: UUID(), expectedRevision: 2, expectedAttempt: start.id, action: .checkpoint), seed: 0, elapsed: 5)
         XCTAssertEqual(practice.board?.session.elapsed, 5)
         _ = try practice.apply(.init(id: UUID(), expectedRevision: 3, expectedAttempt: start.id, action: .undo), seed: 0, elapsed: 1)
-        XCTAssertEqual(practice.board?.session.nextUndoPenaltySeconds, 1)
+        XCTAssertEqual(practice.board?.session.undoCount, 1)
+        XCTAssertEqual(practice.board?.session.undoPenaltySeconds, 0, "the latest entry is free")
     }
 }
