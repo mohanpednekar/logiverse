@@ -60,6 +60,10 @@ struct FriendsView: View {
                 ForEach(center.friends, id: \.gamePlayerID) { friend in
                     Label(friend.displayName, systemImage: "person.circle.fill")
                 }
+            case .failed:
+                Button("Couldn't load friends. Try again") {
+                    Task { await center.loadFriends(asking: true) }
+                }
             case .unknown:
                 ProgressView()
             }

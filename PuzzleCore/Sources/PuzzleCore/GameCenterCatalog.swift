@@ -52,7 +52,6 @@ public struct GameCenterCatalog: Codable, Hashable, Sendable {
     public static let bestStreakLeaderboardID = "logiverse.streak.best"
     public static let todayActivityID = "logiverse.activity.today"
     public static let leagueActivityID = "logiverse.activity.league"
-    public static let raceActivityID = "logiverse.activity.race"
 
     /// The daily board of a ladder level, for the levels that are free to everyone.
     public static func dailyLeaderboardID(_ tier: Difficulty) -> String? {

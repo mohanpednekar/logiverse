@@ -24,7 +24,14 @@ final class GameCenterCatalogTests: XCTestCase {
         XCTAssertTrue(ids.contains(GameCenterCatalog.bestStreakLeaderboardID))
         XCTAssertTrue(catalog.challenges.allSatisfy { ids.contains($0.leaderboard) })
         XCTAssertEqual(Set(catalog.activities.map(\.id)), [GameCenterCatalog.todayActivityID,
-                       GameCenterCatalog.leagueActivityID, GameCenterCatalog.raceActivityID])
+                       GameCenterCatalog.leagueActivityID])
+    }
+
+    func testCatalogWordingFollowsTheApp() {
+        let text = catalog.leaderboards.map { $0.name + $0.description }
+            + catalog.activities.map { $0.name + $0.description }
+            + catalog.challenges.map { $0.name + $0.description }
+        XCTAssertFalse(text.contains { $0.lowercased().contains("dailies") })
     }
 
     func testDailyScoreNeedsTheWholeSetUnaided() {
@@ -40,5 +47,10 @@ final class GameCenterCatalogTests: XCTestCase {
         _ = aided.record(day: day, tier: .easy, kind: .sudoku, seconds: 50, typical: 100, aided: true, set: set)
         XCTAssertNil(aided.record(day: day, tier: .easy, kind: .maze, seconds: 30, typical: 20, aided: false, set: set))
         XCTAssertEqual(FriendScores.context(for: day), 20270102)
+
+        var restarted = DailyTimeLog()
+        restarted.disqualify(day: day, tier: .medium, kind: .sudoku)
+        XCTAssertNil(restarted.record(day: day, tier: .medium, kind: .sudoku, seconds: 1, typical: 100, aided: false, set: set))
+        XCTAssertNil(restarted.record(day: day, tier: .medium, kind: .maze, seconds: 1, typical: 100, aided: false, set: set))
     }
 }

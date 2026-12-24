@@ -259,21 +259,13 @@
       "name": "Your league",
       "description": "Take a try at today's league puzzle.",
       "playStyle": "ASYNCHRONOUS"
-    },
-    {
-      "id": "logiverse.activity.race",
-      "name": "Race a friend",
-      "description": "Solve the same puzzle at the same time.",
-      "playStyle": "SYNCHRONOUS",
-      "minPlayers": 2,
-      "maxPlayers": 2
     }
   ],
   "challenges": [
     {
       "id": "logiverse.challenge.lunar",
       "name": "Lunar daily dash",
-      "description": "Who clears the Lunar dailies fastest?",
+      "description": "Who clears the Lunar daily challenges fastest?",
       "leaderboard": "logiverse.daily.lunar"
     },
     {

@@ -20,10 +20,10 @@ export function token({ keyId, issuerId, key }, now = Math.floor(Date.now() / 10
   return `${body}.${signature.toString('base64url')}`;
 }
 
-/** The next Monday 00:00 UTC, which starts both the daily and the weekly boards. */
-export function recurrenceStart(now = new Date()) {
+/** When a recurring board starts: the next midnight UTC, or for weekly boards the next Monday. */
+export function recurrenceStart(recurrence, now = new Date()) {
   const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7 || 7));
+  d.setUTCDate(d.getUTCDate() + (recurrence === 'daily' ? 1 : (8 - d.getUTCDay()) % 7 || 7));
   return d.toISOString().replace('.000Z', '+00:00');
 }
 
@@ -84,7 +84,7 @@ export async function setUp({ catalog, bundleId, request, apply, log = console.l
       let found = boards.get(board.id);
       if (!found) {
         const recurring = board.recurrence && {
-          recurrenceStartDate: recurrenceStart(now),
+          recurrenceStartDate: recurrenceStart(board.recurrence, now),
           recurrenceDuration: board.recurrence === 'daily' ? 'P1D' : 'P7D',
           recurrenceRule: `FREQ=${board.recurrence.toUpperCase()};INTERVAL=1`,
         };

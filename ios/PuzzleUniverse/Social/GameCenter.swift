@@ -15,7 +15,7 @@ final class GameCenter {
     static let shared = GameCenter()
 
     enum FriendsAccess: Equatable {
-        case unknown, notAsked, allowed, refused
+        case unknown, notAsked, allowed, refused, failed
     }
 
     private(set) var isSignedIn = false
@@ -72,20 +72,29 @@ final class GameCenter {
     /// prompt first when it has not been answered.
     func loadFriends(asking: Bool) async {
         guard isSignedIn else { return }
-        guard let status = try? await GKLocalPlayer.local.loadFriendsAuthorizationStatus() else { return }
-        switch status {
-        case .authorized: friendsAccess = .allowed
-        case .notDetermined: friendsAccess = .notAsked
-        case .denied, .restricted: friendsAccess = .refused
-        @unknown default: friendsAccess = .unknown
+        guard let access = await friendsPermission() else {
+            friendsAccess = .failed
+            return
         }
+        friendsAccess = access
         guard friendsAccess == .allowed || (friendsAccess == .notAsked && asking) else { return }
         do {
             let loaded = try await GKLocalPlayer.local.loadFriends()
             friends = loaded.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
             friendsAccess = .allowed
         } catch {
-            if friendsAccess == .notAsked { friendsAccess = .refused }
+            // Said no to the prompt, or the list couldn't be fetched just now.
+            friendsAccess = await friendsPermission() == .refused ? .refused : .failed
+        }
+    }
+
+    private func friendsPermission() async -> FriendsAccess? {
+        guard let status = try? await GKLocalPlayer.local.loadFriendsAuthorizationStatus() else { return nil }
+        switch status {
+        case .authorized: return .allowed
+        case .notDetermined: return .notAsked
+        case .denied, .restricted: return .refused
+        @unknown default: return nil
         }
     }
 
@@ -124,7 +133,6 @@ extension GameCenterListener {
         switch activity.activityDefinition.identifier {
         case GameCenterCatalog.todayActivityID: destination = .today
         case GameCenterCatalog.leagueActivityID: destination = .league
-        case GameCenterCatalog.raceActivityID: destination = .friends
         default:
             completionHandler(false)
             return

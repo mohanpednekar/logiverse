@@ -35,6 +35,16 @@ public struct DailyTimeLog: Codable, Hashable, Sendable {
 
     public init() {}
 
+    /// A restarted puzzle has been seen before with its hints and time wiped, so it can no
+    /// longer score.
+    public mutating func disqualify(day: DayKey, tier: Difficulty, kind: PuzzleKind) {
+        let key = "\(FriendScores.context(for: day))-\(tier.rawValue)"
+        var level = levels[key] ?? [:]
+        guard level[kind.rawValue] == nil else { return }
+        level[kind.rawValue] = Entry(seconds: 0, typical: 1, aided: true)
+        levels[key] = level
+    }
+
     /// Records a finished daily puzzle. Returns the level's score once every puzzle of the
     /// player's set has been solved unaided, and nil until then. Only the first solve of a
     /// puzzle counts.

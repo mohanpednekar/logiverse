@@ -49,9 +49,11 @@ test('applying creates every catalog item once, and running again adds nothing',
   assert.equal(again.created, 0);
 });
 
-test('recurring boards start on a future Monday', () => {
-  assert.equal(recurrenceStart(new Date('2026-12-24T18:00:00Z')), '2026-12-28T00:00:00+00:00');
-  assert.equal(recurrenceStart(new Date('2026-12-28T00:00:00Z')), '2027-01-04T00:00:00+00:00');
+test('recurring boards start at the next midnight or Monday', () => {
+  const now = new Date('2026-12-24T18:00:00Z');
+  assert.equal(recurrenceStart('daily', now), '2026-12-25T00:00:00+00:00');
+  assert.equal(recurrenceStart('weekly', now), '2026-12-28T00:00:00+00:00');
+  assert.equal(recurrenceStart('weekly', new Date('2026-12-28T00:00:00Z')), '2027-01-04T00:00:00+00:00');
 });
 
 test('the API token is a valid ES256 signature', () => {

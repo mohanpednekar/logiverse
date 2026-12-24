@@ -1079,7 +1079,7 @@ final class ProgressStore {
         // A daily counts for friends only on its own day.
         if let daily, reportsToFriends, daily == gameDay(at: solvedAt) {
             FriendScoreReporter.dailySolved(session, day: daily, set: dailyKinds(daily, tier: session.puzzle.difficulty),
-                                            streak: streak(today: daily).current, defaults: defaults, saveKey: saveKey)
+                                            bestStreak: streak(today: daily).best, defaults: defaults, saveKey: saveKey)
         }
         return isBest
     }
@@ -1659,11 +1659,23 @@ final class ProgressStore {
     /// Only the player's own save reaches Game Center: never dev mode's, never a scratch copy.
     var reportsToFriends: Bool { !isCanonicalCandidate && saveKey == Self.playerSaveKey }
 
+    /// A restarted daily has lost its hint count and time, so it can't score for friends.
+    func friendScoreRestarted(_ puzzle: Puzzle, day: DayKey) {
+        guard reportsToFriends else { return }
+        FriendScoreReporter.restarted(puzzle, day: day, defaults: defaults, saveKey: saveKey)
+    }
+
     /// Sends what Game Center may have missed while signed out.
     func reportToFriends() {
         guard reportsToFriends else { return }
         AchievementGameCenter.reportAll(achievements)
-        FriendScoreReporter.sendStreak(streak(today: currentGameDay).current)
+        FriendScoreReporter.sendMissed(today: currentGameDay, bestStreak: streak(today: currentGameDay).best,
+                                       defaults: defaults, saveKey: saveKey)
+        let state = league
+        if state.hasJoined, let week = state.week {
+            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week, from: state.firstDay(of: week)),
+                                    league: state.league)
+        }
     }
 
     private func announce(_ earned: [AchievementID]) {
@@ -1830,7 +1842,7 @@ final class ProgressStore {
         data = updated
         flush() // membership, score and Core eligibility persist together
         // The dev save never reaches the real leaderboard.
-        if !isCanonicalCandidate, saveKey != Self.devSaveKey, let week = state.week {
+        if reportsToFriends, let week = state.week {
             LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week, from: state.firstDay(of: week)),
                                     league: state.league)
         }
