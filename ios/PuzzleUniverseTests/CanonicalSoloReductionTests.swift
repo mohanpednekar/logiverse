@@ -36,6 +36,7 @@ final class CanonicalSoloReductionTests: XCTestCase {
         let paidAgain = try JSONDecoder().decode(SaveData.self, from: restarted.snapshot)
         XCTAssertEqual(paidAgain.tokens?.stored, 8)
         XCTAssertEqual(paidAgain.canonicalAttemptIDs?[id], retry)
+        XCTAssertEqual(paidAgain.stats[.sudoku]?.started, 2, "a restart is another start")
         XCTAssertThrowsError(try ProgressStore.reduceCanonicalSolo(snapshot: restarted.snapshot,
             command: .restart(id: id, expectedAttempt: attempt), operationID: UUID(), trustedDate: date))
 

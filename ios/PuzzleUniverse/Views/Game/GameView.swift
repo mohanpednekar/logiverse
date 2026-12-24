@@ -426,7 +426,7 @@ struct GameView: View {
         guard purchases.hasLoaded, store.walletReady, model.canRestart, let session = model.session, !session.completed else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         let cost = purchases.policy(for: store).attemptCost(session.puzzle.difficulty, retry: true)
-        if store.spendTokens(cost) { model.restart(preservePaid: cost > 0); return }
+        if store.spendTokens(cost) { model.restart(); return }
         shortOfTokens(.retry)
     }
 

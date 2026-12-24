@@ -33,9 +33,12 @@ final class ClockStartTests: XCTestCase {
         XCTAssertTrue(model.clockRunning, "the first entry starts the clock")
         XCTAssertFalse(recorder.events.contains(.countdownTick))
 
-        // A restart is a fresh start: the clock waits again.
+        // A restart is a fresh start: the clock waits again, and the stats count it.
+        let started = store.stats(for: .sudoku).started
         model.restart()
         XCTAssertFalse(model.clockRunning)
+        XCTAssertEqual(store.stats(for: .sudoku).started, started + 1)
+        XCTAssertNotNil(store.savedSession(id: puzzle.id), "kept, so reopening doesn't count twice")
     }
 
     @MainActor

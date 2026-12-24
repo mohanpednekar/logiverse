@@ -613,6 +613,9 @@ final class ProgressStore {
             scratch.data.canonicalHintOpenAttempts?.remove(expectedAttempt)
             scratch.clearSession(id: id)
             scratch.data.canonicalAttemptIDs?[id] = operationID
+            if result.dailyDay.map({ !scratch.dailyCompleted($0, tier: result.puzzle.difficulty).contains(result.puzzle.kind) }) ?? true {
+                scratch.recordStart(result.puzzle.kind)
+            }
             scratch.preservePaidAttempt(result)
             events.insert("attempt:\(operationID.uuidString)")
         case let .board(id, expectedAttempt, action):

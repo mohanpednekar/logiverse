@@ -932,14 +932,21 @@ final class GameModel: SaveWriter {
     /// League tries can't restart: a fresh clock on a board already seen would be a free retry.
     var canRestart: Bool { league == nil && !clockStart.isCompetitive }
 
-    func restart(preservePaid: Bool = false) {
+    func restart() {
         if isCanonical { restartCanonical(); return }
         guard canRestart, let p = session?.puzzle else { return }
         feedback(.destructive)
         if ownsSave { store.clearSession(id: p.id) }
         selected = nil
         begin(GameSession(puzzle: p, dailyDay: daily, packLevel: packLevel), isNew: false)
-        if preservePaid, ownsSave, let session { store.preservePaidAttempt(session) }
+        guard ownsSave, let session else { return }
+        // A restart is another start, Photon or not. As with a first start, replaying a
+        // finished daily doesn't count.
+        if session.dailyDay.map({ !store.dailyCompleted($0, tier: p.difficulty).contains(p.kind) }) ?? true {
+            store.recordStart(p.kind)
+        }
+        // Kept at once, so reopening it isn't counted or charged again.
+        store.preservePaidAttempt(session)
     }
 
     /// Applies a change to one cell, then plays the single haptic that best describes it.
