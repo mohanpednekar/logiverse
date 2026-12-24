@@ -375,6 +375,8 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(app, "14-league-game")
         app.goBack()
         app.assertReachable(app.buttons["league-continue"], "continue the league try")
+        XCTAssertTrue(app.descendants(matching: .any)["league-clock"].waitForExistence(timeout: 5), "the try's clock runs on League")
+        attachScreenshot(app, "14-league-clock")
 
         // Archive, from Profile: by date opens a day's dailies; by puzzle lists every day of one type.
         app.openArchive()
@@ -744,6 +746,20 @@ final class NavigationTourTests: XCTestCase {
         actual.tap()
         XCTAssertTrue(actual.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Up to Comet!"].exists)
+    }
+
+    /// A league with a week under way: the player's place, the zones and the table.
+    @MainActor
+    func testLeagueShowsWhereThePlayerStands() {
+        let app = launchLeague(["-sample-dailies", "0", "-sample-league", "planet", "-sample-league-played"])
+        let current = app.descendants(matching: .any)["league-current"]
+        XCTAssertTrue(current.waitForExistence(timeout: 10))
+        XCTAssertTrue(current.label.contains("Planet"))
+        XCTAssertTrue(app.descendants(matching: .any)["league-standings"].waitForExistence(timeout: 20))
+        settle()
+        attachScreenshot(app, "12-league-standing")
+        app.swipeUp()
+        attachScreenshot(app, "12-league-table")
     }
 
     @MainActor
