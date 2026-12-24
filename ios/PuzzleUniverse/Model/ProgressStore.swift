@@ -1659,6 +1659,13 @@ final class ProgressStore {
     /// Only the player's own save reaches Game Center: never dev mode's, never a scratch copy.
     var reportsToFriends: Bool { !isCanonicalCandidate && saveKey == Self.playerSaveKey }
 
+    /// Counts a friend's hint against the saved game, as the Hint button does (without a Photon).
+    func noteFriendHint(puzzleID: String) {
+        guard var session = savedSession(id: puzzleID), session.leagueAttempt == nil else { return }
+        session.recordHint()
+        save(session)
+    }
+
     /// A restarted daily has lost its hint count and time, so it can't score for friends.
     func friendScoreRestarted(_ puzzle: Puzzle, day: DayKey) {
         guard reportsToFriends else { return }

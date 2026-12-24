@@ -24,6 +24,8 @@ final class GameCenter {
     private(set) var friendsAccess = FriendsAccess.unknown
     /// Set when Apple's side asks for a screen; `RootView` opens it and clears it.
     var destination: GameCenterDestination?
+    /// An accepted invitation to a live race, for the Friends screen to open.
+    var invite: GKInvite?
     /// Runs after each sign-in, to send what was earned while signed out.
     @ObservationIgnored var onSignIn: (@MainActor () -> Void)?
     @ObservationIgnored private var started = false
@@ -123,7 +125,25 @@ final class GameCenter {
 }
 
 /// Apple's callbacks. They arrive off the main actor, so each hops over with plain values.
-final class GameCenterListener: NSObject, GKLocalPlayerListener {}
+final class GameCenterListener: NSObject, GKLocalPlayerListener {
+    func player(_ player: GKPlayer, receivedTurnEventFor match: GKTurnBasedMatch, didBecomeActive: Bool) {
+        Task { @MainActor in
+            if didBecomeActive { GameCenter.shared.destination = .friends }
+            await TurnMatches.shared.refresh()
+        }
+    }
+
+    func player(_ player: GKPlayer, matchEnded match: GKTurnBasedMatch) {
+        Task { @MainActor in await TurnMatches.shared.refresh() }
+    }
+
+    func player(_ player: GKPlayer, didAccept invite: GKInvite) {
+        Task { @MainActor in
+            GameCenter.shared.invite = invite
+            GameCenter.shared.destination = .friends
+        }
+    }
+}
 
 /// Game activities (iOS 26): a tap on one in Apple's Games app opens its screen here.
 @available(iOS 26.0, *)

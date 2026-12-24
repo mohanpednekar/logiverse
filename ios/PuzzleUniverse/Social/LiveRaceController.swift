@@ -1,0 +1,170 @@
+import GameKit
+import PuzzleCore
+import SwiftUI
+
+/// Runs one live race over a Game Center match: the shared countdown, this player's board and
+/// what the other one reports.
+@MainActor
+@Observable
+final class LiveRaceController: NSObject, GKMatchDelegate {
+    private(set) var race: LiveRace
+    private(set) var session: GameSession?
+    private(set) var countdown: Int?
+    var input = BoardInput()
+    let opponentName: String
+    @ObservationIgnored private let match: GKMatch
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var hello: Task<Void, Never>?
+    @ObservationIgnored private var started: Date?
+
+    init(match: GKMatch, offer: SharedPuzzle) {
+        self.match = match
+        let opponent = match.players.first
+        opponentName = opponent?.displayName ?? "Your opponent"
+        race = LiveRace(me: GKLocalPlayer.local.gamePlayerID, opponent: opponent?.gamePlayerID ?? "", offer: offer)
+        super.init()
+        match.delegate = self
+    }
+
+    var isLocked: Bool { countdown != nil || race.mySeconds != nil || race.phase != .playing }
+
+    /// Says hello until the other side has answered with the start.
+    func begin() {
+        hello?.cancel()
+        hello = Task { [weak self] in
+            for _ in 0..<30 {
+                guard let self, !Task.isCancelled, self.race.phase == .waiting else { return }
+                self.send(self.race.opening)
+                try? await Task.sleep(for: .seconds(1))
+            }
+            // Nobody answered.
+            self?.race.disconnected()
+        }
+    }
+
+    /// Leaving a race that is still on gives it up.
+    func leave() {
+        task?.cancel()
+        hello?.cancel()
+        if race.mySeconds == nil { send(race.forfeit()) }
+        match.delegate = nil
+        match.disconnect()
+    }
+
+    func perform(_ action: CanonicalBoardAction) -> Bool {
+        guard !isLocked, let session, let next = action.played(on: session) else { return false }
+        self.session = next
+        if next.completed {
+            task?.cancel()
+            send(race.finish(seconds: Int(next.effectiveElapsed.rounded())))
+            Haptics.shared.play(.solved)
+        } else {
+            send([.progress(Self.filled(next))])
+        }
+        return true
+    }
+
+    /// How much of the board is filled. Not how much is right, which would work as a free Check.
+    private static func filled(_ s: GameSession) -> Double {
+        let open = (0..<s.puzzle.cellCount).filter { !s.isGiven($0) }
+        guard !open.isEmpty, !s.puzzle.kind.isMoveBased else { return 0 }
+        return Double(open.filter { s.entries[$0] != nil }.count) / Double(open.count)
+    }
+
+    private func send(_ messages: [LiveRace.Message]) {
+        for message in messages {
+            guard let data = try? JSONEncoder().encode(message) else { continue }
+            try? match.sendData(toAllPlayers: data, with: .reliable)
+        }
+    }
+
+    private func received(_ data: Data) {
+        guard data.count < 4096, let message = try? JSONDecoder().decode(LiveRace.Message.self, from: data) else { return }
+        send(race.receive(message))
+        startIfReady()
+    }
+
+    private func startIfReady() {
+        guard task == nil, race.phase == .playing, let shared = race.puzzle else { return }
+        hello?.cancel()
+        countdown = ClockStart.multiplayer.countdownSeconds
+        task = Task { [weak self] in
+            // Built while the countdown runs, so both boards open together.
+            let board = Task.detached(priority: .userInitiated) { shared.puzzle() }
+            var left = ClockStart.multiplayer.countdownSeconds
+            while left > 0 {
+                guard let self, !Task.isCancelled else { return }
+                self.countdown = left
+                Haptics.shared.play(.countdownTick)
+                try? await Task.sleep(for: .seconds(1))
+                left -= 1
+            }
+            let puzzle = await board.value
+            guard let self, !Task.isCancelled, let puzzle else { return }
+            self.session = GameSession(puzzle: puzzle)
+            self.countdown = nil
+            self.started = .now
+            Haptics.shared.play(.countdownGo)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let started = self.started, var s = self.session, !s.completed else { return }
+                // The real time since the start, so leaving the app never helps.
+                s.elapsed = Date.now.timeIntervalSince(started)
+                self.session = s
+                Haptics.shared.play(.clockTick)
+            }
+        }
+    }
+
+    // MARK: GKMatchDelegate
+
+    nonisolated func match(_ match: GKMatch, didReceive data: Data, fromRemotePlayer player: GKPlayer) {
+        Task { @MainActor [weak self] in self?.received(data) }
+    }
+
+    nonisolated func match(_ match: GKMatch, player: GKPlayer, didChange state: GKPlayerConnectionState) {
+        guard state == .disconnected else { return }
+        Task { @MainActor [weak self] in self?.race.disconnected() }
+    }
+
+    nonisolated func match(_ match: GKMatch, didFailWithError error: (any Error)?) {
+        Task { @MainActor [weak self] in self?.race.disconnected() }
+    }
+}
+
+/// Apple's screen for inviting a friend or finding a player for a live race.
+struct MatchmakerView: UIViewControllerRepresentable {
+    var invite: GKInvite?
+    let onMatch: (GKMatch) -> Void
+    let onCancel: () -> Void
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let request = GKMatchRequest()
+        request.minPlayers = 2
+        request.maxPlayers = 2
+        let controller = invite.flatMap { GKMatchmakerViewController(invite: $0) }
+            ?? GKMatchmakerViewController(matchRequest: request)
+        // Nil only when Game Center can't take matches right now.
+        guard let controller else { return UIViewController() }
+        controller.matchmakerDelegate = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(onMatch: onMatch, onCancel: onCancel) }
+
+    final class Coordinator: NSObject, GKMatchmakerViewControllerDelegate {
+        private let onMatch: (GKMatch) -> Void
+        private let onCancel: () -> Void
+
+        init(onMatch: @escaping (GKMatch) -> Void, onCancel: @escaping () -> Void) {
+            self.onMatch = onMatch
+            self.onCancel = onCancel
+        }
+
+        func matchmakerViewControllerWasCancelled(_ viewController: GKMatchmakerViewController) { onCancel() }
+        func matchmakerViewController(_ viewController: GKMatchmakerViewController, didFailWithError error: any Error) { onCancel() }
+        func matchmakerViewController(_ viewController: GKMatchmakerViewController, didFind match: GKMatch) { onMatch(match) }
+    }
+}

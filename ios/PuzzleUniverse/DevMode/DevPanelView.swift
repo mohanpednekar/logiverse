@@ -264,11 +264,21 @@ struct DevPanelView: View {
                 GKAchievement.resetAchievements { _ in }
             }
             .disabled(!GameCenter.shared.isSignedIn)
+            // Friend screens on one device, with nothing sent.
+            NavigationLink("Try a friend race") {
+                TurnRaceScreen(puzzle: SharedPuzzle(kind: .sudoku, difficulty: .beginner, seed: 1), purpose: .practice)
+            }
+            NavigationLink("Try giving a hint") { HelpAnswerScreen(match: Self.sampleHelp, item: nil) }
         } header: {
             Text("Friends")
         } footer: {
             Text("Reporting and resetting change your real Game Center account, not the dev save.")
         }
+    }
+
+    private static var sampleHelp: FriendMatch {
+        let puzzle = SharedPuzzle(kind: .sudoku, difficulty: .beginner, seed: 1)
+        return .help(puzzle, from: "sample", board: puzzle.puzzle()?.startEntries ?? [])
     }
 
     private var leagueSection: some View {

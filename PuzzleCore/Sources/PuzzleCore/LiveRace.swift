@@ -58,6 +58,8 @@ public struct LiveRace: Sendable {
                 phase = .over
                 return []
             }
+            // A repeated hello means my start never arrived: say it again.
+            if isHost, phase == .playing, let puzzle { return [.start(puzzle)] }
             guard isHost, phase == .waiting else { return [] }
             puzzle = offer
             phase = .playing

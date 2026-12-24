@@ -52,7 +52,8 @@ public struct FriendMatch: Codable, Hashable, Sendable, Identifiable {
 
     public var isFinished: Bool {
         switch mode {
-        case .race: creatorResult != nil && responderResult != nil
+        // A sender who only passed the puzzle on has no time of their own.
+        case .race: responderResult != nil
         case .help: hint != nil
         }
     }
