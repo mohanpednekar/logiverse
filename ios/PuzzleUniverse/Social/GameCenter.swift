@@ -84,7 +84,8 @@ final class GameCenter {
             friendsAccess = .allowed
         } catch {
             // Said no to the prompt, or the list couldn't be fetched just now.
-            friendsAccess = await friendsPermission() == .refused ? .refused : .failed
+            let permission = await friendsPermission()
+            friendsAccess = permission == FriendsAccess.refused ? .refused : .failed
         }
     }
 
