@@ -121,7 +121,7 @@ Until the secrets above exist, the automatic runs are skipped, not failed. The b
 
 ### Dev mode
 
-Internal TestFlight builds (both internal groups get the same build) have a 🧪 Dev button, like Tens. It plays on a separate dev save, so your own progress is never touched, and offers time skips, streak and daily shortcuts, pretend Infinity and Eternity, league controls (move up or down the ladder, set this week's best, skip to next week's result, show the last result, leave the league), Solve for the open puzzle, and the raw save as a last resort. Builds uploaded with *internal_only* unticked, and anything that reaches the App Store, are compiled without it. In Xcode, launch a Debug build with `-dev-mode` to show it. See `ios/PuzzleUniverse/DevMode/` and CLAUDE.md.
+Internal TestFlight builds (both internal groups get the same build) have a 🧪 Dev button, like Tens. It opens on the controls for the screen you're on (a game shows its own and its tab's), with *Show all* for the whole panel. It plays on a separate dev save, so your own progress is never touched, and offers time skips, streak and daily shortcuts, pretend Infinity and Eternity, league controls (move up or down the ladder, set this week's best, skip to next week's result, show the last result, leave the league), Solve for the open puzzle, and the raw save as a last resort. Builds uploaded with *internal_only* unticked, and anything that reaches the App Store, are compiled without it. In Xcode, launch a Debug build with `-dev-mode` to show it. See `ios/PuzzleUniverse/DevMode/` and CLAUDE.md.
 
 ## Repository automation
 

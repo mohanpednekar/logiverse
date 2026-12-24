@@ -51,6 +51,16 @@ final class DevModeController {
     }
     /// Whether a game is on screen (the Dev button moves out of the board's way).
     private(set) var gameOnScreen = false
+    /// The tab in view, so the panel opens on that screen's controls.
+    var tab: AppTab = .today
+    /// The screens in view now: the tab, or the game on screen and where it belongs.
+    var context: Set<DevScreen> {
+        let game = gameOnScreen ? activeGame : nil
+        let savedIn = game.map {
+            DevScreen.home(daily: $0.daily != nil, league: $0.league != nil, expedition: $0.isExpedition)
+        }
+        return DevScreen.context(tab: tab, game: game?.route, savedIn: savedIn)
+    }
     /// Short feedback under the controls.
     var status = ""
 

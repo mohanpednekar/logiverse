@@ -29,7 +29,7 @@ struct RootView: View {
         // stays open.
         .id(store.saveGeneration)
         .onAppear { today = DayKey(date: store.now()) }
-        .devModeButton()
+        .devModeButton(tab: tab)
         // A journey carries the whole screen into space and back (`SpaceFlight.journey`).
         .modifier(FlightScreen(deck: deck))
         .overlay {
