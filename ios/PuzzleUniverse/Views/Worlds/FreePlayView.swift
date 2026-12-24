@@ -6,6 +6,7 @@ import SwiftUI
 /// full page (`FreePlayView`). Swiping the row and opening either is navigation: no haptic.
 struct FreePlayShelf: View {
     @Environment(ProgressStore.self) private var store
+    @Environment(\.adaptiveNavigation) private var navigation
     @State private var choosing: PuzzleKind?
     @ScaledMetric(relativeTo: .footnote) private var tile: CGFloat = 88
     @ScaledMetric(relativeTo: .subheadline) private var planet = KindCard.planetSize
@@ -24,21 +25,29 @@ struct FreePlayShelf: View {
                     allLink
                 }
             }
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 4) {
+            if navigation.isSide {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 86), spacing: 8)], spacing: 12) {
                     ForEach(FreePlayView.plain) { kind in
                         KindCard(kind: kind, solved: store.stats(for: kind).solved, id: "free-play-shelf") { choosing = kind }
-                            .frame(width: tile)
                     }
                 }
-                .background(alignment: .top) {
-                    Capsule().fill(.white.opacity(0.16)).frame(height: 1.5).padding(.top, KindCard.margin + planet / 2)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 4) {
+                        ForEach(FreePlayView.plain) { kind in
+                            KindCard(kind: kind, solved: store.stats(for: kind).solved, id: "free-play-shelf") { choosing = kind }
+                                .frame(width: tile)
+                        }
+                    }
+                    .background(alignment: .top) {
+                        Capsule().fill(.white.opacity(0.16)).frame(height: 1.5).padding(.top, KindCard.margin + planet / 2)
+                    }
+                    .padding(.horizontal, 20)
                 }
-                .padding(.horizontal, 20)
+                .scrollIndicators(.hidden)
+                // The row runs to the edges of the screen, past the page's margins.
+                .padding(.horizontal, -20)
             }
-            .scrollIndicators(.hidden)
-            // The row runs to the edges of the screen, past the page's margins.
-            .padding(.horizontal, -20)
         }
         .newGameSheet($choosing)
     }
