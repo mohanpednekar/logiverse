@@ -85,7 +85,12 @@ final class NavigationTourTests: XCTestCase {
         app.launch()
         let core = app.descendants(matching: .any)["token-bank"]
         XCTAssertTrue(core.waitForExistence(timeout: 10))
-        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "1 of 10"), object: core)], timeout: 5)
+        // Wait for purchase readiness, then require the precise fixture balance.
+        // A wrong balance does not pass merely because the HUD has loaded.
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", "Loading photons"), object: core)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, "Photon HUD readiness")
+        XCTAssertEqual(core.label, "1 of 10 photons", "expected the isolated one-Photon fixture")
+        app.assertOnScreen(core, "initial Photon balance")
         let daily = app.buttons["daily-sudoku"]
         XCTAssertTrue(daily.isHittable)
         daily.tap()
