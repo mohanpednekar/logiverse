@@ -112,8 +112,6 @@ final class ExpeditionUITests: XCTestCase {
         app.openTab("Expedition")
         let next = app.buttons["expedition-next-cosmos"]
         XCTAssertTrue(next.waitForExistence(timeout: 10))
-        XCTAssertEqual(app.tabButton("Expedition").label, "Odyssey")
-        XCTAssertTrue(app.staticTexts["Odyssey"].exists)
         next.tap()
         XCTAssertTrue(app.staticTexts["expedition-cosmos-name"].waitForExistence(timeout: 10))
         let progress = app.descendants(matching: .any)["expedition-progress"]
@@ -129,7 +127,5 @@ final class ExpeditionUITests: XCTestCase {
         original.tap()
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "115 of 115 sites explored"), object: progress)], timeout: 5)
         XCTAssertFalse(next.exists, "a completed historic Cosmos cannot generate another")
-        XCTAssertTrue(app.staticTexts["Odyssey"].exists, "The umbrella remains Odyssey while browsing the original map")
-        XCTAssertEqual(app.tabButton("Expedition").label, "Odyssey")
     }
 }

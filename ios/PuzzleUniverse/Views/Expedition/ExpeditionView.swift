@@ -133,7 +133,7 @@ struct ExpeditionView: View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(store.expeditionTitle)
+                    Text(cosmos.isVoyage ? "Odyssey" : "Expedition")
                         .font(.system(.title, design: .rounded, weight: .heavy))
                         .accessibilityAddTraits(.isHeader)
                     if !shoulderHUD {
@@ -175,7 +175,7 @@ struct ExpeditionView: View {
                     if !shoulderHUD { TokenStatus() }
                 }
             }
-            if store.expeditionTitle == "Odyssey" {
+            if cosmos.id != .curated {
                 Text(cosmosName(cosmos.id))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.hint)

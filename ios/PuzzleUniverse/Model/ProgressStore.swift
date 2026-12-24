@@ -1144,12 +1144,6 @@ final class ProgressStore {
     var expeditionHistory: ExpeditionCosmosHistory { data.expeditionCosmosHistory ?? .init() }
     var expeditionCosmos: ExpeditionCosmos { .init(id: expeditionHistory.current) }
     var expeditionCosmosIDs: [ExpeditionCosmos.ID] { [.curated] + expeditionHistory.activated }
-    /// Odyssey is the continuing journey after the original Cosmos. Browsing
-    /// the original map again must not rename the parent destination.
-    var expeditionTitle: String {
-        expeditionHistory.activated.isEmpty && !ExpeditionCosmos(id: .curated).isComplete(solved: expeditionSolved)
-            ? "Expedition" : "Odyssey"
-    }
 
     private var latestVoyageStart: Date? {
         [data.latestVoyageStart, expeditionHistory.current.startedAt].compactMap { $0 }.max()

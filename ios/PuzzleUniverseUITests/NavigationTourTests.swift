@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// Walks every tab and its main pages and attaches a screenshot of each. Games and sheets must
 /// fit the screen without scrolling at the default text size, and so must Today's five dailies. The pack list on
@@ -74,7 +75,9 @@ final class NavigationTourTests: XCTestCase {
         let expected = bank.label
         XCUIDevice.shared.orientation = .landscapeLeft
         let rotated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            first.isHittable && last.isHittable && notes.isHittable && undo.isHittable &&
+            let frame = app.windows.firstMatch.frame
+            return (UIDevice.current.userInterfaceIdiom != .pad || frame.width > frame.height) &&
+                first.isHittable && last.isHittable && notes.isHittable && undo.isHittable &&
                 app.buttons["number-pad-9"].isHittable
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 10), .completed)
@@ -96,12 +99,26 @@ final class NavigationTourTests: XCTestCase {
             XCTAssertLessThanOrEqual(last.frame.maxY, undo.frame.minY, "Compact board stays above bottom controls")
         }
         XCUIDevice.shared.orientation = .portrait
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let portrait = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let frame = app.windows.firstMatch.frame
+                return frame.height > frame.width && notes.isHittable
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [portrait], timeout: 10), .completed)
+        }
         XCTAssertTrue(notes.waitForExistence(timeout: 5))
         XCTAssertTrue(notes.isSelected)
         XCTAssertTrue(undo.isEnabled)
         app.goBack()
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(app.tabButton("Today").waitForExistence(timeout: 5))
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let frame = app.windows.firstMatch.frame
+                return frame.width > frame.height && app.hasVerticalTabRail
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 10), .completed)
+        }
         let window = app.windows.firstMatch.frame
         if window.width >= 700 && window.width >= window.height * 1.12 {
             XCTAssertTrue(app.hasVerticalTabRail, "Wide navigation uses the side rail")
@@ -410,7 +427,8 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertFalse(worldsTab.exists && worldsTab.isHittable, "the tabs hide during a game")
         let pad = app.buttons["number-pad-9"], undo = app.buttons["game-tool-undo"]
         XCTAssertTrue(lastCell.isHittable && pad.isHittable && undo.isHittable)
-        if app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height {
+        let gameFrame = app.windows.firstMatch.frame
+        if gameFrame.width >= 700 && gameFrame.width >= gameFrame.height * 1.12 {
             XCTAssertLessThanOrEqual(lastCell.frame.maxX, undo.frame.minX, "the board ends before the tools")
         } else {
             XCTAssertLessThanOrEqual(lastCell.frame.maxY, undo.frame.minY, "the board ends above the tools")

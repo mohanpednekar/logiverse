@@ -61,7 +61,6 @@ struct CosmicTabBar: View {
     /// Last week's league result is waiting to be seen.
     let leagueNews: Bool
     var vertical = false
-    var expeditionTitle = "Expedition"
     let choose: (AppTab) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -72,11 +71,11 @@ struct CosmicTabBar: View {
             ForEach(AppTab.allCases, id: \.self) { tab in
                 Button { choose(tab) } label: { label(tab) }
                     .buttonStyle(PressableStyle())
-                    .accessibilityLabel(title(for: tab))
+                    .accessibilityLabel(tab.title)
                     .accessibilityValue(tab == .league && leagueNews ? "Last week's result is in" : "")
                     .accessibilityAddTraits(tab == selection ? .isSelected : [])
                     .accessibilityIdentifier("tab-\(tab.rawValue)")
-                    .accessibilityShowsLargeContentViewer { Label(title(for: tab), systemImage: tab.largeViewerSymbol) }
+                    .accessibilityShowsLargeContentViewer { Label(tab.title, systemImage: tab.largeViewerSymbol) }
             }
         }
         .frame(maxWidth: vertical ? CGFloat(AdaptiveDisplayLayout.railWidth) : 560)
@@ -100,10 +99,6 @@ struct CosmicTabBar: View {
         .accessibilityAddTraits(.isTabBar)
     }
 
-    private func title(for tab: AppTab) -> String {
-        tab == .expedition ? expeditionTitle : tab.title
-    }
-
     private func label(_ tab: AppTab) -> some View {
         let isSelected = tab == selection
         return VStack(spacing: 2) {
@@ -112,7 +107,7 @@ struct CosmicTabBar: View {
             } else {
                 emblem(tab, isSelected: isSelected)
             }
-            Text(title(for: tab))
+            Text(tab.title)
                 .font(.system(.caption2, design: .rounded, weight: isSelected ? .heavy : .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

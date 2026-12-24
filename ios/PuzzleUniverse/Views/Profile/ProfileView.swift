@@ -60,7 +60,7 @@ struct ProfileView: View {
                     SummaryTile(title: "Collections", value: "\(packsDone)", symbol: "rosette",
                                 tint: Color(red: 0.78, green: 0.70, blue: 1.0))
                 }
-    
+
                 Button { showPhotonShop = true } label: {
                     HStack {
                         Label("Photon Vault", systemImage: "sun.max.fill")
@@ -74,7 +74,7 @@ struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("profile-photons")
-    
+
                 Button { showEternity = true } label: {
                     Label(purchases.ownsOdyssey ? "Eternity · Owned" : "Eternity · One-time unlock", systemImage: "infinity")
                         .font(.subheadline.weight(.semibold))
@@ -83,7 +83,7 @@ struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("profile-eternity")
-    
+
                 // Every past daily challenge, by the streak that they can mend. Opening it is
                 // navigation: no haptic.
                 NavigationLink {
@@ -93,7 +93,7 @@ struct ProfileView: View {
                 }
                 .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("profile-archive")
-    
+
             } trailing: {
                 SectionTitle(text: "Achievements")
                 // Opening the achievements is navigation: no haptic.
@@ -104,7 +104,7 @@ struct ProfileView: View {
                 }
                 .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("profile-achievements")
-    
+
                 SectionTitle(text: "Planets")
                 // Records read as a table, one row per planet, so they don't look like free play's planets.
                 LazyVStack(spacing: 0) {
