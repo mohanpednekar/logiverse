@@ -535,21 +535,20 @@ has no haptic; the player's Onward tap after acknowledged settlement retains the
 existing outcome haptic.
 
 Apple only exposes the player's most recent previous submitted occurrence for a
-limited period. A result at or beyond 30 days after close, skipped/unavailable
-occurrence, tie or missing proof remains pending, including when a user returns
-after several weeks. There is no guessed position, expiry-based promotion or
-relegation, synthetic settlement, or credit on a failed proof. The existing held
-week fences the wallet until verified. Evidence already committed before expiration
-remains canonical. Recovery of a pending acknowledged transaction relies on the
-original immutable ledger receipt; unresolved evidence beyond the retention
-window requires a separately approved recovery policy, never a fabricated outcome.
+limited period. A skipped/unavailable occurrence, tie or missing proof remains
+pending; after retention plus grace only the explicit later-occurrence no-contest
+proof described below can close it without ranking. There is no guessed position,
+expiry-based promotion or relegation of the held played week, synthetic settlement,
+or credit on a failed proof. Solo wallet operation is independent of held ranking.
+Evidence already committed before expiration remains canonical. Recovery of a
+pending acknowledged transaction relies on the original immutable ledger receipt.
 Provider read-back remains device-side and cannot prove remote players' clean
 gameplay; signed GameKit occurrence/tie/retention and two-device CAS verification
 are required before rollout.
 
 New pure regression coverage exercises floor seats for small/huge populations,
 first promotion and later repromotion rewards, inactivity demotion/drop, exact
-closed proof, local ties, missing neighbors, wrong scope and stale/30-day evidence.
+closed proof, local ties, missing neighbors, wrong scope, stale evidence and explicit retention/no-contest handling.
 Native reducer/committer regression covers actual confirmed score event, one
 lost settlement acknowledgement, immutable proof recovery and 40 Vault Photons
 credited just once for first Asteroid→Comet promotion.
@@ -737,8 +736,8 @@ capacity while preserving all already accumulated Core excess and Vault
 funds. The pending League page explains the hold. A subsequently verified
 settlement applies real reward exactly once and changes capacity prospectively;
 it must not recompute historical regeneration over intervening solo activity.
-Unrecoverable ranking evidence still needs an explicit competitive resolution
-policy before activation; solo progress is no longer held hostage by it.
+Unrecoverable ranking evidence uses the bounded no-contest policy below; solo
+progress is not held hostage by it.
 
 
 Canonical solo payment also restores the existing earned streak attempt and
@@ -750,3 +749,54 @@ stage permits exactly one deepening while the board remains unchanged,
 including reconnect; it is revoked by board edits/restart/solve. The shared
 rollout remains false and native phone/Watch additionally require the internal
 Dev build condition; future flag changes alone cannot activate public archives.
+
+
+### Bounded no-contest recovery for an inaccessible closed League occurrence
+
+Apple's [recurring leaderboard documentation](https://developer.apple.com/documentation/gamekit/creating-recurring-leaderboards)
+describes expired occurrence retention up to 30 days; its
+[previous-occurrence API](https://developer.apple.com/documentation/gamekit/gkleaderboard/loadpreviousoccurrence(completionhandler:))
+returns the player's last submitted expired occurrence or a most recent
+fallback. An unrelated fallback before retention ends is not evidence of
+expiry. A return after three weeks uses the original real rank proof or stays
+held (solo play is independent).
+
+After the exact UTC closing boundary plus **31 days** (30-day retention and
+one day of propagation grace), the phone may close the held played week as
+**No contest** only when authenticated GameKit successfully returns a later,
+exact same-board weekly UTC occurrence twice as its previous occurrence, and
+also a valid active current occurrence. The later closed predecessor must
+end no later than the start of that current occurrence. A fresh trusted
+CloudKit observation and current writer/scope/ledger validation bind the
+proof to that held score; the reducer revalidates it within 30 seconds.
+A network/authentication error, nil result, malformed identifier/date,
+wrong recurrence, tie, missing entry or failure to validate the source
+never creates a no-contest result. If Apple actually returns the matching
+closed occurrence, validate its genuine rank, current evidence and neighbors
+first, regardless of ordinary expected retention.
+
+No contest has its own immutable evidence field and the same exactly-once
+weekly settlement event as verified ranking, plus a no-contest event.
+The original acknowledged score remains in the ledger. The played week
+has no LeagueResult ranked row, population, promotion/demotion, advancement
+achievement or reward; the last verified league carries forward unchanged
+for that played week. Existing deterministic inactivity rules apply only
+to later empty weeks (including dropping after a missed Asteroid week).
+The solo wallet does not re-credit old Core regeneration or Vault Photons.
+Current-week competition reopens after those inactivity transitions, and
+a later actual promotion still observes the existing first-promotion record.
+The League UI explains the historical no-contest explicitly without a
+fabricated rank. Transient errors and ineligible evidence keep the old
+played week held; a matching later genuine proof cannot overwrite an
+already-confirmed no-contest receipt, or vice versa.
+
+The normal Rollout flag remains false and provider configuration is unchanged.
+Pure tests cover 3-week hold, grace-boundary, wrong/malformed occurrence, stale
+proof, genuine rank preference, no rank/reward for the held week, subsequent
+inactivity and first-promotion accounting. Native fake-CAS coverage includes
+network/outage refresh staying held, lost settlement acknowledgement,
+exactly-once proof/reward behavior and resuming the current week's real
+free League attempt. Signed-device tests must exercise Game Center's actual
+previous-occurrence fallback using a configured internal recurring board
+and the same authenticated player; artificial SDK errors alone do not
+certify successful real provider fallback.

@@ -20,6 +20,7 @@ enum CanonicalProgressCommand {
     case beginVoyage(expected: ExpeditionCosmos.ID)
     case acknowledgeLeague(expected: LeagueWeek)
     case settleVerifiedLeague(CanonicalLeagueClosedEvidence)
+    case settleExpiredLeague(CanonicalLeagueExpiredEvidence)
     case refillVault
     case mockPurchase(CanonicalMockProduct, receipt: UUID)
     case mockRefundAnnual
@@ -530,6 +531,17 @@ final class CanonicalSoloAuthority {
                     }
                     self.verifiedLeagueMirrorKey = key
                     self.leaguePublicationStatus = "League result confirmed."
+                    self.onLeagueSettlement(settled)
+                case let .expiredNoContest(proof):
+                    self.leaguePublicationStatus = "Previous League ranking expired. Saving no-contest result…"
+                    try await self.performProgress(.settleExpiredLeague(proof))
+                    guard expected == self.generation, self.mayMutate, let settled = self.confirmed,
+                          settled.state.eventIDs.contains("league-settlement:\(week.monday.description)"),
+                          settled.state.eventIDs.contains("league-no-contest:\(week.monday.description)") else {
+                        throw CanonicalSyncError.ambiguousCommit
+                    }
+                    self.verifiedLeagueMirrorKey = key
+                    self.leaguePublicationStatus = "Expired League result closed without a ranking or reward."
                     self.onLeagueSettlement(settled)
                 }
             } catch {

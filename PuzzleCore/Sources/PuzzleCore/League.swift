@@ -533,6 +533,28 @@ public struct LeagueState: Codable, Hashable, Sendable {
         return [result] + settleWithoutSyntheticRanking(today: today)
     }
 
+    /// Caller must supply separately verified expired-provider evidence. Retire only
+    /// this played week without claiming a placement, payout or change of league;
+    /// subsequent genuinely empty weeks follow the existing inactivity rules.
+    public mutating func settleExpiredNoContest(score: CanonicalLeagueScore, today: DayKey) throws -> [LeagueResult] {
+        guard hasJoined, let playing = week, playing == score.week,
+              league == score.league, rulesVersion == score.version,
+              score.basis == CanonicalLeagueScore.fullWeekBasis,
+              today >= playing.next.monday.offset(by: 31),
+              playing.days.contains(where: { day($0).bestSeconds != nil }),
+              Int(weekSeconds(playing, from: 0).rounded()) == score.seconds,
+              !results.contains(where: { $0.week == playing }) else {
+            throw CanonicalSyncError.invalidIntent
+        }
+        migratePromotionRewardsIfNeeded()
+        // No LeagueResult for the unverified week: no fake rank or achievement.
+        // Its no-contest evidence is separately retained in the canonical ledger.
+        week = playing.next
+        rulesVersion = LeagueRulesVersion.starting(playing.next)
+        days = days.filter { key, _ in DayKey(leagueKey: key).map { $0 >= playing.next.monday } ?? false }
+        return settleWithoutSyntheticRanking(today: today)
+    }
+
     /// Settles every finished week before `today`'s, in order, and returns the new results.
     /// `rivals` is replaceable in tests.
     @discardableResult

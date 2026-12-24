@@ -49,6 +49,35 @@ final class CanonicalLeagueSettlementTests: XCTestCase {
         XCTAssertEqual(regained.first?.photonReward, 20)
     }
 
+    func testExpiredPlayedWeekHasNoContestRankRewardOrMovementAndOnlyLaterInactivityApplies() throws {
+        var league = LeagueState()
+        let first = try play(&league, day: monday)
+        let secondDay = monday.offset(by: 7)
+        _ = try league.settleVerified(score: first, rank: 1, population: 17, today: secondDay)
+        XCTAssertEqual(league.league, .comet)
+        let held = try play(&league, day: secondDay)
+        // Never resolve early from time alone.
+        XCTAssertThrowsError(try league.settleExpiredNoContest(score: held, today: secondDay.offset(by: 28)))
+        let returnDay = held.week.next.monday.offset(by: 31)
+        let inactive = try league.settleExpiredNoContest(score: held, today: returnDay)
+        XCTAssertNil(league.results.first(where: { $0.week == held.week }))
+        XCTAssertEqual(inactive.first?.week, held.week.next)
+        XCTAssertEqual(inactive.first?.league, .comet) // no change during the played, unverified week
+        XCTAssertEqual(inactive.map(\.next), [.asteroid, .asteroid])
+        XCTAssertEqual(inactive.map(\.photonReward), [0, 0])
+        XCTAssertTrue(inactive.allSatisfy { $0.rankedPopulation == nil })
+        XCTAssertFalse(league.hasJoined)
+        XCTAssertEqual(league.week, LeagueWeek(containing: returnDay))
+        XCTAssertThrowsError(try league.settleExpiredNoContest(score: held, today: returnDay))
+        XCTAssertThrowsError(try league.settleVerified(score: held, rank: 1, population: 17, today: returnDay))
+        // Rejoin today, and a previously earned promotion cannot double again.
+        let new = try play(&league, day: returnDay)
+        let promoted = try league.settleVerified(score: new, rank: 1, population: 17,
+                                                today: new.week.next.monday)
+        XCTAssertEqual(promoted.first?.next, .comet)
+        XCTAssertEqual(promoted.first?.photonReward, 20)
+    }
+
     func testMissedWeeksAfterVerifiedPromotionStillDemoteAndDropMembership() throws {
         var league = LeagueState()
         let first = try play(&league, day: monday)

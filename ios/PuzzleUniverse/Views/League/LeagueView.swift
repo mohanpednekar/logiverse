@@ -78,6 +78,11 @@ struct LeagueView: View {
                     acknowledge(result)
                 }
             }
+            if authority != nil, let expired = store.latestLeagueNoContest {
+                Text("Week of \(expired.monday.description): No contest · Game Center ranking expired. No rank or reward.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("canonical-league-no-contest")
+            }
             LeagueCard(league: state.league, version: version, joined: state.hasJoined, canonical: authority != nil)
             if store.leagueRankPending {
                 Text("Previous League result awaiting verification. Solo play remains available.")

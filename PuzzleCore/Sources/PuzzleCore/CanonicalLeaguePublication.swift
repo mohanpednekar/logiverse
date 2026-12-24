@@ -100,11 +100,31 @@ public struct CanonicalLeaguePublication: Sendable {
     }
 
     /// Exact closed occurrence and local-entry shape. Settlement additionally
-    /// requires complete adjacent-rank evidence, no tie, and bounded retention.
+    /// requires complete adjacent-rank evidence, no tie, and a fresh provider observation.
+    /// The provider normally expires old occurrences; if it actually returns the exact
+    /// matching occurrence, genuine proof always takes priority over no-contest.
     public func verifiesClosedStanding(_ entry: CanonicalLeagueProviderEntry,
                                        observed: CanonicalLeagueOccurrence, at date: Date) -> Bool {
-        observed == occurrence && date >= occurrence.end &&
-            date < occurrence.end.addingTimeInterval(30 * 86400) && decision(for: entry) == .confirmed
+        observed == occurrence && date.timeIntervalSinceReferenceDate.isFinite &&
+            date >= occurrence.end && decision(for: entry) == .confirmed
+    }
+
+    /// Apple's documented retention is up to 30 days after expiry. Allow one
+    /// extra UTC day for provider propagation; time alone never proves absence.
+    public static let expiredGrace: TimeInterval = 31 * 86400
+    public var noContestEligibleAt: Date { occurrence.end.addingTimeInterval(Self.expiredGrace) }
+
+    /// Proof of the provider returning a later previous occurrence, not a blank
+    /// entry, missing result, tie, network failure, or an invented standing.
+    public func expiredEvidence(current: CanonicalLeagueOccurrence,
+                                laterPrevious: CanonicalLeagueOccurrence,
+                                at date: Date) throws -> CanonicalLeagueExpiredEvidence {
+        let proof = CanonicalLeagueExpiredEvidence(scope: scope, score: score,
+            current: current, laterPrevious: laterPrevious, observedAt: date)
+        try proof.validate(scope: scope, score: score, map: CanonicalLeagueBoardMap(boards: [
+            CanonicalLeagueBoardMap.key(version: score.version, league: score.league): occurrence.boardID
+        ]), trustedDate: date)
+        return proof
     }
 
     public func closedEvidence(_ entry: CanonicalLeagueProviderEntry, observed: CanonicalLeagueOccurrence,
@@ -163,5 +183,44 @@ public struct CanonicalLeagueClosedEvidence: Codable, Equatable, Sendable {
                   (0...Int(7 * LeagueRules.dayCapSeconds)).contains(row.seconds) &&
                   (row.rank < entry.rank ? row.seconds < entry.seconds : row.seconds > entry.seconds)
               }) else { throw CanonicalSyncError.invalidIntent }
+    }
+}
+
+
+/// A closed played week with no accessible historical placing. Separate from
+/// ranked evidence: contains no player rank, population, reward or rival rows.
+public struct CanonicalLeagueExpiredEvidence: Codable, Equatable, Sendable {
+    public let scope: CanonicalScope
+    public let score: CanonicalLeagueScore
+    public let current: CanonicalLeagueOccurrence
+    public let laterPrevious: CanonicalLeagueOccurrence
+    public let observedAt: Date
+
+    public func validate(scope expected: CanonicalScope, score expectedScore: CanonicalLeagueScore,
+                         map: CanonicalLeagueBoardMap?, trustedDate: Date) throws {
+        guard expected == scope, expectedScore == score, let map,
+              let plan = CanonicalLeaguePublication(score: expectedScore, scope: expected,
+                  calendar: CanonicalCalendar.globalLeague, map: map),
+              observedAt.timeIntervalSinceReferenceDate.isFinite,
+              trustedDate.timeIntervalSinceReferenceDate.isFinite,
+              observedAt >= plan.noContestEligibleAt,
+              (0.0...30.0).contains(trustedDate.timeIntervalSince(observedAt)) else {
+            throw CanonicalSyncError.invalidIntent
+        }
+        // Both occurrences must be genuine successors on the exact weekly UTC
+        // schedule. Relative integer-week offsets avoid calendar/timezone guesses.
+        let duration: TimeInterval = 7 * 86400
+        func validSuccessor(_ observed: CanonicalLeagueOccurrence) -> Bool {
+            let offset = observed.start.timeIntervalSince(plan.occurrence.start)
+            return observed.boardID == plan.occurrence.boardID && offset.isFinite &&
+                offset >= duration && offset.truncatingRemainder(dividingBy: duration) == 0 &&
+                observed.end == observed.start.addingTimeInterval(duration)
+        }
+        guard validSuccessor(current), validSuccessor(laterPrevious),
+              laterPrevious.end <= current.start,
+              current.start <= observedAt, observedAt < current.end,
+              current.start <= trustedDate, trustedDate < current.end else {
+            throw CanonicalSyncError.invalidIntent
+        }
     }
 }

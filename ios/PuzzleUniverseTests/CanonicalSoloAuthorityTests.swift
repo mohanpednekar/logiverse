@@ -129,6 +129,94 @@ final class CanonicalSoloAuthorityTests: XCTestCase {
     }
 
     @MainActor
+    func testExpiredLeagueNoContestIsAtomicLeavesNoRankOrRewardAndResumesCurrentCompetition() async throws {
+        let calendar = CanonicalCalendar.globalLeague
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        let week = LeagueWeek(containing: day)
+        let playedAt = calendar.boundary(of: day).addingTimeInterval(30)
+        var league = LeagueState()
+        league.join(today: day)
+        let attempt = try XCTUnwrap(league.startAttempt(today: day))
+        league.markOpened(attempt, at: 1000)
+        XCTAssertTrue(league.recordSolve(attempt, at: 1030, played: 30, aided: false, today: day))
+        let score = CanonicalLeagueScore(week: week, league: league.league, version: league.rulesVersion,
+            seconds: Int(league.weekSeconds(week, from: 0).rounded()))
+        let map = try XCTUnwrap(CanonicalLeagueBoardMap(boards: ["2:1": "test-asteroid"]))
+        let plan = try XCTUnwrap(CanonicalLeaguePublication(score: score, scope: scope, calendar: calendar, map: map))
+        let observed = plan.noContestEligibleAt.addingTimeInterval(1)
+        let currentWeek = LeagueWeek(containing: calendar.day(at: observed))
+        let current = CanonicalLeagueOccurrence(boardID: plan.occurrence.boardID,
+            start: calendar.boundary(of: currentWeek.monday), end: calendar.boundary(of: currentWeek.next.monday))
+        let previous = CanonicalLeagueOccurrence(boardID: plan.occurrence.boardID,
+            start: calendar.boundary(of: currentWeek.monday.offset(by: -7)), end: current.start)
+        let proof = try plan.expiredEvidence(current: current, laterPrevious: previous, at: observed)
+        var initial = SaveData()
+        initial.playerSeed = 42
+        initial.canonicalTimeZoneID = "Etc/UTC"
+        initial.canonicalLeagueCalendarVersion = CanonicalCalendar.leagueCalendarVersion
+        initial.canonicalConfirmedAt = playedAt
+        initial.league = league
+        initial.tokens = TokenBank(stored: 15, since: playedAt, earned: 4, leagueBonus: 10)
+        initial.canonicalLeagueScores = [week.monday.description: score]
+        let bytes = try JSONEncoder().encode(initial)
+        let device = UUID()
+        let opened = try CanonicalState(scope: scope, snapshot: bytes).acquire(deviceID: device, expectedRevision: 0)
+        let writer = try XCTUnwrap(opened.writer)
+        let statement = CanonicalIntent(scope: scope, id: UUID(), parentRevision: opened.revision,
+            writer: writer, fingerprint: Data(repeating: 1, count: 32), eventIDs: ["league-score:\(score.identity)"])
+        let prior = try opened.applying(statement, snapshot: bytes)
+
+        let threeWeeks = plan.occurrence.end.addingTimeInterval(21 * 86400)
+        let held = try ProgressStore.reduceCanonicalRefresh(snapshot: bytes, trustedDate: threeWeeks)
+        let heldSave = try JSONDecoder().decode(SaveData.self, from: held.snapshot)
+        XCTAssertEqual(heldSave.league?.week, week)
+        XCTAssertEqual(heldSave.tokens?.earned, 4)
+        XCTAssertTrue(held.events.filter { $0.hasPrefix("league-settlement:") }.isEmpty)
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: bytes, command: .settleExpiredLeague(proof),
+            operationID: UUID(), trustedDate: threeWeeks, authorityScope: scope, confirmedEvents: prior.eventIDs, leagueBoards: map))
+        // No successful provider proof: an ordinary refresh after retention still holds.
+        let outage = try ProgressStore.reduceCanonicalRefresh(snapshot: bytes, trustedDate: observed)
+        XCTAssertEqual(try JSONDecoder().decode(SaveData.self, from: outage.snapshot).league?.week, week)
+        let operation = UUID()
+        let reduction = try ProgressStore.reduceCanonicalProgress(snapshot: bytes, command: .settleExpiredLeague(proof),
+            operationID: operation, trustedDate: observed, authorityScope: scope, confirmedEvents: prior.eventIDs, leagueBoards: map)
+        XCTAssertTrue(reduction.events.contains("league-no-contest:\(week.monday.description)"))
+        let unsigned = CanonicalIntent(scope: scope, id: operation, parentRevision: prior.revision,
+            writer: writer, fingerprint: Data(), eventIDs: reduction.events)
+        let input = CanonicalPending(intent: unsigned, proposedSnapshot: reduction.snapshot)
+        let intent = CanonicalIntent(scope: scope, id: operation, parentRevision: prior.revision,
+            writer: writer, fingerprint: CloudKitCanonicalStorage.digest(try input.fingerprintInput()), eventIDs: reduction.events)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let storage = SoloTestCAS(prior)
+        let committer = CanonicalCommitter(scope: scope, storage: storage,
+            journal: FileCanonicalJournal(file: dir.appendingPathComponent("no-contest")), digest: CloudKitCanonicalStorage.digest)
+        await storage.loseNextAcknowledgement()
+        do {
+            _ = try await committer.commit(.init(intent: intent, proposedSnapshot: reduction.snapshot))
+            XCTFail("Expected lost acknowledgement")
+        } catch {}
+        let recovered = try await committer.recover()
+        let after = try XCTUnwrap(recovered)
+        let saved = try JSONDecoder().decode(SaveData.self, from: after.state.snapshot)
+        XCTAssertEqual(saved.tokens?.earned, 4)
+        XCTAssertEqual(saved.tokens?.leagueBonus, 0)
+        XCTAssertEqual(saved.tokens?.stored, try JSONDecoder().decode(SaveData.self, from: outage.snapshot).tokens?.stored)
+        XCTAssertEqual(saved.canonicalLeagueScores?[week.monday.description], score)
+        XCTAssertEqual(saved.canonicalLeagueExpiredProofs?[week.monday.description], proof)
+        XCTAssertNil(saved.canonicalLeagueSettlementProofs?[week.monday.description])
+        XCTAssertFalse(saved.league?.results.contains { $0.week == week } ?? true)
+        XCTAssertEqual(saved.league?.results.first?.week, week.next)
+        XCTAssertEqual(saved.league?.results.first?.photonReward, 0)
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: after.state.snapshot, command: .settleExpiredLeague(proof),
+            operationID: UUID(), trustedDate: observed, authorityScope: scope, confirmedEvents: after.state.eventIDs, leagueBoards: map))
+        let next = try XCTUnwrap(saved.league?.nextAttempt(today: calendar.day(at: observed)))
+        let newAttempt = try ProgressStore.reduceCanonicalSolo(snapshot: after.state.snapshot,
+            command: .start(.league(next), seed: 0), operationID: UUID(), trustedDate: observed)
+        XCTAssertEqual(newAttempt.photonCost, 0)
+    }
+
+    @MainActor
     func testWatchRouteAcknowledgedOnlyLostReplyRecoveryAndNoWalletOrLeagueMutation() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

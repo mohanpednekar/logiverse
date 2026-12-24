@@ -49,7 +49,7 @@ final class CanonicalLeaguePublicationTests: XCTestCase {
         XCTAssertFalse(plan.verifiesClosedStanding(entry(seconds: score.seconds - 1), observed: plan.occurrence, at: plan.occurrence.end))
     }
 
-    func testClosedProofRequiresUniqueNeighborsExactScopeAndFreshRetention() throws {
+    func testClosedProofRequiresUniqueNeighborsExactScopeAndFreshObservation() throws {
         let (plan, score) = try setup()
         let active = plan.occurrence.start.addingTimeInterval(60)
         let closed = plan.occurrence.end.addingTimeInterval(10)
@@ -68,11 +68,42 @@ final class CanonicalLeaguePublicationTests: XCTestCase {
         let tied = CanonicalLeagueNeighbor(rank: 4, seconds: score.seconds, context: plan.context, date: active)
         XCTAssertThrowsError(try plan.closedEvidence(entry, observed: plan.occurrence, neighbors: [faster, tied], at: closed))
         XCTAssertThrowsError(try plan.closedEvidence(entry, observed: plan.occurrence, neighbors: [faster, slower], at: active))
-        XCTAssertThrowsError(try plan.closedEvidence(entry, observed: plan.occurrence, neighbors: [faster, slower],
-                                                       at: plan.occurrence.end.addingTimeInterval(30 * 86400)))
+        // If GameKit actually returns exact evidence, prefer the genuine rank even
+        // beyond ordinary retention. Time cannot override a valid placing.
+        XCTAssertNoThrow(try plan.closedEvidence(entry, observed: plan.occurrence, neighbors: [faster, slower],
+                                                  at: plan.noContestEligibleAt))
         let single = CanonicalLeagueProviderEntry(player: scope.gamePlayer, seconds: score.seconds,
             context: plan.context, date: active, rank: 1, participants: 1)
         XCTAssertNoThrow(try plan.closedEvidence(single, observed: plan.occurrence, neighbors: [], at: closed))
+    }
+
+    func testNoContestNeedsFreshLaterProviderOccurrenceAfterGrace() throws {
+        let (plan, score) = try setup()
+        let weekSeconds: TimeInterval = 7 * 86400
+        func occurrence(_ n: Int, boardID: String? = nil, offset: TimeInterval = 0) -> CanonicalLeagueOccurrence {
+            let start = plan.occurrence.start.addingTimeInterval(Double(n) * weekSeconds + offset)
+            return .init(boardID: boardID ?? plan.occurrence.boardID, start: start,
+                         end: start.addingTimeInterval(weekSeconds))
+        }
+        // Three-week return is still within retention: an unrelated result
+        // cannot cause no-contest and genuine exact evidence remains eligible.
+        let threeWeeks = plan.occurrence.end.addingTimeInterval(21 * 86400 + 60)
+        XCTAssertThrowsError(try plan.expiredEvidence(current: occurrence(4), laterPrevious: occurrence(3), at: threeWeeks))
+        let eligible = plan.noContestEligibleAt
+        XCTAssertThrowsError(try plan.expiredEvidence(current: occurrence(5), laterPrevious: occurrence(4),
+                                                       at: eligible.addingTimeInterval(-1)))
+        XCTAssertThrowsError(try plan.expiredEvidence(current: occurrence(5), laterPrevious: plan.occurrence, at: eligible))
+        XCTAssertThrowsError(try plan.expiredEvidence(current: occurrence(5), laterPrevious: occurrence(5), at: eligible))
+        XCTAssertThrowsError(try plan.expiredEvidence(current: occurrence(5), laterPrevious: occurrence(4, boardID: "wrong"), at: eligible))
+        XCTAssertThrowsError(try plan.expiredEvidence(current: occurrence(5), laterPrevious: occurrence(4, offset: 60), at: eligible))
+        XCTAssertThrowsError(try plan.expiredEvidence(current: occurrence(6), laterPrevious: occurrence(4), at: eligible))
+        let proof = try plan.expiredEvidence(current: occurrence(5), laterPrevious: occurrence(4), at: eligible)
+        let map = try XCTUnwrap(CanonicalLeagueBoardMap(boards: ["2:9": plan.occurrence.boardID]))
+        XCTAssertNoThrow(try proof.validate(scope: scope, score: score, map: map, trustedDate: eligible.addingTimeInterval(1)))
+        XCTAssertThrowsError(try proof.validate(scope: scope, score: score, map: map, trustedDate: eligible.addingTimeInterval(31)))
+        XCTAssertThrowsError(try proof.validate(scope: .init(cloudUser: "other", gamePlayer: "player", environment: .internalTest),
+                                                score: score, map: map, trustedDate: eligible))
+        XCTAssertThrowsError(try proof.validate(scope: scope, score: score, map: nil, trustedDate: eligible))
     }
 
     func testLegacyPartialWeekStatementCannotPublish() throws {

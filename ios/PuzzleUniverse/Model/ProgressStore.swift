@@ -93,6 +93,8 @@ struct SaveData: Codable {
     var canonicalLeagueScores: [String: CanonicalLeagueScore]?
     /// Immutable private audit evidence for settled real occurrences (no rival identities).
     var canonicalLeagueSettlementProofs: [String: CanonicalLeagueClosedEvidence]?
+    /// Explicit unranked closed records, never substitute for an actual placing.
+    var canonicalLeagueExpiredProofs: [String: CanonicalLeagueExpiredEvidence]?
     /// Canonical Watch-only practice, never mirrored to ordinary progression/economy.
     var canonicalTinyPractice: CanonicalTinyPractice?
     /// Internal test simulation only, never legacy or production payment evidence.
@@ -328,6 +330,7 @@ final class ProgressStore {
             guard let authorityScope, let confirmedScore = prior.canonicalLeagueScores?[key],
                   confirmedEvents.contains("league-score:\(confirmedScore.identity)"),
                   !confirmedEvents.contains(event), (prior.canonicalLeagueSettlementProofs ?? [:])[key] == nil,
+                  (prior.canonicalLeagueExpiredProofs ?? [:])[key] == nil,
                   scratch.league.needsVerifiedRank(today: scratch.currentLeagueDay) else {
                 throw CanonicalSyncError.invalidIntent
             }
@@ -342,6 +345,33 @@ final class ProgressStore {
             scratch.applyLeagueSettlement(next, results: results)
             scratch.data.canonicalLeagueSettlementProofs = scratch.data.canonicalLeagueSettlementProofs ?? [:]
             scratch.data.canonicalLeagueSettlementProofs?[key] = proof
+            events.formUnion(settlementEvents)
+        case let .settleExpiredLeague(proof):
+            let key = proof.score.week.monday.description
+            let settlement = "league-settlement:\(key)"
+            let noContest = "league-no-contest:\(key)"
+            guard let authorityScope, let confirmedScore = prior.canonicalLeagueScores?[key],
+                  confirmedEvents.contains("league-score:\(confirmedScore.identity)"),
+                  !confirmedEvents.contains(settlement), !confirmedEvents.contains(noContest),
+                  (prior.canonicalLeagueSettlementProofs ?? [:])[key] == nil,
+                  (prior.canonicalLeagueExpiredProofs ?? [:])[key] == nil,
+                  scratch.league.needsVerifiedRank(today: scratch.currentLeagueDay) else {
+                throw CanonicalSyncError.invalidIntent
+            }
+            try proof.validate(scope: authorityScope, score: confirmedScore,
+                               map: leagueBoards, trustedDate: trustedDate)
+            var next = scratch.league
+            let inactive = try next.settleExpiredNoContest(score: confirmedScore, today: scratch.currentLeagueDay)
+            // Only subsequent genuinely empty weeks may have a deterministic
+            // inactivity result; the held played week has no rank or reward.
+            guard inactive.allSatisfy({ $0.week > confirmedScore.week && $0.photonReward == 0 && $0.rankedPopulation == nil }) else {
+                throw CanonicalSyncError.invalidIntent
+            }
+            let settlementEvents = Set(inactive.map { "league-settlement:\($0.week.monday.description)" }).union([settlement, noContest])
+            guard settlementEvents.isDisjoint(with: confirmedEvents) else { throw CanonicalSyncError.duplicateEvent }
+            scratch.applyLeagueSettlement(next, results: inactive)
+            scratch.data.canonicalLeagueExpiredProofs = scratch.data.canonicalLeagueExpiredProofs ?? [:]
+            scratch.data.canonicalLeagueExpiredProofs?[key] = proof
             events.formUnion(settlementEvents)
         case let .acknowledgeLeague(expected):
             guard let result = scratch.league.unseenResult, result.week == expected else {
@@ -1277,6 +1307,10 @@ final class ProgressStore {
 
     var leagueRankPending: Bool {
         isCanonicalCandidate && league.needsVerifiedRank(today: currentLeagueDay)
+    }
+
+    var latestLeagueNoContest: LeagueWeek? {
+        data.canonicalLeagueExpiredProofs?.values.map(\.score.week).max()
     }
 
     private func bank(at date: Date) -> TokenBank {

@@ -10,6 +10,7 @@ final class CanonicalGameCenterPublisher {
     enum Outcome {
         case currentVerified
         case closedVerified(CanonicalLeagueClosedEvidence)
+        case expiredNoContest(CanonicalLeagueExpiredEvidence)
     }
 
     let map: CanonicalLeagueBoardMap
@@ -43,16 +44,29 @@ final class CanonicalGameCenterPublisher {
         if observedAt >= plan.occurrence.end {
             // Apple accepts no writes to expired occurrences. The returned previous
             // occurrence may skip weeks without entries; compare its exact dates.
-            guard observed.start >= plan.occurrence.end,
-                  observedAt < plan.occurrence.end.addingTimeInterval(30 * 86400) else {
+            guard observed.start >= plan.occurrence.end else {
                 throw CanonicalSyncError.invalidIntent
             }
             // Only a genuinely previous occurrence; a current object at its
             // expiry boundary may not yet expose final ranks.
             let previous: GKLeaderboard? = try await current.loadPreviousOccurrence()
             try checkPlayer(scope)
-            guard let board = previous, let closed = occurrence(board), closed == plan.occurrence,
-                  let entry = try await localEntry(board, scope: scope),
+            guard let board = previous, let closed = occurrence(board) else {
+                throw CanonicalSyncError.invalidIntent
+            }
+            if closed != plan.occurrence {
+                // A successful later occurrence is not enough until the explicit
+                // retention grace ends. Re-read the provider occurrence to avoid
+                // acting on an inconsistent response; nil/error never qualifies.
+                guard observedAt >= plan.noContestEligibleAt,
+                      closed.start >= plan.occurrence.end,
+                      let repeated = try await current.loadPreviousOccurrence(),
+                      occurrence(repeated) == closed else { throw CanonicalSyncError.invalidIntent }
+                try checkPlayer(scope)
+                let date = try await validatedDate(scope: scope, validateConfirmed: validateConfirmed)
+                return .expiredNoContest(try plan.expiredEvidence(current: observed, laterPrevious: closed, at: date))
+            }
+            guard let entry = try await localEntry(board, scope: scope),
                   plan.verifiesClosedStanding(entry, observed: closed, at: observedAt) else {
                 throw CanonicalSyncError.invalidIntent
             }
