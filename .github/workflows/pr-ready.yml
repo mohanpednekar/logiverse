@@ -1,0 +1,16 @@
+name: PR ready
+
+# Does nothing itself: when it ends, Auto-merge (workflow_run, main's copy) takes another look at the
+# PR, so marking it ready or removing a hold label can turn auto-merge on without another push.
+on:
+  pull_request:
+    types: [ready_for_review, unlabeled]
+
+permissions: {}
+
+jobs:
+  noted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Auto-merge takes another look at this PR."
