@@ -1,0 +1,19 @@
+{
+  "subscriptionGroup": { "referenceName": "Logiverse Infinity", "name": "Logiverse Infinity" },
+  "subscriptions": [
+    { "productId": "com.mohanpednekar.logiverse.plus.monthly", "name": "Logiverse Infinity Monthly", "period": "ONE_MONTH", "price": "2.99",
+      "description": "More Photons, no ads, premium puzzles" },
+    { "productId": "com.mohanpednekar.logiverse.plus.yearly", "name": "Logiverse Infinity Annual", "period": "ONE_YEAR", "price": "24.99",
+      "description": "Infinity for a year, plus Eternity to keep" }
+  ],
+  "purchases": [
+    { "productId": "com.mohanpednekar.logiverse.odyssey", "name": "Logiverse Eternity", "type": "NON_CONSUMABLE", "price": "9.99",
+      "description": "Premium puzzle content, yours to keep" },
+    { "productId": "com.mohanpednekar.logiverse.photons.glimmer", "name": "Glimmer", "type": "CONSUMABLE", "price": "0.99",
+      "description": "50 Photons for your Vault" },
+    { "productId": "com.mohanpednekar.logiverse.photons.beam", "name": "Beam", "type": "CONSUMABLE", "price": "3.99",
+      "description": "250 Photons for your Vault" },
+    { "productId": "com.mohanpednekar.logiverse.photons.flare", "name": "Flare", "type": "CONSUMABLE", "price": "9.99",
+      "description": "1,000 Photons for your Vault" }
+  ]
+}
