@@ -87,6 +87,30 @@ final class Purchases {
     private(set) var buyingPhotons = false
     @ObservationIgnored private var photonResetEpoch = 0
     @ObservationIgnored private let backend: PurchaseBackend
+    private var onlineAuthority: CanonicalSoloAuthority?
+    private var onlineStore: ProgressStore?
+
+    static var canonicalMockAllowed: Bool {
+        DevMode.isCompiledIn && Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+    }
+
+    static func canonical() -> Purchases {
+        if canonicalMockAllowed { return Purchases(backend: CanonicalMockCatalogBackend(), rules: .bundled) }
+        return Purchases(backend: DisabledPurchaseBackend(), rules: .bundled)
+    }
+
+    func bindCanonical(_ authority: CanonicalSoloAuthority?, store: ProgressStore?) {
+        onlineAuthority = authority
+        onlineStore = store
+    }
+
+    var isCanonicalMock: Bool { backend is CanonicalMockCatalogBackend }
+    var mockActionsAvailable: Bool { !isCanonicalMock || onlineAuthority?.mayMockCommerce == true }
+    var testStoreDescription: String {
+        isCanonicalMock ? "Internal mock store: no charge. Test purchases sync with this account." : "Test store: no charge. Purchases remain on this device."
+    }
+    var canRefundCanonicalAnnual: Bool { isCanonicalMock && onlineStore?.canonicalMockHasAnnual == true }
+
 
     init(backend: PurchaseBackend, rules: StoreRules = StoreRulesSource.current()) {
         self.backend = backend
@@ -119,9 +143,9 @@ final class Purchases {
     var devAllPacks = false
 
     var isTestStore: Bool { backend.isTestStore }
-    var hasPlus: Bool { devPlus ?? owned.contains { rules.plusProductIDs.contains($0) } }
+    var hasPlus: Bool { isCanonicalMock ? (onlineStore?.canonicalMockEntitlements.hasPlus ?? false) : (devPlus ?? owned.contains { rules.plusProductIDs.contains($0) }) }
     /// Bought Logiverse Eternity itself. Infinity includes it too: ask `policy(for:)` what's open.
-    var ownsOdyssey: Bool { devOdyssey ?? (owned.contains(rules.odysseyProductID) || annualEternity) }
+    var ownsOdyssey: Bool { isCanonicalMock ? (onlineStore?.canonicalMockEntitlements.ownsOdyssey ?? false) : (devOdyssey ?? (owned.contains(rules.odysseyProductID) || annualEternity)) }
     var ownedPacks: Set<String> {
         if devAllPacks { return Set(PackCatalog.bundled.packs.map(\.id)) }
         return Set(owned.compactMap { rules.packID(forProduct: $0) })
@@ -165,6 +189,17 @@ final class Purchases {
     @discardableResult
     func buy(_ item: StoreItem) async -> PurchaseOutcome {
         if case .photons = item.kind { return .failed("Use the Photon shop.") }
+        if isCanonicalMock {
+            let product: CanonicalMockProduct
+            switch item.kind {
+            case .odyssey: product = .eternity
+            case .plusMonthly: product = .monthly
+            case .plusYearly: product = .annual
+            default: return .failed("This mock product is unavailable.")
+            }
+            guard items[item.id] == item else { return .failed("This mock product is unavailable.") }
+            return await buyCanonical(product)
+        }
         let outcome = await backend.purchase(item)
         if outcome == .purchased {
             await refreshOwned()
@@ -180,6 +215,10 @@ final class Purchases {
         }
         buyingPhotons = true
         defer { buyingPhotons = false }
+        if isCanonicalMock {
+            guard let product = CanonicalMockProduct(rawValue: pack.rawValue) else { return .failed("Unavailable mock pack.") }
+            return await buyCanonical(product)
+        }
         let key = store.saveKey
         let generation = store.saveGeneration
         let epoch = photonResetEpoch
@@ -194,10 +233,29 @@ final class Purchases {
         return .purchased
     }
 
+    private func buyCanonical(_ product: CanonicalMockProduct) async -> PurchaseOutcome {
+        guard let authority = onlineAuthority, let store = onlineStore, authority.mayMockCommerce else {
+            return .failed("Reconnect before making a mock purchase.")
+        }
+        let receipt = UUID()
+        let success = await authority.perform(.mockPurchase(product, receipt: receipt), in: store)
+        guard onlineAuthority === authority else { return .pending }
+        if success {
+            Haptics.shared.play(.reward)
+            return .purchased
+        }
+        return authority.mayMutate ? .failed("The mock purchase is unavailable.") : .pending
+    }
+
+    func refundCanonicalAnnual() async -> Bool {
+        guard let authority = onlineAuthority, let store = onlineStore, canRefundCanonicalAnnual else { return false }
+        return await authority.perform(.mockRefundAnnual, in: store)
+    }
+
     /// Replaying a durable pending receipt after an interruption is harmless: the
     /// save's credited IDs are flushed with its reserve before the receipt is finished.
     func recoverMockPhotons(in store: ProgressStore) async {
-        guard isTestStore else { return }
+        guard isTestStore, !isCanonicalMock else { return }
         let key = store.saveKey
         let generation = store.saveGeneration
         let epoch = photonResetEpoch
@@ -209,6 +267,11 @@ final class Purchases {
     }
 
     func restore() async -> String? {
+        if isCanonicalMock {
+            guard let authority = onlineAuthority, let store = onlineStore else { return "Reconnect first." }
+            await authority.reconnect(in: store)
+            return authority.mayMutate ? nil : "Could not confirm the account's mock purchases."
+        }
         let message = await backend.restore()
         await refreshOwned()
         return message
@@ -223,7 +286,7 @@ final class Purchases {
 
     /// Test store only: forget every test purchase.
     func resetTestPurchases(store: ProgressStore? = nil) async {
-        guard isTestStore, !buyingPhotons else { return }
+        guard isTestStore, !isCanonicalMock, !buyingPhotons else { return }
         photonResetEpoch &+= 1
         (backend as? TestStoreBackend)?.reset()
         store?.resetMockPhotonReserve()
@@ -239,6 +302,19 @@ final class DisabledPurchaseBackend: PurchaseBackend {
     func ownedProductIDs() async -> Set<String> { [] }
     func purchase(_ item: StoreItem) async -> PurchaseOutcome { .failed("Purchases are not available in this version.") }
     func restore() async -> String? { "Purchases are not available in this version." }
+    func observeUpdates(_ changed: @escaping @MainActor () async -> Void) {}
+}
+
+/// Catalog only. Canonical mock purchases never call the device-local backend.
+@MainActor
+final class CanonicalMockCatalogBackend: PurchaseBackend {
+    let isTestStore = true
+    func loadItems(_ ids: [String], kinds: [String: StoreItem.Kind]) async -> [StoreItem] {
+        TestStoreBackend.catalog(ids, kinds: kinds)
+    }
+    func ownedProductIDs() async -> Set<String> { [] }
+    func purchase(_ item: StoreItem) async -> PurchaseOutcome { .failed("Use the confirmed online mock store.") }
+    func restore() async -> String? { "Use the confirmed online mock store." }
     func observeUpdates(_ changed: @escaping @MainActor () async -> Void) {}
 }
 
@@ -324,6 +400,10 @@ final class TestStoreBackend: PurchaseBackend {
     }
 
     func loadItems(_ ids: [String], kinds: [String: StoreItem.Kind]) async -> [StoreItem] {
+        Self.catalog(ids, kinds: kinds)
+    }
+
+    static func catalog(_ ids: [String], kinds: [String: StoreItem.Kind]) -> [StoreItem] {
         ids.compactMap { id in
             kinds[id].map { kind in
                 let price = switch kind {

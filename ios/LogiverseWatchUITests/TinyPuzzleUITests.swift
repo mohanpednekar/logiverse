@@ -100,6 +100,55 @@ final class TinyPuzzleUITests: XCTestCase {
         capture(app, named: "09-solved")
     }
 
+    /// Preserve a real local board through the fail-closed launch. The Debug
+    /// argument can only lock the Watch, never enable a canonical build's practice.
+    func testCanonicalLockHidesEveryWritableRouteAndPreservesLocalBoard() {
+        let app = XCUIApplication()
+        app.launch()
+        let latin = app.buttons["Latin Square"]
+        XCTAssertTrue(latin.waitForExistence(timeout: 12))
+        latin.tap()
+        let replace = app.buttons["Start new"]
+        if replace.waitForExistence(timeout: 2) { replace.tap() }
+        let cells = (0..<9).map { app.buttons["tiny-cell-\($0)"] }
+        XCTAssertTrue(cells[8].waitForExistence(timeout: 10))
+        guard let edited = cells.first(where: { $0.isEnabled && $0.isHittable && ($0.value as? String) == "Empty" }) else {
+            XCTFail("No visible editable Latin Square cell")
+            return
+        }
+        edited.tap()
+        let identifier = edited.identifier
+        let previous = edited.value as? String
+        XCTAssertTrue(previous?.hasPrefix("1") == true)
+        app.terminate()
+
+        app.launchArguments = ["-canonical-watch-lock"]
+        app.launch()
+        let locked = app.staticTexts["tiny-online-locked"]
+        XCTAssertTrue(locked.waitForExistence(timeout: 8))
+        XCTAssertTrue(locked.isHittable)
+        XCTAssertFalse(app.buttons["Resume"].exists)
+        XCTAssertFalse(app.buttons["Latin Square"].exists)
+        XCTAssertFalse(app.buttons["Binary Puzzle"].exists)
+        XCTAssertFalse(app.buttons["Magic Square"].exists)
+        XCTAssertFalse(app.buttons["Five Queens"].exists)
+        XCTAssertFalse(app.buttons["tiny-undo"].exists)
+        XCTAssertFalse(app.buttons[identifier].exists)
+        app.swipeLeft()
+        XCUIDevice.shared.rotateDigitalCrown(delta: 0.2)
+        XCTAssertTrue(locked.exists)
+        capture(app, named: "14-canonical-watch-locked")
+        app.terminate()
+
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 10))
+        app.buttons["Resume"].tap()
+        XCTAssertTrue(app.buttons[identifier].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons[identifier].value as? String, previous)
+        XCTAssertEqual(bar(app, "tiny-undo").label, "Undo")
+    }
+
     func testMagicSquareAndFiveQueensFitTheWatch() {
         let app = XCUIApplication()
         app.launch()

@@ -123,15 +123,28 @@ public enum LeagueRules {
     /// Movement after a week in rank n: the top (count - n) shares move up, the bottom
     /// (n - 1) shares drop, the remaining share stays. Classic eighths are frozen.
     public static func bands(in league: League, version: LeagueRulesVersion = .expanded) -> (up: Int, stay: Int, down: Int) {
+        bands(in: league, version: version, population: groupSize)
+    }
+
+    /// Apply the existing relative bands to the actual cohort. Floor each
+    /// movement band separately; every remaining seat stays. No synthetic players.
+    public static func bands(in league: League, version: LeagueRulesVersion, population: Int) -> (up: Int, stay: Int, down: Int) {
+        guard population > 0, version.order.contains(league) else { return (0, 0, 0) }
         let n = version.rank(league), count = version.order.count
-        let up = groupSize * (count - n) / count
-        let down = groupSize * (n - 1) / count
-        return (up, groupSize - up - down, down)
+        // Split quotient/remainder to avoid overflow for an untrusted provider count.
+        func seats(_ shares: Int) -> Int { (population / count) * shares + (population % count) * shares / count }
+        let up = seats(count - n), down = seats(n - 1)
+        return (up, population - up - down, down)
     }
 
     /// Where a week finished at `rank` (1 = best) in `league` leads.
     public static func league(after rank: Int, in league: League, version: LeagueRulesVersion = .expanded) -> League {
-        let (up, stay, _) = bands(in: league, version: version)
+        Self.league(after: rank, in: league, version: version, population: groupSize) ?? league
+    }
+
+    public static func league(after rank: Int, in league: League, version: LeagueRulesVersion, population: Int) -> League? {
+        guard population > 0, (1...population).contains(rank), version.order.contains(league) else { return nil }
+        let (up, stay, _) = bands(in: league, version: version, population: population)
         if rank <= up { return version.neighbor(of: league, step: 1) ?? league }
         if rank <= up + stay { return league }
         return version.neighbor(of: league, step: -1) ?? league
@@ -350,6 +363,8 @@ public struct LeagueResult: Codable, Hashable, Sendable {
     public var leftLeague: Bool? = nil
     /// New results carry the granted weekly award; old result history is not replayed as credit.
     public var photonReward: Int? = nil
+    /// Provider population, only present for a verified played occurrence.
+    public var rankedPopulation: Int? = nil
 
     public var version: LeagueRulesVersion { rulesVersion ?? .classic }
     public var outcome: Outcome {
@@ -447,6 +462,99 @@ public struct LeagueState: Codable, Hashable, Sendable {
         see(today)
     }
 
+    /// Canonical competition must not substitute generated opponents for a real
+    /// ranked occurrence. Until the provider verifies a rank, retain the actual
+    /// played week and its score. Unplayed/trial weeks can still expire under
+    /// the existing deterministic inactivity rules.
+    public func needsVerifiedRank(today: DayKey) -> Bool {
+        guard hasJoined, let week, week < LeagueWeek(containing: today) else { return false }
+        let boundary = LeagueWeek(containing: today).monday
+        return days.contains { key, record in
+            guard record.bestSeconds != nil, let day = DayKey(leagueKey: key) else { return false }
+            return day >= week.monday && day < boundary
+        }
+    }
+
+    @discardableResult
+    public mutating func settleWithoutSyntheticRanking(today: DayKey) -> [LeagueResult] {
+        guard !needsVerifiedRank(today: today) else { return [] }
+        return settle(today: today)
+    }
+
+    private mutating func migratePromotionRewardsIfNeeded() {
+        if promotionRewards == nil {
+            // Migrate before pruning any bounded result history.
+            // The newly inserted Protostar/Hypergiant are not implied by an old
+            // player's classic rank. Infer old identities along the classic path,
+            // and only explicit recorded promotions into inserted identities.
+            let classic = LeagueRulesVersion.classic
+            var attained = Set(results.filter { $0.outcome == .up }.map(\.next))
+            let observed = [league] + results.flatMap { [$0.league, $0.next] }
+            for identity in observed where classic.order.contains(identity) {
+                attained.formUnion(classic.order.prefix(classic.rank(identity)))
+            }
+            promotionRewards = attained
+        }
+    }
+
+    /// The caller has validated the closed provider proof against the canonical
+    /// ledger. Apply only that held played week, then existing inactivity rules.
+    /// Repeated/stale evidence fails rather than returning a second reward.
+    public mutating func settleVerified(score: CanonicalLeagueScore, rank: Int, population: Int,
+                                        today: DayKey) throws -> [LeagueResult] {
+        guard hasJoined, let playing = week, playing == score.week,
+              league == score.league, rulesVersion == score.version,
+              score.basis == CanonicalLeagueScore.fullWeekBasis,
+              playing < LeagueWeek(containing: today),
+              playing.days.contains(where: { day($0).bestSeconds != nil }),
+              Int(weekSeconds(playing, from: 0).rounded()) == score.seconds,
+              !results.contains(where: { $0.week == playing }),
+              let next = LeagueRules.league(after: rank, in: league, version: rulesVersion, population: population) else {
+            throw CanonicalSyncError.invalidIntent
+        }
+
+        migratePromotionRewardsIfNeeded()
+        var reward = Self.basePhotonReward(in: next)
+        if rulesVersion.rank(next) > rulesVersion.rank(league) {
+            var rewarded = promotionRewards ?? []
+            if rewarded.insert(next).inserted { reward *= 2 }
+            promotionRewards = rewarded
+        }
+        let result = LeagueResult(week: playing, league: league, rank: rank,
+            seconds: Double(score.seconds), next: next,
+            rulesVersion: rulesVersion == .classic ? nil : rulesVersion, photonReward: reward,
+            rankedPopulation: population)
+        results = Array((results + [result]).suffix(LeagueRules.resultHistory))
+        league = next
+        week = playing.next
+        rulesVersion = LeagueRulesVersion.starting(playing.next)
+        // Played week stays recorded in results, not in the next week's daily attempts.
+        days = days.filter { key, _ in DayKey(leagueKey: key).map { $0 >= playing.next.monday } ?? false }
+        return [result] + settleWithoutSyntheticRanking(today: today)
+    }
+
+    /// Caller must supply separately verified expired-provider evidence. Retire only
+    /// this played week without claiming a placement, payout or change of league;
+    /// subsequent genuinely empty weeks follow the existing inactivity rules.
+    public mutating func settleExpiredNoContest(score: CanonicalLeagueScore, today: DayKey) throws -> [LeagueResult] {
+        guard hasJoined, let playing = week, playing == score.week,
+              league == score.league, rulesVersion == score.version,
+              score.basis == CanonicalLeagueScore.fullWeekBasis,
+              today >= playing.next.monday.offset(by: 31),
+              playing.days.contains(where: { day($0).bestSeconds != nil }),
+              Int(weekSeconds(playing, from: 0).rounded()) == score.seconds,
+              !results.contains(where: { $0.week == playing }) else {
+            throw CanonicalSyncError.invalidIntent
+        }
+        migratePromotionRewardsIfNeeded()
+        // No LeagueResult for the unverified week: no fake rank or achievement.
+        // Its no-contest evidence is separately retained in the canonical ledger.
+        week = playing.next
+        rulesVersion = LeagueRulesVersion.starting(playing.next)
+        days = days.filter { key, _ in DayKey(leagueKey: key).map { $0 >= playing.next.monday } ?? false }
+        return settleWithoutSyntheticRanking(today: today)
+    }
+
     /// Settles every finished week before `today`'s, in order, and returns the new results.
     /// `rivals` is replaceable in tests.
     @discardableResult
@@ -470,19 +578,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
             return []
         }
         member = true
-        if promotionRewards == nil {
-            // Migrate before pruning any bounded result history.
-            // The newly inserted Protostar/Hypergiant are not implied by an old
-            // player's classic rank. Infer old identities along the classic path,
-            // and only explicit recorded promotions into inserted identities.
-            let classic = LeagueRulesVersion.classic
-            var attained = Set(results.filter { $0.outcome == .up }.map(\.next))
-            let observed = [league] + results.flatMap { [$0.league, $0.next] }
-            for identity in observed where classic.order.contains(identity) {
-                attained.formUnion(classic.order.prefix(classic.rank(identity)))
-            }
-            promotionRewards = attained
-        }
+        migratePromotionRewardsIfNeeded()
         while playing < current {
             let played = playing.days.contains { day($0).bestSeconds != nil }
             let first = firstDay(of: playing)

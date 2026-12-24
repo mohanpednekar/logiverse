@@ -7,6 +7,7 @@ import SwiftUI
 /// page is scrolled, until it's finished or waved away.
 struct TodayView: View {
     let today: DayKey
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
@@ -16,7 +17,10 @@ struct TodayView: View {
         let summary = store.streak(today: today)
         let streak = summary.current
         TabScreen(bar: store.gameToContinue.map { last in
-            ContinueBar(session: last) { play(.resume(last.puzzle.id)) } hide: { store.hideFromContinue(id: last.puzzle.id) }
+            ContinueBar(session: last) { play(.resume(last.puzzle.id)) } hide: {
+                if let authority { Task { _ = await authority.perform(.hideContinue(id: last.puzzle.id), in: store) } }
+                else { store.hideFromContinue(id: last.puzzle.id) }
+            }
         }) {
             TabHeader(title: "Logiverse", subtitle: today.date().formatted(date: .abbreviated, time: .omitted)) {
                 NavigationLink {

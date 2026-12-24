@@ -49,6 +49,7 @@ struct UnlockSheet: View {
 enum AttemptPayment { case tokens, streakAttempt, streakKey }
 
 struct AdUnlockView: View {
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
     let difficulty: Difficulty
     let tokenCost: Int
     let allowVoucher: Bool
@@ -60,6 +61,7 @@ struct AdUnlockView: View {
     @State private var showPlus = false
     @State private var showPhotons = false
     @State private var generation: Int?
+    @State private var mockAdID: UUID?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
@@ -91,15 +93,26 @@ struct AdUnlockView: View {
                     let refill = min(bank.reserve, max(0, bank.capacity - tokens))
                     if refill > 0 && store.walletReady {
                         unlockButton("Refill \(refill) from Vault", tint: .cyan, id: "photon-refill") {
-                            if store.refillFromReserve() { Haptics.shared.play(.confirm) }
+                            if let authority {
+                                Task { if await authority.perform(.refillVault, in: store) { Haptics.shared.play(.confirm) } }
+                            } else if store.refillFromReserve() { Haptics.shared.play(.confirm) }
                         }
                     }
                 }
-                if tokens < cost && !purchases.hasPlus && store.walletReady, bank.canOfferAd(for: cost, at: store.now()) {
+                if tokens < cost && !purchases.hasPlus && store.walletReady, (authority == nil || authority?.mayMockCommerce == true), bank.canOfferAd(for: cost, at: store.now()) {
                     Button {
                         guard !purchases.hasPlus, store.walletReady, store.tokensNow.canOfferAd(for: cost, at: store.now()) else { return }
-                        generation = store.saveGeneration
-                        showAd = true
+                        if let authority {
+                            let id = UUID()
+                            Task {
+                                guard await authority.perform(.mockAdStart(id: id, cost: cost), in: store) else { return }
+                                mockAdID = id
+                                showAd = true
+                            }
+                        } else {
+                            generation = store.saveGeneration
+                            showAd = true
+                        }
                     } label: {
                         Label("Watch an ad for \(TokenBank.perAd) photons and play", systemImage: "play.rectangle.fill")
                             .font(.footnote.weight(.semibold))
@@ -122,7 +135,18 @@ struct AdUnlockView: View {
         .fullScreenCover(isPresented: $showAd) {
             HintAdView(message: "\(TokenBank.perAd) photons are on their way.", waiting: "Play in", reward: "Play now") { earned in
                 showAd = false
-                if earned, let previous = generation, previous == store.saveGeneration && !purchases.hasPlus {
+                if let authority {
+                    let id = mockAdID
+                    mockAdID = nil
+                    if earned, let id {
+                        Task {
+                            if await authority.perform(.mockAdFinish(id: id), in: store) {
+                                Haptics.shared.play(.reward)
+                                onUnlock(.tokens)
+                            }
+                        }
+                    }
+                } else if earned, let previous = generation, previous == store.saveGeneration && !purchases.hasPlus {
                     generation = nil
                     Task {
                         guard await store.creditCompletedAd(generation: previous), previous == store.saveGeneration else { return }
@@ -154,6 +178,7 @@ struct AdUnlockView: View {
 
 /// Active balance and manually refillable reserve are deliberately separate.
 struct PhotonShopView: View {
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @State private var message: String?
@@ -189,7 +214,9 @@ struct PhotonShopView: View {
                         .font(.footnote).foregroundStyle(.white.opacity(0.8))
                         .fixedSize(horizontal: false, vertical: true)
                     Button {
-                        if store.refillFromReserve() { Haptics.shared.play(.confirm) }
+                        if let authority {
+                            Task { if await authority.perform(.refillVault, in: store) { Haptics.shared.play(.confirm) } }
+                        } else if store.refillFromReserve() { Haptics.shared.play(.confirm) }
                     } label: {
                         Label(refill > 0 ? "Refill \(refill) from Vault" : (bank.stored >= bank.capacity ? "Core full" : "Vault empty"),
                               systemImage: "arrow.down.circle.fill")
@@ -199,7 +226,7 @@ struct PhotonShopView: View {
                             .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
                     }
                     .buttonStyle(PressableStyle())
-                    .disabled(refill == 0 || !purchases.hasLoaded || !store.walletReady)
+                    .disabled(refill == 0 || !purchases.hasLoaded || !store.walletReady || (authority.map { !$0.mayMutate } ?? false))
                     .accessibilityIdentifier("photons-refill")
 
                     if purchases.isTestStore {
@@ -221,12 +248,12 @@ struct PhotonShopView: View {
                                     .cosmicCard(Theme.hint)
                                 }
                                 .buttonStyle(PressableStyle())
-                                .disabled(purchases.buyingPhotons || !store.walletReady)
+                                .disabled(purchases.buyingPhotons || !store.walletReady || !purchases.mockActionsAvailable)
                                 .accessibilityLabel("\(pack.name), \(pack.amount) Photons, mock price \(item.displayPrice)")
                                 .accessibilityIdentifier("photons-buy-\(pack.rawValue)")
                             }
                         }
-                        Label("Test store: no charge. Purchases remain on this device.", systemImage: "testtube.2")
+                        Label(purchases.testStoreDescription, systemImage: "testtube.2")
                             .font(.caption.weight(.semibold)).foregroundStyle(.orange)
                     }
                     if let message {
@@ -258,7 +285,7 @@ struct PhotonShopView: View {
         Task {
             switch await purchases.buyPhotons(pack, store: store) {
             case .purchased: message = "\(pack.amount.formatted()) Photons added to Vault."
-            case .pending: message = "Your mock purchase is saved and awaiting credit."
+            case .pending: message = "Mock purchase awaiting confirmation. Reconnect to recover."
             case .cancelled: message = nil
             case .failed(let text): message = text
             }

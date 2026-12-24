@@ -20,6 +20,9 @@ settings:
     # Dev mode (see ios/PuzzleUniverse/DevMode/DevMode.swift). The TestFlight workflow passes
     # LOGIVERSE_DEV_MODE=YES to internal-only archives alone; every other build leaves it NO.
     LOGIVERSE_DEV_MODE: "NO"
+    # Separate, dormant signing opt-in. Do not set in the upload workflow until
+    # the exact internal Apple container, capabilities and profile are approved.
+    LOGIVERSE_CANONICAL_SIGNING: "NO"
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 
@@ -44,6 +47,8 @@ targets:
         GCSupportsGameMode: true
         LSSupportsGameMode: true
         ITSAppUsesNonExemptEncryption: false
+        # Empty in every normal build, including Dev. Never use a default container.
+        LogiverseCanonicalContainer: $(LOGIVERSE_CANONICAL_CONTAINER_EFFECTIVE)
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIApplicationSupportsIndirectInputEvents: true
@@ -63,6 +68,18 @@ targets:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(LOGIVERSE_DEV_MODE_CONDITION_$(LOGIVERSE_DEV_MODE))
         LOGIVERSE_DEV_MODE_CONDITION_YES: LOGIVERSE_DEV_MODE
         LOGIVERSE_DEV_MODE_CONDITION_NO: ""
+        # Only the phone target can carry the isolated CloudKit/Game Center entitlement
+        # template, and only when both explicit internal archive settings are YES.
+        CODE_SIGN_ENTITLEMENTS: $(LOGIVERSE_CANONICAL_ENTITLEMENTS_$(LOGIVERSE_DEV_MODE)_$(LOGIVERSE_CANONICAL_SIGNING))
+        LOGIVERSE_CANONICAL_ENTITLEMENTS_NO_NO: ""
+        LOGIVERSE_CANONICAL_ENTITLEMENTS_NO_YES: ""
+        LOGIVERSE_CANONICAL_ENTITLEMENTS_YES_NO: ""
+        LOGIVERSE_CANONICAL_ENTITLEMENTS_YES_YES: CanonicalInternal.entitlements
+        LOGIVERSE_CANONICAL_CONTAINER_EFFECTIVE: $(LOGIVERSE_CANONICAL_CONTAINER_$(LOGIVERSE_DEV_MODE)_$(LOGIVERSE_CANONICAL_SIGNING))
+        LOGIVERSE_CANONICAL_CONTAINER_NO_NO: ""
+        LOGIVERSE_CANONICAL_CONTAINER_NO_YES: ""
+        LOGIVERSE_CANONICAL_CONTAINER_YES_NO: ""
+        LOGIVERSE_CANONICAL_CONTAINER_YES_YES: iCloud.com.mohanpednekar.logiverse.canonical-internal
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -78,6 +95,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(LOGIVERSE_BUNDLE_ID).watchkitapp
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(LOGIVERSE_DEV_MODE_CONDITION_$(LOGIVERSE_DEV_MODE))
+        LOGIVERSE_DEV_MODE_CONDITION_YES: LOGIVERSE_DEV_MODE
+        LOGIVERSE_DEV_MODE_CONDITION_NO: ""
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Logiverse
         INFOPLIST_KEY_WKApplication: YES

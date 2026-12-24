@@ -13,6 +13,7 @@ import SwiftUI
 /// site starts a game (`confirm`, through `playGame`), and a solve that charts a system the player
 /// can enter is an `unlock` (in `GameModel.commit`).
 struct ExpeditionView: View {
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
     @Environment(ProgressStore.self) private var store
     @Environment(FlightDeck.self) private var deck
     @Environment(\.shoulderHUD) private var shoulderHUD
@@ -175,6 +176,7 @@ struct ExpeditionView: View {
                         }
                         .buttonStyle(PressableStyle())
                         .accessibilityIdentifier("expedition-next-cosmos")
+                        .disabled(authority.map { !$0.mayMutate } ?? false)
                     } else {
                         Label("Voyage complete · \(store.expeditionNextVoyageAt.map { remainingTime(until: $0) } ?? "")", systemImage: "checkmark.seal")
                             .font(.caption.weight(.medium))
@@ -192,7 +194,18 @@ struct ExpeditionView: View {
     private func beginVoyage() {
         let old = cosmos
         let before = old.kinds.last ?? .sudoku
+        if let authority {
+            Task {
+                guard await authority.perform(.beginVoyage(expected: old.id), in: store) else { return }
+                flyVoyage(from: before)
+            }
+            return
+        }
         guard store.advanceExpedition() else { return }
+        flyVoyage(from: before)
+    }
+
+    private func flyVoyage(from before: PuzzleKind) {
         chosenCosmos = nil
         let next = store.expeditionCosmos
         let destination = next.kinds.first ?? .sudoku
@@ -270,23 +283,44 @@ struct ExpeditionView: View {
     /// Ordinary browsing is silent. The first genuine jump to a charted, newly reached
     /// system is a remembered journey, progressively grander along a Cosmos's route.
     private func choose(_ kind: PuzzleKind, proxy: ScrollViewProxy) {
+        if let authority, !authority.mayMutate { return }
         let map = cosmos
         let policy = purchases.policy(for: store)
         let origin = store.expeditionLocation(policy: policy, in: map)
         selected = kind
         if gate(kind, policy: policy) == .open {
-            store.travel(to: kind, in: map)
-            if map.isVoyage, map.id == store.expeditionCosmos.id, let index = map.systemIndex(of: kind), index > 0,
-               index != map.systemIndex(of: origin), let system = map.system(of: kind) {
-                let key = "voyage.\(map.packID(for: .sudoku)).\(system.id)"
-                if store.isFirstJourney(to: key) {
-                    store.markJourneyFlown(key)
-                    let grandeur = FlightGrandeur.traverse(system: index, of: map.systems.count)
-                    deck.fly(SpaceFlight(route: .travel(from: FlightBody { PlanetDot(kind: origin, size: $0) },
-                                                        to: FlightBody { PlanetDot(kind: kind, size: $0) }),
-                                         title: system.name, subtitle: "Traverse",
-                                         grandeur: grandeur, journey: true, departure: .voyage,
-                                         arrival: grandeur.isGrand ? .arriveGrand : .arrive))
+            if let authority {
+                let journey: Bool = {
+                    guard map.isVoyage, map.id == store.expeditionCosmos.id,
+                          let index = map.systemIndex(of: kind), index > 0,
+                          index != map.systemIndex(of: origin), let system = map.system(of: kind) else { return false }
+                    return store.isFirstJourney(to: "voyage.\(map.packID(for: .sudoku)).\(system.id)")
+                }()
+                Task {
+                    guard await authority.perform(.travel(kind: kind, cosmos: map.id), in: store) else { return }
+                    if journey, let index = map.systemIndex(of: kind), let system = map.system(of: kind) {
+                        let grandeur = FlightGrandeur.traverse(system: index, of: map.systems.count)
+                        deck.fly(SpaceFlight(route: .travel(from: FlightBody { PlanetDot(kind: origin, size: $0) },
+                                                            to: FlightBody { PlanetDot(kind: kind, size: $0) }),
+                                             title: system.name, subtitle: "Traverse", grandeur: grandeur,
+                                             journey: true, departure: .voyage,
+                                             arrival: grandeur.isGrand ? .arriveGrand : .arrive))
+                    }
+                }
+            } else {
+                store.travel(to: kind, in: map)
+                if map.isVoyage, map.id == store.expeditionCosmos.id, let index = map.systemIndex(of: kind), index > 0,
+                   index != map.systemIndex(of: origin), let system = map.system(of: kind) {
+                    let key = "voyage.\(map.packID(for: .sudoku)).\(system.id)"
+                    if store.isFirstJourney(to: key) {
+                        store.markJourneyFlown(key)
+                        let grandeur = FlightGrandeur.traverse(system: index, of: map.systems.count)
+                        deck.fly(SpaceFlight(route: .travel(from: FlightBody { PlanetDot(kind: origin, size: $0) },
+                                                            to: FlightBody { PlanetDot(kind: kind, size: $0) }),
+                                             title: system.name, subtitle: "Traverse",
+                                             grandeur: grandeur, journey: true, departure: .voyage,
+                                             arrival: grandeur.isGrand ? .arriveGrand : .arrive))
+                    }
                 }
             }
         }

@@ -2,6 +2,9 @@ import PuzzleCore
 import SwiftUI
 
 struct GameView: View {
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
+    @State private var showCanonicalAd = false
+    @State private var canonicalAdID: UUID?
     @State private var model: GameModel
     @State private var showRules = false
     @State private var confirmRestart = false
@@ -24,8 +27,8 @@ struct GameView: View {
 
     /// `clockStart` is `.solo` for every mode today; multiplayer modes pass `.multiplayer`.
     init(route: GameRoute, store: ProgressStore, clockStart: ClockStart = .solo, authorizeNewAttempt: ((GameSession) -> Bool)? = nil,
-         isRouteCurrent: @escaping () -> Bool = { true }, onFinish: @escaping (GameRoute?) -> Void) {
-        _model = State(initialValue: GameModel(route: route, store: store, clockStart: clockStart, authorizeNewAttempt: authorizeNewAttempt))
+         authority: CanonicalSoloAuthority? = nil, canonicalPayment: AttemptPayment = .tokens, isRouteCurrent: @escaping () -> Bool = { true }, onFinish: @escaping (GameRoute?) -> Void) {
+        _model = State(initialValue: GameModel(route: route, store: store, clockStart: clockStart, authorizeNewAttempt: authorizeNewAttempt, authority: authority, canonicalPayment: canonicalPayment))
         self.isRouteCurrent = isRouteCurrent
         self.onFinish = onFinish
     }
@@ -49,6 +52,14 @@ struct GameView: View {
             StarfieldBackground(accent: accent)
             if let session = model.session {
                 content(session)
+            } else if model.isCanonical && model.onlineFailure {
+                VStack(spacing: 14) {
+                    Text("Connection interrupted. Your last confirmed progress is safe.")
+                        .font(.subheadline).multilineTextAlignment(.center)
+                    Button("Reconnect") { model.retryCanonical() }.buttonStyle(.bordered)
+                    Button("Back") { onFinish(nil) }.buttonStyle(.bordered)
+                }.padding(24)
+                .accessibilityIdentifier("canonical-reconnect")
             } else if model.attemptRejected {
                 VStack(spacing: 14) {
                     Text("Unable to start this puzzle. No photons were spent.")
@@ -109,6 +120,19 @@ struct GameView: View {
             if phase != .active {
                 model.isPaused = true
                 model.suspend()
+            }
+        }
+        .fullScreenCover(isPresented: $showCanonicalAd) {
+            HintAdView(message: "Mock ad · \(TokenBank.perAd) Photons", waiting: "Collect in", reward: "Collect Photons") { earned in
+                let id = canonicalAdID
+                canonicalAdID = nil
+                showCanonicalAd = false
+                guard earned, let id, let authority else { return }
+                Task {
+                    if await authority.perform(.mockAdFinish(id: id), in: store) {
+                        Haptics.shared.play(.reward)
+                    }
+                }
             }
         }
         .fullScreenCover(isPresented: $showHintAd) {
@@ -224,7 +248,18 @@ struct GameView: View {
                     .blur(radius: model.isLocked ? 18 : 0)
                     .allowsHitTesting(!model.isLocked)
                     .accessibilityHidden(model.isLocked)
-                if model.leagueAwaitingStart {
+                if model.isCanonical && model.onlinePending {
+                    VStack(spacing: 8) {
+                        ProgressView()
+                        Text("Saving…").font(.caption.weight(.semibold))
+                    }
+                    .padding(12).background(.ultraThinMaterial, in: Capsule())
+                    .accessibilityIdentifier("canonical-pending")
+                } else if model.isCanonical && (model.onlineFailure || model.onlineLocked) {
+                    Button("Reconnect") { model.retryCanonical() }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("canonical-reconnect")
+                } else if model.leagueAwaitingStart {
                     leagueStartCard(color: puzzle.kind.color)
                 } else if let left = model.countdown, !model.isPaused {
                     countdownBadge(left, color: puzzle.kind.color)
@@ -243,6 +278,11 @@ struct GameView: View {
             }
             .frame(maxWidth: 640)
             Spacer(minLength: 0)
+            if model.isCanonical && model.onlineActionRejected {
+                Text("Action not completed. Check your available Photons or try another move.")
+                    .font(.caption).multilineTextAlignment(.center)
+                    .accessibilityIdentifier("canonical-action-rejected")
+            }
             if let text = model.hintText, !session.completed {
                 hintBanner(text, color: puzzle.kind.color)
                     .frame(maxWidth: 560)
@@ -260,9 +300,9 @@ struct GameView: View {
         }
     }
 
-    private var hintNeedsAd: Bool { purchases.policy(for: store).hintNeedsAd }
+    private var hintNeedsAd: Bool { (!model.isCanonical || authority?.mayMockCommerce == true) && purchases.policy(for: store).hintNeedsAd }
     private var validAd: Bool {
-        purchases.hasLoaded && hintNeedsAd && adGeneration == store.saveGeneration && adPuzzle == model.puzzle?.id &&
+        !model.isCanonical && purchases.hasLoaded && hintNeedsAd && adGeneration == store.saveGeneration && adPuzzle == model.puzzle?.id &&
             model.session?.completed == false
     }
     private func markAd() {
@@ -298,10 +338,20 @@ struct GameView: View {
                 }
                 if refill > 0 {
                     Button("Refill \(refill) from Vault") {
-                        if store.refillFromReserve() { Haptics.shared.play(.confirm) }
-                        showPhotonOptions = false
+                        if let authority {
+                            Task {
+                                if await authority.perform(.refillVault, in: store) {
+                                    Haptics.shared.play(.confirm)
+                                    showPhotonOptions = false
+                                }
+                            }
+                        } else {
+                            if store.refillFromReserve() { Haptics.shared.play(.confirm) }
+                            showPhotonOptions = false
+                        }
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(authority.map { !$0.mayMutate } ?? false)
                     .accessibilityIdentifier("game-photon-refill")
                 }
                 if purchases.hasLoaded, store.walletReady, hintNeedsAd, bank.canOfferAd(for: shortfallCost, at: store.now()) {
@@ -318,6 +368,7 @@ struct GameView: View {
                         showPhotonOptions = false
                     }
                     .buttonStyle(.bordered)
+                    .disabled(authority.map { !$0.mayMutate } ?? false)
                     .accessibilityIdentifier("game-photon-shop")
                 }
                 Button("Wait", role: .cancel) { showPhotonOptions = false }
@@ -335,13 +386,24 @@ struct GameView: View {
     private func shortOfTokens(_ action: PhotonAction) {
         photonOptionDestination = nil
         pendingPhotonAction = action
-        model.isPaused = true
+        if model.isCanonical, model.clockRunning, !model.isPaused {
+            model.togglePause()
+        } else { model.isPaused = true }
         showPhotonOptions = true
     }
 
     private func watchAdForShortfall() {
         guard isRouteCurrent(), purchases.hasLoaded, store.walletReady, hintNeedsAd,
               store.tokensNow.canOfferAd(for: shortfallCost, at: store.now()) else { return }
+        if let authority {
+            let id = UUID()
+            Task {
+                guard await authority.perform(.mockAdStart(id: id, cost: shortfallCost), in: store) else { return }
+                canonicalAdID = id
+                showCanonicalAd = true
+            }
+            return
+        }
         markAd()
         switch pendingPhotonAction {
         case .hint: showHintAd = true
@@ -356,6 +418,11 @@ struct GameView: View {
     }
 
     private func restart() {
+        if model.isCanonical {
+            if store.tokensNow.stored < restartCost { shortOfTokens(.retry) }
+            else { model.restartCanonical() }
+            return
+        }
         guard purchases.hasLoaded, store.walletReady, model.canRestart, let session = model.session, !session.completed else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         let cost = purchases.policy(for: store).attemptCost(session.puzzle.difficulty, retry: true)
@@ -367,6 +434,13 @@ struct GameView: View {
     /// bank; with none left, a short ad brings five more first. Opening the same hint further
     /// (from where to look to the rule) needs no second token.
     private func requestHint() {
+        if model.isCanonical {
+            guard model.hintsAllowed, model.hintAvailable || model.hintCanOpenFurther else { return }
+            if model.canonicalHintAlreadyPaid || model.hintCanOpenFurther { model.hint() }
+            else if store.tokensNow.stored < TokenBank.perHint { shortOfTokens(.hint) }
+            else { model.hint() }
+            return
+        }
         guard !model.hintCanOpenFurther else {
             model.hint()
             return
@@ -458,7 +532,7 @@ struct GameView: View {
                 HeaderTool(symbol: "arrow.counterclockwise") { confirmRestart = true }
                     .accessibilityLabel("Restart puzzle")
                     .accessibilityIdentifier("game-tool-restart")
-                    .disabled(session.completed || !purchases.hasLoaded || !store.walletReady)
+                    .disabled(session.completed || (!model.isCanonical && !purchases.hasLoaded) || !store.walletReady || model.onlinePending || model.onlineLocked || model.onlineFailure)
             }
         }
         .padding(.horizontal, 8)
@@ -734,6 +808,12 @@ struct GameView: View {
     /// Check costs a free player one token from the hourly bank, like a hint; with none left, a
     /// short ad brings five more first. Plus players check freely.
     private func check() {
+        if model.isCanonical {
+            guard model.checkAllowed else { return }
+            if store.tokensNow.stored < TokenBank.perCheck { shortOfTokens(.check) }
+            else { _ = model.clearMistakes() }
+            return
+        }
         guard purchases.hasLoaded, store.walletReady, model.checkAllowed, model.session?.completed == false, !model.isLocked else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         if store.spendTokens(TokenBank.perCheck) { return runCheck() }
@@ -785,7 +865,7 @@ struct GameView: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if let session = model.session {
                 let kind = session.puzzle.kind
-                let idle = model.isLocked || session.completed || !purchases.hasLoaded
+                let idle = model.isLocked || session.completed || (!model.isCanonical && !purchases.hasLoaded)
                 // Competitive rounds and league games offer neither Check nor Hint, so nobody gets
                 // help the others don't.
                 if model.checkAllowed && model.clockStart.allowsHints {
@@ -800,6 +880,7 @@ struct GameView: View {
                         .disabled(idle)
                 }
             }
+
         }
     }
 }

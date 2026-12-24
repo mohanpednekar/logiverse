@@ -38,6 +38,7 @@ extension League {
 /// Check). Everything shown comes from `LeagueState` and the seeded field in PuzzleCore.
 struct LeagueView: View {
     let today: DayKey
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
     @Environment(ProgressStore.self) private var store
     @Environment(\.playGame) private var play
     @Environment(FlightDeck.self) private var deck
@@ -57,7 +58,7 @@ struct LeagueView: View {
 
     /// The real day: `today` only refreshes when the app comes back, so an app left
     /// open past midnight would otherwise show yesterday's round.
-    private var day: DayKey { max(today, DayKey(date: store.now())) }
+    private var day: DayKey { authority != nil ? store.currentLeagueDay : max(today, store.currentGameDay) }
 
     var body: some View {
         let state = { var snapshot = store.league; snapshot.join(today: day); return snapshot }()
@@ -70,23 +71,44 @@ struct LeagueView: View {
             TabHeader(title: "League", subtitle: subtitle(week))
             if let result = state.unseenResult {
                 // Until its flight hides the screen, a promotion still shows the league it leaves.
-                ResultCard(result: result, shown: state.promotionToFly == result ? result.league : result.next,
+                ResultCard(result: result, shown: authority == nil && state.promotionToFly == result ? result.league : result.next,
+                           canonical: authority != nil,
                            // While a journey carries the screen, keep the place it lands back in.
                            emblemFrame: Binding(get: { resultEmblem }, set: { if deck.flight?.journey != true { resultEmblem = $0 } })) {
                     acknowledge(result)
                 }
             }
-            LeagueCard(league: state.league, version: version, joined: state.hasJoined)
-            RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
-            if state.hasJoined {
+            if authority != nil, let expired = store.latestLeagueNoContest {
+                Text("Week of \(expired.monday.description): No contest · Game Center ranking expired. No rank or reward.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("canonical-league-no-contest")
+            }
+            LeagueCard(league: state.league, version: version, joined: state.hasJoined, canonical: authority != nil)
+            if store.leagueRankPending {
+                Text("Previous League result awaiting verification. Solo play remains available.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("canonical-league-rank-pending")
+            } else {
+                RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
+            }
+            if state.hasJoined, authority == nil {
                 StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league, version) ? field : nil)
+            }
+            if let authority {
+                Text(authority.leaguePublicationStatus)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("canonical-league-publication-status")
+                if state.needsVerifiedRank(today: today) {
+                    Text("Waiting for verified weekly settlement. Rewards are pending.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             LadderCard(current: state.hasJoined ? state.league : nil, version: version)
             DisclosureGroup("League rules") {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Weekly score = daily best times; missed day = \(LeagueRules.dayCapSeconds.clockString).")
-                    Text("Free puzzles. No Hint or Check. New board each try. Finish by midnight.")
-                    Text("Week ends Sunday at midnight.")
+                    Text(authority != nil ? "Free puzzles. No Hint or Check. New board each try. Finish by midnight UTC." : "Free puzzles. No Hint or Check. New board each try. Finish by midnight.")
+                    Text(authority != nil ? "Week ends Sunday at midnight UTC." : "Week ends Sunday at midnight.")
                 }.font(.footnote).foregroundStyle(.white.opacity(0.7))
             }
         }
@@ -101,6 +123,7 @@ struct LeagueView: View {
         .onChange(of: store.leagueFlightCue) { flyIfPromoted() }
         .onChange(of: store.league.promotionToFly?.week) { flyIfPromoted() }
         .task(id: day) {
+            guard authority == nil else { return }
             LeagueGameCenter.authenticate()
             await store.settleLeague(today: day)
             // Redraw at midnight: `day` then changes, and this task runs again for the new day.
@@ -109,7 +132,7 @@ struct LeagueView: View {
             if !Task.isCancelled { midnightTick += 1 }
         }
         .task(id: key(week, state.league, version) + "-\(state.hasJoined)") {
-            guard state.hasJoined else { return }
+            guard authority == nil, state.hasJoined else { return }
             let league = state.league
             let built = await Task.detached(priority: .userInitiated) {
                 LeagueField.rivals(week: week, league: league, version: version)
@@ -139,8 +162,12 @@ struct LeagueView: View {
         Task {
             defer { starting = false }
             // A save switch meanwhile (dev mode on or off) ends this tap: its day was the old save's.
-            guard await store.settleLeague(today: now) else { return }
-            guard let attempt = store.nextLeagueAttempt(today: now) else { return }
+            if let authority {
+                guard await authority.perform(.refresh, in: store) else { return }
+            } else {
+                guard await store.settleLeague(today: now) else { return }
+            }
+            guard let attempt = store.nextLeagueAttempt(today: store.currentLeagueDay) else { return }
             play(.league(attempt))
         }
     }
@@ -161,7 +188,7 @@ struct LeagueView: View {
     /// stays on the arrival until the player taps; a tap before then skips to it. The first
     /// promotion to a league is a journey. Reduce Motion gets a cross-fade inside `SpaceFlightView`.
     private func flyIfPromoted() {
-        guard deck.isActive, isOnScreen, !isFlying, !store.flightsHeld else { return }
+        guard authority == nil, deck.isActive, isOnScreen, !isFlying, !store.flightsHeld else { return }
         if let from = store.takeLeagueFlightReplay(), let to = from.up {
             fly(from: from, to: to, subtitle: "A replay from dev mode", landing: nil,
                 journey: store.isFirstJourney(to: ProgressStore.journeyKey(league: to), replay: true), onHidden: {})
@@ -222,6 +249,15 @@ struct LeagueView: View {
 
     /// Feeling the week's outcome is the player's own tap, never a surprise on opening League.
     private func acknowledge(_ result: LeagueResult) {
+        if let authority {
+            Task {
+                guard await authority.perform(.acknowledgeLeague(expected: result.week), in: store) else { return }
+                if result.outcome == .up {
+                    Haptics.shared.play(Self.arrival(to: result.next), grandeur: Self.grandeur(to: result.next))
+                } else if let event = Self.haptic(for: result.outcome) { Haptics.shared.play(event) }
+            }
+            return
+        }
         // Onward tapped before the flight took off: the climb is still felt, once.
         if store.league.promotionToFly == result {
             store.markLeaguePromotionFlown(result, generation: store.saveGeneration)
@@ -236,6 +272,7 @@ private struct ResultCard: View {
     let result: LeagueResult
     /// The league whose body the card shows.
     let shown: League
+    let canonical: Bool
     @Binding var emblemFrame: CGRect?
     let onDone: () -> Void
 
@@ -246,6 +283,15 @@ private struct ResultCard: View {
         case .down: "Down to \(result.next.displayName)"
         case .stay: "Staying in \(result.next.displayName)"
         }
+    }
+
+    private var detail: String {
+        if result.leftLeague == true { return "No completed League puzzle last week. Complete one to rejoin Asteroid." }
+        if let population = result.rankedPopulation {
+            return "Finished \(ordinal(result.rank)) of \(population) in \(result.league.displayName) · \(result.seconds.clockString)."
+        }
+        if canonical { return "No completed League puzzle that week." }
+        return "You finished \(ordinal(result.rank)) of \(LeagueRules.groupSize) in \(result.league.displayName), with \(result.seconds.clockString) in all."
     }
 
     var body: some View {
@@ -263,7 +309,7 @@ private struct ResultCard: View {
                             .font(.title3.bold())
                     }
                 }
-                Text(result.leftLeague == true ? "No completed League puzzle last week. Complete one to rejoin Asteroid." : "You finished \(ordinal(result.rank)) of \(LeagueRules.groupSize) in \(result.league.displayName), with \(result.seconds.clockString) in all.")
+                Text(detail)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.8))
                     .fixedSize(horizontal: false, vertical: true)
@@ -292,6 +338,7 @@ private struct LeagueCard: View {
     let league: League
     let version: LeagueRulesVersion
     let joined: Bool
+    let canonical: Bool
 
     var body: some View {
         let bands = LeagueRules.bands(in: league, version: version)
@@ -323,6 +370,15 @@ private struct LeagueCard: View {
     }
 
     private func movement(_ bands: (up: Int, stay: Int, down: Int)) -> String {
+        if canonical {
+            let count = Double(version.order.count)
+            let rank = Double(version.rank(league))
+            let up = ((count - rank) / count).formatted(.percent.precision(.fractionLength(0...1)))
+            let down = ((rank - 1) / count).formatted(.percent.precision(.fractionLength(0...1)))
+            if rank == count { return "Slowest \(down) drop; others stay." }
+            if rank == 1 { return "Fastest \(up) move up." }
+            return "Fastest \(up) move up; slowest \(down) drop."
+        }
         if bands.up == 0 { return "The top league. The fastest \(bands.stay) stay; the rest drop." }
         if bands.down == 0 { return "The fastest \(bands.up) of \(LeagueRules.groupSize) move up each week." }
         return "The fastest \(bands.up) move up and the slowest \(bands.down) drop each week."

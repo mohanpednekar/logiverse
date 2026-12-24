@@ -370,7 +370,7 @@ private struct DevTracksGame: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onAppear { if DevMode.isAvailable { dev?.activeGame = model } }
+            .onAppear { if DevMode.isAvailable && !model.isCanonical { dev?.activeGame = model } }
             .onDisappear { if let dev, dev.activeGame === model { dev.activeGame = nil } }
     }
 }
