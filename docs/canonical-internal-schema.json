@@ -1,5 +1,5 @@
 {
-  "purpose": "Proposed internal TestFlight CloudKit configuration; not deployed",
+  "purpose": "Verified internal TestFlight private-only CloudKit schema deployed to isolated Production container; signed-device access pending",
   "containerIdentifier": "iCloud.com.mohanpednekar.logiverse.canonical-internal",
   "database": "private",
   "environment": "Production",

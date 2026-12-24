@@ -421,17 +421,24 @@ not overwritten. One in-flight request and a minimum 30-second retry interval pe
 unchanged statement avoid flooding the provider. An account change or disconnect
 cancels publication and prevents stale UI acknowledgement.
 
-The native configuration keys are **not added** to Info.plist or project settings:
-`LogiverseCanonicalLeagueLeaderboards` must map distinct saved
-`<rulesVersion.rawValue>:<league.rawValue>` identities to actual approved recurring
-leaderboard IDs (never the proposed old generic ID `logiverse.league.weekly`), and
-`LogiverseCanonicalLeagueAscendingBestVerified` must attest the ASC settings
-after real review. This is in addition to the compiled internal-only flag, sandbox
-receipt, and false canonical rollout gate. The mapping cannot share a board across
-different ranks or versions. Configuration must use ascending, keep-best absolute
-seconds; the runtime API does not expose these settings for independent assertion.
-No production configuration, entitlements, leaderboard, app record or signed build
-has been changed.
+The native board map is now compiled only when the phone's explicit Dev and
+canonical-signing settings are both YES, using saved `rulesVersion:league` raw
+identities. The 18 verified internal IDs use
+`logiverse.internal.league.v1.<league>` (raw 1–8) and
+`logiverse.internal.league.v2.<league>` (raw 1–10). Raw 1–8 retain
+asteroid, comet, moon, planet, magnetar, pulsar, quasar, singularity; raw 9
+is protostar and raw 10 hypergiant. The v2 ladder order is 1,2,3,4,9,10,6,5,7,8;
+board names and saved identities never follow that reordered position.
+All 18 boards were verified hidden/unsubmitted in App Store Connect, recurring
+Monday 00:00 UTC with duration 7 days and recurrence 7 days, ascending seconds
+and Best Score. GameKit cannot independently read direction/keep-best, so this
+is a reviewed compile-time attestation, not live runtime discovery.
+No board map or attestation Info.plist keys exist in the public/default app;
+the internal provider still requires sandbox receipt, the exact isolated
+container, compiled Dev, complete/unique map, and the independently false
+source rollout gate. The old generic board remains disabled and cannot be mixed.
+No public listing/submission, ranking publication or signed service test follows
+from this source configuration.
 
 The canonical full-week score basis v2 always sums Monday–Sunday, including caps
 for every missed day, even for a late join. The previous dormant draft used join-day
@@ -626,57 +633,41 @@ and Watch UI geometry cannot be verified in this Linux workspace. No signing or
 provider configuration has changed.
 
 
-### Dormant internal signing and schema preparation (not authorization)
+### Approved internal Apple configuration; runtime remains dormant
 
-The phone-only template `ios/CanonicalInternal.entitlements` is selected by
-XcodeGen only when both `LOGIVERSE_DEV_MODE=YES` and
-`LOGIVERSE_CANONICAL_SIGNING=YES` are passed. Both settings default to NO;
-the existing shared upload workflow still passes only the Dev setting for the
-internal-only archive. Public, legacy, simulator, Watch and ordinary internal
-archives retain their prior signing configuration (no canonical entitlements).
-The phone's Info.plist container value is empty in those builds. The shared
-source rollout remains false, independently of signing. No capability or
-provisioning changes, provider setup, or runtime activation has been performed.
+The phone-only `ios/CanonicalInternal.entitlements` template and the provider's
+internal board mapping compile only with both `LOGIVERSE_DEV_MODE=YES` and
+`LOGIVERSE_CANONICAL_SIGNING=YES`. The internal TestFlight caller passes those two
+settings on distinct lines and requests same-run private container signing
+verification from the shared reusable workflow. Both settings default to NO;
+public, legacy, simulator and Watch archives retain their prior configuration
+(no canonical entitlements or native board map). The phone Info.plist container
+is empty unless both flags are on. The source rollout remains false; signing
+does not activate gameplay or service requests.
 
-**Proposed exact internal-only container:**
-`iCloud.com.mohanpednekar.logiverse.canonical-internal`. This is a proposed
-identifier, not a claim it exists in the Apple account. The runtime requires
-that exact Info.plist identifier, never the default or an arbitrary container.
-Obtain approval and verify/register it for App ID
-`com.mohanpednekar.logiverse` (same team as the existing iOS app) before
-selecting the dormant template. The companion Watch App ID remains
-`com.mohanpednekar.logiverse.watchkitapp`: it does not access CloudKit or
-GameKit and needs no separate capability for the paired transport.
+The separately approved iOS App ID `com.mohanpednekar.logiverse` now has Game
+Center and CloudKit enabled with the exact isolated private container
+`iCloud.com.mohanpednekar.logiverse.canonical-internal`. Its private-only schema
+was verified deployed to Production, using the record types and fields in
+[canonical-internal-schema.json](canonical-internal-schema.json). Existing code
+uses exact record IDs and server change tags, not a public/shared database or
+custom query index. The manifest is a specification, not a Dashboard export.
+The companion Watch App ID stays unchanged and needs no separate service access.
 
-Apple setup still needed, subject to separate authorization:
-1. Verify the existing iOS App ID and Game Center capability, including the
-   App Store Connect Game Center app record. Enable Game Center if absent.
-2. Register/verify exactly the isolated container above and associate it with
-   the iOS App ID's iCloud **CloudKit** service. Do not select an existing
-   production player container or add iCloud Documents/KVS.
-3. Define the record types and fields in
-   [canonical-internal-schema.json](canonical-internal-schema.json) using the
-   CloudKit development schema; validate by exact record ID in the private
-   custom zone, then deploy only this isolated container's schema to its
-   Production environment (TestFlight uses distribution credentials).
-   No public database records or public access grants are needed. The manifest
-   is a reviewable specification, not a CloudKit Dashboard export/import
-   format and has not been deployed. Existing code uses exact record IDs and
-   server change tags, so no custom query indexes are required.
-4. Regenerate/verify the iOS distribution provisioning profile for Game Center,
-   CloudKit and that exact container. Keep the Watch profile and its bundle
-   ID unchanged. A separate approved internal-only workflow update may add
-   `LOGIVERSE_CANONICAL_SIGNING=YES` alongside the existing Dev setting.
-   Do not set it account-wide or for release candidate/public builds.
-5. Before any upload, inspect Xcode build settings for all four flag
-   combinations and the exported phone and embedded Watch signing:
-   `codesign -d --entitlements :- <app>` against the signed distribution
-   archive and `security cms -D -i <app>/embedded.mobileprovision`.
-   Confirm matching phone application ID/team, Game Center true, exactly the
-   isolated container, CloudKit and Production environment; verify no canonical
-   entitlements on the embedded Watch and ordinary public/default archives.
-   The shared automatic export may refuse incomplete provisioning; do not
-   bypass that rejection, alter certificates, or fall back to another container.
+Remaining steps:
+1. Regenerate/verify the iOS distribution profile if needed for Game Center,
+   CloudKit and that exact container; keep the Watch profile unchanged.
+2. The shared reusable workflow must first support the optional
+   `verify-internal-cloudkit-container` input. It must apply only to an internal
+   archive and verify the exported signed application and profile in the same
+   run before upload. Public and other callers remain unaffected.
+3. Inspect Xcode build settings for all four flag combinations, and
+   `codesign -d --entitlements :- <app>` plus
+   `security cms -D -i <app>/embedded.mobileprovision` on the signed export.
+   Confirm correct app ID/team, Game Center true, exactly the isolated container,
+   CloudKit and Production environment, and no canonical entitlements on the
+   embedded Watch or public/default archives. Do not bypass profile or signing
+   failures. Native compiler/build and signed-device validation are still pending.
 
 Official Apple references:
 [Configuring iCloud services](https://developer.apple.com/documentation/xcode/configuring-icloud-services),
@@ -699,9 +690,8 @@ a dedicated internal TestFlight build and test accounts:
   admission, device handoff, take-over fencing, disconnected actions denied,
   crash/lost acknowledgement at every write boundary; manual clock changes
   cannot shorten League duration. Inspect actual server record and ledger.
-- Game Center competitive ranking remains unavailable unless the separate
-  approved recurring board map, UTC schedule, ascending/keep-best policy and
-  proof validation are configured. Do not invent rankings or rewards.
+- Game Center competitive ranking remains unavailable until runtime rollout,
+  signed-device access and actual recurring occurrence/entry proof are validated. Do not invent rankings or rewards.
 - Physical Apple Watch paired to authenticated iPhone: first foreground
   launch then lock/pocket phone, begin board, Crown/taps, Undo, solve and
   checkpoint; disconnect, timeout, alternate Watch pairing, phone force

@@ -15,7 +15,7 @@ const setting = (text, key) => {
   assert.ok(line, 'missing ' + key);
   return line.trim().slice(key.length + 2).replace(/^"|"$/g, '');
 };
-test('canonical sign template only selected by both explicit internal flags; all archive defaults unchanged', () => {
+test('canonical signing and map are selected by both explicit internal flags; public and default archives unchanged', () => {
   assert.equal(setting(project, 'LOGIVERSE_DEV_MODE'), 'NO');
   assert.equal(setting(project, 'LOGIVERSE_CANONICAL_SIGNING'), 'NO');
   assert.equal(setting(phone, 'CODE_SIGN_ENTITLEMENTS'), '$(LOGIVERSE_CANONICAL_ENTITLEMENTS_$(LOGIVERSE_DEV_MODE)_$(LOGIVERSE_CANONICAL_SIGNING))');
@@ -24,15 +24,22 @@ test('canonical sign template only selected by both explicit internal flags; all
     const enabled = dev === 'YES' && sign === 'YES';
     assert.equal(setting(phone, 'LOGIVERSE_CANONICAL_ENTITLEMENTS_' + dev + '_' + sign), enabled ? 'CanonicalInternal.entitlements' : '');
     assert.equal(setting(phone, 'LOGIVERSE_CANONICAL_CONTAINER_' + dev + '_' + sign), enabled ? container : '');
+    assert.equal(setting(phone, 'LOGIVERSE_CANONICAL_INTERNAL_CONDITION_' + dev + '_' + sign), enabled ? 'LOGIVERSE_CANONICAL_INTERNAL' : '');
   }
   assert.equal(setting(phone, 'LogiverseCanonicalContainer'), '$(LOGIVERSE_CANONICAL_CONTAINER_EFFECTIVE)');
+  assert.match(setting(phone, 'SWIFT_ACTIVE_COMPILATION_CONDITIONS'), /\$\(LOGIVERSE_CANONICAL_INTERNAL_CONDITION_\$\(LOGIVERSE_DEV_MODE\)_\$\(LOGIVERSE_CANONICAL_SIGNING\)\)/);
+  assert.doesNotMatch(project, /LogiverseCanonicalLeagueLeaderboards|LogiverseCanonicalLeagueAscendingBestVerified/);
   assert.match(read('PuzzleCore/Sources/PuzzleCore/CanonicalOnlineRollout.swift'), /public static let isEnabled = false/);
   for (const name of fs.readdirSync(new URL('.github/workflows/', repo))) {
-    assert.doesNotMatch(read('.github/workflows/' + name), /LOGIVERSE_CANONICAL_SIGNING/);
+    if (name === 'testflight.yml') continue;
+    assert.doesNotMatch(read('.github/workflows/' + name), /LOGIVERSE_CANONICAL_SIGNING|verify-internal-cloudkit-container/);
   }
-  assert.match(read('.github/workflows/testflight.yml'), /internal-build-settings: LOGIVERSE_DEV_MODE=YES/);
+  const workflow = read('.github/workflows/testflight.yml');
+  assert.match(workflow, /internal-only: \$\{\{ inputs\.internal_only \}\}/);
+  assert.match(workflow, /internal-build-settings: \|-\n        LOGIVERSE_DEV_MODE=YES\n        LOGIVERSE_CANONICAL_SIGNING=YES\n/);
+  assert.equal(setting(workflow, 'verify-internal-cloudkit-container'), container);
 });
-test('phone template grants only proposed private CloudKit container and Game Center; Watch has no entitlement', () => {
+test('phone template grants only approved private CloudKit container and Game Center; Watch has no entitlement', () => {
   const plist = new URL('ios/CanonicalInternal.entitlements', repo).pathname;
   const entitlements = JSON.parse(execFileSync('python3', ['-c', 'import plistlib,json,sys; print(json.dumps(plistlib.load(open(sys.argv[1],"rb"))))', plist], {encoding:'utf8'}));
   assert.deepEqual(entitlements, {
@@ -61,4 +68,44 @@ test('private zone schema specification matches all authority records and fields
   assert.deepEqual(schema.recordTypes.LogiverseCanonicalStateV1.fields, {schema:'Int64',payload:'Asset'});
   assert.deepEqual(schema.recordTypes.LogiverseCanonicalClockV1.fields, {nonce:'String'});
   assert.deepEqual(schema.recordTypes.LogiverseLegacyClaimV1.fields, {ownerScope:'Bytes'});
+});
+
+test('provider has exactly the approved saved-identity board mapping, only compiled for signed internal phone', () => {
+  const publisher = read('ios/PuzzleUniverse/Store/CanonicalGameCenterPublisher.swift');
+  const configured = publisher.split('static func configured()')[1].split('func publish(')[0];
+  const internal = configured.split('#if LOGIVERSE_DEV_MODE && LOGIVERSE_CANONICAL_INTERNAL')[1];
+  assert.ok(internal);
+  const [arm, fallback] = internal.split('#else');
+  assert.match(fallback, /return nil\s+#endif/);
+  const approved = {
+    '1:1': 'logiverse.internal.league.v1.asteroid',
+    '1:2': 'logiverse.internal.league.v1.comet',
+    '1:3': 'logiverse.internal.league.v1.moon',
+    '1:4': 'logiverse.internal.league.v1.planet',
+    '1:5': 'logiverse.internal.league.v1.magnetar',
+    '1:6': 'logiverse.internal.league.v1.pulsar',
+    '1:7': 'logiverse.internal.league.v1.quasar',
+    '1:8': 'logiverse.internal.league.v1.singularity',
+    '2:1': 'logiverse.internal.league.v2.asteroid',
+    '2:2': 'logiverse.internal.league.v2.comet',
+    '2:3': 'logiverse.internal.league.v2.moon',
+    '2:4': 'logiverse.internal.league.v2.planet',
+    '2:5': 'logiverse.internal.league.v2.magnetar',
+    '2:6': 'logiverse.internal.league.v2.pulsar',
+    '2:7': 'logiverse.internal.league.v2.quasar',
+    '2:8': 'logiverse.internal.league.v2.singularity',
+    '2:9': 'logiverse.internal.league.v2.protostar',
+    '2:10': 'logiverse.internal.league.v2.hypergiant',
+  };
+  const mapped = Object.fromEntries([...arm.matchAll(/"(\d+:\d+)": "(logiverse\.internal\.league\.v\d+\.[a-z]+)"/g)].map(match => [match[1], match[2]]));
+  assert.deepEqual(mapped, approved);
+  assert.equal(new Set(Object.values(mapped)).size, 18);
+  assert.equal([...publisher.matchAll(/"logiverse\.internal\.league\./g)].length, 18);
+  assert.match(arm, /CanonicalCloudRollout\.isEnabled, DevMode\.isCompiledIn/);
+  assert.match(arm, /lastPathComponent == "sandboxReceipt"/);
+  assert.match(arm, /LogiverseCanonicalContainer/);
+  assert.match(arm, /CanonicalCloudRollout\.internalContainerIdentifier/);
+  assert.match(arm, /boards\.count == 18, Set\(boards\.keys\) == expected/);
+  assert.match(arm, /!boards\.values\.contains\(LeagueGameCenter\.weeklyLeaderboardID\)/);
+  assert.doesNotMatch(publisher, /LogiverseCanonicalLeagueLeaderboards|LogiverseCanonicalLeagueAscendingBestVerified/);
 });
