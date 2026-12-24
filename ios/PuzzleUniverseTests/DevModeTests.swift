@@ -346,6 +346,16 @@ final class DevModeTests: XCTestCase {
         XCTAssertEqual(pack, [.puzzle, .worlds])
     }
 
+    func testAResumedGameShowsTheControlsOfWhereItWasStarted() {
+        let daily = DevScreen.home(daily: true, league: false, expedition: false)
+        XCTAssertEqual(DevScreen.context(tab: .worlds, game: .resume("x"), savedIn: daily), [.puzzle, .today])
+        let planet = DevScreen.home(daily: false, league: false, expedition: true)
+        XCTAssertEqual(DevScreen.context(tab: .today, game: .resume("x"), savedIn: planet), [.puzzle, .expedition])
+        let level = DevScreen.home(daily: false, league: false, expedition: false)
+        XCTAssertEqual(DevScreen.context(tab: .today, game: .resume("x"), savedIn: level), [.puzzle, .worlds])
+        XCTAssertEqual(DevScreen.home(daily: false, league: true, expedition: false), .league)
+    }
+
     func testShowAllShowsEverySection() {
         let context = DevScreen.context(tab: .profile, game: nil)
         for section in DevSection.allCases {

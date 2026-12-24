@@ -29,7 +29,8 @@ enum DevScreen: Hashable, CaseIterable {
 
     /// The screens a game counts as: the puzzle itself, plus the place it belongs to, so a league
     /// try shows the league controls too.
-    static func context(tab: AppTab, game: GameRoute?) -> Set<DevScreen> {
+    /// `savedIn` is where a resumed game came from (see `home`), which its route doesn't say.
+    static func context(tab: AppTab, game: GameRoute?, savedIn: DevScreen? = nil) -> Set<DevScreen> {
         guard let game else { return [DevScreen(tab)] }
         var screens: Set<DevScreen> = [.puzzle]
         switch game {
@@ -37,9 +38,14 @@ enum DevScreen: Hashable, CaseIterable {
         case .league: screens.insert(.league)
         case .expedition: screens.insert(.expedition)
         case .pack, .new: screens.insert(.worlds)
-        case .resume: screens.insert(DevScreen(tab))
+        case .resume: screens.insert(savedIn ?? DevScreen(tab))
         }
         return screens
+    }
+
+    /// The screen a saved game belongs to. Free play lives on Worlds, like the packs.
+    static func home(daily: Bool, league: Bool, expedition: Bool) -> DevScreen {
+        if daily { .today } else if league { .league } else if expedition { .expedition } else { .worlds }
     }
 }
 
