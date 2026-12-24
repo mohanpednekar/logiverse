@@ -611,6 +611,12 @@ final class GameModel: SaveWriter {
         return removed
     }
 
+    /// Pauses a running clock or countdown, as opening a panel over the game does. It plays no
+    /// haptic, and only Resume starts it again.
+    func holdClock() {
+        if (clockRunning || countdown != nil), !isPaused { isPaused = true }
+    }
+
     func togglePause() {
         settlingConflict?.cancel()
         isPaused.toggle()

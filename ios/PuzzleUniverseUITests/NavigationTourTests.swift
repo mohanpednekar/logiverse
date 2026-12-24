@@ -229,6 +229,24 @@ final class NavigationTourTests: XCTestCase {
             app.assertOnScreen(app.buttons[id], "solo toolbar: \(id)")
         }
         XCTAssertLessThanOrEqual(status.frame.maxY, cell.frame.minY, "the balance never overlays the board")
+        // The time is the pause button, beside the cutout or, without one, in the top bar.
+        let clock = app.buttons["game-clock"]
+        app.assertOnScreen(clock, "the clock that pauses")
+        XCTAssertTrue(clock.isHittable)
+        attachScreenshot(app, "50-game-top")
+        clock.tap()
+        let resume = app.buttons["Resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5), "tapping the time pauses")
+        XCTAssertTrue(clock.label.hasPrefix("Resume"))
+        attachScreenshot(app, "51-game-paused")
+        clock.tap()
+        XCTAssertTrue(resume.waitForNonExistence(timeout: 5), "tapping it again resumes")
+        status.tap()
+        let vault = app.descendants(matching: .any)["photons-reserve"]
+        XCTAssertTrue(vault.waitForExistence(timeout: 5), "the counter opens Core, Vault and refill")
+        attachScreenshot(app, "52-game-photons")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(vault.waitForNonExistence(timeout: 5))
         app.goBack()
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertTrue(status.label.contains("9 of 10"))
