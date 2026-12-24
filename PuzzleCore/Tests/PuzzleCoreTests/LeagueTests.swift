@@ -446,6 +446,26 @@ final class LeagueTests: XCTestCase {
         XCTAssertNil(state.promotionToFly)
     }
 
+    func testDevModeCanPlayTenLeaguesBeforeTheCutover() {
+        let monday = day(2026, 12, 21)
+        var state = LeagueState()
+        state.join(today: monday)
+        XCTAssertEqual(state.rulesVersion, .classic, "a week before the cutover starts on eight leagues")
+        state.devSetBest(100, on: monday)
+        let open = try! XCTUnwrap(state.open(today: monday))
+        XCTAssertEqual(state.openAttempt(today: monday), open)
+        state.devUseTenLeagues()
+        XCTAssertNil(state.openAttempt(today: monday), "a try opened on the old rules is given up")
+        XCTAssertEqual(state.day(monday).triesUsed, 1, "and stays spent")
+        state.devUseTenLeagues()
+        XCTAssertEqual(state.rulesVersion, .expanded)
+        XCTAssertEqual(state.rulesVersion.order.count, 10)
+        XCTAssertEqual(state.day(monday).bestSeconds, 100, "the week's times stay")
+        XCTAssertEqual(state.league, .asteroid)
+        XCTAssertTrue(state.settle(today: monday.offset(by: 2), rivals: rivals(at: 300)).isEmpty)
+        XCTAssertEqual(state.rulesVersion, .expanded, "the rest of the week keeps it")
+    }
+
     func testALongAbsenceEndsInAsteroidQuickly() {
         let monday = day(2026, 12, 21)
         var state = LeagueState()

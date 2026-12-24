@@ -1694,10 +1694,13 @@ final class ProgressStore {
             guard saveGeneration == generation else { return false }
             let before = league
             let requestedDay = currentLeagueDay
+            // Dev mode's save plays the ten-league ladder now; real saves switch on its Monday.
+            let tenLeaguesNow = saveKey == Self.devSaveKey
             let (after, newResults) = await Task.detached(priority: .userInitiated) { () -> (LeagueState, [LeagueResult]) in
                 var state = before
                 state.join(today: requestedDay)
                 let results = state.settle(today: requestedDay)
+                if tenLeaguesNow { state.devUseTenLeagues() }
                 return (state, results)
             }.value
             guard saveGeneration == generation else { return false }
