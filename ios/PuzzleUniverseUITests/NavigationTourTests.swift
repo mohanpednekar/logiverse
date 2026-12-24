@@ -755,8 +755,9 @@ final class NavigationTourTests: XCTestCase {
         let current = app.descendants(matching: .any)["league-current"]
         XCTAssertTrue(current.waitForExistence(timeout: 10))
         XCTAssertTrue(current.label.contains("Planet"))
-        XCTAssertTrue(app.descendants(matching: .any)["league-standings"].waitForExistence(timeout: 20))
-        settle()
+        // The place shows once the week's rivals are built.
+        let placed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "of 100"), object: current)
+        XCTAssertEqual(XCTWaiter.wait(for: [placed], timeout: 30), .completed, "the player's place this week")
         attachScreenshot(app, "12-league-standing")
         app.swipeUp()
         attachScreenshot(app, "12-league-table")

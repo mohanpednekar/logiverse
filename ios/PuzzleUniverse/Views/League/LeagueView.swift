@@ -83,8 +83,9 @@ struct LeagueView: View {
                     .font(.caption).foregroundStyle(.secondary)
                     .accessibilityIdentifier("canonical-league-no-contest")
             }
-            let standings = state.hasJoined && authority == nil && fieldKey == key(week, state.league, version)
-                ? WeekStandings(state: state, week: week, today: today, field: field) : nil
+            let standings = state.hasJoined && authority == nil
+                ? WeekStandings(state: state, week: week, today: today,
+                                field: fieldKey == key(week, state.league, version) ? field : nil) : nil
             // Where the player stands comes first: their league, their place and which way it's heading.
             LeagueHero(league: state.league, version: version, joined: state.hasJoined, canonical: authority != nil,
                        standings: standings, loading: state.hasJoined && authority == nil && standings == nil)
@@ -387,7 +388,6 @@ private struct LeagueHero: View {
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.78))
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("league-rank")
                 if joined {
                     Label("\(LeagueState.basePhotonReward(in: league)) extra Core capacity", systemImage: "sun.max.fill")
                         .font(.caption.weight(.semibold))
@@ -621,11 +621,12 @@ private struct WeekStandings {
     /// The player wins ties. Without a solve yet the player is last, as settling the week would
     /// place them. Nil while the rivals are still being built.
     init?(state: LeagueState, week: LeagueWeek, today: DayKey, field: [LeagueRival]?) {
-        guard let field else { return nil }
         let first = state.firstDay(of: week)
         let counted = state.countedDays(today: today)
         days = counted - first
+        // Nothing played yet: no table, and no need to wait for the rivals.
         guard days > 0 else { rows = []; return }
+        guard let field else { return nil }
         let mine = state.weekSeconds(week, from: first, throughDay: counted)
         let solved = week.days.prefix(counted).dropFirst(first).contains { state.day($0).bestSeconds != nil }
         var entries = field.map { (name: $0.name, seconds: $0.seconds(from: first, throughDay: counted), isPlayer: false) }
@@ -751,6 +752,9 @@ private struct LadderStrip: View {
                     .padding(.horizontal, 2)
                 }
                 .onAppear { if let current { reader.scrollTo(current, anchor: .center) } }
+                .onChange(of: current) { _, league in
+                    if let league { withAnimation { reader.scrollTo(league, anchor: .center) } }
+                }
             }
         }
         .accessibilityIdentifier("league-ladder")
