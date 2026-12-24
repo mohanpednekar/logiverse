@@ -32,10 +32,21 @@ test('standalone Watch save never enters the phone canonical migration or shared
   }
   assert.match(read('ios/project.yml'), /INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: YES/);
 });
-test('only immediate reachable request/reply reaches the authenticated foreground phone authority', () => {
+test('only immediate reachable request/reply reaches the authenticated live phone authority', () => {
   assert.match(client, /sendMessageData\(bytes\)/);
   assert.match(client, /replyClient == expectedClient, replyOperation == operation/);
-  assert.match(relay, /UIApplication.shared.applicationState == .active/);
+  assert.match(relay, /state == \.active \|\| \(backgroundAllowed && state == \.background\)/);
+  assert.match(relay, /beginBackgroundTask\(withName: "Canonical Watch request"\)/);
+  assert.match(relay, /if self.epoch == expected \{ self.invalidateLink\(\) \}/);
+  assert.match(relay, /return !replied && self.live\(session\)/);
+  assert.match(relay, /guard background != \.invalid else \{ finish\(unavailable\); return \}/);
+  const host = read('ios/PuzzleUniverse/Views/Root/CanonicalOnlineHost.swift');
+  assert.match(host, /scenePhase == \.background, !expired, authority.phase == \.disconnected/);
+  assert.match(host, /bindWatch\(authority, backgroundAllowed: true\)/);
+  assert.match(host, /guard scenePhase == \.active else \{ return \}/);
+  const authority = read('ios/PuzzleUniverse/Model/CanonicalSoloAuthority.swift');
+  assert.match(authority, /await connect\(watchLink: link\)/);
+  assert.match(authority, /if watchLink == nil \{ scheduleLeagueMirror\(\) \}/);
   assert.match(relay, /session.isPaired && session.isWatchAppInstalled && session.isReachable/);
   assert.match(relay, /authority.watchHello\(client: client, link: link\)/);
   assert.match(relay, /authority.watchOperation\(client: client, token: token, command: command, link: link\)/);

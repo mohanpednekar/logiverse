@@ -181,6 +181,51 @@ final class CanonicalSoloAuthorityTests: XCTestCase {
     }
 
     @MainActor
+    func testWatchReacquiresReleasedPhoneWriterOnlyWhileLive() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let storage = SoloTestCAS(try initialState())
+        let authority = CanonicalSoloAuthority(scope: scope, deviceID: UUID(), storage: storage,
+            journal: FileCanonicalJournal(file: dir.appendingPathComponent("watch-handoff")), trustedDate: { [date] in date })
+        await authority.connect()
+        let client = UUID()
+        let hello = try await authority.watchHello(client: client, link: { true })
+        guard case let .confirmed(_, oldToken, nil, _) = hello else { return XCTFail("Missing old lease") }
+
+        await authority.gracefulRelease()
+        XCTAssertEqual(authority.phase, .disconnected)
+        let released = try XCTUnwrap(authority.confirmed)
+        XCTAssertNil(released.state.writer)
+
+        // Expire the assertion after admission but before reacquiring the writer.
+        var linkChecks = 0
+        do {
+            _ = try await authority.watchHello(client: client, link: {
+                linkChecks += 1
+                return linkChecks <= 2
+            })
+            XCTFail("Expired request must not reacquire the writer")
+        } catch {}
+        let afterExpiry = try await storage.load()
+        XCTAssertEqual(afterExpiry, released)
+
+        let newClient = UUID()
+        let fresh = try await authority.watchHello(client: newClient, link: { true })
+        guard case let .confirmed(_, token, nil, practice) = fresh else { return XCTFail("Missing new lease") }
+        XCTAssertNotEqual(token, oldToken)
+        let action = CanonicalWatchOperation(id: UUID(), expectedRevision: practice.revision,
+            expectedAttempt: nil, action: .begin(.latin, replace: false))
+        do {
+            _ = try await authority.watchOperation(client: client, token: oldToken, command: action, link: { true })
+            XCTFail("Released writer's token must not work")
+        } catch {}
+        _ = try await authority.watchOperation(client: newClient, token: token, command: action, link: { true })
+        let saved = try JSONDecoder().decode(SaveData.self, from: XCTUnwrap(authority.confirmed).state.snapshot)
+        XCTAssertEqual(saved.tokens?.stored, 10)
+        XCTAssertNotNil(saved.canonicalTinyPractice?.board)
+    }
+
+    @MainActor
     func testMockPurchaseLostAckAndRepeatRefillPreserveLedger() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

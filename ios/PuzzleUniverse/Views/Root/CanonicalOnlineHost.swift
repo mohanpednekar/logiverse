@@ -85,10 +85,11 @@ struct CanonicalOnlineHost: View {
         }
     }
 
-    private func bindWatch(_ controller: CanonicalSoloAuthority) {
-        guard scenePhase == .active else { return }
+    private func bindWatch(_ controller: CanonicalSoloAuthority, backgroundAllowed: Bool = false) {
+        guard scenePhase == .active || (backgroundAllowed && scenePhase == .background),
+              self.authority === controller else { return }
         let expected = generation
-        watchRelay.bind(controller) { read in
+        watchRelay.bind(controller, backgroundAllowed: backgroundAllowed) { read in
             guard generation == expected, self.authority === controller else { return }
             try? store.showCanonical(read)
         }
@@ -106,6 +107,10 @@ struct CanonicalOnlineHost: View {
         connecting = false
         store.clearCanonicalProjection()
         guard let gamePlayer else { status = "Sign in to Game Center to continue."; return }
+        // A cold background wake must not create, migrate or silently authenticate
+        // an account. Existing foreground-authenticated authorities may relay only
+        // after the normal background handoff has completed.
+        guard scenePhase == .active else { return }
         // This exact future config key must be supplied by the approved signing/CloudKit
         // setup; never guess an iCloud container or silently use the default app database.
         guard DevMode.isCompiledIn, Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt",
@@ -280,21 +285,35 @@ struct CanonicalOnlineHost: View {
     private func releaseForBackground() {
         guard let authority, !releasing else { return }
         releasing = true
+        let expected = generation
+        var expired = false
         let app = UIApplication.shared
         var background = UIBackgroundTaskIdentifier.invalid
         background = app.beginBackgroundTask(withName: "Canonical writer handoff") {
             Task { @MainActor in
+                expired = true
                 authority.invalidate(clearAccount: false)
                 if background != .invalid { app.endBackgroundTask(background); background = .invalid }
             }
+        }
+        guard background != .invalid else {
+            authority.invalidate(clearAccount: false)
+            releasing = false
+            return
         }
         Task { @MainActor in
             await authority.gracefulRelease()
             if background != .invalid { app.endBackgroundTask(background); background = .invalid }
             releasing = false
+            guard generation == expected, self.authority === authority else { return }
             if scenePhase == .active {
                 await authority.reconnect(in: store)
                 if self.authority === authority { bindWatch(authority) }
+            } else if scenePhase == .background, !expired, authority.phase == .disconnected,
+                      let read = authority.confirmed, read.state.writer == nil {
+                // Relay may acquire the same confirmed scope again on a live hello,
+                // never take over another device or start an old phone board.
+                bindWatch(authority, backgroundAllowed: true)
             }
         }
     }

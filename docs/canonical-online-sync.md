@@ -555,26 +555,36 @@ Native reducer/committer regression covers actual confirmed score event, one
 lost settlement acknowledgement, immutable proof recovery and 40 Vault Photons
 credited just once for first Asteroid→Comet promotion.
 
-### Canonical tiny Watch practice: foreground paired iPhone relay
+### Canonical tiny Watch practice: live paired iPhone relay
 
 This source slice supersedes the temporary unavailable-only Watch fence but does
 **not** enable the shared rollout. The existing standalone watchOS practice app
 and its local storage remain unchanged when rollout is false, including the
 Debug lock-only test. Canonical mode mounts a different board-first screen and
 never mounts or imports the legacy practice. The phone is the sole cloud writer.
-It must be a signed internal TestFlight app in the foreground, have its verified
-automatic Game Center/private CloudKit authority, and have an activated, paired,
-installed and currently reachable WatchConnectivity session. A locked/background
-phone, independent/unreachable Watch, account switch, other live device writer
-or active phone board is unavailable. No independent Watch cloud credentials,
-background wake/write queue, transferUserInfo, file transfer, application context
-or speculative local practice copy is used. Native Watch alone cannot fulfill
-the always-online contract with today's capabilities.
+It must be a signed internal TestFlight app with verified automatic Game Center/
+private CloudKit authority and an activated, paired, installed and currently
+reachable WatchConnectivity session. A previously authenticated phone may now
+service an immediate Watch request after its normal foreground writer handoff
+has completed. Apple documents that an active Watch's immediate sendMessageData
+can wake a reachable iOS companion; each request gets a bounded UIKit execution
+assertion, not a persistent daemon, and expires without a speculative reply.
+A cold background launch must not create or migrate an account and may require
+opening the phone app once. Independent/unreachable Watch, account switch, other
+live device writer, active phone board, denied assertion or unavailable protected
+storage/network fail closed. No independent Watch credentials, deferred write queue,
+transferUserInfo, file transfer, application context or local fallback.
+This is not standalone cellular Watch support; locked-phone reachability and
+storage access must be verified on signed paired devices.
+See Apple's [WatchConnectivity](https://developer.apple.com/documentation/watchconnectivity/transferring-data-with-watch-connectivity)
+and [background execution time](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time) documentation.
 
 The Watch sends a random ephemeral client handshake; the phone binds a random
 connection token to that client, the current canonical scope and writer epoch.
-The phone checks foreground/reachability on both ends of cloud awaits and revokes
-the lease on account/connection/background changes or phone board admission.
+The phone checks live runtime/reachability on both ends of cloud awaits and
+revokes the lease on account/connection/lifecycle transitions, assertion expiry
+or phone board admission. No unrelated League publish is started by a Watch
+reconnect. Any already submitted ambiguous operation uses the existing journal.
 A single in-flight request contains only operation UUID, expected tiny revision
 and attempt, and visible begin/tap/Crown-set/Undo/resume/pause/checkpoint action.
 No Watch-supplied account, board, seed, score or elapsed duration is accepted.
@@ -609,7 +619,7 @@ revision/attempt and invalid cells, solve once, explicit replacement, bounded
 clock and no serialized solution/history. Native authority fake-CAS regression
 tests successful handshake, stale lease refusal, exact repeated operation,
 lost commit acknowledgement and recovered board without wallet/League/mastery
-change. Linux static guard tests enforce immediate foreground-only paired
+change. Linux static guard tests enforce immediate bounded paired
 request/reply and no local data crossover. Signed physical iPhone/Watch
 verification still required (the existing native simulator UI suite covers the
 legacy branch while rollout is false); the real canonical pairing/latency,

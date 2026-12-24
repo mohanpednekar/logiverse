@@ -106,8 +106,9 @@ final class CanonicalSoloAuthority {
 
     /// A normal foreground connection will not take ownership from another live writer.
     /// Call with takeover only from an explicit Continue here confirmation.
-    func connect(takeover: Bool = false) async {
-        guard phase != .saving, phase != .synchronizing else { return }
+    func connect(takeover: Bool = false, watchLink: (@MainActor () -> Bool)? = nil) async {
+        guard phase != .saving, phase != .synchronizing,
+              watchLink?() ?? true else { return }
         disconnectWatch()
         let attempt = generation
         phase = .synchronizing
@@ -116,10 +117,13 @@ final class CanonicalSoloAuthority {
             // Recover the same operation first. Do not create a fresh spend on reconnect.
             _ = try await committer.recover()
             guard attempt == generation else { return }
+            guard watchLink?() ?? true else { throw CanonicalSyncError.staleWriter }
             guard let read = try await storage.load() else { throw CanonicalSyncError.missingState }
             try read.state.validate(scope: scope)
             let next = try read.state.acquire(deviceID: deviceID, expectedRevision: read.state.revision,
                                               takingOver: takeover)
+            guard attempt == generation else { return }
+            guard watchLink?() ?? true else { throw CanonicalSyncError.staleWriter }
             let acknowledged: CanonicalRead
             if next == read.state { acknowledged = read }
             else { acknowledged = try await storage.compareAndSwap(expected: read, replacing: next) }
@@ -142,7 +146,7 @@ final class CanonicalSoloAuthority {
             }
             confirmed = acknowledged
             phase = .ready
-            scheduleLeagueMirror()
+            if watchLink == nil { scheduleLeagueMirror() }
         } catch {
             guard attempt == generation else { return }
             phase = (error as? CanonicalSyncError) == .writerOccupied ? .occupied : .blocked
@@ -306,7 +310,7 @@ final class CanonicalSoloAuthority {
     }
 
     /// Immediate paired-phone relay: no queue, local fallback or Watch-supplied
-    /// identity/board/time. Foreground and actual paired reachability are rechecked
+    /// identity/board/time. Bounded live runtime and actual paired reachability are rechecked
     /// by the caller across cloud awaits.
     func disconnectWatch() {
         watchLease = nil
@@ -318,9 +322,9 @@ final class CanonicalSoloAuthority {
             (admittedSession == nil || admittedSession?.completed == true)
     }
 
-    func watchHello(client: UUID, link: @MainActor () -> Bool) async throws -> CanonicalWatchReply {
+    func watchHello(client: UUID, link: @escaping @MainActor () -> Bool) async throws -> CanonicalWatchReply {
         guard link(), scope.environment == .internalTest else { throw CanonicalSyncError.wrongAccount }
-        if phase == .blocked || phase == .disconnected { await connect() } // recover the same journal, never takeover
+        if phase == .blocked || phase == .disconnected { await connect(watchLink: link) } // recover the same journal, never takeover
         guard link(), canRelayWatch, let acknowledged = confirmed, let owner = acknowledged.state.writer else {
             throw CanonicalSyncError.staleWriter
         }

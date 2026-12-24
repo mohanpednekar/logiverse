@@ -10,7 +10,7 @@ import WatchConnectivity
 final class CanonicalWatchClient: NSObject, WCSessionDelegate {
     private(set) var practice: CanonicalTinyPresentation?
     private(set) var busy = false
-    private(set) var connectionMessage = "Open Logiverse on your iPhone."
+    private(set) var connectionMessage = "Connect to your iPhone. If needed, open Logiverse there once."
     @ObservationIgnored private var client = UUID()
     @ObservationIgnored private var token: UUID?
     @ObservationIgnored private var requestGeneration = 0
@@ -45,7 +45,7 @@ final class CanonicalWatchClient: NSObject, WCSessionDelegate {
         token = nil
         practice = nil
         busy = false
-        connectionMessage = "Open Logiverse on your iPhone."
+        connectionMessage = "Connect to your iPhone. If needed, open Logiverse there once."
     }
 
     func reconnect() {
