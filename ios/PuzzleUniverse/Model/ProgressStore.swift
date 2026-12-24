@@ -738,6 +738,10 @@ final class ProgressStore {
         var state = LeagueState()
         state.join(today: currentGameDay)
         state.devSetLeague(league)
+        // `-sample-league-played`: today already has a best time, so the week's table shows.
+        if ProcessInfo.processInfo.arguments.contains("-sample-league-played") {
+            state.devSetBest(9 * 60, on: currentGameDay)
+        }
         data.league = state
     }
 
