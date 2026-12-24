@@ -16,6 +16,14 @@ public enum FlightPath {
     public static let hidden = 0.5
     /// When the body left behind sweeps closest past the camera.
     public static let passing = 0.47
+    /// The moment of arrival: the new body has grown to full size, the words show and nothing
+    /// moves on. A flight that waits for a tap (a league promotion) stops here until the player
+    /// taps; the rest is the landing.
+    public static let held = 0.74
+    /// Seconds for a journey, the first, grander flight to a level or league: the whole screen
+    /// lifts into space and flies away, and the next one flies back in. Every step is the same
+    /// function of progress as a flight's, only slower.
+    public static let journeyDuration = 4.4
 
     /// Where a body is and how it looks.
     public struct Pose: Hashable, Sendable {
@@ -29,7 +37,7 @@ public enum FlightPath {
     }
 
     /// Eases from 0 to 1 between two moments.
-    static func ease(_ p: Double, _ from: Double, _ to: Double) -> Double {
+    public static func ease(_ p: Double, _ from: Double, _ to: Double) -> Double {
         let t = min(max((p - from) / (to - from), 0), 1)
         return t * t * (3 - 2 * t)
     }
@@ -42,7 +50,7 @@ public enum FlightPath {
     }
 
     public static func arriving(at p: Double) -> Pose {
-        Pose(scale: 0.03 + 1.87 * ease(p, 0.34, 0.78), opacity: ease(p, 0.34, 0.42), home: ease(p, 0.84, 1))
+        Pose(scale: 0.03 + 1.87 * ease(p, 0.34, 0.72), opacity: ease(p, 0.34, 0.42), home: ease(p, 0.84, 1))
     }
 
     /// The body at the middle of a gathering: it lifts, grows and comes back to its place.
@@ -54,7 +62,7 @@ public enum FlightPath {
     /// and go back in. `x` and `y` are both in screen widths.
     public static func companion(_ index: Int, of count: Int, at p: Double) -> Pose {
         let out = ease(p, 0.18, 0.42) * (1 - ease(p, 0.74, 0.86))
-        let turn = Double(index) / Double(max(count, 1)) + 0.62 * ease(p, 0.18, 0.86)
+        let turn = Double(index) / Double(max(count, 1)) + 0.62 * ease(p, 0.18, 0.72)
         let angle = (turn - 0.25) * 2 * Double.pi
         return Pose(x: 0.34 * out * cos(angle), y: 0.34 * out * sin(angle), scale: 0.3 + 0.4 * out, opacity: out)
     }
@@ -66,9 +74,64 @@ public enum FlightPath {
     public static func words(at p: Double) -> Double { ease(p, 0.58, 0.68) * (1 - ease(p, 0.88, 0.96)) }
 
     /// How far the stars have moved past, and how fast they are moving.
-    public static func travelled(at p: Double) -> Double { 2.6 * ease(p, 0.06, 0.80) }
+    public static func travelled(at p: Double) -> Double { 2.6 * ease(p, 0.06, 0.72) }
     public static func speed(at p: Double) -> Double {
-        let t = min(max((p - 0.06) / 0.74, 0), 1)
-        return 2.6 / 0.74 * 6 * t * (1 - t)
+        let t = min(max((p - 0.06) / 0.66, 0), 1)
+        return 2.6 / 0.66 * 6 * t * (1 - t)
     }
+
+    /// How the whole screen moves on a journey. It tilts back and lifts into space, rushes away
+    /// into the distance and is gone before the screen behind changes; after the arrival the new
+    /// screen flies back in from the distance and settles. `scale` 1 is the screen as it is.
+    public struct ScreenPose: Hashable, Sendable {
+        public var scale = 1.0
+        /// Tipped back, in degrees about the horizontal axis.
+        public var tilt = 0.0
+        /// Up the screen, in screen heights.
+        public var lift = 0.0
+        public var opacity = 1.0
+        /// Rounded corners, in points at full size: the screen reads as a card in space.
+        public var corner = 0.0
+    }
+
+    public static func screen(at p: Double) -> ScreenPose {
+        if p < hidden {
+            let rise = ease(p, 0.02, 0.22), away = ease(p, 0.20, 0.46)
+            let size = (1 - 0.38 * rise) * (1 - 0.97 * away * away)
+            return ScreenPose(scale: size, tilt: 28 * rise, lift: 0.05 * rise + 0.12 * away,
+                              opacity: 1 - ease(p, 0.38, 0.47), corner: 44 * rise)
+        }
+        let back = ease(p, 0.78, 0.98)
+        return ScreenPose(scale: 0.03 + 0.97 * back * back, tilt: 28 * (1 - back), lift: 0.12 * (1 - back),
+                          opacity: ease(p, 0.78, 0.84), corner: 44 * (1 - back))
+    }
+}
+
+/// How grand a flight is, from 0 (the first step up a ladder) to 1 (its top). Higher steps draw
+/// more stars and longer streaks, a stronger glow, a flash on arrival and rings and rays around the
+/// new body, and land with a bigger haptic.
+public struct FlightGrandeur: Hashable, Sendable {
+    public let level: Double
+
+    public init(_ level: Double) { self.level = min(max(level, 0), 1) }
+
+    /// The `step`th of `count` steps up (from 0): the first is 0, the last 1.
+    public init(step: Int, of count: Int) { self.init(count > 1 ? Double(step) / Double(count - 1) : 1) }
+
+    public static let quiet = FlightGrandeur(0)
+
+    /// The share of the star field drawn.
+    public var stars: Double { 0.45 + 0.55 * level }
+    /// How much longer the streaks stretch.
+    public var streaks: Double { 1 + 0.9 * level }
+    /// The glow behind the action.
+    public var glow: Double { 0.35 + 0.45 * level }
+    /// How bright the flash is as the new body arrives.
+    public var flash: Double { 0.6 * level }
+    /// Rings that pulse out from the new body once it has arrived.
+    public var rings: Int { Int((3 * level).rounded()) }
+    /// Rays turning behind the new body once it has arrived; none on the lower steps.
+    public var rays: Double { max(0, (level - 0.3) / 0.7) }
+    /// From here up the arrival is felt as a celebration of its own.
+    public var isGrand: Bool { level >= 0.5 }
 }

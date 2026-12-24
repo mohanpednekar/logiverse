@@ -70,6 +70,9 @@ struct SaveData: Codable {
     var dailyStarOn: [String: DayKey]?
     /// Tokens for Galactic and Cosmic attempts and hints. Optional: nil means a full bank.
     var tokens: TokenBank?
+    /// Places already reached by a journey, the grand first flight (`ProgressStore.journeyKey`).
+    /// Later flights there are the ordinary kind. Optional so older saves still decode.
+    var journeysFlown: Set<String>?
     /// Device-local mock consumable receipts, credited exactly once per save.
     var creditedPhotonReceipts: Set<UUID>?
     var attemptedFixedPuzzles: Set<String>?
@@ -156,6 +159,7 @@ final class ProgressStore {
         } else if ProcessInfo.processInfo.arguments.contains("-sample-photon-one") {
             data.tokens = TokenBank(stored: 1, since: now())
         }
+        if ProcessInfo.processInfo.arguments.contains("-repeat-flights") { replaysAsJourney = false }
         if let level = Self.launchReplayedClear() { replayLevelClear(level, day: DayKey(date: now())) }
         if let league = Self.launchReplayedPromotion() { replayLeaguePromotion(from: league) }
         #endif
@@ -867,6 +871,8 @@ final class ProgressStore {
         let level: Difficulty
         /// Where the ladder goes next, or nil at its end.
         let next: Difficulty?
+        /// Dev mode showing it again: it flies as `replaysAsJourney` says and marks nothing.
+        var isReplay = false
     }
 
     /// Hands a level clear to the one ladder that shows it. False if it's gone already.
@@ -878,7 +884,7 @@ final class ProgressStore {
 
     /// Dev mode: shows a level's clear again, as if it had just happened.
     func replayLevelClear(_ level: Difficulty, day: DayKey) {
-        levelClear = LevelClear(day: day, level: level, next: DailyChallenge.tiers.first { $0 > level })
+        levelClear = LevelClear(day: day, level: level, next: DailyChallenge.tiers.first { $0 > level }, isReplay: true)
     }
 
     func cueLevelClear() { levelClearCue += 1 }
@@ -1215,6 +1221,29 @@ final class ProgressStore {
     }
 
     func cueLeagueFlight() { leagueFlightCue += 1 }
+
+    // MARK: Journeys
+
+    /// Where a flight goes, for `journeysFlown`: the next daily level, all five gathered, or a league.
+    static func journeyKey(daily next: Difficulty?) -> String { "daily.\(next?.rawValue ?? "all")" }
+    static func journeyKey(league: League) -> String { "league.\(league.rawValue)" }
+
+    /// Whether the flight to `key` is the first, so a journey. Dev replays go by `replaysAsJourney`.
+    func isFirstJourney(to key: String, replay: Bool = false) -> Bool {
+        replay ? replaysAsJourney : !(data.journeysFlown ?? []).contains(key)
+    }
+
+    /// The journey to `key` has been flown: later flights there are the ordinary kind.
+    func markJourneyFlown(_ key: String) {
+        guard !(data.journeysFlown ?? []).contains(key) else { return }
+        data.journeysFlown = (data.journeysFlown ?? []).union([key])
+    }
+
+    /// Dev mode: replays fly as a first time (a journey) or as a repeat. Not saved.
+    var replaysAsJourney = true
+
+    /// Dev mode: every level and league flies its journey again.
+    func forgetJourneys() { data.journeysFlown = nil }
 
     /// True while the dev panel (a sheet) is open: a flight would play hidden under it, so
     /// screens wait for `cueLeagueFlight` when it closes.

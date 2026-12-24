@@ -19,15 +19,15 @@ final class WatchHaptics {
         case .solved, .streakExtended, .personalBest, .unlock, .packFinished, .milestone, .meteorShower,
              .tierReward, .fullClear, .tierRewardGroup, .fullClearGroup, .checkClean, .reward: .success
         // A step up, short of finishing.
-        case .lineComplete, .promoted: .directionUp
+        case .lineComplete, .promoted, .promotedGrand: .directionUp
         case .relegated: .directionDown
         // Not right, and easy to put right.
         case .conflict: .retry
         case .mistakesRemoved, .stuck: .failure
-        case .confirm, .countdownGo, .launch, .gather: .start
+        case .confirm, .countdownGo, .launch, .gather, .voyage: .start
         case .destructive: .stop
         case .select, .place, .clear, .mark, .paint, .undo, .hint, .toggle, .move,
-             .countdownTick, .clockTick, .arrive: .click
+             .countdownTick, .clockTick, .arrive, .arriveGrand: .click
         }
     }
 }

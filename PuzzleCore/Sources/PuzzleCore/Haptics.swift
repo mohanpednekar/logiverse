@@ -105,6 +105,15 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     /// The last daily level is cleared: all five bodies come together, circle and join.
     case gather
 
+    // The grander flights, higher up and the first time (see `FlightGrandeur`)
+    /// A promotion into one of the top leagues lands: `promoted`, climbing higher.
+    case promotedGrand
+    /// A flight to one of the top daily levels, or the gathering of all five, lands.
+    case arriveGrand
+    /// The first flight to a level or league: the whole screen lifts into space, rushes away and
+    /// the next one flies back in. Felt all the way there, like `launch`, only longer.
+    case voyage
+
     public var spec: HapticSpec { HapticSpec.of(self) }
 
     /// The one event to play when an action produces several, e.g. a placement that also
@@ -121,7 +130,7 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     /// Every celebration, from the most everyday to the rarest. When one solve earns several
     /// rewards only the last of them here is felt, so they never play over each other.
     public static let celebrationOrder: [HapticEvent] = [
-        .solved, .personalBest, .streakExtended, .unlock, .promoted, .packFinished, .tierReward,
+        .solved, .personalBest, .streakExtended, .unlock, .promoted, .arriveGrand, .promotedGrand, .packFinished, .tierReward,
         .milestone, .meteorShower, .fullClear, .tierRewardGroup, .fullClearGroup,
     ]
 
@@ -370,6 +379,25 @@ public struct HapticSpec: Hashable, Sendable {
                        minimumInterval: 1, hold: 0.3)
         case .launch:
             journey(travel)
+        case .voyage:
+            journey(voyageRumble)
+        case .promotedGrand:
+            // `promoted`, climbing two steps higher, then a swell with a second crest.
+            celebration([HapticPulse(at: 0, intensity: 0.35, sharpness: 0.3),
+                         HapticPulse(at: 0.08, intensity: 0.5, sharpness: 0.45),
+                         HapticPulse(at: 0.16, intensity: 0.65, sharpness: 0.6),
+                         HapticPulse(at: 0.24, intensity: 0.8, sharpness: 0.75),
+                         HapticPulse(at: 0.32, intensity: 0.9, sharpness: 0.85),
+                         HapticPulse(at: 0.40, intensity: 1, sharpness: 1),
+                         HapticPulse(at: 0.50, intensity: 0.7, sharpness: 0.25, duration: 0.35),
+                         HapticPulse(at: 0.90, intensity: 0.55, sharpness: 0.15, duration: 0.3)])
+        case .arriveGrand:
+            // Touchdown, then the arrival rolls on: a deep thud, a swell, and a second, wider one.
+            celebration([HapticPulse(at: 0, intensity: 0.9, sharpness: 0.25),
+                         HapticPulse(at: 0.05, intensity: 0.35, sharpness: 0.1, duration: 0.25),
+                         HapticPulse(at: 0.36, intensity: 0.55, sharpness: 0.3),
+                         HapticPulse(at: 0.44, intensity: 0.7, sharpness: 0.35, duration: 0.4),
+                         HapticPulse(at: 0.92, intensity: 0.45, sharpness: 0.15, duration: 0.3)])
         case .gather:
             journey(gathering)
         case .arrive:
@@ -400,24 +428,37 @@ public struct HapticSpec: Hashable, Sendable {
 
     /// `launch`, read off `FlightPath` so the hand always agrees with the eye: a tap as the body
     /// lifts, a rumble as strong as the stars are fast, a bump as the old body sweeps past the
-    /// camera, and quiet once the stars settle, so the landing stands out.
-    private static let travel: [HapticPulse] = {
-        let start = 0.06, end = 0.78, steps = 12
+    /// camera, and quiet once the stars settle, so the arrival stands out.
+    private static let travel: [HapticPulse] =
+        (rumble(over: FlightPath.duration) + [HapticPulse(at: FlightPath.passing * FlightPath.duration, intensity: 0.8, sharpness: 0.4)])
+        .sorted { $0.time < $1.time }
+
+    /// `voyage`: the same rumble, slower, with a swell as the screen tips back into space and a
+    /// bump as it vanishes into the distance.
+    private static let voyageRumble: [HapticPulse] = {
+        let d = FlightPath.journeyDuration
+        return (rumble(over: d) + [HapticPulse(at: 0.22 * d, intensity: 0.45, sharpness: 0.2),
+                                   HapticPulse(at: 0.46 * d, intensity: 0.85, sharpness: 0.45)])
+            .sorted { $0.time < $1.time }
+    }()
+
+    /// A tap at lift-off, then a rumble as strong as the stars are fast, over a flight of `seconds`.
+    private static func rumble(over seconds: TimeInterval) -> [HapticPulse] {
+        let start = 0.06, end = 0.72, steps = 12
         let step = (end - start) / Double(steps)
-        let fastest = FlightPath.speed(at: 0.43)
+        let fastest = FlightPath.speed(at: (start + end) / 2)
         var pulses = [HapticPulse(at: 0, intensity: 0.5, sharpness: 0.2)]
         for i in 0..<steps {
             let from = start + Double(i) * step
             let pace = FlightPath.speed(at: from + step / 2) / fastest
-            pulses.append(HapticPulse(at: from * FlightPath.duration, intensity: 0.08 + 0.42 * pace,
-                                      sharpness: 0.08 + 0.22 * pace, duration: step * FlightPath.duration))
+            pulses.append(HapticPulse(at: from * seconds, intensity: 0.08 + 0.42 * pace,
+                                      sharpness: 0.08 + 0.22 * pace, duration: step * seconds))
         }
-        pulses.append(HapticPulse(at: FlightPath.passing * FlightPath.duration, intensity: 0.8, sharpness: 0.4))
-        return pulses.sorted { $0.time < $1.time }
-    }()
+        return pulses
+    }
 
-    /// `gather`, in step with `FlightPath.companion`: a swell as the four bodies come out, a beat
-    /// for each while they circle, and a rush as they join.
+    /// `gather`, in step with `FlightPath.companion`: a swell as the four bodies come out and a
+    /// beat for each while they circle. The landing marks their joining.
     private static let gathering: [HapticPulse] = {
         func at(_ p: Double) -> TimeInterval { p * FlightPath.duration }
         return [
@@ -428,8 +469,6 @@ public struct HapticSpec: Hashable, Sendable {
             HapticPulse(at: at(0.54), intensity: 0.55, sharpness: 0.35),
             HapticPulse(at: at(0.62), intensity: 0.65, sharpness: 0.4),
             HapticPulse(at: at(0.70), intensity: 0.75, sharpness: 0.45),
-            HapticPulse(at: at(0.74), intensity: 0.4, sharpness: 0.2, duration: at(0.06)),
-            HapticPulse(at: at(0.80), intensity: 0.65, sharpness: 0.35, duration: at(0.06)),
         ]
     }()
 

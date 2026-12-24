@@ -40,6 +40,60 @@ final class FlightPathTests: XCTestCase {
     }
 }
 
+extension FlightPathTests {
+    /// A flight that waits for a tap stops at `held`: everything must be at rest there.
+    func testEverythingIsAtRestOnArrival() {
+        let h = FlightPath.held
+        XCTAssertEqual(FlightPath.speed(at: h), 0, accuracy: 0.001, "the stars have stopped")
+        XCTAssertEqual(FlightPath.travelled(at: h), FlightPath.travelled(at: 1), accuracy: 0.001)
+        XCTAssertEqual(FlightPath.arriving(at: h).scale, FlightPath.arriving(at: h - 0.02).scale, accuracy: 0.001)
+        XCTAssertEqual(FlightPath.arriving(at: h).home, 0, "it hasn't gone home yet")
+        XCTAssertEqual(FlightPath.departing(at: h).opacity, 0, "the old body is gone")
+        XCTAssertEqual(FlightPath.words(at: h), 1)
+        XCTAssertEqual(FlightPath.cover(at: h), 1)
+        let circling = FlightPath.companion(1, of: 4, at: h), before = FlightPath.companion(1, of: 4, at: h - 0.02)
+        XCTAssertEqual(circling.opacity, 1)
+        XCTAssertEqual(circling.x, before.x, accuracy: 0.001, "the others have stopped circling")
+    }
+
+    func testAJourneyCarriesTheWholeScreenAwayAndBack() {
+        XCTAssertEqual(FlightPath.screen(at: 0), FlightPath.ScreenPose())
+        XCTAssertEqual(FlightPath.screen(at: 1).scale, 1, accuracy: 0.001)
+        XCTAssertEqual(FlightPath.screen(at: 1).opacity, 1)
+        XCTAssertEqual(FlightPath.screen(at: 1).tilt, 0, accuracy: 0.001)
+        XCTAssertEqual(FlightPath.screen(at: FlightPath.hidden).opacity, 0, "gone before the screen changes")
+        XCTAssertEqual(FlightPath.screen(at: FlightPath.held).opacity, 0, "and away while the flight waits")
+        XCTAssertLessThan(FlightPath.screen(at: 0.3).scale, 0.6)
+        XCTAssertGreaterThan(FlightPath.screen(at: 0.3).tilt, 20)
+        for (a, b) in zip(steps, steps.dropFirst()) {
+            let was = FlightPath.screen(at: a), now = FlightPath.screen(at: b)
+            XCTAssertEqual(was.scale, now.scale, accuracy: 0.15, "scale at \(b)")
+            XCTAssertEqual(was.opacity, now.opacity, accuracy: 0.35, "opacity at \(b)")
+            XCTAssertEqual(was.tilt, now.tilt, accuracy: 4, "tilt at \(b)")
+            XCTAssertGreaterThan(now.scale, 0)
+        }
+    }
+
+    func testHigherStepsAreGrander() {
+        XCTAssertEqual(FlightGrandeur(step: 0, of: 9).level, 0)
+        XCTAssertEqual(FlightGrandeur(step: 8, of: 9).level, 1)
+        XCTAssertEqual(FlightGrandeur(step: 0, of: 1).level, 1, "a single step is the top")
+        let steps = (0..<9).map { FlightGrandeur(step: $0, of: 9) }
+        for (low, high) in zip(steps, steps.dropFirst()) {
+            XCTAssertLessThanOrEqual(low.stars, high.stars)
+            XCTAssertLessThanOrEqual(low.glow, high.glow)
+            XCTAssertLessThanOrEqual(low.flash, high.flash)
+            XCTAssertLessThanOrEqual(low.rings, high.rings)
+            XCTAssertLessThanOrEqual(low.rays, high.rays)
+        }
+        XCTAssertEqual(FlightGrandeur.quiet.rings, 0)
+        XCTAssertEqual(FlightGrandeur.quiet.rays, 0)
+        XCTAssertEqual(FlightGrandeur(1).rings, 3)
+        XCTAssertFalse(FlightGrandeur(0.4).isGrand)
+        XCTAssertTrue(FlightGrandeur(0.5).isGrand)
+    }
+}
+
 final class NextLevelTests: XCTestCase {
     private func next(_ level: Difficulty, open: [Difficulty], cleared: Set<Difficulty>) -> Difficulty? {
         DailyChallenge.next(after: level, open: open, cleared: cleared.contains)

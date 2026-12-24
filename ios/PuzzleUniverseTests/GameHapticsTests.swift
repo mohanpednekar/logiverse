@@ -958,6 +958,34 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertNil(LeagueView.haptic(for: .stay), "staying is navigation")
     }
 
+    /// The first flight to a level or league is a journey, kept in the save; later ones are
+    /// ordinary. Dev mode's replays go by its toggle and mark nothing.
+    @MainActor
+    func testEachPlaceGetsItsJourneyOnce() throws {
+        let suite = "GameHaptics-journeys"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        let store = ProgressStore(defaults: defaults)
+        let planet = ProgressStore.journeyKey(league: .planet), solar = ProgressStore.journeyKey(daily: .easy)
+        XCTAssertNotEqual(planet, solar)
+        XCTAssertNotEqual(ProgressStore.journeyKey(daily: nil), solar)
+        XCTAssertTrue(store.isFirstJourney(to: planet))
+        store.markJourneyFlown(planet)
+        XCTAssertFalse(store.isFirstJourney(to: planet), "the second promotion to Planet is ordinary")
+        XCTAssertTrue(store.isFirstJourney(to: solar), "Solar is still to come")
+        XCTAssertTrue(ProgressStore(defaults: defaults).isFirstJourney(to: solar))
+        store.replaysAsJourney = false
+        XCTAssertFalse(store.isFirstJourney(to: solar, replay: true))
+        store.replaysAsJourney = true
+        XCTAssertTrue(store.isFirstJourney(to: planet, replay: true), "a replay can show the journey again")
+        store.forgetJourneys()
+        XCTAssertTrue(store.isFirstJourney(to: planet))
+        XCTAssertEqual(LeagueView.grandeur(to: .comet), .quiet)
+        XCTAssertEqual(LeagueView.grandeur(to: .singularity).level, 1)
+        XCTAssertEqual(LeagueView.arrival(to: .comet), .promoted)
+        XCTAssertEqual(LeagueView.arrival(to: .singularity), .promotedGrand)
+    }
+
     @MainActor
     func testDevModeReplaysAPromotionFlightOnce() throws {
         let suite = "GameHaptics-league-replay"
