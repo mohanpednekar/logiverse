@@ -8,9 +8,11 @@ extension WidgetSnapshot {
         let day = store.currentGameDay
         let level = store.currentDailyTier(day)
         let streak = store.streak(today: day)
+        let precleared = store.dailyPreclearedTiers(day)
         self.init(day: day, playerSeed: store.playerSeed, level: level,
                   solved: store.dailyCompleted(day, tier: level), streak: streak.current,
-                  freezes: streak.freezes, dayDone: streak.todayDone)
+                  freezes: streak.freezes, dayDone: streak.todayDone,
+                  newDayLevel: DailyChallenge.tiers.first { !precleared.contains($0) } ?? DailyChallenge.tiers[0])
     }
 }
 

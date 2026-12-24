@@ -14,9 +14,12 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
     public var freezes: Int
     /// Whether `day` already counts toward the streak.
     public var dayDone: Bool
+    /// The level a later day opens on: higher for a player whose purchase pre-clears the first ones.
+    public var newDayLevel: Difficulty
 
     public init(day: DayKey, playerSeed: UInt64, level: Difficulty, solved: Set<PuzzleKind>,
-                streak: Int, freezes: Int, dayDone: Bool) {
+                streak: Int, freezes: Int, dayDone: Bool,
+                newDayLevel: Difficulty = DailyChallenge.tiers[0]) {
         self.day = day
         self.playerSeed = playerSeed
         self.level = level
@@ -24,6 +27,7 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
         self.streak = streak
         self.freezes = freezes
         self.dayDone = dayDone
+        self.newDayLevel = newDayLevel
     }
 
     public struct Today: Hashable, Sendable {
@@ -39,7 +43,7 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
         public var next: PuzzleKind? { puzzles.first { !solved.contains($0) } }
     }
 
-    /// The snapshot as it reads on `now`. A later day starts again at the first level, and the
+    /// The snapshot as it reads on `now`. A later day starts again at `newDayLevel`, and the
     /// streak holds only while freezes cover every day missed since (as `Streak.summary` does).
     public func today(on now: DayKey) -> Today {
         let passed = day.days(to: now)
@@ -49,9 +53,8 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
                          streak: streak, dayDone: dayDone)
         }
         let missed = dayDone ? passed - 1 : passed
-        let first = DailyChallenge.tiers[0]
-        return Today(day: now, level: first,
-                     puzzles: DailyChallenge.kinds(on: now, tier: first, player: playerSeed),
+        return Today(day: now, level: newDayLevel,
+                     puzzles: DailyChallenge.kinds(on: now, tier: newDayLevel, player: playerSeed),
                      solved: [], streak: missed <= freezes ? streak : 0, dayDone: false)
     }
 }

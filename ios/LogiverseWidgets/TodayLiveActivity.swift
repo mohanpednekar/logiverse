@@ -17,7 +17,7 @@ struct TodayLiveActivity: Widget {
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(time(state)).font(.title3.monospacedDigit().weight(.semibold))
-                    Text(status(state)).font(.caption).foregroundStyle(.secondary)
+                    Text(context.isStale ? "Yesterday" : status(state)).font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(16)
@@ -34,7 +34,7 @@ struct TodayLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.center) { Text(state.kind.displayName).font(.headline) }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text("\(status(state)) · \(progress(state))").font(.subheadline).foregroundStyle(.secondary)
+                    Text("\(context.isStale ? "Yesterday" : status(state)) · \(progress(state))").font(.subheadline).foregroundStyle(.secondary)
                 }
             } compactLeading: {
                 LevelBody(level: state.level, size: 22)

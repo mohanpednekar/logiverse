@@ -36,6 +36,14 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(next.next, next.puzzles[0])
     }
 
+    func testAPurchaseThatPreclearsLevelsStartsANewDayHigher() {
+        var (saved, _) = snapshot(solving: 1)
+        saved.newDayLevel = .medium
+        let next = saved.today(on: saved.day.offset(by: 1))
+        XCTAssertEqual(next.level, .medium)
+        XCTAssertEqual(next.puzzles, DailyChallenge.kinds(on: next.day, tier: .medium, player: 7))
+    }
+
     func testTheSameDayKeepsWhatWasSolved() {
         var (saved, _) = snapshot(solving: 1)
         let set = DailyChallenge.kinds(on: saved.day, tier: saved.level, player: 7)
