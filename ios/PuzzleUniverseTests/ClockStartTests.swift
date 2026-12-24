@@ -169,7 +169,12 @@ final class ClockStartTests: XCTestCase {
         recorder.clear()
         solo.secondPassed()
         XCTAssertEqual(solo.session?.elapsed, 1)
-        XCTAssertEqual(recorder.events, [], "solo play has no clock tick")
+        XCTAssertEqual(recorder.ticks, 1, "a running solo clock ticks")
+
+        solo.togglePause()
+        recorder.clear()
+        solo.secondPassed()
+        XCTAssertEqual(recorder.ticks, 0, "a paused game doesn't tick")
 
         let duel = GameModel(route: .daily(.sudoku, DayKey(year: 2026, month: 5, day: 11)),
                              store: try makeStore("ClockStart-multiplayer-tick"), haptics: haptics,
@@ -181,12 +186,12 @@ final class ClockStartTests: XCTestCase {
         duel.secondPassed()
         duel.secondPassed()
         XCTAssertEqual(duel.session?.elapsed, 2)
-        XCTAssertEqual(recorder.events, [.clockTick, .clockTick])
+        XCTAssertEqual(recorder.ticks, 2)
 
         duel.togglePause()
         recorder.clear()
         duel.secondPassed()
-        XCTAssertEqual(recorder.events, [], "a paused round neither counts nor ticks")
+        XCTAssertEqual(recorder.ticks, 0, "a paused round neither counts nor ticks")
         XCTAssertEqual(duel.session?.elapsed, 2)
     }
 
