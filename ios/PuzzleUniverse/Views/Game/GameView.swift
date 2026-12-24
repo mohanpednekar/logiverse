@@ -157,7 +157,7 @@ struct GameView: View {
         // A clock that How to play paused stays paused until the player taps Resume.
         .sheet(isPresented: $showRules) {
             if let kind = model.puzzle?.kind ?? model.route.kind {
-                RulesSheet(kind: kind)
+                RulesSheet(kind: kind, onClose: { showRules = false })
                     .presentationDetents([.medium, .large])
             }
         }
@@ -837,7 +837,7 @@ struct TopBarTool: View {
 
 struct RulesSheet: View {
     let kind: PuzzleKind
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -868,9 +868,7 @@ struct RulesSheet: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             // Closing the rules is navigation: no haptic.
-            Button {
-                dismiss()
-            } label: {
+            Button(action: onClose) {
                 Text("Got it")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
