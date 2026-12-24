@@ -111,7 +111,9 @@ final class ExpeditionUITests: XCTestCase {
         XCTAssertTrue(next.waitForExistence(timeout: 10))
         next.tap()
         XCTAssertTrue(app.staticTexts["expedition-cosmos-name"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["0 of 115 sites explored"].exists)
+        let progress = app.staticTexts.containing(NSPredicate(format: "label MATCHES %@", "0 of [1-9][0-9]+ sites explored")).firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Odyssey"].exists)
         XCTAssertFalse(next.exists)
         let history = app.buttons["expedition-cosmos-history"]
         XCTAssertTrue(history.waitForExistence(timeout: 5))

@@ -7,6 +7,7 @@ struct CompletionView: View {
     let isDaily: Bool
     var pack: PuzzlePack? = nil
     var finishedPack = false
+    var earnedVoyage = false
     /// The daily tier this solve opened, if it finished the tier before.
     var openedTier: Difficulty? = nil
     var earnedStar = false
@@ -31,6 +32,7 @@ struct CompletionView: View {
     private var isExpedition: Bool { pack.map { Expedition.isExpedition($0.id) } ?? false }
 
     private var headline: String {
+        if earnedVoyage { return "Voyage complete!" }
         if finishedPack { return isExpedition ? "Planet explored!" : "Collection complete!" }
         return isDaily ? "Daily complete!" : "Solved!"
     }
@@ -47,7 +49,12 @@ struct CompletionView: View {
                     .padding(.top, 8)
                 Text(headline)
                     .font(.system(.largeTitle, design: .rounded, weight: .heavy))
-                if finishedPack, let pack {
+                if earnedVoyage {
+                    Label("+\(ExpeditionCosmos.completionReward) Photons to Vault", systemImage: "sparkles")
+                        .font(.headline)
+                        .foregroundStyle(Theme.hint)
+                        .accessibilityIdentifier("completion-voyage-reward")
+                } else if finishedPack, let pack {
                     Label(isExpedition ? "Every site on \(session.puzzle.kind.planetName)" : "Every level of \(pack.name)",
                           systemImage: "rosette")
                         .font(.headline)

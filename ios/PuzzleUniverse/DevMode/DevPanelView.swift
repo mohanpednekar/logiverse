@@ -305,7 +305,7 @@ struct DevPanelView: View {
         } header: {
             Text("Expedition (\(store.expeditionOpenSystems)/\(store.expeditionCosmos.systems.count) systems charted)")
         } footer: {
-            Text("Explore every site, then use the real next-Cosmos button in Expedition. Use the clock controls to test another week.")
+            Text("Explore every site, then use the real next-Cosmos button in Expedition. Use the clock controls to pass the Voyage cooldown. A real last solve awards the Vault; the Explore every site shortcut does not.")
         }
     }
 

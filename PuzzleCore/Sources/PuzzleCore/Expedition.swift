@@ -39,6 +39,7 @@ public enum Expedition {
         public let blurb: String
         public let kinds: [PuzzleKind]
         public let center: MapPoint
+        public var starCount: Int = 1
     }
 
     public static let mapWidth = 1000.0

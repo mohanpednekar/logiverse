@@ -511,8 +511,8 @@ final class DevModeController {
             var solved = save.packsSolved ?? [:]
             let lookup: (String) -> Set<Int> = { solved[$0] ?? [] }
             for kind in cosmos.systems[open - 1].kinds {
-                for site in cosmos.siteDifficulties.indices
-                where cosmos.sitesSolved(inSystem: open - 1, solved: lookup) < Expedition.sitesToChartNextSystem {
+                for site in cosmos.siteDifficulties(for: kind).indices
+                where cosmos.sitesSolved(inSystem: open - 1, solved: lookup) < cosmos.requiredSites(inSystem: open - 1) {
                     solved[cosmos.packID(for: kind), default: []].insert(site)
                 }
             }
@@ -527,7 +527,7 @@ final class DevModeController {
         store.editSave { save in
             var solved = save.packsSolved ?? [:]
             for kind in cosmos.kinds {
-                solved[cosmos.packID(for: kind)] = Set(cosmos.siteDifficulties.indices)
+                solved[cosmos.packID(for: kind)] = Set(cosmos.siteDifficulties(for: kind).indices)
             }
             save.packsSolved = solved
         }

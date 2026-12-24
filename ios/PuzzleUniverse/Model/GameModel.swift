@@ -96,6 +96,7 @@ final class GameModel: SaveWriter {
     /// True when this solve finished the last unsolved level of a pack (or every site of an
     /// Expedition planet).
     private(set) var finishedPack = false
+    private(set) var earnedVoyage = false
     /// The daily tier this solve opened, by finishing every puzzle of the tier before it.
     private(set) var openedTier: Difficulty?
     /// Whether this solve earned the day's streak star (the first whole tier cleared that day).
@@ -737,7 +738,9 @@ final class GameModel: SaveWriter {
             let systemsBefore = solvedCosmos.map { store.expeditionOpenSystems(in: $0) } ?? 0
             let tiersBefore = s.dailyDay.map { store.openDailyTiers($0) } ?? []
             let clearedBefore = s.dailyDay.map { store.dailyTiersCleared($0) } ?? 0
+            let voyageRewardBefore = solvedCosmos.map { store.hasVoyageReward($0.id) } ?? false
             isNewBest = store.recordSolve(s)
+            earnedVoyage = !voyageRewardBefore && (solvedCosmos.map { store.hasVoyageReward($0.id) } ?? false)
             if s.leagueAttempt != nil { leagueSolveCounted = store.recordLeagueSolve(s) }
             // Landing on enough sites in a system charts the jump to the next one.
             let systemsAfter = solvedCosmos.map { store.expeditionOpenSystems(in: $0) } ?? 0
@@ -773,7 +776,7 @@ final class GameModel: SaveWriter {
                 opened ? .unlock : nil,
                 earnedTierReward ? .tierReward : nil,
                 finishedPack ? .packFinished : nil,
-                reachedMilestone ? .milestone : nil,
+                (reachedMilestone || earnedVoyage) ? .milestone : nil,
                 earnedMeteorShower ? .meteorShower : nil,
                 earnedFullClear ? .fullClear : nil,
                 earnedGalaxy ? .tierRewardGroup : nil,

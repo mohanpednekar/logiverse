@@ -105,7 +105,7 @@ struct ExpeditionView: View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Expedition")
+                    Text(cosmos.isVoyage ? "Odyssey" : "Expedition")
                         .font(.system(.title, design: .rounded, weight: .heavy))
                         .accessibilityAddTraits(.isHeader)
                     Text("\(store.expeditionSitesSolved(in: cosmos)) of \(cosmos.totalSites) sites explored")
@@ -153,14 +153,14 @@ struct ExpeditionView: View {
             if cosmos.id == store.expeditionCosmos.id, store.expeditionSitesSolved(in: cosmos) == cosmos.totalSites {
                 TimelineView(.periodic(from: .now, by: 60)) { _ in
                     let _ = store.clockRevision
-                    if store.expeditionCanAdvance(today: DayKey(date: store.now())) {
+                    if store.expeditionCanAdvance(now: store.now()) {
                         Button {
                             if store.advanceExpedition() {
                                 chosenCosmos = nil
                                 Haptics.shared.play(.unlock)
                             }
                         } label: {
-                            Label("Explore next Cosmos", systemImage: "sparkles")
+                            Label("Begin next Voyage", systemImage: "sparkles")
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
                                 .frame(minHeight: 44)
@@ -170,7 +170,7 @@ struct ExpeditionView: View {
                         .buttonStyle(PressableStyle())
                         .accessibilityIdentifier("expedition-next-cosmos")
                     } else {
-                        Label("Cosmos complete · Next Cosmos next week", systemImage: "checkmark.seal")
+                        Label("Voyage complete · \(store.expeditionNextVoyageAt.map { remainingTime(until: $0) } ?? "")", systemImage: "checkmark.seal")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Theme.hint)
                             .accessibilityIdentifier("expedition-cosmos-complete")
@@ -183,7 +183,15 @@ struct ExpeditionView: View {
         .background(.ultraThinMaterial.opacity(0.85))
     }
 
+    private func remainingTime(until date: Date) -> String {
+        let hours = max(1, Int(ceil(date.timeIntervalSince(store.now()) / 3600)))
+        return hours >= 24 ? "Next in \(hours / 24)d \(hours % 24)h" : "Next in \(hours)h"
+    }
+
     private func cosmosName(_ id: ExpeditionCosmos.ID) -> String {
+        if let start = id.startedAt {
+            return "Voyage · \(start.formatted(date: .abbreviated, time: .omitted))"
+        }
         if let monday = id.monday {
             return "Cosmos · \(monday.description)"
         }
@@ -221,7 +229,7 @@ struct ExpeditionView: View {
             },
             prerequisite: { index in
                 let ref = PackLevelRef(packID: packID, index: index)
-                return store.hasStartedExpeditionSite(ref) ? nil : store.prerequisite(for: kind, difficulty: cosmos.siteDifficulties[index])
+                return store.hasStartedExpeditionSite(ref) ? nil : store.prerequisite(for: kind, difficulty: cosmos.siteDifficulties(for: kind)[index])
             },
             onOdyssey: { showOdyssey = true },
             onLand: { index in play(.expedition(PackLevelRef(packID: packID, index: index))) },
@@ -234,7 +242,7 @@ struct ExpeditionView: View {
         guard let index = cosmos.systemIndex(of: kind), index > 0, !store.isExpeditionOpen(kind, in: cosmos) else { return nil }
         let previous = index - 1
         let solved = cosmos.sitesSolved(inSystem: previous) { store.solvedLevels(in: $0) }
-        return (max(1, Expedition.sitesToChartNextSystem - solved), cosmos.systems[previous])
+        return (max(1, cosmos.requiredSites(inSystem: previous) - solved), cosmos.systems[previous])
     }
 
     /// Choosing a planet shows its sites; an open one is also where the ship travels.
@@ -303,7 +311,7 @@ private struct CosmosMap: View {
                     .position(x: system.center.x * scale, y: system.center.y * scale + 34 * max(scale, 0.7))
             }
             ForEach(cosmos.kinds) { kind in
-                PlanetMarker(kind: kind, solved: progress(kind), gate: gate(kind),
+                PlanetMarker(kind: kind, solved: progress(kind), total: cosmos.siteDifficulties(for: kind).count, gate: gate(kind),
                              isSelected: selected == kind, size: planetSize) { onTap(kind) }
                     .id(kind)
                     .position(point(cosmos.position(of: kind)))
@@ -395,6 +403,12 @@ private struct CosmosCanvas: View {
                          with: .radialGradient(Gradient(colors: [Color.white.opacity(open ? 0.9 : 0.35),
                                                                  system.color.opacity(open ? 0.55 : 0.2), .clear]),
                                                center: c, startRadius: 0, endRadius: glow))
+                if system.starCount > 1 {
+                    let companion = 7 * scale
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x + 18 * scale, y: c.y - 12 * scale,
+                         width: companion * 2, height: companion * 2)),
+                         with: .color(system.color.opacity(open ? 0.95 : 0.4)))
+                }
                 let core = 9 * scale
                 ctx.fill(Path(ellipseIn: CGRect(x: c.x - core, y: c.y - core, width: core * 2, height: core * 2)),
                          with: .color(.white.opacity(open ? 1 : 0.5)))
@@ -443,12 +457,12 @@ private struct StarLabel: View {
 private struct PlanetMarker: View {
     let kind: PuzzleKind
     let solved: Int
+    let total: Int
     let gate: SystemGate
     let isSelected: Bool
     let size: CGFloat
     let action: () -> Void
 
-    private var total: Int { Expedition.siteDifficulties.count }
     private var isOpen: Bool { gate == .open }
 
     private var status: String {
@@ -535,7 +549,7 @@ private struct PlanetPanel: View {
     let onLand: (Int) -> Void
     let onClose: () -> Void
 
-    private var sites: Range<Int> { cosmos.siteDifficulties.indices }
+    private var sites: Range<Int> { cosmos.siteDifficulties(for: kind).indices }
 
     /// Whether the player has any site here to open though the system is locked.
     private var hasOwnSites: Bool { sites.contains(where: siteOpen) }
@@ -577,14 +591,14 @@ private struct PlanetPanel: View {
 
             switch gate {
             case .open:
-                Text(kind.tagline)
+                Text(cosmos.isVoyage ? "Expedition · \(solved.count)/\(sites.count) Probes" : kind.tagline)
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.75))
                     .fixedSize(horizontal: false, vertical: true)
                 siteRow
                 if let next = nextSite {
                     Button { onLand(next) } label: {
-                        Label(prerequisite(next).map { "Clear \($0.displayName) first" } ?? "Land on site \(next + 1)",
+                        Label(prerequisite(next).map { "Clear \($0.displayName) first" } ?? (cosmos.isVoyage ? "Probe \(next + 1)" : "Land on site \(next + 1)"),
                               systemImage: prerequisite(next) == nil ? "arrow.down.circle.fill" : "lock.fill")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
@@ -661,13 +675,34 @@ private struct PlanetPanel: View {
     }
 
     private var siteRow: some View {
-        HStack(spacing: 8) {
-            ForEach(sites, id: \.self) { index in site(index) }
+        Group {
+            if sites.count <= 5 {
+                HStack(spacing: 8) {
+                    ForEach(sites, id: \.self) { index in site(index) }
+                }
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) {
+                            ForEach(sites, id: \.self) { index in
+                                site(index).frame(width: 48).id(index)
+                            }
+                        }
+                    }
+                    .scrollIndicators(.visible)
+                    .onAppear {
+                        if let nextSite { proxy.scrollTo(nextSite, anchor: .center) }
+                    }
+                    .onChange(of: nextSite) { _, next in
+                        if let next { proxy.scrollTo(next, anchor: .center) }
+                    }
+                }
+            }
         }
     }
 
     private func site(_ index: Int) -> some View {
-        let difficulty = cosmos.siteDifficulties[index]
+        let difficulty = cosmos.siteDifficulties(for: kind)[index]
         let done = solved.contains(index)
         let open = siteOpen(index)
         let prior = open && !done ? prerequisite(index) : nil
