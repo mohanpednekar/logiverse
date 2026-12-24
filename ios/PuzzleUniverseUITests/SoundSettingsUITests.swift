@@ -38,7 +38,7 @@ final class SoundSettingsUITests: XCTestCase {
         let sound = sounds.value as? String
         let haptic = haptics.value as? String
         XCTAssertEqual(before, "0")
-        music.tap()
+        music.flip()
         XCTAssertNotEqual(music.value as? String, before)
         XCTAssertEqual(sounds.value as? String, sound)
         XCTAssertEqual(haptics.value as? String, haptic)
@@ -49,7 +49,7 @@ final class SoundSettingsUITests: XCTestCase {
         XCTAssertNotEqual(slider.value as? String, oldVolume)
         app.scrollToTop()
         app.assertReachable(music, "music toggle again")
-        music.tap()
+        music.flip()
         XCTAssertEqual(music.value as? String, "0")
     }
 }

@@ -77,8 +77,10 @@ final class ExpeditionUITests: XCTestCase {
         for _ in 0..<4 { app.buttons["Zoom out"].tap() }
         let takuzu = app.buttons["expedition-planet-takuzu"]
         XCTAssertTrue(takuzu.waitForExistence(timeout: 10), "locked systems stay on the map")
-        XCTAssertTrue(takuzu.label.contains("In Eternity"))
-        XCTAssertFalse(takuzu.label.contains("In Odyssey"))
+        // A planet's state is its accessibility value; the label is only its name.
+        let status = takuzu.value as? String ?? ""
+        XCTAssertTrue(status.contains("In Eternity"), status)
+        XCTAssertFalse(status.contains("In Odyssey"), status)
         takuzu.tap()
 
         let offer = app.buttons["expedition-odyssey"]
