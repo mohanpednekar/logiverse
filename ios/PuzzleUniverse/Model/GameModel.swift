@@ -58,6 +58,14 @@ enum PaintMode: String, CaseIterable {
 final class GameModel: SaveWriter {
     let route: GameRoute
     private let store: ProgressStore
+    @ObservationIgnored private let authority: CanonicalSoloAuthority?
+    private(set) var onlinePending = false
+    private(set) var onlineFailure = false
+    private(set) var onlineActionRejected = false
+    var isCanonical: Bool { authority != nil }
+    var onlineLocked: Bool { authority.map { !$0.mayMutate } ?? false }
+    @ObservationIgnored private var canonicalPaintCells: [Int] = []
+    @ObservationIgnored private var canonicalPaintValue: Int?
 
     private(set) var session: GameSession?
     private(set) var conflicts: Set<Int> = []
@@ -187,20 +195,21 @@ final class GameModel: SaveWriter {
     @ObservationIgnored private var celebration: HapticEvent?
 
     init(route: GameRoute, store: ProgressStore, haptics: Haptics? = nil, clockStart: ClockStart = .solo,
-         authorizeNewAttempt: ((GameSession) -> Bool)? = nil,
+         authorizeNewAttempt: ((GameSession) -> Bool)? = nil, authority: CanonicalSoloAuthority? = nil,
          sleep: @escaping @MainActor (Duration) async -> Void = { duration in _ = try? await Task.sleep(for: duration) }) {
         self.route = route
         self.store = store
+        self.authority = authority
         self.haptics = haptics ?? .shared
         saveGeneration = store.saveGeneration
         self.clockStart = clockStart
         self.authorizeNewAttempt = authorizeNewAttempt
         self.sleep = sleep
-        store.register(self)
+        if authority == nil { store.register(self) }
     }
 
     /// Input is ignored while paused or while the countdown runs.
-    var isLocked: Bool { isPaused || countdown != nil || leagueAwaitingStart }
+    var isLocked: Bool { isPaused || countdown != nil || leagueAwaitingStart || onlinePending || onlineLocked || onlineFailure }
 
     var daily: DayKey? {
         if let day = session?.dailyDay { return day }
@@ -256,6 +265,19 @@ final class GameModel: SaveWriter {
 
     func load() async {
         guard session == nil else { return }
+        if let authority {
+            onlinePending = true
+            defer { onlinePending = false }
+            do {
+                if case .resume(let id) = route {
+                    authority.resume(id: id)
+                    isPaused = authority.admittedSession.map(ClockStart.isRunning) ?? false
+                } else { try await authority.start(route) }
+                try publishCanonical()
+                if case .resume = route, let session { isPaused = ClockStart.isRunning(session) }
+            } catch { onlineFailure = true }
+            return
+        }
         switch route {
         case .resume(let id):
             if let saved = store.savedSession(id: id) { begin(saved, isNew: false) }
@@ -388,6 +410,7 @@ final class GameModel: SaveWriter {
     /// One second of play: adds it to the clock (unless paused) and, in multiplayer, plays
     /// the faint clock tick. Solo play stays silent.
     func secondPassed() {
+        guard !isCanonical else { return }
         // A league try's real-time clock keeps running while paused.
         if let attempt = league, clockRunning { leagueWallSeconds = store.leagueElapsed(attempt) ?? leagueWallSeconds }
         guard clockRunning, !isPaused, var s = session, !s.completed else { return }
@@ -402,6 +425,12 @@ final class GameModel: SaveWriter {
     }
 
     func suspend() {
+        if let authority {
+            authority.invalidate(clearAccount: false)
+            onlineFailure = true
+            endCelebration()
+            return
+        }
         endCelebration()
         settlingConflict?.cancel()
         stepping = nil
@@ -413,12 +442,119 @@ final class GameModel: SaveWriter {
 
     func stop() {
         timerTask?.cancel()
+        timerTask = nil
+        if let authority {
+            // Already-confirmed progress remains canonical. No local flush on leaving.
+            authority.invalidate(clearAccount: false)
+            endCelebration()
+            return
+        }
         countdownTask?.cancel()
         endCelebration()
         suspend()
     }
 
     func saveBeforeSaveChange() { stop() }
+
+    // MARK: Canonical UI bridge (no legacy authoritative mutation)
+    private func publishCanonical() throws {
+        guard let authority, let acknowledged = authority.confirmed,
+              let confirmedSession = authority.admittedSession else { throw CanonicalSyncError.missingState }
+        let previous = session
+        let previousAchievements = store.achievements
+        let beforeBest = store.stats(for: confirmedSession.puzzle.kind).bestTimes[confirmedSession.puzzle.difficulty]
+        try store.showCanonical(acknowledged)
+        session = confirmedSession
+        conflicts = confirmedSession.conflicts
+        clockRunning = ClockStart.isRunning(confirmedSession)
+        if previous?.entries != confirmedSession.entries { shownHint = nil }
+        onlineFailure = false
+        if confirmedSession.completed, previous?.completed != true {
+            isNewBest = confirmedSession.hintsUsed == 0 &&
+                (beforeBest.map { confirmedSession.effectiveElapsed < $0 } ?? true)
+            newAchievements = AchievementID.allCases.filter { !previousAchievements.isEarned($0) && store.achievements.isEarned($0) }
+            finishedPack = pack.map { store.isComplete($0) } ?? false
+            completionGrandeur = .difficulty(confirmedSession.puzzle.difficulty)
+            celebration = .solved
+            haptics.play(.solved, soundTheme: soundTheme, grandeur: completionGrandeur)
+            showCompletion = true
+            timerTask?.cancel()
+            timerTask = nil
+        } else if !confirmedSession.completed { scheduleCanonicalCheckpoint() }
+    }
+
+    /// The synchronous flag is set before creating the task: a second tap in the same frame
+    /// cannot queue a duplicate paid action behind the first one.
+    private func submitCanonical(_ action: CanonicalBoardAction, feedback event: HapticEvent? = nil) {
+        guard let authority, !onlinePending, !onlineFailure, authority.mayMutate else { return }
+        onlinePending = true
+        onlineActionRejected = false
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.onlinePending = false }
+            do {
+                try await authority.play(action)
+                try self.publishCanonical()
+                if self.session?.completed == false, let event { self.feedback(event) }
+                if case .hint = action, let session = self.session, let hint = session.nextHint {
+                    self.shownHint = ShownHint(hint: hint, depth: .rule, entries: session.entries)
+                }
+            } catch {
+                if !authority.mayMutate { self.onlineFailure = true }
+                else { self.onlineActionRejected = true }
+            }
+        }
+    }
+
+    private func scheduleCanonicalCheckpoint() {
+        guard isCanonical, timerTask == nil, !isPaused, clockRunning else { return }
+        timerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard let self, !Task.isCancelled, let authority = self.authority else { return }
+                guard !self.isPaused, !self.onlinePending, !self.onlineFailure, authority.mayMutate else { continue }
+                self.onlinePending = true
+                do {
+                    try await authority.checkpoint(pausing: false)
+                    try self.publishCanonical()
+                } catch { self.onlineFailure = true }
+                self.onlinePending = false
+            }
+        }
+    }
+
+    func retryCanonical() {
+        guard let authority, !onlinePending else { return }
+        onlinePending = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.onlinePending = false }
+            await authority.connect()
+            if authority.admittedSession == nil, let id = self.session?.puzzle.id { authority.resume(id: id) }
+            do {
+                try self.publishCanonical()
+                self.isPaused = self.session.map(ClockStart.isRunning) ?? false
+            } catch { self.onlineFailure = true } // Never recreate lost attempt on retry.
+        }
+    }
+
+    func restartCanonical() {
+        guard let authority, !onlinePending, !onlineFailure, authority.mayMutate else { return }
+        onlinePending = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.onlinePending = false }
+            do {
+                try await authority.restart()
+                try self.publishCanonical()
+                self.selected = nil
+                self.isPaused = false
+                self.timerTask?.cancel()
+                self.timerTask = nil
+                self.feedback(.destructive)
+            } catch { if !authority.mayMutate { self.onlineFailure = true } }
+        }
+    }
 
     // MARK: Input
 
@@ -497,6 +633,10 @@ final class GameModel: SaveWriter {
     /// Makes a jump or a sowing, then plays one haptic: the move itself, or a warning when it
     /// leaves no move to make.
     private func makeMove(_ s: inout GameSession, _ move: PuzzleMove) {
+        if isCanonical {
+            submitCanonical(.move(move), feedback: .move)
+            return
+        }
         guard s.make(move) else { return }
         selected = s.puzzle.kind == .pegSolitaire ? move.to : nil
         commit(s)
@@ -524,6 +664,12 @@ final class GameModel: SaveWriter {
     func paint(_ cell: Int, isFirst: Bool) {
         guard var s = session, !s.completed, !isLocked, [.nonogram, .maze, .shapeFit].contains(s.puzzle.kind) else { return }
         let target = strokeTarget
+        if isCanonical {
+            if isFirst { canonicalPaintCells = []; canonicalPaintValue = s.entries[cell] == target ? nil : target }
+            if !canonicalPaintCells.contains(cell), !s.isGiven(cell) { canonicalPaintCells.append(cell) }
+            selected = cell
+            return
+        }
         if isFirst {
             strokeWarned = false
             s.beginBatch()
@@ -541,6 +687,12 @@ final class GameModel: SaveWriter {
     }
 
     func endPaint() {
+        if isCanonical {
+            let cells = canonicalPaintCells
+            canonicalPaintCells = []
+            if !cells.isEmpty { submitCanonical(.paint(cells: cells, value: canonicalPaintValue), feedback: .paint) }
+            return
+        }
         guard var s = session else { return }
         s.endBatch()
         session = s
@@ -550,6 +702,7 @@ final class GameModel: SaveWriter {
     func enter(_ value: Int) {
         guard var s = session, let cell = selected, !s.completed, !isLocked, !s.isGiven(cell) else { return }
         if noteMode {
+            if isCanonical { submitCanonical(.note(cell: cell, value: value), feedback: .mark); return }
             if s.toggleNote(value, at: cell) { session = s; startClockOnFirstMove(s); feedback(.mark) }
             return
         }
@@ -563,6 +716,7 @@ final class GameModel: SaveWriter {
     }
 
     func undo() {
+        if isCanonical { submitCanonical(.undo, feedback: .undo); return }
         guard var s = session, !isLocked else { return }
         if let cell = s.undo() {
             stepping = nil
@@ -579,6 +733,7 @@ final class GameModel: SaveWriter {
     /// Hints point the way without solving: the first tap shows where to look, the second names
     /// the rule that applies there. Neither fills a cell or makes a move. Each tap counts as a hint.
     func hint() {
+        if isCanonical { submitCanonical(.hint, feedback: .hint); return }
         guard hintsAllowed, var s = session, !s.completed, !isLocked else { return }
         let next: ShownHint
         let deepening: Bool
@@ -604,6 +759,7 @@ final class GameModel: SaveWriter {
 
     @discardableResult
     func clearMistakes() -> Int {
+        if isCanonical { submitCanonical(.check, feedback: .checkClean); return 0 }
         guard checkAllowed, var s = session, countdown == nil else { return 0 }
         let removed = s.clearMistakes()
         commit(s)
@@ -612,6 +768,24 @@ final class GameModel: SaveWriter {
     }
 
     func togglePause() {
+        if let authority {
+            guard !onlinePending, !onlineFailure, authority.mayMutate else { return }
+            if isPaused {
+                authority.resumeClock()
+                isPaused = false
+                scheduleCanonicalCheckpoint()
+            } else {
+                isPaused = true
+                onlinePending = true
+                Task { [weak self] in
+                    guard let self else { return }
+                    defer { self.onlinePending = false }
+                    do { try await authority.checkpoint(pausing: true); try self.publishCanonical() }
+                    catch { self.onlineFailure = true }
+                }
+            }
+            return
+        }
         settlingConflict?.cancel()
         isPaused.toggle()
         feedback(.toggle)
@@ -632,6 +806,7 @@ final class GameModel: SaveWriter {
     var canRestart: Bool { league == nil && !clockStart.isCompetitive }
 
     func restart(preservePaid: Bool = false) {
+        if isCanonical { restartCanonical(); return }
         guard canRestart, let p = session?.puzzle else { return }
         feedback(.destructive)
         if ownsSave { store.clearSession(id: p.id) }
@@ -650,6 +825,10 @@ final class GameModel: SaveWriter {
                        _ change: (inout GameSession) -> Bool) {
         let before = s
         guard change(&s) else { return }
+        if isCanonical {
+            submitCanonical(.set(cell: cell, value: s.entries[cell]), feedback: touch ?? .place)
+            return
+        }
         commit(s)
         if s.completed { return } // The celebration already played.
         if stepping?.cell != cell || s.entries[cell] == 1 { stepping = (cell, before.completedGroups) }
@@ -719,6 +898,7 @@ final class GameModel: SaveWriter {
     }
 
     private func commit(_ s: GameSession) {
+        guard !isCanonical else { return }
         settlingConflict?.cancel()
         var s = s
         if s.completed, let attempt = s.leagueAttempt {

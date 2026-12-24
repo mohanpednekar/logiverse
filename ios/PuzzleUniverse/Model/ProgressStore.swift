@@ -77,6 +77,11 @@ struct SaveData: Codable {
     var creditedPhotonReceipts: Set<UUID>?
     var attemptedFixedPuzzles: Set<String>?
     var paidSessionIDs: Set<String>?
+    /// Canonical attempts have unique IDs even for a retry of the same fixed puzzle.
+    /// Legacy saves never get IDs by guesswork; migration must establish provenance.
+    var canonicalAttemptIDs: [String: UUID]?
+    /// Last admitted time observation, never an arbitrary device-wall-clock update.
+    var canonicalConfirmedAt: Date?
     /// Streak-perk attempts used, by day (only today's matters).
     var freeAttemptsUsed: [String: Int]?
     /// Daily levels (by `dailyKey`) where a solve used a hint or a check, for achievements that
@@ -116,6 +121,8 @@ final class ProgressStore {
     }
 
     private let defaults: UserDefaults
+    /// A scratch reducer never writes defaults, announces externally or runs a debounced save.
+    private let isCanonicalCandidate: Bool
     /// The player's own save.
     static let playerSaveKey = "puzzle-universe.save.v1"
     /// Dev mode's save (internal TestFlight builds only), kept apart so testing never touches
@@ -136,7 +143,14 @@ final class ProgressStore {
 
     init(defaults: UserDefaults = .standard, key: String = ProgressStore.playerSaveKey) {
         self.defaults = defaults
+        // Fail closed if a future build accidentally toggles the dormant flag before
+        // canonical Root wiring is complete. The old player save is never loaded or written.
+        isCanonicalCandidate = CanonicalCloudRollout.isEnabled
         saveKey = key
+        if CanonicalCloudRollout.isEnabled {
+            data = SaveData()
+            return
+        }
         data = Self.load(key, from: defaults)
         #if DEBUG
         if let solved = Self.launchSampleDailies() {
@@ -166,6 +180,155 @@ final class ProgressStore {
         if let league = Self.launchReplayedPromotion() { replayLeaguePromotion(from: league) }
         #endif
         catchUpAchievements()
+    }
+
+    private init(canonicalCandidate: SaveData, trustedDate: Date) {
+        defaults = .standard
+        isCanonicalCandidate = true
+        saveKey = Self.playerSaveKey
+        data = canonicalCandidate
+        now = { trustedDate }
+        tokenPlan = canonicalCandidate.tokens?.plan ?? .standard
+    }
+
+    /// Display projection only: this instance is never persisted to the legacy save. Only
+    /// an acknowledged CanonicalRead may supply the snapshot, not a GameModel's board.
+    func showCanonical(_ acknowledged: CanonicalRead) throws {
+        guard isCanonicalCandidate else { throw CanonicalSyncError.invalidIntent }
+        data = try JSONDecoder().decode(SaveData.self, from: acknowledged.state.snapshot)
+        let admittedDate = data.canonicalConfirmedAt ?? Date.distantPast
+        now = { admittedDate }
+        tokenPlan = data.tokens?.plan ?? .standard
+    }
+
+    static func canonicalProjection() -> ProgressStore {
+        ProgressStore(canonicalCandidate: SaveData(), trustedDate: .distantPast)
+    }
+
+    func clearCanonicalProjection() {
+        guard isCanonicalCandidate else { return }
+        data = SaveData()
+        now = { Date.distantPast }
+    }
+
+    /// Every mutation of the detached scratch candidate is synchronous and private. No
+    /// irreversible view or external Game Center event can observe it before cloud acknowledgement.
+    static func reduceCanonicalSolo(snapshot: Data, command: CanonicalSoloCommand,
+                                    operationID: UUID, trustedDate: Date, activeElapsed: TimeInterval = 0) throws -> CanonicalSoloReduction {
+        let prior = try JSONDecoder().decode(SaveData.self, from: snapshot)
+        // Only free native content in this dormant slice: mock entitlements/currency are
+        // device-local. An old subscription bank or mock receipt requires migration review.
+        guard (prior.creditedPhotonReceipts ?? []).isEmpty,
+              (prior.tokens?.purchased ?? 0) == 0,
+              prior.tokens?.plan != .infinity,
+              prior.playerSeed != nil,
+              (prior.dailyPrecleared ?? [:]).values.allSatisfy({ $0.isEmpty }),
+              prior.canonicalConfirmedAt.map({ trustedDate >= $0 }) ?? true,
+              trustedDate.timeIntervalSinceReferenceDate.isFinite,
+              activeElapsed.isFinite, activeElapsed >= 0, activeElapsed <= 15 else {
+            throw CanonicalSyncError.invalidIntent
+        }
+        let scratch = ProgressStore(canonicalCandidate: prior, trustedDate: trustedDate)
+        scratch.data.canonicalConfirmedAt = trustedDate
+        // Weekly rollover must be settled canonically before any play, including a free board.
+        guard scratch.walletReady else { throw CanonicalSyncError.invalidIntent }
+        let policy = AccessPolicy(entitlements: .none)
+        var events = Set<String>()
+        var result: GameSession
+        var cost = 0
+        switch command {
+        case let .start(route, seed):
+            // Only GameStack's real route gates; a resume never charges nor creates an attempt.
+            guard GameAdmission.access(route, store: scratch, policy: policy).isPlayable,
+                  let entry = GameAdmission.attempt(route, store: scratch) else {
+                throw CanonicalSyncError.invalidIntent
+            }
+            switch route {
+            case let .new(kind, difficulty, _):
+                result = GameSession(puzzle: PuzzleGenerator.generate(kind: kind, difficulty: difficulty, seed: seed))
+            case let .daily(kind, day, tier):
+                result = GameSession(puzzle: DailyChallenge.puzzle(for: kind, day: day, tier: tier), dailyDay: day)
+            case let .pack(ref), let .expedition(ref):
+                guard let level = PackCatalog.bundled.level(ref) ?? Expedition.level(ref) else {
+                    throw CanonicalSyncError.invalidIntent
+                }
+                result = GameSession(puzzle: level.puzzle(), packLevel: ref)
+            case .resume, .league:
+                throw CanonicalSyncError.invalidIntent
+            }
+            guard scratch.savedSession(id: result.puzzle.id) == nil else { throw CanonicalSyncError.invalidIntent }
+            cost = policy.attemptCost(entry.difficulty, retry: entry.retry)
+            guard scratch.spendTokens(cost) else { throw CanonicalSyncError.invalidIntent }
+            scratch.recordAttempt(entry.key)
+            scratch.markRulesSeen(result.puzzle.kind)
+            if result.dailyDay.map({ !scratch.dailyCompleted($0, tier: result.puzzle.difficulty).contains(result.puzzle.kind) }) ?? true {
+                scratch.recordStart(result.puzzle.kind)
+            }
+            scratch.data.canonicalAttemptIDs = (scratch.data.canonicalAttemptIDs ?? [:])
+            scratch.data.canonicalAttemptIDs?[result.puzzle.id] = operationID
+            scratch.preservePaidAttempt(result)
+            events.insert("attempt:\(operationID.uuidString)")
+        case let .restart(id, expectedAttempt):
+            guard let existing = scratch.savedSession(id: id), !existing.completed, existing.leagueAttempt == nil,
+                  scratch.data.canonicalAttemptIDs?[id] == expectedAttempt else {
+                throw CanonicalSyncError.invalidIntent
+            }
+            cost = policy.attemptCost(existing.puzzle.difficulty, retry: true)
+            guard scratch.spendTokens(cost) else { throw CanonicalSyncError.invalidIntent }
+            result = GameSession(puzzle: existing.puzzle, dailyDay: existing.dailyDay, packLevel: existing.packLevel)
+            scratch.clearSession(id: id)
+            scratch.data.canonicalAttemptIDs?[id] = operationID
+            scratch.preservePaidAttempt(result)
+            events.insert("attempt:\(operationID.uuidString)")
+        case let .board(id, expectedAttempt, action):
+            guard let existing = scratch.savedSession(id: id),
+                  scratch.data.canonicalAttemptIDs?[id] == expectedAttempt else {
+                throw CanonicalSyncError.invalidIntent
+            }
+            result = try action.replay(on: existing)
+            // Only the coordinator may supply an admitted monotonic active duration; a
+            // disconnected/paused session never accrues it. The first action starts the clock.
+            if ClockStart.isRunning(existing) { result.elapsed += activeElapsed }
+            guard result.elapsed.isFinite, result.elapsed >= 0 else { throw CanonicalSyncError.invalidIntent }
+            cost = action.photonCost
+            guard scratch.spendTokens(cost) else { throw CanonicalSyncError.invalidIntent }
+            if result.completed {
+                // A genuine solved position enters the real progression machinery once.
+                // The logical attempt identity (not just puzzle ID) deduplicates replays.
+                events.insert("solve:\(expectedAttempt.uuidString)")
+                if let day = result.dailyDay,
+                   !scratch.dailyCompleted(day, tier: result.puzzle.difficulty).contains(result.puzzle.kind) {
+                    events.insert("daily:\(day.description):\(result.puzzle.difficulty.rawValue):\(result.puzzle.kind.rawValue)")
+                }
+                if let level = result.packLevel, !scratch.solvedLevels(in: level.packID).contains(level.index) {
+                    events.insert("site:\(level.packID):\(level.index)")
+                }
+                _ = scratch.recordSolve(result)
+                scratch.data.canonicalAttemptIDs?.removeValue(forKey: id)
+            } else { scratch.save(result) }
+        case let .checkpoint(id, expectedAttempt):
+            guard let existing = scratch.savedSession(id: id), existing.leagueAttempt == nil,
+                  scratch.data.canonicalAttemptIDs?[id] == expectedAttempt,
+                  ClockStart.isRunning(existing), activeElapsed > 0 else {
+                throw CanonicalSyncError.invalidIntent
+            }
+            result = existing
+            result.elapsed += activeElapsed
+            scratch.save(result)
+        }
+        if cost > 0 { events.insert("debit:\(operationID.uuidString)") }
+        // The actual ProgressStore reward path modifies the bank and records the voyage ID.
+        for earned in (scratch.data.rewardedVoyages ?? []).subtracting(prior.rewardedVoyages ?? []) {
+            events.insert("voyage:\(earned.packID(for: .sudoku))")
+        }
+        let beforeAchievements = prior.achievements ?? AchievementProgress()
+        for achievement in AchievementID.allCases where !beforeAchievements.isEarned(achievement) && scratch.achievements.isEarned(achievement) {
+            events.insert("achievement:\(achievement.rawValue)")
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return CanonicalSoloReduction(snapshot: try encoder.encode(scratch.data),
+            session: result, eventIDs: events, photonCost: cost)
     }
 
     #if DEBUG
@@ -1077,7 +1240,7 @@ final class ProgressStore {
     private func announce(_ earned: [AchievementID]) {
         guard !earned.isEmpty else { return }
         unannouncedAchievements.append(contentsOf: earned.filter { !unannouncedAchievements.contains($0) })
-        AchievementGameCenter.report(earned)
+        if !isCanonicalCandidate { AchievementGameCenter.report(earned) }
     }
 
     /// Solves from before achievements existed still count, quietly (nothing is announced).
@@ -1092,7 +1255,7 @@ final class ProgressStore {
         let earned = progress.catchUp(kindsSolved: kinds, firstLevelsSolved: firstLevels,
                                       streak: hasDailies ? streak(today: DayKey(date: now())) : nil, at: now())
         if progress != AchievementProgress() { data.achievements = progress }
-        AchievementGameCenter.report(earned)
+        if !isCanonicalCandidate { AchievementGameCenter.report(earned) }
     }
 
     /// Whether a puzzle type's record holds an achievement-eligible solve. All difficulty
@@ -1396,6 +1559,7 @@ final class ProgressStore {
     // MARK: Persistence
 
     private func scheduleSave() {
+        guard !isCanonicalCandidate else { return }
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
@@ -1405,6 +1569,7 @@ final class ProgressStore {
     }
 
     func flush() {
+        guard !isCanonicalCandidate else { return }
         if let blob = try? JSONEncoder().encode(data) {
             defaults.set(blob, forKey: saveKey)
         }

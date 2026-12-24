@@ -13,6 +13,10 @@ struct PuzzleUniverseApp: App {
 
     var body: some Scene {
         WindowGroup {
+            if CanonicalCloudRollout.isEnabled {
+                // This dormant host never mounts the legacy writable navigation tree.
+                CanonicalOnlineHost().environment(store)
+            } else {
             RootView()
                 .environment(store)
                 .environment(purchases)
@@ -76,8 +80,10 @@ struct PuzzleUniverseApp: App {
                     }
                 }
                 .onAppear { dev.attach(store: store, purchases: purchases) }
+            }
         }
         .onChange(of: scenePhase) { _, phase in
+            guard !CanonicalCloudRollout.isEnabled else { return }
             GameMusic.shared.setActive(phase == .active)
             if phase == .active { GameSounds.shared.becameActive() }
             else { GameSounds.shared.stopAll(); store.flush() }

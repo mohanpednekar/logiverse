@@ -89,6 +89,28 @@ actor CloudKitCanonicalStorage: CanonicalStorage {
         }
     }
 
+    /// A real fresh server timestamp, not network reachability or local wall clock.
+    /// The per-device probe does not change gameplay, currency, revision or writer. It must
+    /// be supported by the private-zone schema before the dormant integration is enabled.
+    func observeServerTime(deviceID: UUID) async throws -> Date {
+        try await checkIdentity()
+        let id = CKRecord.ID(recordName: recordID.recordName + "-clock-" + deviceID.uuidString, zoneID: zoneID)
+        let record: CKRecord
+        do { record = try await database.record(for: id) }
+        catch let error as CKError where error.code == .unknownItem {
+            record = CKRecord(recordType: "LogiverseCanonicalClockV1", recordID: id)
+        }
+        record["nonce"] = UUID().uuidString as NSString
+        try await checkIdentity()
+        let results = try await database.modifyRecords(saving: [record], deleting: [],
+                                                       savePolicy: .ifServerRecordUnchanged, atomically: true)
+        guard let result = results.saveResults[id], let date = try result.get().modificationDate else {
+            throw CanonicalCloudError.notAcknowledged
+        }
+        try await checkIdentity()
+        return date
+    }
+
     func compareAndSwap(expected: CanonicalRead?, replacing: CanonicalState) async throws -> CanonicalRead {
         try await checkIdentity()
         try replacing.validate(scope: scope)

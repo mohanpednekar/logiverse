@@ -1,0 +1,215 @@
+import Foundation
+import Observation
+import PuzzleCore
+
+/// Commands are built from visible UI intent. No supplied balance, arbitrary session or
+/// chosen elapsed time can be accepted from a view. The coordinator generates the seed/ID.
+enum CanonicalSoloCommand {
+    case start(GameRoute, seed: UInt64)
+    case restart(id: String, expectedAttempt: UUID)
+    case board(id: String, expectedAttempt: UUID, action: CanonicalBoardAction)
+    case checkpoint(id: String, expectedAttempt: UUID)
+}
+
+struct CanonicalSoloReduction {
+    let snapshot: Data
+    let session: GameSession
+    let eventIDs: Set<String>
+    let photonCost: Int
+}
+
+/// Authoritative native solo transaction slice. The actual root still uses the old store
+/// while rollout is false. Never enable this alongside the legacy mutation tree.
+@MainActor
+@Observable
+final class CanonicalSoloAuthority {
+    enum Phase: Equatable {
+        case disconnected, synchronizing, ready, saving, occupied, blocked
+    }
+
+    private(set) var phase: Phase = .disconnected
+    /// Read-only confirmed snapshot, not an optimistic candidate.
+    private(set) var confirmed: CanonicalRead?
+    private(set) var admittedSession: GameSession?
+
+    @ObservationIgnored private let scope: CanonicalScope
+    @ObservationIgnored private let deviceID: UUID
+    @ObservationIgnored private let storage: any CanonicalStorage
+    @ObservationIgnored private let committer: CanonicalCommitter
+    /// The native adapter must supply a verified online time observation, never Date()
+    /// as a fallback. No production factory exists until that evidence is integrated.
+    @ObservationIgnored private let trustedDate: () async throws -> Date
+    @ObservationIgnored private let clock = ContinuousClock()
+    @ObservationIgnored private var activeSince: ContinuousClock.Instant?
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var pendingDisplay: (CanonicalIntent, GameSession)?
+
+    init(scope: CanonicalScope, deviceID: UUID, storage: any CanonicalStorage,
+         journal: any CanonicalJournal, trustedDate: @escaping () async throws -> Date) {
+        self.scope = scope
+        self.deviceID = deviceID
+        self.storage = storage
+        self.trustedDate = trustedDate
+        committer = CanonicalCommitter(scope: scope, storage: storage, journal: journal,
+                                       digest: CloudKitCanonicalStorage.digest)
+    }
+
+    var mayMutate: Bool { phase == .ready && confirmed?.state.writer?.deviceID == deviceID }
+
+    /// Scope/account loss, background and known disconnect lock the board immediately.
+    /// An in-flight operation may still commit: its durable intent is recovered later.
+    func invalidate(clearAccount: Bool) {
+        generation += 1
+        phase = .disconnected
+        activeSince = nil
+        admittedSession = nil
+        if clearAccount { confirmed = nil; pendingDisplay = nil }
+    }
+
+    /// A normal foreground connection will not take ownership from another live writer.
+    /// Call with takeover only from an explicit Continue here confirmation.
+    func connect(takeover: Bool = false) async {
+        guard phase != .saving, phase != .synchronizing else { return }
+        let attempt = generation
+        phase = .synchronizing
+        activeSince = nil
+        do {
+            // Recover the same operation first. Do not create a fresh spend on reconnect.
+            _ = try await committer.recover()
+            guard attempt == generation else { return }
+            guard let read = try await storage.load() else { throw CanonicalSyncError.missingState }
+            try read.state.validate(scope: scope)
+            let next = try read.state.acquire(deviceID: deviceID, expectedRevision: read.state.revision,
+                                              takingOver: takeover)
+            let acknowledged: CanonicalRead
+            if next == read.state { acknowledged = read }
+            else { acknowledged = try await storage.compareAndSwap(expected: read, replacing: next) }
+            guard attempt == generation else { return }
+            try acknowledged.state.validate(scope: scope)
+            guard acknowledged.state == next, acknowledged.state.writer?.deviceID == deviceID else {
+                throw CanonicalSyncError.ambiguousCommit
+            }
+            // No legacy data is read, copied or implicitly created here.
+            let saved = try JSONDecoder().decode(SaveData.self, from: acknowledged.state.snapshot)
+            if let (pending, session) = pendingDisplay, try acknowledged.state.receipt(for: pending) != nil {
+                admittedSession = saved.inProgress[session.puzzle.id] ?? (session.completed ? session : nil)
+                pendingDisplay = nil
+            }
+            confirmed = acknowledged
+            phase = .ready
+        } catch {
+            guard attempt == generation else { return }
+            phase = (error as? CanonicalSyncError) == .writerOccupied ? .occupied : .blocked
+        }
+    }
+
+    /// No local resume writes or debit; the acknowledged attempt is the only board on offer.
+    func resume(id: String) {
+        guard mayMutate, let confirmed,
+              let save = try? JSONDecoder().decode(SaveData.self, from: confirmed.state.snapshot),
+              save.canonicalAttemptIDs?[id] != nil,
+              let session = save.inProgress[id], session.leagueAttempt == nil else { return }
+        admittedSession = session
+        activeSince = nil // reopening must still wait for Resume
+    }
+
+    /// UI explicitly resumes an already started game; new attempts wait for their first move.
+    func resumeClock() {
+        guard mayMutate, activeSince == nil, let admittedSession, ClockStart.isRunning(admittedSession) else { return }
+        activeSince = clock.now
+    }
+
+    func start(_ route: GameRoute) async throws {
+        try await execute(.start(route, seed: UInt64.random(in: 1...UInt64.max)), keepClock: false)
+    }
+
+    func restart() async throws {
+        let (id, attempt) = try activeAttempt()
+        try await execute(.restart(id: id, expectedAttempt: attempt), keepClock: false)
+    }
+
+    func play(_ action: CanonicalBoardAction) async throws {
+        // Reopening an existing timed board must not silently resume.
+        if let admittedSession, ClockStart.isRunning(admittedSession), activeSince == nil {
+            throw CanonicalSyncError.invalidIntent
+        }
+        let (id, attempt) = try activeAttempt()
+        try await execute(.board(id: id, expectedAttempt: attempt, action: action), keepClock: true)
+    }
+
+    /// Periodic timer checkpoints (at most 15 s apart), and explicit pause/exit, share the
+    /// same durable transaction. No render-frame mutations. The caller will need an actual
+    /// visible-game timer/lifecycle integration before activation.
+    func checkpoint(pausing: Bool) async throws {
+        if activeSince == nil { return }
+        let (id, attempt) = try activeAttempt()
+        try await execute(.checkpoint(id: id, expectedAttempt: attempt), keepClock: !pausing)
+    }
+
+    private func activeAttempt() throws -> (String, UUID) {
+        guard mayMutate, let admittedSession, let confirmed,
+              let save = try? JSONDecoder().decode(SaveData.self, from: confirmed.state.snapshot),
+              let id = save.canonicalAttemptIDs?[admittedSession.puzzle.id] else {
+            throw CanonicalSyncError.staleWriter
+        }
+        return (admittedSession.puzzle.id, id)
+    }
+
+    private func execute(_ command: CanonicalSoloCommand, keepClock: Bool) async throws {
+        guard mayMutate, let read = confirmed, let writer = read.state.writer else {
+            throw CanonicalSyncError.staleWriter
+        }
+        let attempt = generation
+        let previousClock = activeSince
+        // Physical monotonic active interval only. Waiting for acknowledgement is paused;
+        // if a checkpoint was missed, do not silently grant an unbounded/tampered timer.
+        let elapsed: TimeInterval
+        if let previousClock {
+            let parts = previousClock.duration(to: clock.now).components
+            elapsed = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+        } else { elapsed = 0 }
+        activeSince = nil
+        phase = .saving
+        do {
+            let now = try await trustedDate()
+            guard attempt == generation else { throw CanonicalSyncError.staleWriter }
+            let operation = UUID()
+            let reduction: CanonicalSoloReduction
+            do {
+                reduction = try ProgressStore.reduceCanonicalSolo(snapshot: read.state.snapshot,
+                    command: command, operationID: operation, trustedDate: now, activeElapsed: elapsed)
+            } catch {
+                // A known invalid command never entered the journal. Keep the original
+                // active clock and board, unless the checkpoint budget was already missed.
+                if attempt == generation, elapsed <= 15 {
+                    phase = .ready
+                    activeSince = previousClock
+                }
+                throw error
+            }
+            let incomplete = CanonicalIntent(scope: scope, id: operation, parentRevision: read.state.revision,
+                                             writer: writer, fingerprint: Data(), eventIDs: reduction.eventIDs)
+            let input = CanonicalPending(intent: incomplete, proposedSnapshot: reduction.snapshot)
+            let intent = CanonicalIntent(scope: scope, id: operation, parentRevision: read.state.revision,
+                writer: writer, fingerprint: CloudKitCanonicalStorage.digest(try input.fingerprintInput()),
+                eventIDs: reduction.eventIDs)
+            pendingDisplay = (intent, reduction.session)
+            let acknowledged = try await committer.commit(.init(intent: intent, proposedSnapshot: reduction.snapshot))
+            guard attempt == generation else { throw CanonicalSyncError.staleWriter }
+            guard acknowledged.state.snapshot == reduction.snapshot,
+                  try acknowledged.state.receipt(for: intent) != nil else { throw CanonicalSyncError.ambiguousCommit }
+            confirmed = acknowledged
+            admittedSession = reduction.session
+            pendingDisplay = nil
+            phase = .ready
+            if keepClock, !reduction.session.completed, ClockStart.isRunning(reduction.session) {
+                activeSince = clock.now
+            }
+        } catch {
+            // A failed or uncertain write must not expose the candidate. Recovery consults
+            // the original journal; no optimistic haptic, solve reward or navigation.
+            if attempt == generation, phase != .ready { phase = .blocked; activeSince = nil }
+            throw error
+        }
+    }
+}

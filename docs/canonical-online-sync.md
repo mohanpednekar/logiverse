@@ -87,3 +87,66 @@ two-device solve/spend races. Verify the Watch separately. No macOS PR runs; ser
 native tests only after merge. GameKit rankings/achievements and recovery replicas are
 non-authoritative. A physical App Review/mandatory-account decision is separate from
 the internal build.
+
+## Solo transaction slice (still dormant)
+
+A shared `GameAdmission` now supplies the same route, prerequisite and fixed-attempt policy
+to GameStack and the canonical reducer. `CanonicalBoardAction` replays typed moves, notes,
+Undo, batch paint, move-puzzle moves, newly opened Hint and Check against the actual
+GameSession engine; it cannot accept a pre-solved board. A detached ProgressStore candidate
+uses the real Photon bank, start/restart, puzzle identity, solve/mastery/daily/site/achievement
+and voyage reward code without UserDefaults writes or Game Center reports. Its attempt UUID,
+receipt, spend and first-completion event identities accompany the whole candidate.
+`CanonicalSoloAuthority` prepares the digest-bound command, journals through the real
+committer, and only publishes its session/confirmed snapshot on cloud acknowledgement.
+A reconnect recovers the same intent before acquiring a writer; uncertain results lock the
+controller and never expose a provisional solve, debit, or board. No restart/board command
+is accepted for a competitive attempt. The controller uses monotonic active elapsed time,
+stops at each transaction and rejects missed checkpoint budgets over 15s. Trustworthy
+online date evidence must come from a transport caller; there is deliberately no Date()
+fallback.
+
+The existing Root's local navigation still operates unchanged when rollout is false. If
+the rollout flag is accidentally true before all routes are wired, Root is deliberately
+unavailable and ProgressStore does not read/write the old save. This is a safety guard, not
+the finished online UX. Do not flip the flag yet. The controller is not attached to actual
+GameView/GameStack inputs and completion haptics/animations; resume/pause and periodic
+checkpoint orchestration, reconnect UI, verified online date, graceful release and
+account-change cancellation still require native integration. Never enable one mode while
+another mode retains a writable local save.
+
+Remaining constraints: free/token-only canonical solo slice specifically rejects mock
+consumable receipts, purchased reserves, Infinity plans and entitlement preclears pending
+account-scoped policy. Earned voucher/key admission, deeper already-paid hint state, ads,
+reserve refill/plan changes, league join/settlement/tries/clock, Odyssey travel/advance,
+Dev/sample, Watch companion and exact migration provenance remain outstanding. The
+existing solve reducer handles Odyssey's reward when a valid canonical site is solved;
+travel and generating a new route are not wired yet. Existing SaveData is not imported
+automatically.
+
+New Linux engine tests exercise actual board set, invalid cell/symbol, Undo, move-based
+rules, checks and completed-state rejection. Native ProgressStore tests cover the real
+start debit, retry debit, full puzzle solve, no duplicate attempt solve, and insufficient
+funds/clock rollback without modifying the original acknowledged snapshot.
+
+### Dormant native Free play bridge
+
+The actual GameView/GameModel now have a canonical authority path for paid admission, cell
+selection/input, typed moves, paint, notes, Undo, Hint/Check, destructive restart and solve
+publication. The pending lock is set synchronously before starting a task; only a confirmed
+receipt and snapshot changes the board, Photon projection or completion. A connection
+failure shows Reconnect, never "no spend" unless confirmed, with no resubmitting a lost start.
+No legacy flush, optimistic solve haptic, mock ad, or Dev interaction is used in this path.
+The existing Free play view and board are reused by the dormant CanonicalOnlineHost.
+The host only exposes Free play (not the writable legacy tabs), uses a non-purchasing
+backend, initializes automatic Game Center and checks the iCloud scope. A configured
+internal container is required; no container, schema or signed profile has been created.
+The private-zone per-device clock probe performs an acknowledged version-checked write
+and returns the server's modification date. It never changes gameplay state or credits
+anything; measure latency/quota before activation. There is no local time fallback.
+The actual native model test enters moves through GameModel.tap/enter (GameView's handlers)
+and checks the immediate pending lock with an unchanged board, then acknowledged debit,
+restart and solve. Additional actor tests recover a lost ACK without a second debit,
+and fence a competing writer. This is not signed-device UI evidence. Daily/World/Odyssey,
+league, Watch, premium, entitlement migration and graceful background handoff remain
+blocked; this cannot replace the current release. The rollout flag **remains false**.

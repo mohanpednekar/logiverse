@@ -1,0 +1,147 @@
+import Foundation
+import PuzzleCore
+import XCTest
+@testable import PuzzleUniverse
+
+final class CanonicalSoloAuthorityTests: XCTestCase {
+    private let scope = CanonicalScope(cloudUser: "icloud-test", gamePlayer: "game-test", environment: .internalTest)
+    private let date = DayKey(year: 2027, month: 1, day: 4).date()
+
+    private func initialState() throws -> CanonicalState {
+        var save = SaveData()
+        save.playerSeed = 42
+        save.tokens = TokenBank(stored: 10, since: date)
+        return try CanonicalState(scope: scope, snapshot: JSONEncoder().encode(save))
+    }
+
+    @MainActor
+    func testLostStartAcknowledgementKeepsOldBoardAndRecoversExactlyOnce() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let journal = FileCanonicalJournal(file: dir.appendingPathComponent("journal"))
+        let storage = SoloTestCAS(try initialState())
+        let controller = CanonicalSoloAuthority(scope: scope, deviceID: UUID(), storage: storage,
+                                                journal: journal, trustedDate: { [date] in date })
+        await controller.connect()
+        XCTAssertTrue(controller.mayMutate)
+        let before = controller.confirmed
+        await storage.loseNextAcknowledgement()
+        do {
+            try await controller.start(.new(.sudoku, .beginner))
+            XCTFail("The simulated network did not acknowledge this start")
+        } catch {}
+        XCTAssertEqual(controller.phase, .blocked)
+        XCTAssertEqual(controller.confirmed, before)
+        XCTAssertNil(controller.admittedSession)
+        let pending = try await journal.read()
+        XCTAssertNotNil(pending)
+
+        await controller.connect()
+        XCTAssertTrue(controller.mayMutate)
+        let after = try XCTUnwrap(controller.confirmed)
+        let save = try JSONDecoder().decode(SaveData.self, from: after.state.snapshot)
+        XCTAssertEqual(save.tokens?.stored, 9)
+        XCTAssertEqual(save.inProgress.count, 1)
+        XCTAssertEqual(after.state.receipts.count, 1)
+        let cleared = try await journal.read()
+        XCTAssertNil(cleared)
+        let id = try XCTUnwrap(save.inProgress.keys.first)
+        controller.resume(id: id)
+        XCTAssertEqual(controller.admittedSession, save.inProgress[id])
+    }
+
+    @MainActor
+    func testActualGameModelAdmissionMoveRestartAndSolve() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cloud = SoloTestCAS(try initialState())
+        let authority = CanonicalSoloAuthority(scope: scope, deviceID: UUID(), storage: cloud,
+            journal: FileCanonicalJournal(file: dir.appendingPathComponent("model")), trustedDate: { [date] in date })
+        await authority.connect()
+        let store = ProgressStore.canonicalProjection()
+        try store.showCanonical(try XCTUnwrap(authority.confirmed))
+        let model = GameModel(route: .new(.sudoku, .beginner), store: store, authority: authority)
+        await model.load()
+        defer { model.stop() }
+        XCTAssertEqual(store.tokensNow.stored, 9)
+        let before = try XCTUnwrap(model.session)
+        let cell = try XCTUnwrap(before.puzzle.givens.firstIndex(where: { $0 == nil }))
+        model.tap(cell)
+        model.enter(before.puzzle.solution[cell])
+        XCTAssertTrue(model.onlinePending)
+        XCTAssertNil(model.session?.entries[cell]) // no optimistic board publication
+        for _ in 0..<1000 where model.onlinePending { await Task.yield() }
+        XCTAssertFalse(model.onlinePending)
+        XCTAssertEqual(model.session?.entries[cell], before.puzzle.solution[cell])
+        model.restartCanonical()
+        XCTAssertTrue(model.onlinePending)
+        for _ in 0..<1000 where model.onlinePending { await Task.yield() }
+        XCTAssertFalse(model.onlinePending)
+        XCTAssertEqual(store.tokensNow.stored, 8)
+        XCTAssertNil(model.session?.entries[cell])
+        let puzzle = try XCTUnwrap(model.session?.puzzle)
+        for cell in puzzle.givens.indices where puzzle.givens[cell] == nil {
+            model.tap(cell)
+            model.enter(puzzle.solution[cell])
+            for _ in 0..<1000 where model.onlinePending { await Task.yield() }
+        XCTAssertFalse(model.onlinePending)
+            if model.showCompletion { break }
+        }
+        XCTAssertTrue(model.showCompletion)
+        XCTAssertEqual(store.stats(for: .sudoku).solved, 1)
+        XCTAssertEqual(store.tokensNow.stored, 8)
+    }
+
+    @MainActor
+    func testSecondWriterNeedsTakeoverAndFencesFirstBeforeAnyDebit() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let storage = SoloTestCAS(try initialState())
+        let first = CanonicalSoloAuthority(scope: scope, deviceID: UUID(), storage: storage,
+            journal: FileCanonicalJournal(file: dir.appendingPathComponent("first")), trustedDate: { [date] in date })
+        let second = CanonicalSoloAuthority(scope: scope, deviceID: UUID(), storage: storage,
+            journal: FileCanonicalJournal(file: dir.appendingPathComponent("second")), trustedDate: { [date] in date })
+
+        await first.connect()
+        await second.connect()
+        XCTAssertEqual(second.phase, .occupied)
+        XCTAssertFalse(second.mayMutate)
+        await second.connect(takeover: true)
+        XCTAssertTrue(second.mayMutate)
+
+        do {
+            try await first.start(.new(.sudoku, .beginner))
+            XCTFail("A stale writer cannot debit or navigate into a new board")
+        } catch {}
+        XCTAssertEqual(first.phase, .blocked)
+        XCTAssertNil(first.admittedSession)
+        let loaded = await storage.load()
+        let current = try XCTUnwrap(loaded)
+        let value = try JSONDecoder().decode(SaveData.self, from: current.state.snapshot)
+        XCTAssertEqual(value.tokens?.stored, 10)
+        XCTAssertTrue(value.inProgress.isEmpty)
+        XCTAssertTrue(current.state.receipts.isEmpty)
+    }
+}
+
+/// Test transport intentionally reproduces revision-token CAS and post-commit network loss;
+/// never reachable from a production app path.
+private actor SoloTestCAS: CanonicalStorage {
+    private var state: CanonicalState
+    private var loseAcknowledgement = false
+    init(_ state: CanonicalState) { self.state = state }
+    func loseNextAcknowledgement() { loseAcknowledgement = true }
+    func load() -> CanonicalRead? {
+        CanonicalRead(state: state, versionToken: String(state.revision))
+    }
+    func compareAndSwap(expected: CanonicalRead?, replacing: CanonicalState) throws -> CanonicalRead {
+        guard expected == load() else { throw CanonicalSyncError.staleRevision }
+        try replacing.validateTransition(from: state)
+        state = replacing
+        if loseAcknowledgement {
+            loseAcknowledgement = false
+            throw CanonicalSyncError.ambiguousCommit
+        }
+        return CanonicalRead(state: state, versionToken: String(state.revision))
+    }
+}
