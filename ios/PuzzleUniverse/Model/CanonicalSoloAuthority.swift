@@ -268,7 +268,7 @@ final class CanonicalSoloAuthority {
 
     /// UI explicitly resumes an already started game; new attempts wait for their first move.
     func resumeClock() {
-        guard mayMutate, activeSince == nil, let admittedSession, ClockStart.isRunning(admittedSession) else { return }
+        guard mayMutate, activeSince == nil, let admittedSession, admittedSession.isTimed, ClockStart.isRunning(admittedSession) else { return }
         activeSince = clock.now
     }
 
@@ -284,7 +284,7 @@ final class CanonicalSoloAuthority {
 
     func play(_ action: CanonicalBoardAction) async throws {
         // Reopening an existing timed board must not silently resume.
-        if let admittedSession, admittedSession.leagueAttempt == nil,
+        if let admittedSession, admittedSession.isTimed, admittedSession.leagueAttempt == nil,
            ClockStart.isRunning(admittedSession), activeSince == nil {
             throw CanonicalSyncError.invalidIntent
         }
@@ -617,7 +617,8 @@ final class CanonicalSoloAuthority {
             admittedSession = reduction.session
             pendingDisplay = nil
             phase = .ready
-            if keepClock, reduction.session.leagueAttempt == nil, !reduction.session.completed, ClockStart.isRunning(reduction.session) {
+            if keepClock, reduction.session.leagueAttempt == nil, !reduction.session.completed, reduction.session.isTimed,
+               ClockStart.isRunning(reduction.session) {
                 activeSince = clock.now
             }
             if reduction.session.completed, reduction.session.leagueAttempt != nil { scheduleLeagueMirror() }

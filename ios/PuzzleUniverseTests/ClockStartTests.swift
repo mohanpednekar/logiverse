@@ -73,6 +73,21 @@ final class ClockStartTests: XCTestCase {
     }
 
     @MainActor
+    func testAnExpeditionHasNoClockEvenAfterMoves() async throws {
+        let ref = PackLevelRef(packID: Expedition.packID(for: .sudoku), index: 0)
+        let model = GameModel(route: .expedition(ref), store: try makeStore("ClockStart-expedition"))
+        await model.load()
+        defer { model.stop() }
+        let puzzle = try XCTUnwrap(model.puzzle)
+        let cell = try XCTUnwrap((0..<puzzle.cellCount).first { puzzle.givens[$0] == nil })
+        model.tap(cell)
+        model.enter(puzzle.solution[cell])
+        XCTAssertFalse(model.clockRunning)
+        model.togglePause()
+        XCTAssertFalse(model.isPaused)
+    }
+
+    @MainActor
     func testAReopenedGameOpensPausedUntilResume() async throws {
         let suite = "ClockStart-resume"
         let store = try makeStore(suite)

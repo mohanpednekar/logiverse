@@ -105,10 +105,13 @@ public struct AchievementSolve: Hashable, Sendable {
     public var checks: Int
     public var mistakes: Int
     public var packLevel: PackLevelRef?
+    /// False for a solve with no clock (Expeditions): it can't earn a speed achievement.
+    public var timed: Bool
 
     public init(kind: PuzzleKind, difficulty: Difficulty, seconds: TimeInterval, typicalSeconds: TimeInterval,
                 hour: Int, minute: Int, hints: Int = 0, checks: Int = 0, mistakes: Int = 0,
-                packLevel: PackLevelRef? = nil) {
+                packLevel: PackLevelRef? = nil, timed: Bool = true) {
+        self.timed = timed
         self.kind = kind
         self.difficulty = difficulty
         self.seconds = seconds
@@ -127,7 +130,8 @@ public struct AchievementSolve: Hashable, Sendable {
         self.init(kind: session.puzzle.kind, difficulty: session.puzzle.difficulty, seconds: session.effectiveElapsed,
                   typicalSeconds: Achievements.typicalSeconds(for: session.puzzle),
                   hour: clock.hour ?? 12, minute: clock.minute ?? 0, hints: session.hintsOpened,
-                  checks: session.checksUsed, mistakes: session.mistakesMade, packLevel: session.packLevel)
+                  checks: session.checksUsed, mistakes: session.mistakesMade, packLevel: session.packLevel,
+                  timed: session.isTimed)
     }
 }
 
@@ -376,17 +380,17 @@ public struct AchievementProgress: Codable, Hashable, Sendable {
 
         // Skill: the speed ones are measured against the puzzle's size.
         let lunar = Achievements.isLunar(solve.difficulty)
-        if lunar, solve.seconds < Achievements.rocketSeconds, solve.typicalSeconds >= Achievements.rocketTypical {
+        if lunar, solve.timed, solve.seconds < Achievements.rocketSeconds, solve.typicalSeconds >= Achievements.rocketTypical {
             earned.insert(.notRocketScience)
         }
         if lunar {
             recentSolves = [] // Escape Velocity needs three skill solves in a row.
         } else {
-            if solve.seconds < Achievements.clockworkSeconds, solve.typicalSeconds >= Achievements.clockworkTypical {
+            if solve.timed, solve.seconds < Achievements.clockworkSeconds, solve.typicalSeconds >= Achievements.clockworkTypical {
                 earned.insert(.clockwork)
             }
             if solve.mistakes == 0, solve.checks == 0 { earned.insert(.houstonNoProblem) }
-            recentSolves.append(RecentSolve(seconds: solve.seconds, typical: solve.typicalSeconds))
+            if solve.timed { recentSolves.append(RecentSolve(seconds: solve.seconds, typical: solve.typicalSeconds)) }
             recentSolves = Array(recentSolves.suffix(3))
             if recentSolves.count == 3,
                recentSolves.reduce(0, { $0 + $1.seconds }) < Achievements.escapeSeconds,

@@ -96,6 +96,18 @@ final class UndoPenaltyTests: XCTestCase {
         XCTAssertEqual(q.undoPenaltySeconds, 0, "undoing the square being tried")
     }
 
+    func testExpeditionsAreUntimed() {
+        var s = GameSession(puzzle: puzzle, packLevel: PackLevelRef(packID: Expedition.packID(for: .sudoku), index: 0))
+        XCTAssertFalse(s.isTimed)
+        let cells = empties(s)
+        for cell in cells.prefix(3) { fill(&s, cell) }
+        XCTAssertEqual(s.editPenaltySeconds(cells[0], to: nil), 0)
+        XCTAssertTrue(s.set(cells[0], to: nil))
+        XCTAssertNotNil(s.undo())
+        XCTAssertNotNil(s.undo())
+        XCTAssertEqual(s.undoPenaltySeconds, 0)
+    }
+
     func testOnlyTheLatestMoveIsFreeToUndo() throws {
         var s = GameSession(puzzle: PuzzleGenerator.generate(kind: .pegSolitaire, difficulty: .beginner, seed: 42))
         s.make(try XCTUnwrap(s.legalMoves.first))

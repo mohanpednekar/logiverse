@@ -148,7 +148,7 @@ struct CompletionView: View {
                     .accessibilityIdentifier("completion-achievements")
                 }
                 HStack(spacing: 28) {
-                    stat("Time", session.effectiveElapsed.clockString)
+                    if session.isTimed { stat("Time", session.effectiveElapsed.clockString) }
                     if let league {
                         stat("Try", "\(league.number)")
                     } else {

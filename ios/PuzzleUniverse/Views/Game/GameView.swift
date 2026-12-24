@@ -38,7 +38,7 @@ struct GameView: View {
     /// What the top of the screen says for this game: its clock, which is also its pause button.
     /// Nothing before there is a board to time, or once it's solved.
     private var shoulderClock: ShoulderReadout {
-        guard model.session != nil, !model.showCompletion, !model.leagueAwaitingStart else {
+        guard model.session != nil, model.isTimed, !model.showCompletion, !model.leagueAwaitingStart else {
             return ShoulderReadout(text: "", symbol: "", label: "", priority: 10)
         }
         let clock = ShoulderClock(game: ObjectIdentifier(model), isPaused: model.isPaused, isRunning: model.clockRunning,
@@ -119,7 +119,7 @@ struct GameView: View {
         .devTracksGame(model)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
-                model.isPaused = true
+                model.pause()
                 model.suspend()
             }
         }
@@ -150,7 +150,7 @@ struct GameView: View {
                         model.isPaused = false
                         if model.hintAvailable && store.spendTokens(TokenBank.perHint) {
                             model.hint()
-                        } else { model.isPaused = true }
+                        } else { model.pause() }
                     }
                 }
             }
@@ -206,7 +206,7 @@ struct GameView: View {
         // A clock that How to play paused stays paused until the player taps Resume.
         .sheet(isPresented: $showRules) {
             if let kind = model.puzzle?.kind ?? model.route.kind {
-                RulesSheet(kind: kind, onClose: { showRules = false })
+                RulesSheet(kind: kind, timed: model.isTimed, onClose: { showRules = false })
                     .presentationDetents([.medium, .large])
             }
         }
@@ -309,7 +309,7 @@ struct GameView: View {
     private func markAd() {
         adGeneration = store.saveGeneration
         adPuzzle = model.puzzle?.id
-        model.isPaused = true
+        model.pause()
     }
     private enum PhotonAction { case hint, check, retry }
     private enum PhotonOptionDestination { case ad, shop }
@@ -389,7 +389,7 @@ struct GameView: View {
         pendingPhotonAction = action
         if model.isCanonical, model.clockRunning, !model.isPaused {
             model.togglePause()
-        } else { model.isPaused = true }
+        } else { model.pause() }
         showPhotonOptions = true
     }
 
@@ -846,7 +846,7 @@ struct GameView: View {
     /// pause button: beside the cutout where there is room (`ShoulderHUD`), else in this bar.
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        if !shoulderHUD && model.session != nil {
+        if !shoulderHUD && model.session != nil && model.isTimed {
             ToolbarItem(placement: .principal) {
                 Button { model.togglePause() } label: {
                     ClockPill(time: model.shownElapsed.clockString, isPaused: model.isPaused,
@@ -945,6 +945,7 @@ private struct CheckOfferAlert: ViewModifier {
 
     private func message(_ found: CheckFinding) -> String {
         let cost = found.seconds == 0 ? "adds no time" : "adds \(found.seconds) second\(found.seconds == 1 ? "" : "s")"
+        if !model.isTimed { return moves ? "Stepping back \(found.count) move\(found.count == 1 ? "" : "s") is free here." : "Undoing \(found.count == 1 ? "it" : "them") is free here." }
         if moves { return "Stepping back \(found.count) move\(found.count == 1 ? "" : "s") \(cost)." }
         return "Undoing \(found.count == 1 ? "it" : "them") \(cost)."
     }
@@ -995,6 +996,7 @@ struct TopBarTool: View {
 
 struct RulesSheet: View {
     let kind: PuzzleKind
+    var timed = true
     let onClose: () -> Void
 
     var body: some View {
@@ -1015,10 +1017,12 @@ struct RulesSheet: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    Text("Undoing, erasing or overwriting your latest move is free. Going further back adds time: 1 second, then 2, and so on through the puzzle (more in higher leagues).")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.6))
-                        .fixedSize(horizontal: false, vertical: true)
+                    if timed {
+                        Text("Undoing, erasing or overwriting your latest move is free. Going further back adds time: 1 second, then 2, and so on through the puzzle (more in higher leagues).")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.6))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let credit = kind.credit {
                         Text(credit)
                             .font(.caption)
