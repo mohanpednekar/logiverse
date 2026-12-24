@@ -15,15 +15,15 @@ final class CanonicalSyncTests: XCTestCase {
     }
 
     func pending(_ state: CanonicalState, event: String = "attempt:puzzle:try-1",
-                 id: UUID = UUID(), overrideDigest: UInt8? = nil) -> CanonicalPending {
+                 id: UUID = UUID(), overrideDigest: UInt8? = nil, notAfter: Date? = nil) -> CanonicalPending {
         let proposed = Data([2])
         let unhashed = CanonicalPending(intent: CanonicalIntent(scope: state.scope, id: id,
-            parentRevision: state.revision, writer: state.writer!, fingerprint: Data(), eventIDs: [event]),
+            parentRevision: state.revision, writer: state.writer!, fingerprint: Data(), eventIDs: [event], notAfter: notAfter),
             proposedSnapshot: proposed)
         let digest = overrideDigest.map { Data(repeating: $0, count: 32) } ??
             Self.testDigest(try! unhashed.fingerprintInput())
         return CanonicalPending(intent: CanonicalIntent(scope: state.scope, id: id,
-            parentRevision: state.revision, writer: state.writer!, fingerprint: digest, eventIDs: [event]),
+            parentRevision: state.revision, writer: state.writer!, fingerprint: digest, eventIDs: [event], notAfter: notAfter),
             proposedSnapshot: proposed)
     }
 
@@ -112,6 +112,32 @@ final class CanonicalSyncTests: XCTestCase {
         XCTAssertEqual(commits, 1)
         let cleared = try await journal.read()
         XCTAssertNil(cleared)
+    }
+
+    func testExpiredUnacknowledgedCandidateIsNotReplayedButExistingReceiptStillRecovers() async throws {
+        let first = try initial().acquire(deviceID: UUID(), expectedRevision: 0)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("journal")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let journal = FileCanonicalJournal(file: file)
+        let expiry = Date(timeIntervalSince1970: 100)
+        let operation = pending(first, event: "league-try:1", notAfter: expiry)
+        let cloud = TestCloud(first)
+        try await journal.write(operation)
+        let expired = CanonicalCommitter(scope: scope, storage: cloud, journal: journal,
+            digest: Self.testDigest, confirmedTime: { expiry.addingTimeInterval(1) })
+        let recovered = try await expired.recover()
+        XCTAssertEqual(recovered?.state, first)
+        let expiredCommits = await cloud.commits
+        XCTAssertEqual(expiredCommits, 0)
+        let cleared = try await journal.read()
+        XCTAssertNil(cleared)
+        // Loss after commit still resolves the existing authoritative receipt, not a retry.
+        let committed = try first.applying(operation.intent, snapshot: operation.proposedSnapshot)
+        await cloud.setState(committed)
+        try await journal.write(operation)
+        let acknowledged = try await expired.recover()
+        XCTAssertEqual(acknowledged?.state, committed)
+        XCTAssertEqual(acknowledged?.state.receipts.count, 1)
     }
 
     func testUnavailableAndStaleIntentNeverOverwrite() async throws {

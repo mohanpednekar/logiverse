@@ -269,6 +269,19 @@ final class GameModel: SaveWriter {
             onlinePending = true
             defer { onlinePending = false }
             do {
+                if case .league(let attempt) = route {
+                    authority.resume(id: LeagueRound.puzzleID(for: attempt))
+                    if authority.admittedSession?.leagueAttempt == attempt {
+                        try publishCanonical()
+                        return
+                    }
+                    // Preview is never admitted or readable before explicit Start. The
+                    // actual puzzle identity is generated again by the canonical reducer.
+                    session = GameSession(puzzle: LeagueRound.puzzle(for: attempt), leagueAttempt: attempt)
+                    leagueAwaitingStart = true
+                    clockRunning = false
+                    return
+                }
                 if case .resume(let id) = route {
                     authority.resume(id: id)
                     isPaused = authority.admittedSession.map(ClockStart.isRunning) ?? false
@@ -466,7 +479,12 @@ final class GameModel: SaveWriter {
         try store.showCanonical(acknowledged)
         session = confirmedSession
         conflicts = confirmedSession.conflicts
-        clockRunning = ClockStart.isRunning(confirmedSession)
+        clockRunning = confirmedSession.leagueAttempt != nil || ClockStart.isRunning(confirmedSession)
+        if let attempt = confirmedSession.leagueAttempt {
+            leagueAwaitingStart = false
+            leagueWallSeconds = confirmedSession.elapsed
+            if confirmedSession.completed { leagueSolveCounted = true }
+        }
         if previous?.entries != confirmedSession.entries { shownHint = nil }
         onlineFailure = false
         if confirmedSession.completed, previous?.completed != true {
@@ -530,8 +548,12 @@ final class GameModel: SaveWriter {
             guard let self else { return }
             defer { self.onlinePending = false }
             await authority.connect()
-            if authority.admittedSession == nil, let id = self.session?.puzzle.id { authority.resume(id: id) }
             do {
+                // A successful fresh time observation closes an expired competitive day
+                // before any old board can become visible again.
+                if self.league != nil { try await authority.refreshCalendar() }
+                if authority.admittedSession == nil || authority.admittedSession?.completed == false,
+                   let id = self.session?.puzzle.id { authority.resume(id: id) }
                 try self.publishCanonical()
                 self.isPaused = self.session.map(ClockStart.isRunning) ?? false
             } catch { self.onlineFailure = true } // Never recreate lost attempt on retry.
@@ -1003,6 +1025,25 @@ final class GameModel: SaveWriter {
     /// The player tapped Start on a league try: it spends the try, shows the board and starts
     /// the clock, which then runs until the solve, even when paused or left.
     func startLeagueTry() {
+        if let authority {
+            guard leagueAwaitingStart, !onlinePending, authority.mayMutate,
+                  let attempt = session?.leagueAttempt else { return }
+            onlinePending = true
+            Task { [weak self] in
+                guard let self else { return }
+                defer { self.onlinePending = false }
+                do {
+                    try await authority.start(.league(attempt))
+                    try self.publishCanonical()
+                    self.isPaused = false
+                    self.feedback(.countdownGo)
+                } catch {
+                    if authority.mayMutate { self.leagueStartFailed = true }
+                    else { self.onlineFailure = true }
+                }
+            }
+            return
+        }
         guard leagueAwaitingStart, ownsSave, let attempt = session?.leagueAttempt else { return }
         guard store.startLeagueAttempt(attempt) else {
             leagueStartFailed = true

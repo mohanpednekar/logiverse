@@ -21,8 +21,8 @@ public enum CanonicalBoardAction: Equatable, Sendable {
 
     /// This command is deliberately board-only. A separate admitted-time checkpoint accounts
     /// elapsed time; never accept a wall-clock interval from an arbitrary view.
-    public func replay(on original: GameSession) throws -> GameSession {
-        guard !original.completed, original.leagueAttempt == nil,
+    public func replay(on original: GameSession, admittedLeague: Bool = false) throws -> GameSession {
+        guard !original.completed, (original.leagueAttempt == nil || admittedLeague),
               original.puzzle.size > 0, original.puzzle.size <= 100,
               original.entries.count == original.puzzle.cellCount,
               original.notes.count == original.puzzle.cellCount,
@@ -30,6 +30,13 @@ public enum CanonicalBoardAction: Equatable, Sendable {
               original.puzzle.solution.count == original.puzzle.cellCount,
               original.history.allSatisfy({ original.entries.indices.contains($0.cell) }) else {
             throw CanonicalSyncError.invalidIntent
+        }
+        if original.leagueAttempt != nil {
+            // Never allow paid help in competition, even through a direct command.
+            switch self {
+            case .hint, .check: throw CanonicalSyncError.invalidIntent
+            default: break
+            }
         }
         var session = original
         let puzzle = session.puzzle

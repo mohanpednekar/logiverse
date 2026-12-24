@@ -82,6 +82,11 @@ struct SaveData: Codable {
     var canonicalAttemptIDs: [String: UUID]?
     /// Last admitted time observation, never an arbitrary device-wall-clock update.
     var canonicalConfirmedAt: Date?
+    /// Pin the first approved calendar to prevent device-zone changes reopening a day.
+    var canonicalTimeZoneID: String?
+    /// Absolute weekly totals awaiting a correctly scoped Game Center leaderboard mirror.
+    /// No local score submission is permitted before acknowledgement.
+    var canonicalLeagueScores: [String: CanonicalLeagueScore]?
     /// Streak-perk attempts used, by day (only today's matters).
     var freeAttemptsUsed: [String: Int]?
     /// Daily levels (by `dailyKey`) where a solve used a hint or a check, for achievements that
@@ -176,7 +181,7 @@ final class ProgressStore {
             data.tokens = TokenBank(stored: 1, since: now())
         }
         if ProcessInfo.processInfo.arguments.contains("-repeat-flights") { replaysAsJourney = false }
-        if let level = Self.launchReplayedClear() { replayLevelClear(level, day: DayKey(date: now())) }
+        if let level = Self.launchReplayedClear() { replayLevelClear(level, day: currentGameDay) }
         if let league = Self.launchReplayedPromotion() { replayLeaguePromotion(from: league) }
         #endif
         catchUpAchievements()
@@ -211,33 +216,108 @@ final class ProgressStore {
         now = { Date.distantPast }
     }
 
-    /// Every mutation of the detached scratch candidate is synchronous and private. No
-    /// irreversible view or external Game Center event can observe it before cloud acknowledgement.
-    static func reduceCanonicalSolo(snapshot: Data, command: CanonicalSoloCommand,
-                                    operationID: UUID, trustedDate: Date, activeElapsed: TimeInterval = 0) throws -> CanonicalSoloReduction {
+    var currentGameDay: DayKey { gameDay(at: now()) }
+
+    private func gameDay(at date: Date) -> DayKey {
+        if isCanonicalCandidate, let zone = data.canonicalTimeZoneID,
+           let calendar = CanonicalCalendar(timeZoneID: zone) { return calendar.day(at: date) }
+        return DayKey(date: date)
+    }
+
+    private func gameBoundary(_ day: DayKey) -> Date {
+        if isCanonicalCandidate, let zone = data.canonicalTimeZoneID,
+           let calendar = CanonicalCalendar(timeZoneID: zone) { return calendar.boundary(of: day) }
+        return day.date()
+    }
+
+    /// A standalone authoritative refresh establishes a confirmed date and settles the
+    /// existing league weeks before browsing today's ladder, even with no puzzle open.
+    static func reduceCanonicalRefresh(snapshot: Data, trustedDate: Date) throws -> (snapshot: Data, events: Set<String>) {
         let prior = try JSONDecoder().decode(SaveData.self, from: snapshot)
-        // Only free native content in this dormant slice: mock entitlements/currency are
-        // device-local. An old subscription bank or mock receipt requires migration review.
+        let scratch = try canonicalScratch(prior, trustedDate: trustedDate)
+        let events = scratch.canonicalSettleLeague()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try encoder.encode(scratch.data), events.union(scratch.newCanonicalAchievements(since: prior)))
+    }
+
+    private static func canonicalScratch(_ prior: SaveData, trustedDate: Date) throws -> ProgressStore {
         guard (prior.creditedPhotonReceipts ?? []).isEmpty,
               (prior.tokens?.purchased ?? 0) == 0,
               prior.tokens?.plan != .infinity,
               prior.playerSeed != nil,
               (prior.dailyPrecleared ?? [:]).values.allSatisfy({ $0.isEmpty }),
               prior.canonicalConfirmedAt.map({ trustedDate >= $0 }) ?? true,
-              trustedDate.timeIntervalSinceReferenceDate.isFinite,
-              activeElapsed.isFinite, activeElapsed >= 0, activeElapsed <= 15 else {
+              trustedDate.timeIntervalSinceReferenceDate.isFinite else {
             throw CanonicalSyncError.invalidIntent
         }
         let scratch = ProgressStore(canonicalCandidate: prior, trustedDate: trustedDate)
+        let zone = prior.canonicalTimeZoneID ?? TimeZone.current.identifier
+        guard CanonicalCalendar(timeZoneID: zone) != nil else { throw CanonicalSyncError.invalidIntent }
+        scratch.data.canonicalTimeZoneID = zone
         scratch.data.canonicalConfirmedAt = trustedDate
-        // Weekly rollover must be settled canonically before any play, including a free board.
-        guard scratch.walletReady else { throw CanonicalSyncError.invalidIntent }
+        return scratch
+    }
+
+    private func newCanonicalAchievements(since prior: SaveData) -> Set<String> {
+        let before = prior.achievements ?? AchievementProgress()
+        return Set(AchievementID.allCases.filter { !before.isEarned($0) && achievements.isEarned($0) }
+            .map { "achievement:\($0.rawValue)" })
+    }
+
+    /// Runs the same existing league transition and wallet-capping rules as the native
+    /// local flow, on a candidate. Rank remains the game's existing seeded-field rule;
+    /// external Game Center ranking policy is not silently substituted here.
+    private func canonicalSettleLeague() -> Set<String> {
+        var next = league
+        next.join(today: currentGameDay)
+        let results = next.settle(today: currentGameDay)
+        applyLeagueSettlement(next, results: results)
+        // Retire expired/abandoned boards on day/week rollover. Old paid solo saves remain.
+        let expired = data.inProgress.values.filter { session in
+            guard let attempt = session.leagueAttempt else { return false }
+            return attempt.day != currentGameDay || next.openAttempt(today: currentGameDay) != attempt
+        }.map { $0.puzzle.id }
+        for id in expired {
+            clearSession(id: id)
+            data.canonicalAttemptIDs?.removeValue(forKey: id)
+        }
+        return Set(results.map { "league-settlement:\($0.week.monday.description)" })
+    }
+
+    /// Every mutation of the detached scratch candidate is synchronous and private. No
+    /// irreversible view or external Game Center event can observe it before cloud acknowledgement.
+    static func reduceCanonicalSolo(snapshot: Data, command: CanonicalSoloCommand,
+                                    operationID: UUID, trustedDate: Date, activeElapsed: TimeInterval = 0) throws -> CanonicalSoloReduction {
+        let prior = try JSONDecoder().decode(SaveData.self, from: snapshot)
+        guard activeElapsed.isFinite, activeElapsed >= 0, activeElapsed <= 15 else {
+            throw CanonicalSyncError.invalidIntent
+        }
+        let scratch = try canonicalScratch(prior, trustedDate: trustedDate)
         let policy = AccessPolicy(entitlements: .none)
-        var events = Set<String>()
+        var events = scratch.canonicalSettleLeague()
+        guard scratch.walletReady else { throw CanonicalSyncError.invalidIntent }
         var result: GameSession
         var cost = 0
         switch command {
         case let .start(route, seed):
+            if case .league(let attempt) = route {
+                guard attempt.day == scratch.currentGameDay,
+                      scratch.league.nextAttempt(today: scratch.currentGameDay) == attempt else {
+                    throw CanonicalSyncError.invalidIntent
+                }
+                let abandoned = scratch.league.openAttempt(today: scratch.currentGameDay).map { LeagueRound.puzzleID(for: $0) }
+                guard scratch.startLeagueAttempt(attempt) else { throw CanonicalSyncError.invalidIntent }
+                if let abandoned { scratch.data.canonicalAttemptIDs?.removeValue(forKey: abandoned) }
+                result = GameSession(puzzle: LeagueRound.puzzle(for: attempt), leagueAttempt: attempt)
+                scratch.recordStart(result.puzzle.kind)
+                scratch.markRulesSeen(result.puzzle.kind)
+                scratch.data.canonicalAttemptIDs = (scratch.data.canonicalAttemptIDs ?? [:])
+                scratch.data.canonicalAttemptIDs?[result.puzzle.id] = operationID
+                scratch.preservePaidAttempt(result)
+                events.insert("league-try:\(attempt.canonicalIdentity)")
+                break
+            }
             // Only GameStack's real route gates; a resume never charges nor creates an attempt.
             guard GameAdmission.access(route, store: scratch, policy: policy).isPlayable,
                   let entry = GameAdmission.attempt(route, store: scratch) else {
@@ -285,10 +365,20 @@ final class ProgressStore {
                   scratch.data.canonicalAttemptIDs?[id] == expectedAttempt else {
                 throw CanonicalSyncError.invalidIntent
             }
-            result = try action.replay(on: existing)
+            if let attempt = existing.leagueAttempt {
+                guard attempt.day == scratch.currentGameDay,
+                      scratch.league.openAttempt(today: scratch.currentGameDay) == attempt,
+                      let wall = scratch.leagueElapsed(attempt), action.photonCost == 0 else {
+                    throw CanonicalSyncError.invalidIntent
+                }
+                result = try action.replay(on: existing, admittedLeague: true)
+                result.elapsed = max(existing.elapsed, wall)
+            } else {
+                result = try action.replay(on: existing)
+            }
             // Only the coordinator may supply an admitted monotonic active duration; a
             // disconnected/paused session never accrues it. The first action starts the clock.
-            if ClockStart.isRunning(existing) { result.elapsed += activeElapsed }
+            if existing.leagueAttempt == nil && ClockStart.isRunning(existing) { result.elapsed += activeElapsed }
             guard result.elapsed.isFinite, result.elapsed >= 0 else { throw CanonicalSyncError.invalidIntent }
             cost = action.photonCost
             guard scratch.spendTokens(cost) else { throw CanonicalSyncError.invalidIntent }
@@ -304,16 +394,38 @@ final class ProgressStore {
                     events.insert("site:\(level.packID):\(level.index)")
                 }
                 _ = scratch.recordSolve(result)
+                if let attempt = result.leagueAttempt {
+                    guard scratch.recordLeagueSolve(result), let week = scratch.league.week else {
+                        throw CanonicalSyncError.invalidIntent
+                    }
+                    events.insert("league-solve:\(attempt.canonicalIdentity)")
+                    let statement = CanonicalLeagueScore(week: week, league: scratch.league.league,
+                        version: scratch.league.rulesVersion,
+                        seconds: Int(scratch.league.weekSeconds(week, from: scratch.league.firstDay(of: week)).rounded()))
+                    let key = week.monday.description
+                    let priorScore = scratch.data.canonicalLeagueScores?[key]
+                    if priorScore == nil || statement.seconds < priorScore!.seconds {
+                        scratch.data.canonicalLeagueScores = (scratch.data.canonicalLeagueScores ?? [:])
+                        scratch.data.canonicalLeagueScores?[key] = statement
+                        events.insert("league-score:\(statement.identity)")
+                    }
+                }
                 scratch.data.canonicalAttemptIDs?.removeValue(forKey: id)
             } else { scratch.save(result) }
         case let .checkpoint(id, expectedAttempt):
-            guard let existing = scratch.savedSession(id: id), existing.leagueAttempt == nil,
-                  scratch.data.canonicalAttemptIDs?[id] == expectedAttempt,
-                  ClockStart.isRunning(existing), activeElapsed > 0 else {
+            guard let existing = scratch.savedSession(id: id),
+                  scratch.data.canonicalAttemptIDs?[id] == expectedAttempt else {
                 throw CanonicalSyncError.invalidIntent
             }
             result = existing
-            result.elapsed += activeElapsed
+            if let attempt = existing.leagueAttempt {
+                guard attempt.day == scratch.currentGameDay,
+                      let wall = scratch.leagueElapsed(attempt) else { throw CanonicalSyncError.invalidIntent }
+                result.elapsed = max(result.elapsed, wall)
+            } else {
+                guard ClockStart.isRunning(existing), activeElapsed > 0 else { throw CanonicalSyncError.invalidIntent }
+                result.elapsed += activeElapsed
+            }
             scratch.save(result)
         }
         if cost > 0 { events.insert("debit:\(operationID.uuidString)") }
@@ -321,10 +433,7 @@ final class ProgressStore {
         for earned in (scratch.data.rewardedVoyages ?? []).subtracting(prior.rewardedVoyages ?? []) {
             events.insert("voyage:\(earned.packID(for: .sudoku))")
         }
-        let beforeAchievements = prior.achievements ?? AchievementProgress()
-        for achievement in AchievementID.allCases where !beforeAchievements.isEarned(achievement) && scratch.achievements.isEarned(achievement) {
-            events.insert("achievement:\(achievement.rawValue)")
-        }
+        events.formUnion(scratch.newCanonicalAchievements(since: prior))
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         return CanonicalSoloReduction(snapshot: try encoder.encode(scratch.data),
@@ -339,7 +448,7 @@ final class ProgressStore {
         var save = SaveData()
         save.playerSeed = data.playerSeed
         data = save
-        let day = DayKey(date: now())
+        let day = currentGameDay
         let ladder = DailyChallenge.tiers.flatMap { tier in dailyKinds(day, tier: tier).map { (tier, $0) } }
         for (tier, kind) in ladder.prefix(solved) {
             data.dailyCompleted[Self.dailyKey(day, tier: tier), default: []].insert(kind)
@@ -356,7 +465,7 @@ final class ProgressStore {
 
     private func startSampleLeague(_ league: League) {
         var state = LeagueState()
-        state.join(today: DayKey(date: now()))
+        state.join(today: currentGameDay)
         state.devSetLeague(league)
         data.league = state
     }
@@ -393,7 +502,7 @@ final class ProgressStore {
 
     /// A real pending promotion in the isolated UI-test save.
     private func startSamplePromotion() {
-        let day = DayKey(date: now())
+        let day = currentGameDay
         let previousMonday = LeagueWeek(containing: day).monday.offset(by: -7)
         var state = LeagueState()
         state.join(today: previousMonday)
@@ -657,12 +766,12 @@ final class ProgressStore {
             // Clearing a whole tier earns the day's streak star, dated by when it happened.
             if hasDailyStar(daily), data.dailyStarOn?[daily.description] == nil {
                 var starOn = data.dailyStarOn ?? [:]
-                starOn[daily.description] = DayKey(date: now())
+                starOn[daily.description] = currentGameDay
                 data.dailyStarOn = starOn
             }
             if data.dailySolvedOn?[daily.description] == nil {
                 var solvedOn = data.dailySolvedOn ?? [:]
-                solvedOn[daily.description] = DayKey(date: now())
+                solvedOn[daily.description] = currentGameDay
                 data.dailySolvedOn = solvedOn
             }
         }
@@ -678,10 +787,10 @@ final class ProgressStore {
             recordAchievement(.dailyLevelCleared(level: clearedLevel.index, assisted: clearedLevel.assisted))
         }
         if daily != nil {
-            recordAchievement(.streak(streak(today: DayKey(date: solvedAt))))
+            recordAchievement(.streak(streak(today: gameDay(at: solvedAt))))
         }
         if let level = session.packLevel, ExpeditionCosmos.ID.parse(packID: level.packID)?.id == .curated {
-            recordExpeditionLanding(kind, on: DayKey(date: solvedAt))
+            recordExpeditionLanding(kind, on: gameDay(at: solvedAt))
         }
         return isBest
     }
@@ -868,7 +977,7 @@ final class ProgressStore {
     /// An entitlement can pre-clear only the current day, never the archive retroactively.
     /// Once granted, today's progression is not removed if an entitlement later expires.
     func applyDailyHeadStart(_ policy: AccessPolicy, on day: DayKey) {
-        guard day == DayKey(date: now()), day >= DailyChallenge.ladderStart,
+        guard day == currentGameDay, day >= DailyChallenge.ladderStart,
               data.dailyHeadStartLatestDay.map({ day >= $0 }) ?? true else { return }
         let hadStar = hasDailyStar(day)
         let old = dailyPreclearedTiers(day)
@@ -923,7 +1032,7 @@ final class ProgressStore {
     /// A member's old weekly eligibility must be settled before wallet actions use the new week.
     var walletReady: Bool {
         guard league.hasJoined, let week = league.week else { return true }
-        return week >= LeagueWeek(containing: DayKey(date: now()))
+        return week >= LeagueWeek(containing: currentGameDay)
     }
 
     private func bank(at date: Date) -> TokenBank {
@@ -941,7 +1050,7 @@ final class ProgressStore {
     /// Do not advance an old week's Core cap while rollover is in flight.
     var tokensNow: TokenBank {
         guard !walletReady, let week = league.week else { return bank(at: now()) }
-        let boundary = week.next.monday.date()
+        let boundary = gameBoundary(week.next.monday)
         return (data.tokens ?? TokenBank(since: boundary, plan: tokenPlan)).settled(at: boundary)
     }
 
@@ -955,7 +1064,7 @@ final class ProgressStore {
     /// and performing the requested action. An old save can never credit the new save.
     func creditCompletedAd(generation: Int) async -> Bool {
         guard generation == saveGeneration, tokenPlan == .standard else { return false }
-        if !walletReady { guard await settleLeague(today: DayKey(date: now())) else { return false } }
+        if !walletReady { guard await settleLeague(today: currentGameDay) else { return false } }
         guard generation == saveGeneration, walletReady, tokenPlan == .standard else { return false }
         earnAdTokens()
         flush()
@@ -1253,7 +1362,7 @@ final class ProgressStore {
         let firstLevels = Set((data.packsSolved ?? [:]).filter { $0.value.contains(0) }.keys)
         let hasDailies = data.dailyCompleted.values.contains { !$0.isEmpty }
         let earned = progress.catchUp(kindsSolved: kinds, firstLevelsSolved: firstLevels,
-                                      streak: hasDailies ? streak(today: DayKey(date: now())) : nil, at: now())
+                                      streak: hasDailies ? streak(today: currentGameDay) : nil, at: now())
         if progress != AchievementProgress() { data.achievements = progress }
         if !isCanonicalCandidate { AchievementGameCenter.report(earned) }
     }
@@ -1283,7 +1392,7 @@ final class ProgressStore {
         for _ in 0..<3 {
             guard saveGeneration == generation else { return false }
             let before = league
-            let requestedDay = DayKey(date: now())
+            let requestedDay = currentGameDay
             let (after, newResults) = await Task.detached(priority: .userInitiated) { () -> (LeagueState, [LeagueResult]) in
                 var state = before
                 state.join(today: requestedDay)
@@ -1291,28 +1400,30 @@ final class ProgressStore {
                 return (state, results)
             }.value
             guard saveGeneration == generation else { return false }
-            guard league == before, DayKey(date: now()) == requestedDay else { continue }
-            if after != before || data.tokens?.leagueBonus != after.leagueBonus {
-                let date = now()
-                var wallet = data.tokens ?? TokenBank(since: date, plan: tokenPlan)
-                // Each completed week changes the cap at its Monday boundary, not the return date.
-                for result in newResults {
-                    let boundary = result.week.next.monday.date()
-                    wallet = wallet.changingLeagueBonus(to: result.leftLeague == true ? 0 : LeagueState.basePhotonReward(in: result.next), at: boundary)
-                    wallet = wallet.addingLeagueReward(result.photonReward ?? 0, at: boundary)
-                }
-                wallet = wallet.changingLeagueBonus(to: after.leagueBonus, at: date).changingPlan(to: tokenPlan, at: date)
-                var updated = data
-                updated.league = after
-                updated.tokens = wallet
-                data = updated
-                // Results, first-promotion ledger and reward reserve commit together.
-                flush()
-                reportLeagueResults(newResults)
-            }
+            guard league == before, currentGameDay == requestedDay else { continue }
+            applyLeagueSettlement(after, results: newResults)
             return true
         }
         return false // no commit happened; caller must not start a paid action
+    }
+
+    /// One implementation of wallet and progression for both local and canonical candidates.
+    private func applyLeagueSettlement(_ after: LeagueState, results: [LeagueResult]) {
+        guard after != league || data.tokens?.leagueBonus != after.leagueBonus else { return }
+        let date = now()
+        var wallet = data.tokens ?? TokenBank(since: date, plan: tokenPlan)
+        for result in results {
+            let boundary = gameBoundary(result.week.next.monday)
+            wallet = wallet.changingLeagueBonus(to: result.leftLeague == true ? 0 : LeagueState.basePhotonReward(in: result.next), at: boundary)
+            wallet = wallet.addingLeagueReward(result.photonReward ?? 0, at: boundary)
+        }
+        wallet = wallet.changingLeagueBonus(to: after.leagueBonus, at: date).changingPlan(to: tokenPlan, at: date)
+        var updated = data
+        updated.league = after
+        updated.tokens = wallet
+        data = updated
+        flush()
+        reportLeagueResults(results)
     }
 
     /// Settled weeks count toward Promoted, Event Horizon and Retrograde.
@@ -1343,7 +1454,7 @@ final class ProgressStore {
     /// try under way is abandoned and its board dropped. False, spending nothing, when `attempt`
     /// is no longer the next try (midnight passed, or another try was started meanwhile).
     func startLeagueAttempt(_ attempt: LeagueAttempt) -> Bool {
-        let today = DayKey(date: now())
+        let today = currentGameDay
         guard attempt.day == today else { return false }
         var state = league
         state.join(today: today)
@@ -1381,7 +1492,7 @@ final class ProgressStore {
         guard session.completed, let attempt = session.leagueAttempt else { return false }
         var state = league
         let counted = state.recordSolve(attempt, at: now().timeIntervalSince1970, played: session.elapsed,
-                                        aided: session.hintsUsed > 0, today: DayKey(date: now()),
+                                        aided: session.hintsUsed > 0, today: currentGameDay,
                                         undoPenalty: session.undoPenaltySeconds)
         guard counted else { return false }
         let date = now()
@@ -1392,7 +1503,7 @@ final class ProgressStore {
         data = updated
         flush() // membership, score and Core eligibility persist together
         // The dev save never reaches the real leaderboard.
-        if saveKey != Self.devSaveKey, let week = state.week {
+        if !isCanonicalCandidate, saveKey != Self.devSaveKey, let week = state.week {
             LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week, from: state.firstDay(of: week)))
         }
         return true

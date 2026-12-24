@@ -18,7 +18,7 @@ public struct CanonicalScope: Codable, Equatable, Sendable {
 public enum CanonicalSyncError: Error, Equatable {
     case wrongAccount, unsupportedSchema, malformedState, staleRevision, staleWriter
     case writerOccupied, operationCollision, duplicateEvent, revisionExhausted
-    case ambiguousCommit, missingState, pendingOperation, invalidIntent
+    case ambiguousCommit, missingState, pendingOperation, invalidIntent, expiredIntent
 }
 
 public struct CanonicalWriter: Codable, Equatable, Sendable {
@@ -37,14 +37,17 @@ public struct CanonicalIntent: Codable, Equatable, Sendable {
     /// Deterministic identities of irrevocable events (reward, debit, attempt, settlement).
     /// Replayed events must be rejected rather than merged or summed.
     public let eventIDs: Set<String>
+    /// Competitive and day-bound intents may not be retried as fresh commands after expiry.
+    public let notAfter: Date?
     public init(scope: CanonicalScope, id: UUID, parentRevision: UInt64,
-                writer: CanonicalWriter, fingerprint: Data, eventIDs: Set<String>) {
+                writer: CanonicalWriter, fingerprint: Data, eventIDs: Set<String>, notAfter: Date? = nil) {
         self.scope = scope
         self.id = id
         self.parentRevision = parentRevision
         self.writer = writer
         self.fingerprint = fingerprint
         self.eventIDs = eventIDs
+        self.notAfter = notAfter
     }
 }
 
@@ -210,6 +213,7 @@ public struct CanonicalPending: Codable, Equatable, Sendable {
         let writer: CanonicalWriter
         let eventIDs: [String]
         let snapshot: Data
+        let notAfter: Date?
     }
 
     /// Stable encoding: sort the unordered event set and exclude the digest itself.
@@ -218,7 +222,7 @@ public struct CanonicalPending: Codable, Equatable, Sendable {
         encoder.outputFormatting = .sortedKeys
         return try encoder.encode(FingerprintInput(scope: intent.scope, id: intent.id,
             parentRevision: intent.parentRevision, writer: intent.writer, eventIDs: intent.eventIDs.sorted(),
-            snapshot: proposedSnapshot))
+            snapshot: proposedSnapshot, notAfter: intent.notAfter))
     }
 
     public func validateFingerprint(using digest: @Sendable (Data) -> Data) throws {
@@ -243,14 +247,17 @@ public actor CanonicalCommitter {
     private let storage: any CanonicalStorage
     private let journal: any CanonicalJournal
     private let digest: @Sendable (Data) -> Data
+    private let confirmedTime: (@Sendable () async throws -> Date)?
     private var inFlight = false
 
     public init(scope: CanonicalScope, storage: any CanonicalStorage, journal: any CanonicalJournal,
-                digest: @escaping @Sendable (Data) -> Data) {
+                digest: @escaping @Sendable (Data) -> Data,
+                confirmedTime: (@Sendable () async throws -> Date)? = nil) {
         self.scope = scope
         self.storage = storage
         self.journal = journal
         self.digest = digest
+        self.confirmedTime = confirmedTime
     }
 
     public func commit(_ pending: CanonicalPending) async throws -> CanonicalRead {
@@ -282,6 +289,16 @@ public actor CanonicalCommitter {
         if try read.state.receipt(for: pending.intent) != nil {
             try await journal.clear()
             return read
+        }
+        if let expiry = pending.intent.notAfter {
+            guard let confirmedTime else { throw CanonicalSyncError.invalidIntent }
+            let now = try await confirmedTime()
+            guard now < expiry else {
+                // The authoritative read had no receipt, so an expired candidate is not
+                // replayed. A delayed old CAS still conflicts with any new revision.
+                try await journal.clear()
+                return read
+            }
         }
         let next = try read.state.applying(pending.intent, snapshot: pending.proposedSnapshot)
         let confirmed = try await storage.compareAndSwap(expected: read, replacing: next)

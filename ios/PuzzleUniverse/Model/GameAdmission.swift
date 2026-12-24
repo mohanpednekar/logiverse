@@ -24,7 +24,7 @@ enum GameAdmission {
             if let prior = store.prerequisite(for: kind, difficulty: difficulty) { return .locked(.prerequisite(prior)) }
             return .free
         case .daily(let kind, let day, let tier):
-            let dayAccess = policy.access(toDaily: day, today: DayKey(date: store.now()))
+            let dayAccess = policy.access(toDaily: day, today: store.currentGameDay)
             // A previously started valid puzzle remains resumable after entitlement expiry.
             guard dayAccess != .locked(.unavailable) else { return dayAccess }
             let saved = store.hasSavedDaily(kind, day: day, tier: tier)

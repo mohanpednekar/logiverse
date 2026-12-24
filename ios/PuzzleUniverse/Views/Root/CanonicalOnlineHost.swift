@@ -15,6 +15,13 @@ struct CanonicalOnlineHost: View {
     @State private var identity = CanonicalGameCenterIdentity()
     @State private var authority: CanonicalSoloAuthority?
     @State private var routes: [GameRoute] = []
+    @State private var section: Section = .daily
+    @State private var deck = FlightDeck()
+
+    private enum Section: String, CaseIterable, Identifiable {
+        case daily = "Today", free = "Free play", league = "League"
+        var id: String { rawValue }
+    }
     @State private var generation = 0
     @State private var status = "Connecting to Game Center…"
 
@@ -22,8 +29,26 @@ struct CanonicalOnlineHost: View {
         Group {
             if let authority {
                 NavigationStack(path: $routes) {
-                    if authority.mayMutate || !routes.isEmpty {
-                        FreePlayView()
+                    if authority.mayMutate || authority.phase == .saving || !routes.isEmpty {
+                        VStack(spacing: 0) {
+                            Picker("Game", selection: $section) {
+                                ForEach(Section.allCases) { Text($0.rawValue).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            .padding(.horizontal, 18)
+                            .disabled(!authority.mayMutate)
+                            Group {
+                                switch section {
+                                case .daily:
+                                    TabScreen(title: "Today") {
+                                        DailyLadder(day: store.currentGameDay)
+                                    }
+                                case .free: FreePlayView()
+                                case .league: CanonicalLeagueEntry(day: store.currentGameDay)
+                                }
+                            }
+                            .disabled(!authority.mayMutate)
+                        }
                             .navigationDestination(for: GameRoute.self) { route in
                                 GameView(route: route, store: store, authority: authority) { next in
                                     routes.removeAll()
@@ -63,9 +88,19 @@ struct CanonicalOnlineHost: View {
             }
         }
         .environment(purchases)
+        .environment(deck)
+        .task(id: section) {
+            guard routes.isEmpty, let authority, authority.mayMutate else { return }
+            refresh(authority)
+        }
         .task {
             await purchases.load()
             identity.authenticate(present: presentSignIn, changed: accountChanged)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled else { return }
+                if routes.isEmpty, scenePhase == .active, let authority, authority.mayMutate { refresh(authority) }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .CKAccountChanged)) { _ in
             accountChanged(CanonicalGameCenterIdentity.currentPlayerID())
@@ -86,7 +121,24 @@ struct CanonicalOnlineHost: View {
         Task { @MainActor in
             await authority.connect(takeover: takeover)
             guard generation == expected, let read = authority.confirmed, authority.mayMutate else { return }
-            do { try store.showCanonical(read) } catch { authority.invalidate(clearAccount: true) }
+            do {
+                try store.showCanonical(read)
+                if routes.isEmpty { refresh(authority) }
+            } catch { authority.invalidate(clearAccount: true) }
+        }
+    }
+
+    private func refresh(_ authority: CanonicalSoloAuthority) {
+        let expected = generation
+        Task { @MainActor in
+            guard generation == expected, routes.isEmpty, authority.mayMutate else { return }
+            do {
+                try await authority.refreshCalendar()
+                guard generation == expected, let read = authority.confirmed else { return }
+                try store.showCanonical(read)
+            } catch {
+                // The same journal is recovered by reconnect. No local day refresh.
+            }
         }
     }
 
@@ -130,7 +182,11 @@ struct CanonicalOnlineHost: View {
                 await controller.connect()
                 guard generation == expected else { controller.invalidate(clearAccount: true); return }
                 authority = controller
-                if controller.mayMutate, let read = controller.confirmed { try store.showCanonical(read) }
+                if controller.mayMutate {
+                    try await controller.refreshCalendar()
+                    guard generation == expected, let read = controller.confirmed else { return }
+                    try store.showCanonical(read)
+                }
             } catch {
                 guard generation == expected else { return }
                 authority?.invalidate(clearAccount: true)
@@ -148,5 +204,45 @@ struct CanonicalOnlineHost: View {
         var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController
         while let presented = top?.presentedViewController { top = presented }
         top?.present(controller, animated: true)
+    }
+}
+
+
+// The dormant native host deliberately avoids LeagueView's local mutation and simulated
+// leaderboard presentation. This screen offers the actual acknowledged try and daily count.
+private struct CanonicalLeagueEntry: View {
+    let day: DayKey
+    @Environment(ProgressStore.self) private var store
+    @Environment(\.playGame) private var play
+
+    var body: some View {
+        let state = store.league
+        TabScreen(title: "League") {
+            TabHeader(title: state.league.displayName, subtitle: state.hasJoined ? "Weekly ranking" : "Complete a try to join")
+            Text("\(state.triesLeft(today: day)) tries left today")
+                .font(.headline.monospacedDigit())
+            if let open = state.openAttempt(today: day) {
+                Button("Resume try \(open.number)") { play(.league(open)) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("canonical-league-resume")
+            }
+            if let next = store.nextLeagueAttempt(today: day) {
+                Button("Open try \(next.number)") { play(.league(next)) }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("canonical-league-open")
+            }
+            if let best = state.day(day).bestSeconds {
+                Label(best.clockString, systemImage: "trophy.fill")
+            }
+            if let result = state.results.last {
+                Text("Last settled week: \(result.next.displayName)")
+                    .font(.subheadline)
+                Text("\(result.photonReward ?? 0) Vault Photons")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text("Free entry · No Hint or Check · Timer keeps running when you leave")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
     }
 }

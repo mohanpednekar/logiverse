@@ -1,0 +1,100 @@
+import Foundation
+import PuzzleCore
+import XCTest
+@testable import PuzzleUniverse
+
+final class CanonicalLeagueReductionTests: XCTestCase {
+    @MainActor
+    func testFreeAdmissionContinuousCompetitiveTimeAndOneWeeklySettlement() throws {
+        let calendar = try XCTUnwrap(CanonicalCalendar(timeZoneID: "Etc/UTC"))
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        let date = calendar.boundary(of: day).addingTimeInterval(3600)
+        var initial = SaveData()
+        initial.playerSeed = 42
+        initial.canonicalTimeZoneID = "Etc/UTC"
+        initial.tokens = TokenBank(stored: 10, since: date)
+        let bytes = try JSONEncoder().encode(initial)
+        let refreshed = try ProgressStore.reduceCanonicalRefresh(snapshot: bytes, trustedDate: date)
+        let prepared = try JSONDecoder().decode(SaveData.self, from: refreshed.snapshot)
+        let attempt = try XCTUnwrap(prepared.league?.nextAttempt(today: day))
+        XCTAssertEqual(prepared.league?.hasJoined, false)
+        let id = UUID()
+        var result = try ProgressStore.reduceCanonicalSolo(snapshot: refreshed.snapshot,
+            command: .start(.league(attempt), seed: 0), operationID: id, trustedDate: date)
+        XCTAssertEqual(result.photonCost, 0)
+        XCTAssertTrue(result.eventIDs.contains("league-try:\\(attempt.canonicalIdentity)"))
+        let puzzle = result.session.puzzle
+        let started = try JSONDecoder().decode(SaveData.self, from: result.snapshot)
+        XCTAssertEqual(started.league?.day(day).triesUsed, 1)
+        XCTAssertEqual(started.tokens?.stored, 10)
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalSolo(snapshot: result.snapshot,
+            command: .start(.league(attempt), seed: 0), operationID: UUID(), trustedDate: date))
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalSolo(snapshot: result.snapshot,
+            command: .restart(id: puzzle.id, expectedAttempt: id), operationID: UUID(), trustedDate: date))
+        // The board was disconnected for an hour. Server time, not active local time,
+        // remains the lower bound for the score.
+        let returned = date.addingTimeInterval(3600)
+        for cell in puzzle.givens.indices where puzzle.givens[cell] == nil {
+            result = try ProgressStore.reduceCanonicalSolo(snapshot: result.snapshot,
+                command: .board(id: puzzle.id, expectedAttempt: id, action: .set(cell: cell, value: puzzle.solution[cell])),
+                operationID: UUID(), trustedDate: returned, activeElapsed: 0)
+            if result.session.completed { break }
+        }
+        XCTAssertTrue(result.session.completed)
+        let solved = try JSONDecoder().decode(SaveData.self, from: result.snapshot)
+        XCTAssertTrue(solved.league?.hasJoined == true)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(solved.league?.day(day).bestSeconds), 3600)
+        XCTAssertEqual(solved.canonicalLeagueScores?.count, 1)
+        let nextWeek = calendar.boundary(of: day.offset(by: 7))
+        let settled = try ProgressStore.reduceCanonicalRefresh(snapshot: result.snapshot, trustedDate: nextWeek)
+        XCTAssertEqual(settled.events.filter({ $0.hasPrefix("league-settlement:") }).count, 1)
+        let after = try JSONDecoder().decode(SaveData.self, from: settled.snapshot)
+        let repeated = try ProgressStore.reduceCanonicalRefresh(snapshot: settled.snapshot, trustedDate: nextWeek)
+        let again = try JSONDecoder().decode(SaveData.self, from: repeated.snapshot)
+        XCTAssertTrue(repeated.events.filter({ $0.hasPrefix("league-settlement:") }).isEmpty)
+        XCTAssertEqual(after.tokens, again.tokens)
+        XCTAssertEqual(after.league, again.league)
+    }
+
+    @MainActor
+    func testExpiredLeagueBoardNotReopenedByOldDeviceClock() throws {
+        let calendar = try XCTUnwrap(CanonicalCalendar(timeZoneID: "Etc/UTC"))
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        let date = calendar.boundary(of: day)
+        var initial = SaveData()
+        initial.playerSeed = 42
+        initial.canonicalTimeZoneID = "Etc/UTC"
+        let prepared = try ProgressStore.reduceCanonicalRefresh(snapshot: JSONEncoder().encode(initial), trustedDate: date)
+        let state = try JSONDecoder().decode(SaveData.self, from: prepared.snapshot)
+        let attempt = try XCTUnwrap(state.league?.nextAttempt(today: day))
+        let id = UUID()
+        let started = try ProgressStore.reduceCanonicalSolo(snapshot: prepared.snapshot,
+            command: .start(.league(attempt), seed: 0), operationID: id, trustedDate: date)
+        let midnight = calendar.boundary(of: day.offset(by: 1))
+        let refreshed = try ProgressStore.reduceCanonicalRefresh(snapshot: started.snapshot, trustedDate: midnight)
+        let snapshot = try JSONDecoder().decode(SaveData.self, from: refreshed.snapshot)
+        XCTAssertNil(snapshot.inProgress[started.session.puzzle.id])
+        XCTAssertNil(snapshot.canonicalAttemptIDs?[started.session.puzzle.id])
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalSolo(snapshot: refreshed.snapshot,
+            command: .start(.league(attempt), seed: 0), operationID: UUID(), trustedDate: date))
+    }
+
+    @MainActor
+    func testDailyAdmissionUsesPinnedCalendarAndRealDailyIdentity() throws {
+        let calendar = try XCTUnwrap(CanonicalCalendar(timeZoneID: "Etc/UTC"))
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        let date = calendar.boundary(of: day)
+        var initial = SaveData()
+        initial.playerSeed = 42
+        initial.canonicalTimeZoneID = "Etc/UTC"
+        let kind = try XCTUnwrap(DailyChallenge.kinds(on: day, tier: .beginner, player: 42).first)
+        let id = UUID()
+        let result = try ProgressStore.reduceCanonicalSolo(snapshot: JSONEncoder().encode(initial),
+            command: .start(.daily(kind, day, tier: .beginner), seed: 99), operationID: id, trustedDate: date)
+        XCTAssertEqual(result.session.dailyDay, day)
+        XCTAssertEqual(result.session.puzzle, DailyChallenge.puzzle(for: kind, day: day, tier: .beginner))
+        XCTAssertEqual(result.photonCost, 1)
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalSolo(snapshot: result.snapshot,
+            command: .start(.daily(kind, day.offset(by: 1), tier: .beginner), seed: 99), operationID: UUID(), trustedDate: date))
+    }
+}

@@ -150,3 +150,54 @@ restart and solve. Additional actor tests recover a lost ACK without a second de
 and fence a competing writer. This is not signed-device UI evidence. Daily/World/Odyssey,
 league, Watch, premium, entitlement migration and graceful background handoff remain
 blocked; this cannot replace the current release. The rollout flag **remains false**.
+
+## Dormant canonical Daily and League slice
+
+The canonical host now exposes the real DailyLadder and a compact League admission surface
+alongside Free play. It refreshes a confirmed private-cloud date before offering a daily
+or trial and periodically while at the root. The account calendar is pinned on first
+canonical refresh; changing device time zone or rolling back the wall clock cannot reopen
+a passed competitive day. This retains the initially chosen civil timezone, not a new
+fixed worldwide reset. Migration must explicitly review that pin. Daily admission uses
+the shared GameAdmission and frozen day/tier/seed; the reducer records genuine daily
+solves and streak/reward identities as before.
+
+League board preview does not spend a try. The explicit Start action commits the actual
+LeagueState next attempt, its server-observed opening date, unique attempt identity and
+saved board in one canonical revision. Reopening checks that the persisted board still
+belongs to the open current-day attempt. Restart, Hint and Check are forbidden in both
+the visible UI and command reducer. Scoring is the actual LeagueState rule, using at
+least continuous server-observed wall elapsed since Start plus the existing Undo
+penalty; reconnect never resets or pauses the competitive clock. Rollover removes
+expired league boards and IDs. Ordinary solo progress is never discarded. The same
+settlement/wallet/achievement code is used on an isolated candidate: each completed
+week has a unique event, the reward/cap/first-promotion ledger and new league state are
+committed together. Only actual valid solves join; a preview or trial does not.
+
+Every new transaction is bound to a short server-observed expiry; daily/league intents
+are also bounded by pinned midnight. Recovery looks for the durable receipt before
+checking expiry. If no receipt exists at the verified expiry, the old proposed state
+is not replayed. A last fresh CloudKit server-date probe fences the actual save attempt;
+the change tag prevents a delayed old request overwriting a newer revision. CloudKit
+does not supply an atomic server-time predicate, so a write already in flight around
+midnight is still a live-network timing edge to verify. No local Date() fallback or
+claim of trusted-computation anti-cheat. Measure probe latency/quota before activation
+(the conservative implementation deliberately rechecks date before commit).
+
+Weekly ranking stays the existing game's deterministic seeded-field rule while dormant.
+Canonical state now persists a deterministic absolute best-week-total statement with
+stable week/rules/rank/score identity; the exact solve and statement are committed in
+the same revision. It does not submit local or speculative Game Center scores. Real
+leaderboard configuration, occurrence-aware submission/recovery and actual cross-player
+ranking-based promotion remain a separate **activation blocker**. Game Center's global
+reset can differ from the pinned account day; never send a historical score to whichever
+recurring board happens to be current. The new league surface deliberately does not
+present synthetic rivals as online players.
+
+Linux tests cover pinned calendar and expiry recovery, including receipt-before-expiry
+lookup, competitive command restrictions and stable attempt identity. Native reducer tests
+exercise real daily seeds, free league admission, an hour of disconnected wall time,
+expired boards and one-time weekly settlement. Signed simulator/iPhone/Watch verification
+has not run. No portal/signing changes and rollout stays false; no claim of complete
+online sync or live Game Center rankings. Graceful release, verified purchase/ads, World/
+Odyssey route UI, full account migration and Watch integration still require work.

@@ -38,20 +38,20 @@ final class CanonicalSoloAuthority {
     @ObservationIgnored private let committer: CanonicalCommitter
     /// The native adapter must supply a verified online time observation, never Date()
     /// as a fallback. No production factory exists until that evidence is integrated.
-    @ObservationIgnored private let trustedDate: () async throws -> Date
+    @ObservationIgnored private let trustedDate: @Sendable () async throws -> Date
     @ObservationIgnored private let clock = ContinuousClock()
     @ObservationIgnored private var activeSince: ContinuousClock.Instant?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var pendingDisplay: (CanonicalIntent, GameSession)?
 
     init(scope: CanonicalScope, deviceID: UUID, storage: any CanonicalStorage,
-         journal: any CanonicalJournal, trustedDate: @escaping () async throws -> Date) {
+         journal: any CanonicalJournal, trustedDate: @escaping @Sendable () async throws -> Date) {
         self.scope = scope
         self.deviceID = deviceID
         self.storage = storage
         self.trustedDate = trustedDate
         committer = CanonicalCommitter(scope: scope, storage: storage, journal: journal,
-                                       digest: CloudKitCanonicalStorage.digest)
+                                       digest: CloudKitCanonicalStorage.digest, confirmedTime: trustedDate)
     }
 
     var mayMutate: Bool { phase == .ready && confirmed?.state.writer?.deviceID == deviceID }
@@ -91,8 +91,10 @@ final class CanonicalSoloAuthority {
             }
             // No legacy data is read, copied or implicitly created here.
             let saved = try JSONDecoder().decode(SaveData.self, from: acknowledged.state.snapshot)
-            if let (pending, session) = pendingDisplay, try acknowledged.state.receipt(for: pending) != nil {
-                admittedSession = saved.inProgress[session.puzzle.id] ?? (session.completed ? session : nil)
+            if let (pending, session) = pendingDisplay {
+                if try acknowledged.state.receipt(for: pending) != nil {
+                    admittedSession = saved.inProgress[session.puzzle.id] ?? (session.completed ? session : nil)
+                }
                 pendingDisplay = nil
             }
             confirmed = acknowledged
@@ -105,10 +107,18 @@ final class CanonicalSoloAuthority {
 
     /// No local resume writes or debit; the acknowledged attempt is the only board on offer.
     func resume(id: String) {
+        admittedSession = nil
+        activeSince = nil
         guard mayMutate, let confirmed,
               let save = try? JSONDecoder().decode(SaveData.self, from: confirmed.state.snapshot),
               save.canonicalAttemptIDs?[id] != nil,
-              let session = save.inProgress[id], session.leagueAttempt == nil else { return }
+              let session = save.inProgress[id] else { return }
+        if let attempt = session.leagueAttempt {
+            guard let date = save.canonicalConfirmedAt, let zone = save.canonicalTimeZoneID,
+                  let calendar = CanonicalCalendar(timeZoneID: zone),
+                  calendar.day(at: date) == attempt.day,
+                  save.league?.openAttempt(today: attempt.day) == attempt else { return }
+        }
         admittedSession = session
         activeSince = nil // reopening must still wait for Resume
     }
@@ -130,7 +140,8 @@ final class CanonicalSoloAuthority {
 
     func play(_ action: CanonicalBoardAction) async throws {
         // Reopening an existing timed board must not silently resume.
-        if let admittedSession, ClockStart.isRunning(admittedSession), activeSince == nil {
+        if let admittedSession, admittedSession.leagueAttempt == nil,
+           ClockStart.isRunning(admittedSession), activeSince == nil {
             throw CanonicalSyncError.invalidIntent
         }
         let (id, attempt) = try activeAttempt()
@@ -141,9 +152,41 @@ final class CanonicalSoloAuthority {
     /// same durable transaction. No render-frame mutations. The caller will need an actual
     /// visible-game timer/lifecycle integration before activation.
     func checkpoint(pausing: Bool) async throws {
-        if activeSince == nil { return }
+        if activeSince == nil && admittedSession?.leagueAttempt == nil { return }
         let (id, attempt) = try activeAttempt()
         try await execute(.checkpoint(id: id, expectedAttempt: attempt), keepClock: !pausing)
+    }
+
+    /// Refresh the trusted date before offering daily or league admission. No attempt
+    /// or board is created here; settlement and its rewards are the same CAS transaction.
+    func refreshCalendar() async throws {
+        guard mayMutate, let read = confirmed, let writer = read.state.writer else {
+            throw CanonicalSyncError.staleWriter
+        }
+        let attempt = generation
+        phase = .saving
+        do {
+            let date = try await trustedDate()
+            guard attempt == generation else { throw CanonicalSyncError.staleWriter }
+            let reduction = try ProgressStore.reduceCanonicalRefresh(snapshot: read.state.snapshot, trustedDate: date)
+            let operation = UUID()
+            let deadline = date.addingTimeInterval(30)
+            let unsigned = CanonicalIntent(scope: scope, id: operation, parentRevision: read.state.revision,
+                writer: writer, fingerprint: Data(), eventIDs: reduction.events, notAfter: deadline)
+            let input = CanonicalPending(intent: unsigned, proposedSnapshot: reduction.snapshot)
+            let intent = CanonicalIntent(scope: scope, id: operation, parentRevision: read.state.revision,
+                writer: writer, fingerprint: CloudKitCanonicalStorage.digest(try input.fingerprintInput()),
+                eventIDs: reduction.events, notAfter: deadline)
+            let acknowledged = try await committer.commit(.init(intent: intent, proposedSnapshot: reduction.snapshot))
+            guard attempt == generation, try acknowledged.state.receipt(for: intent) != nil else {
+                throw CanonicalSyncError.ambiguousCommit
+            }
+            confirmed = acknowledged
+            phase = .ready
+        } catch {
+            if attempt == generation { phase = .blocked; activeSince = nil }
+            throw error
+        }
     }
 
     private func activeAttempt() throws -> (String, UUID) {
@@ -164,7 +207,8 @@ final class CanonicalSoloAuthority {
         // Physical monotonic active interval only. Waiting for acknowledgement is paused;
         // if a checkpoint was missed, do not silently grant an unbounded/tampered timer.
         let elapsed: TimeInterval
-        if let previousClock {
+        if admittedSession?.leagueAttempt != nil { elapsed = 0 }
+        else if let previousClock {
             let parts = previousClock.duration(to: clock.now).components
             elapsed = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
         } else { elapsed = 0 }
@@ -187,12 +231,19 @@ final class CanonicalSoloAuthority {
                 }
                 throw error
             }
+            var deadline = now.addingTimeInterval(30)
+            if reduction.session.leagueAttempt != nil || reduction.session.dailyDay != nil,
+               let save = try? JSONDecoder().decode(SaveData.self, from: reduction.snapshot),
+               let zone = save.canonicalTimeZoneID, let calendar = CanonicalCalendar(timeZoneID: zone) {
+                let end = calendar.boundary(of: calendar.day(at: now).offset(by: 1))
+                deadline = min(deadline, end)
+            }
             let incomplete = CanonicalIntent(scope: scope, id: operation, parentRevision: read.state.revision,
-                                             writer: writer, fingerprint: Data(), eventIDs: reduction.eventIDs)
+                                             writer: writer, fingerprint: Data(), eventIDs: reduction.eventIDs, notAfter: deadline)
             let input = CanonicalPending(intent: incomplete, proposedSnapshot: reduction.snapshot)
             let intent = CanonicalIntent(scope: scope, id: operation, parentRevision: read.state.revision,
                 writer: writer, fingerprint: CloudKitCanonicalStorage.digest(try input.fingerprintInput()),
-                eventIDs: reduction.eventIDs)
+                eventIDs: reduction.eventIDs, notAfter: deadline)
             pendingDisplay = (intent, reduction.session)
             let acknowledged = try await committer.commit(.init(intent: intent, proposedSnapshot: reduction.snapshot))
             guard attempt == generation else { throw CanonicalSyncError.staleWriter }
@@ -202,7 +253,7 @@ final class CanonicalSoloAuthority {
             admittedSession = reduction.session
             pendingDisplay = nil
             phase = .ready
-            if keepClock, !reduction.session.completed, ClockStart.isRunning(reduction.session) {
+            if keepClock, reduction.session.leagueAttempt == nil, !reduction.session.completed, ClockStart.isRunning(reduction.session) {
                 activeSince = clock.now
             }
         } catch {

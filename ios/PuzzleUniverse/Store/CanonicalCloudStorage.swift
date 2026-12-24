@@ -123,6 +123,11 @@ actor CloudKitCanonicalStorage: CanonicalStorage {
             if let receipt = replacing.receipts.first(where: { expected.state.receipts[$0.key] == nil })?.value {
                 try CanonicalPending(intent: receipt.intent, proposedSnapshot: replacing.snapshot)
                     .validateFingerprint(using: Self.digest)
+                if let expiry = receipt.intent.notAfter {
+                    guard try await observeServerTime(deviceID: receipt.intent.writer.deviceID) < expiry else {
+                        throw CanonicalSyncError.expiredIntent
+                    }
+                }
             }
             record = latestRecord
         } else {
