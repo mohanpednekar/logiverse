@@ -116,6 +116,47 @@ final class NavigationTourTests: XCTestCase {
     }
 
     @MainActor
+    func testTodayDifficultySwipeKeepsTierLocksAndPhotonBalance() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]
+        app.launch()
+        let lunar = app.buttons["daily-level-beginner"]
+        let solar = app.buttons["daily-level-easy"]
+        let sudoku = app.buttons["daily-sudoku"]
+        let bank = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(sudoku.waitForExistence(timeout: 10) && sudoku.isHittable)
+        XCTAssertTrue(lunar.isSelected)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10 of 10"), object: bank)], timeout: 10)
+
+        func drag(_ element: XCUIElement, dx: CGFloat, dy: CGFloat = 0) {
+            XCTAssertTrue(element.isHittable)
+            let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)))
+        }
+        drag(sudoku, dx: -100)
+        let locked = app.descendants(matching: .any)["daily-locked-easy"]
+        XCTAssertTrue(locked.waitForExistence(timeout: 5))
+        XCTAssertTrue(solar.isSelected)
+        XCTAssertFalse(sudoku.exists, "Swiping to a locked difficulty must not reveal playable puzzles")
+        XCTAssertTrue(bank.label.contains("10 of 10"), "Difficulty navigation never spends Photons")
+
+        drag(locked, dx: 100)
+        XCTAssertTrue(sudoku.waitForExistence(timeout: 5))
+        XCTAssertTrue(lunar.isSelected)
+        XCTAssertTrue(sudoku.isHittable)
+        drag(sudoku, dx: 100)
+        XCTAssertTrue(lunar.isSelected, "No wrap from Lunar to Cosmic")
+
+        // The selector remains available regardless of touch gesture or accessibility interaction.
+        solar.tap()
+        XCTAssertTrue(locked.waitForExistence(timeout: 5))
+        lunar.tap()
+        XCTAssertTrue(sudoku.waitForExistence(timeout: 5))
+        XCTAssertTrue(bank.label.contains("10 of 10"))
+    }
+
+    @MainActor
     func testLeagueEmblemsInspectRulesWithoutChangingLeague() {
         let app = launchLeague(["-sample-dailies", "0", "-sample-league", "planet"])
         let current = app.buttons["league-ladder-4"], locked = app.buttons["league-ladder-8"]

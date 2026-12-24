@@ -49,6 +49,11 @@ struct DailyLadder: View {
             LevelFooter(day: day, state: state, open: open, showPlus: $showPlus) { pick($0) }
         }
         .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onEnded { value in swipeDifficulty(from: level, translation: value.translation) }
+        )
         .onAppear {
             isOnScreen = true
             shownDay = day
@@ -160,6 +165,19 @@ struct DailyLadder: View {
             LevelBody(level: level, size: size, glow: locked ? 0 : 1)
                 .opacity(locked ? OrbitMiddle.lockedOpacity : 1)
         }
+    }
+
+    /// Only an intentional horizontal drag changes selection; ordinary vertical scrolling,
+    /// taps and the automatic clear flight remain independent. Locked tiers are inspectable
+    /// via the same navigation as the picker, but can never admit a puzzle from here.
+    private func swipeDifficulty(from level: Difficulty, translation: CGSize) {
+        guard isOnScreen, shownDay == day, !isFlying, pendingFlight == nil,
+              abs(translation.width) >= 48,
+              abs(translation.width) > abs(translation.height) * 1.35,
+              let index = DailyChallenge.tiers.firstIndex(of: level) else { return }
+        let target = index + (translation.width < 0 ? 1 : -1)
+        guard DailyChallenge.tiers.indices.contains(target) else { return }
+        pick(DailyChallenge.tiers[target])
     }
 
     /// Looking at another level is navigation: no haptic. Its body rises as the last one sets, or
