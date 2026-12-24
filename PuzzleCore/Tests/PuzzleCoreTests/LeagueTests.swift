@@ -92,6 +92,32 @@ final class LeagueTests: XCTestCase {
         XCTAssertFalse(trial.hasJoined)
     }
 
+    func testLadderReachedStatusDoesNotEnrollOrAllowOtherLeagues() throws {
+        let monday = day(2027, 1, 4)
+        var state = LeagueState()
+        state.join(today: monday)
+        XCTAssertFalse(state.hasReached(.asteroid))
+        XCTAssertFalse(state.hasReached(.singularity))
+        let attempt = try XCTUnwrap(state.open(today: monday))
+        XCTAssertTrue(state.recordSolve(attempt, seconds: 1, aided: false, today: monday))
+        XCTAssertTrue(state.hasReached(.asteroid))
+        XCTAssertFalse(state.hasReached(.comet))
+        // Play every remaining day: the player is faster than the deterministic rivals.
+        for index in 1..<7 {
+            let day = monday.offset(by: index)
+            let tryNow = try XCTUnwrap(state.open(today: day))
+            XCTAssertTrue(state.recordSolve(tryNow, seconds: 1, aided: false, today: day))
+        }
+        state.settle(today: monday.offset(by: 7), rivals: rivals(at: 300))
+        XCTAssertEqual(state.league, .comet)
+        XCTAssertTrue(state.hasReached(.comet))
+        XCTAssertFalse(state.hasReached(.moon))
+        state.settle(today: monday.offset(by: 14), rivals: rivals(at: 300))
+        XCTAssertEqual(state.league, .asteroid)
+        XCTAssertTrue(state.hasReached(.comet), "A demotion doesn't erase previously reached status")
+        XCTAssertEqual(state.nextAttempt(today: monday.offset(by: 14))?.league, .asteroid)
+    }
+
     // MARK: Weeks and puzzles
 
     func testWeeksRunMondayToSundayWithIsoIds() {

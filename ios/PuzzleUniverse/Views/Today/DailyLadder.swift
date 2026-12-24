@@ -13,6 +13,7 @@ import SwiftUI
 struct DailyLadder: View {
     let day: DayKey
     @Environment(ProgressStore.self) private var store
+    @Environment(\.adaptiveNavigation) private var navigation
     @Environment(Purchases.self) private var purchases
     /// The level on show. It stays put when its fifth puzzle is solved, so the player sees it
     /// cleared and moves on themselves.
@@ -35,7 +36,8 @@ struct DailyLadder: View {
         let open = store.openDailyTiers(day)
         let states = DailyChallenge.tiers.map { LevelState($0, day: day, open: open, store: store, purchases: purchases) }
         let state = states[DailyChallenge.tiers.firstIndex(of: level) ?? 0]
-        VStack(spacing: 14) {
+        let arrangement = navigation.isSide ? AnyLayout(PaneLayout(navigation: navigation, daily: true)) : AnyLayout(VStackLayout(spacing: 14))
+        arrangement {
             LevelPicker(states: states, state: state) { pick($0) }
             LevelOrbit(day: day, state: state, settled: settled) { frame in
                 // While a journey carries the screen, its frame moves with it: keep the place it
@@ -47,6 +49,11 @@ struct DailyLadder: View {
             LevelFooter(day: day, state: state, open: open, showPlus: $showPlus) { pick($0) }
         }
         .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onEnded { value in swipeDifficulty(from: level, translation: value.translation) }
+        )
         .onAppear {
             isOnScreen = true
             shownDay = day
@@ -158,6 +165,19 @@ struct DailyLadder: View {
             LevelBody(level: level, size: size, glow: locked ? 0 : 1)
                 .opacity(locked ? OrbitMiddle.lockedOpacity : 1)
         }
+    }
+
+    /// Only an intentional horizontal drag changes selection; ordinary vertical scrolling,
+    /// taps and the automatic clear flight remain independent. Locked tiers are inspectable
+    /// via the same navigation as the picker, but can never admit a puzzle from here.
+    private func swipeDifficulty(from level: Difficulty, translation: CGSize) {
+        guard isOnScreen, shownDay == day, !isFlying, pendingFlight == nil,
+              abs(translation.width) >= 48,
+              abs(translation.width) > abs(translation.height) * 1.35,
+              let index = DailyChallenge.tiers.firstIndex(of: level) else { return }
+        let target = index + (translation.width < 0 ? 1 : -1)
+        guard DailyChallenge.tiers.indices.contains(target) else { return }
+        pick(DailyChallenge.tiers[target])
     }
 
     /// Looking at another level is navigation: no haptic. Its body rises as the last one sets, or

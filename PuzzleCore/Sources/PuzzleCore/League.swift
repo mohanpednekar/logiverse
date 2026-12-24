@@ -447,6 +447,15 @@ public struct LeagueState: Codable, Hashable, Sendable {
             || results.contains { $0.rank < LeagueRules.groupSize || $0.league != .asteroid }))
     }
 
+    /// Reached leagues remain recognizable after a demotion. This is a
+    /// presentation fact only; it does not permit playing any other league.
+    public func hasReached(_ candidate: League) -> Bool {
+        guard rulesVersion.order.contains(candidate) else { return false }
+        if hasJoined && rulesVersion.rank(candidate) <= rulesVersion.rank(league) { return true }
+        if promotionRewards?.contains(candidate) == true { return true }
+        return results.contains { $0.league == candidate || $0.next == candidate }
+    }
+
     public static func basePhotonReward(in league: League) -> Int { LeagueRulesVersion.expanded.rank(league) * 10 }
     public var leagueBonus: Int { hasJoined ? Self.basePhotonReward(in: league) : 0 }
 
