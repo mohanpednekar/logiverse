@@ -32,9 +32,12 @@ targets:
     platform: iOS
     sources:
       - path: PuzzleUniverse
+      - path: Shared
     dependencies:
       - package: PuzzleCore
       - target: LogiverseWatch
+        embed: true
+      - target: LogiverseWidgets
         embed: true
     info:
       path: PuzzleUniverse/Info.plist
@@ -52,6 +55,10 @@ targets:
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIApplicationSupportsIndirectInputEvents: true
+        NSSupportsLiveActivities: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.mohanpednekar.logiverse
+            CFBundleURLSchemes: [logiverse]
         UIRequiresFullScreen: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -72,12 +79,13 @@ targets:
         LOGIVERSE_CANONICAL_INTERNAL_CONDITION_YES_YES: LOGIVERSE_CANONICAL_INTERNAL
         LOGIVERSE_DEV_MODE_CONDITION_YES: LOGIVERSE_DEV_MODE
         LOGIVERSE_DEV_MODE_CONDITION_NO: ""
-        # Only the phone target can carry the isolated CloudKit/Game Center entitlement
-        # template, and only when both explicit internal archive settings are YES.
+        # Every build shares a keychain group with the widgets. Only the phone target can carry
+        # the isolated CloudKit/Game Center entitlement template, and only when both explicit
+        # internal archive settings are YES.
         CODE_SIGN_ENTITLEMENTS: $(LOGIVERSE_CANONICAL_ENTITLEMENTS_$(LOGIVERSE_DEV_MODE)_$(LOGIVERSE_CANONICAL_SIGNING))
-        LOGIVERSE_CANONICAL_ENTITLEMENTS_NO_NO: ""
-        LOGIVERSE_CANONICAL_ENTITLEMENTS_NO_YES: ""
-        LOGIVERSE_CANONICAL_ENTITLEMENTS_YES_NO: ""
+        LOGIVERSE_CANONICAL_ENTITLEMENTS_NO_NO: Logiverse.entitlements
+        LOGIVERSE_CANONICAL_ENTITLEMENTS_NO_YES: Logiverse.entitlements
+        LOGIVERSE_CANONICAL_ENTITLEMENTS_YES_NO: Logiverse.entitlements
         LOGIVERSE_CANONICAL_ENTITLEMENTS_YES_YES: CanonicalInternal.entitlements
         LOGIVERSE_CANONICAL_CONTAINER_EFFECTIVE: $(LOGIVERSE_CANONICAL_CONTAINER_$(LOGIVERSE_DEV_MODE)_$(LOGIVERSE_CANONICAL_SIGNING))
         LOGIVERSE_CANONICAL_CONTAINER_NO_NO: ""
@@ -150,6 +158,31 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.mohanpednekar.logiverse.uitests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: PuzzleUniverse
+
+  # Home and Lock Screen widgets and the Live Activity.
+  LogiverseWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LogiverseWidgets
+      - path: Shared
+      - path: PuzzleUniverse/Theme/LevelBody.swift
+    dependencies:
+      - package: PuzzleCore
+    info:
+      path: LogiverseWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Logiverse
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LOGIVERSE_BUNDLE_ID).widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: LogiverseWidgets/LogiverseWidgets.entitlements
+        SKIP_INSTALL: YES
 
 schemes:
   LogiverseWatch:
