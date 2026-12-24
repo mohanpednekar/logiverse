@@ -92,6 +92,16 @@ public enum FlightPath {
         public var opacity = 1.0
         /// Rounded corners, in points at full size: the screen reads as a card in space.
         public var corner = 0.0
+
+        /// The screen at rest unless told otherwise. Public so the app can use it too.
+        public init(scale: Double = 1, tilt: Double = 0, lift: Double = 0,
+                    opacity: Double = 1, corner: Double = 0) {
+            self.scale = scale
+            self.tilt = tilt
+            self.lift = lift
+            self.opacity = opacity
+            self.corner = corner
+        }
     }
 
     public static func screen(at p: Double) -> ScreenPose {
