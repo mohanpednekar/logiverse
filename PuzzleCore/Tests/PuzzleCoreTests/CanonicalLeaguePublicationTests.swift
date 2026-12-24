@@ -49,6 +49,32 @@ final class CanonicalLeaguePublicationTests: XCTestCase {
         XCTAssertFalse(plan.verifiesClosedStanding(entry(seconds: score.seconds - 1), observed: plan.occurrence, at: plan.occurrence.end))
     }
 
+    func testClosedProofRequiresUniqueNeighborsExactScopeAndFreshRetention() throws {
+        let (plan, score) = try setup()
+        let active = plan.occurrence.start.addingTimeInterval(60)
+        let closed = plan.occurrence.end.addingTimeInterval(10)
+        let entry = CanonicalLeagueProviderEntry(player: scope.gamePlayer, seconds: score.seconds,
+            context: plan.context, date: active, rank: 3, participants: 5)
+        let faster = CanonicalLeagueNeighbor(rank: 2, seconds: score.seconds - 1, context: plan.context, date: active)
+        let slower = CanonicalLeagueNeighbor(rank: 4, seconds: score.seconds + 1, context: plan.context, date: active)
+        let map = try XCTUnwrap(CanonicalLeagueBoardMap(boards: ["2:9": plan.occurrence.boardID]))
+        let evidence = try plan.closedEvidence(entry, observed: plan.occurrence, neighbors: [faster, slower], at: closed)
+        XCTAssertNoThrow(try evidence.validate(scope: scope, score: score, map: map, trustedDate: closed))
+        XCTAssertThrowsError(try evidence.validate(scope: .init(cloudUser: "other", gamePlayer: "player", environment: .internalTest),
+                                                    score: score, map: map, trustedDate: closed))
+        XCTAssertThrowsError(try evidence.validate(scope: scope, score: score, map: nil, trustedDate: closed))
+        XCTAssertThrowsError(try evidence.validate(scope: scope, score: score, map: map, trustedDate: closed.addingTimeInterval(31)))
+        XCTAssertThrowsError(try plan.closedEvidence(entry, observed: plan.occurrence, neighbors: [faster], at: closed))
+        let tied = CanonicalLeagueNeighbor(rank: 4, seconds: score.seconds, context: plan.context, date: active)
+        XCTAssertThrowsError(try plan.closedEvidence(entry, observed: plan.occurrence, neighbors: [faster, tied], at: closed))
+        XCTAssertThrowsError(try plan.closedEvidence(entry, observed: plan.occurrence, neighbors: [faster, slower], at: active))
+        XCTAssertThrowsError(try plan.closedEvidence(entry, observed: plan.occurrence, neighbors: [faster, slower],
+                                                       at: plan.occurrence.end.addingTimeInterval(30 * 86400)))
+        let single = CanonicalLeagueProviderEntry(player: scope.gamePlayer, seconds: score.seconds,
+            context: plan.context, date: active, rank: 1, participants: 1)
+        XCTAssertNoThrow(try plan.closedEvidence(single, observed: plan.occurrence, neighbors: [], at: closed))
+    }
+
     func testLegacyPartialWeekStatementCannotPublish() throws {
         let (plan, score) = try setup()
         let encoder = JSONEncoder()

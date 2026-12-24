@@ -19,6 +19,7 @@ enum CanonicalProgressCommand {
     case travel(kind: PuzzleKind, cosmos: ExpeditionCosmos.ID)
     case beginVoyage(expected: ExpeditionCosmos.ID)
     case acknowledgeLeague(expected: LeagueWeek)
+    case settleVerifiedLeague(CanonicalLeagueClosedEvidence)
     case refillVault
     case mockPurchase(CanonicalMockProduct, receipt: UUID)
     case mockRefundAnnual
@@ -48,6 +49,7 @@ final class CanonicalSoloAuthority {
     private(set) var admittedSession: GameSession?
     private(set) var leaguePublicationStatus = "Game Center rankings are not connected."
     @ObservationIgnored private let leaguePublisher: CanonicalGameCenterPublisher?
+    @ObservationIgnored private let onLeagueSettlement: @MainActor (CanonicalRead) -> Void
     @ObservationIgnored private var leagueMirrorTask: Task<Void, Never>?
     @ObservationIgnored private var verifiedLeagueMirrorKey: String?
     @ObservationIgnored private var lastLeagueMirrorAttempt: (String, ContinuousClock.Instant)?
@@ -67,9 +69,11 @@ final class CanonicalSoloAuthority {
 
     init(scope: CanonicalScope, deviceID: UUID, storage: any CanonicalStorage,
          journal: any CanonicalJournal, trustedDate: @escaping @Sendable () async throws -> Date,
-         allowMockCommerce: Bool = false, leaguePublisher: CanonicalGameCenterPublisher? = nil) {
+         allowMockCommerce: Bool = false, leaguePublisher: CanonicalGameCenterPublisher? = nil,
+         onLeagueSettlement: @escaping @MainActor (CanonicalRead) -> Void = { _ in }) {
         self.scope = scope
         self.leaguePublisher = leaguePublisher
+        self.onLeagueSettlement = onLeagueSettlement
         mockScope = allowMockCommerce && scope.environment == .internalTest ? scope : nil
         self.deviceID = deviceID
         self.storage = storage
@@ -251,7 +255,8 @@ final class CanonicalSoloAuthority {
             let reduction: (snapshot: Data, events: Set<String>)
             do {
                 reduction = try ProgressStore.reduceCanonicalProgress(snapshot: read.state.snapshot, command: command,
-                    operationID: operation, trustedDate: date, mockScope: mockScope)
+                    operationID: operation, trustedDate: date, mockScope: mockScope,
+                    authorityScope: scope, confirmedEvents: read.state.eventIDs, leagueBoards: leaguePublisher?.map)
             } catch {
                 // Known invalid route never entered the journal; keep the confirmed state.
                 if attempt == generation { phase = .ready }
@@ -328,13 +333,21 @@ final class CanonicalSoloAuthority {
                     return date
                 }
                 guard !Task.isCancelled, expected == self.generation, self.confirmed == read else { return }
-                self.verifiedLeagueMirrorKey = key
                 switch outcome {
                 case .currentVerified:
+                    self.verifiedLeagueMirrorKey = key
                     self.leaguePublicationStatus = "Game Center score confirmed."
-                case .closedVerified:
-                    // Verified read-only standing is NOT a league movement or reward.
-                    self.leaguePublicationStatus = "Game Center score confirmed. League settlement pending."
+                case let .closedVerified(proof):
+                    // Never cache a closed success before the CAS settles it.
+                    self.leaguePublicationStatus = "Game Center score confirmed. Saving League result…"
+                    try await self.performProgress(.settleVerifiedLeague(proof))
+                    guard expected == self.generation, self.mayMutate, let settled = self.confirmed,
+                          settled.state.eventIDs.contains("league-settlement:\(week.monday.description)") else {
+                        throw CanonicalSyncError.ambiguousCommit
+                    }
+                    self.verifiedLeagueMirrorKey = key
+                    self.leaguePublicationStatus = "League result confirmed."
+                    self.onLeagueSettlement(settled)
                 }
             } catch {
                 guard expected == self.generation else { return }

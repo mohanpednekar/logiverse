@@ -159,7 +159,11 @@ struct CanonicalOnlineHost: View {
                         journal: FileCanonicalJournal, generation expected: Int) async throws {
         let controller = CanonicalSoloAuthority(scope: scope, deviceID: device, storage: cloud,
             journal: journal, trustedDate: { try await cloud.observeServerTime(deviceID: device) },
-            allowMockCommerce: Purchases.canonicalMockAllowed, leaguePublisher: CanonicalGameCenterPublisher.configured())
+            allowMockCommerce: Purchases.canonicalMockAllowed, leaguePublisher: CanonicalGameCenterPublisher.configured(),
+            onLeagueSettlement: { read in
+                guard generation == expected else { return }
+                try? store.showCanonical(read)
+            })
         await controller.connect()
         guard generation == expected else { controller.invalidate(clearAccount: true); return }
         if controller.mayMutate {

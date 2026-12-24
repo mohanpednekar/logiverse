@@ -21,7 +21,7 @@ public struct CanonicalLeagueBoardMap: Sendable {
     }
 }
 
-public struct CanonicalLeagueOccurrence: Equatable, Sendable {
+public struct CanonicalLeagueOccurrence: Codable, Equatable, Sendable {
     public let boardID: String
     public let start: Date
     public let end: Date
@@ -32,7 +32,7 @@ public struct CanonicalLeagueOccurrence: Equatable, Sendable {
     }
 }
 
-public struct CanonicalLeagueProviderEntry: Equatable, Sendable {
+public struct CanonicalLeagueProviderEntry: Codable, Equatable, Sendable {
     public let player: String
     public let seconds: Int
     public let context: Int
@@ -99,11 +99,69 @@ public struct CanonicalLeaguePublication: Sendable {
         return entry.seconds > score.seconds ? .submit : .refuse
     }
 
-    /// The caller must load the actual closed occurrence and exact local entry,
-    /// not a current board, synthetic field, or stale/cached rank. This validates
-    /// a read-only standing; membership/group settlement policy is a separate decision.
+    /// Exact closed occurrence and local-entry shape. Settlement additionally
+    /// requires complete adjacent-rank evidence, no tie, and bounded retention.
     public func verifiesClosedStanding(_ entry: CanonicalLeagueProviderEntry,
                                        observed: CanonicalLeagueOccurrence, at date: Date) -> Bool {
-        observed == occurrence && date >= occurrence.end && decision(for: entry) == .confirmed
+        observed == occurrence && date >= occurrence.end &&
+            date < occurrence.end.addingTimeInterval(30 * 86400) && decision(for: entry) == .confirmed
+    }
+
+    public func closedEvidence(_ entry: CanonicalLeagueProviderEntry, observed: CanonicalLeagueOccurrence,
+                               neighbors: [CanonicalLeagueNeighbor], at date: Date) throws -> CanonicalLeagueClosedEvidence {
+        let evidence = CanonicalLeagueClosedEvidence(scope: scope, score: score, occurrence: observed,
+            entry: entry, neighbors: neighbors, observedAt: date)
+        try evidence.validate(scope: scope, score: score, map: CanonicalLeagueBoardMap(boards: [
+            CanonicalLeagueBoardMap.key(version: score.version, league: score.league): occurrence.boardID
+        ]), trustedDate: date)
+        return evidence
+    }
+}
+
+/// Only adjacent anonymous rank/score/context/timestamp are retained; other
+/// players' identities are not put in a private canonical save.
+public struct CanonicalLeagueNeighbor: Codable, Equatable, Sendable {
+    public let rank: Int
+    public let seconds: Int
+    public let context: Int
+    public let date: Date
+    public init(rank: Int, seconds: Int, context: Int, date: Date) {
+        self.rank = rank
+        self.seconds = seconds
+        self.context = context
+        self.date = date
+    }
+}
+
+public struct CanonicalLeagueClosedEvidence: Codable, Equatable, Sendable {
+    public let scope: CanonicalScope
+    public let score: CanonicalLeagueScore
+    public let occurrence: CanonicalLeagueOccurrence
+    public let entry: CanonicalLeagueProviderEntry
+    public let neighbors: [CanonicalLeagueNeighbor]
+    public let observedAt: Date
+
+    /// Validate again inside the authoritative reducer against the confirmed
+    /// account, the configured board mapping and exact ledger score. The native
+    /// adapter must supply these from GameKit; a modified client is not a server proof.
+    public func validate(scope expected: CanonicalScope, score expectedScore: CanonicalLeagueScore,
+                         map: CanonicalLeagueBoardMap?, trustedDate: Date) throws {
+        guard expected == scope, expectedScore == score, let map,
+              let plan = CanonicalLeaguePublication(score: expectedScore, scope: expected,
+                  calendar: CanonicalCalendar.globalLeague, map: map),
+              plan.verifiesClosedStanding(entry, observed: occurrence, at: observedAt),
+              plan.verifiesClosedStanding(entry, observed: occurrence, at: trustedDate),
+              (0.0...30.0).contains(trustedDate.timeIntervalSince(observedAt)) else {
+            throw CanonicalSyncError.invalidIntent
+        }
+        let adjacent = (entry.rank > 1 ? [entry.rank - 1] : []) +
+            (entry.rank < entry.participants ? [entry.rank + 1] : [])
+        guard neighbors.count == adjacent.count,
+              Set(neighbors.map(\.rank)) == Set(adjacent),
+              neighbors.allSatisfy({ row in
+                  row.context == plan.context && row.date >= occurrence.start && row.date < occurrence.end &&
+                  (0...Int(7 * LeagueRules.dayCapSeconds)).contains(row.seconds) &&
+                  (row.rank < entry.rank ? row.seconds < entry.seconds : row.seconds > entry.seconds)
+              }) else { throw CanonicalSyncError.invalidIntent }
     }
 }

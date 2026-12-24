@@ -71,13 +71,14 @@ struct LeagueView: View {
             TabHeader(title: "League", subtitle: subtitle(week))
             if let result = state.unseenResult {
                 // Until its flight hides the screen, a promotion still shows the league it leaves.
-                ResultCard(result: result, shown: state.promotionToFly == result ? result.league : result.next,
+                ResultCard(result: result, shown: authority == nil && state.promotionToFly == result ? result.league : result.next,
+                           canonical: authority != nil,
                            // While a journey carries the screen, keep the place it lands back in.
                            emblemFrame: Binding(get: { resultEmblem }, set: { if deck.flight?.journey != true { resultEmblem = $0 } })) {
                     acknowledge(result)
                 }
             }
-            LeagueCard(league: state.league, version: version, joined: state.hasJoined)
+            LeagueCard(league: state.league, version: version, joined: state.hasJoined, canonical: authority != nil)
             RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
             if state.hasJoined, authority == nil {
                 StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league, version) ? field : nil)
@@ -260,6 +261,7 @@ private struct ResultCard: View {
     let result: LeagueResult
     /// The league whose body the card shows.
     let shown: League
+    let canonical: Bool
     @Binding var emblemFrame: CGRect?
     let onDone: () -> Void
 
@@ -270,6 +272,15 @@ private struct ResultCard: View {
         case .down: "Down to \(result.next.displayName)"
         case .stay: "Staying in \(result.next.displayName)"
         }
+    }
+
+    private var detail: String {
+        if result.leftLeague == true { return "No completed League puzzle last week. Complete one to rejoin Asteroid." }
+        if let population = result.rankedPopulation {
+            return "Finished \(ordinal(result.rank)) of \(population) in \(result.league.displayName) · \(result.seconds.clockString)."
+        }
+        if canonical { return "No completed League puzzle that week." }
+        return "You finished \(ordinal(result.rank)) of \(LeagueRules.groupSize) in \(result.league.displayName), with \(result.seconds.clockString) in all."
     }
 
     var body: some View {
@@ -287,7 +298,7 @@ private struct ResultCard: View {
                             .font(.title3.bold())
                     }
                 }
-                Text(result.leftLeague == true ? "No completed League puzzle last week. Complete one to rejoin Asteroid." : "You finished \(ordinal(result.rank)) of \(LeagueRules.groupSize) in \(result.league.displayName), with \(result.seconds.clockString) in all.")
+                Text(detail)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.8))
                     .fixedSize(horizontal: false, vertical: true)
@@ -316,6 +327,7 @@ private struct LeagueCard: View {
     let league: League
     let version: LeagueRulesVersion
     let joined: Bool
+    let canonical: Bool
 
     var body: some View {
         let bands = LeagueRules.bands(in: league, version: version)
@@ -347,6 +359,15 @@ private struct LeagueCard: View {
     }
 
     private func movement(_ bands: (up: Int, stay: Int, down: Int)) -> String {
+        if canonical {
+            let count = Double(version.order.count)
+            let rank = Double(version.rank(league))
+            let up = ((count - rank) / count).formatted(.percent.precision(.fractionLength(0...1)))
+            let down = ((rank - 1) / count).formatted(.percent.precision(.fractionLength(0...1)))
+            if rank == count { return "Slowest \(down) drop; others stay." }
+            if rank == 1 { return "Fastest \(up) move up." }
+            return "Fastest \(up) move up; slowest \(down) drop."
+        }
         if bands.up == 0 { return "The top league. The fastest \(bands.stay) stay; the rest drop." }
         if bands.down == 0 { return "The fastest \(bands.up) of \(LeagueRules.groupSize) move up each week." }
         return "The fastest \(bands.up) move up and the slowest \(bands.down) drop each week."

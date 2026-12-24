@@ -51,6 +51,84 @@ final class CanonicalSoloAuthorityTests: XCTestCase {
     }
 
     @MainActor
+    func testVerifiedLeagueSettlementLostAckRecoversOnceAndRetainsProof() async throws {
+        let calendar = CanonicalCalendar.globalLeague
+        let monday = DayKey(year: 2027, month: 1, day: 4)
+        let week = LeagueWeek(containing: monday)
+        let observed = calendar.boundary(of: week.next.monday).addingTimeInterval(5)
+        let playedAt = calendar.boundary(of: monday).addingTimeInterval(30)
+        var league = LeagueState()
+        league.join(today: monday)
+        let attempt = try XCTUnwrap(league.startAttempt(today: monday))
+        league.markOpened(attempt, at: 1000)
+        XCTAssertTrue(league.recordSolve(attempt, at: 1030, played: 30, aided: false, today: monday))
+        let score = CanonicalLeagueScore(week: week, league: league.league, version: league.rulesVersion,
+            seconds: Int(league.weekSeconds(week, from: 0).rounded()))
+        let map = try XCTUnwrap(CanonicalLeagueBoardMap(boards: ["2:1": "test-asteroid"]))
+        let plan = try XCTUnwrap(CanonicalLeaguePublication(score: score, scope: scope, calendar: calendar, map: map))
+        let provider = CanonicalLeagueProviderEntry(player: scope.gamePlayer, seconds: score.seconds,
+            context: plan.context, date: playedAt, rank: 1, participants: 17)
+        let neighbor = CanonicalLeagueNeighbor(rank: 2, seconds: score.seconds + 1, context: plan.context, date: playedAt)
+        let proof = try plan.closedEvidence(provider, observed: plan.occurrence, neighbors: [neighbor], at: observed)
+        var initial = SaveData()
+        initial.playerSeed = 42
+        initial.canonicalTimeZoneID = "Etc/UTC"
+        initial.canonicalLeagueCalendarVersion = CanonicalCalendar.leagueCalendarVersion
+        initial.canonicalConfirmedAt = playedAt
+        initial.league = league
+        initial.tokens = TokenBank(stored: 10, since: playedAt, leagueBonus: 10)
+        initial.canonicalLeagueScores = [week.monday.description: score]
+        let bytes = try JSONEncoder().encode(initial)
+
+        let device = UUID()
+        let opened = try CanonicalState(scope: scope, snapshot: bytes).acquire(deviceID: device, expectedRevision: 0)
+        let writer = try XCTUnwrap(opened.writer)
+        let scoreIntent = CanonicalIntent(scope: scope, id: UUID(), parentRevision: opened.revision,
+            writer: writer, fingerprint: Data(repeating: 1, count: 32), eventIDs: ["league-score:\(score.identity)"])
+        let prior = try opened.applying(scoreIntent, snapshot: bytes)
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: bytes,
+            command: .settleVerifiedLeague(proof), operationID: UUID(), trustedDate: observed,
+            authorityScope: scope, confirmedEvents: [], leagueBoards: map))
+        let operation = UUID()
+        let reduction = try ProgressStore.reduceCanonicalProgress(snapshot: bytes,
+            command: .settleVerifiedLeague(proof), operationID: operation, trustedDate: observed,
+            authorityScope: scope, confirmedEvents: prior.eventIDs, leagueBoards: map)
+        let settlement = "league-settlement:\(week.monday.description)"
+        XCTAssertTrue(reduction.events.contains(settlement))
+        let unsigned = CanonicalIntent(scope: scope, id: operation, parentRevision: prior.revision,
+            writer: writer, fingerprint: Data(), eventIDs: reduction.events)
+        let input = CanonicalPending(intent: unsigned, proposedSnapshot: reduction.snapshot)
+        let intent = CanonicalIntent(scope: scope, id: operation, parentRevision: prior.revision,
+            writer: writer, fingerprint: CloudKitCanonicalStorage.digest(try input.fingerprintInput()), eventIDs: reduction.events)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let journal = FileCanonicalJournal(file: directory.appendingPathComponent("settlement"))
+        let storage = SoloTestCAS(prior)
+        let committer = CanonicalCommitter(scope: scope, storage: storage, journal: journal,
+                                            digest: CloudKitCanonicalStorage.digest)
+        await storage.loseNextAcknowledgement()
+        do {
+            _ = try await committer.commit(.init(intent: intent, proposedSnapshot: reduction.snapshot))
+            XCTFail("No acknowledgement")
+        } catch { XCTAssertEqual(error as? CanonicalSyncError, .ambiguousCommit) }
+        let pending = try await journal.read()
+        XCTAssertNotNil(pending)
+        let recovered = try await committer.recover()
+        let after = try XCTUnwrap(recovered)
+        let saved = try JSONDecoder().decode(SaveData.self, from: after.state.snapshot)
+        XCTAssertEqual(saved.league?.league, .comet)
+        XCTAssertEqual(saved.league?.leagueBonus, 20)
+        XCTAssertEqual(saved.tokens?.earned, 40)
+        XCTAssertEqual(saved.canonicalLeagueSettlementProofs?[week.monday.description], proof)
+        XCTAssertTrue(after.state.eventIDs.contains(settlement))
+        let cleared = try await journal.read()
+        XCTAssertNil(cleared)
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: after.state.snapshot,
+            command: .settleVerifiedLeague(proof), operationID: UUID(), trustedDate: observed,
+            authorityScope: scope, confirmedEvents: after.state.eventIDs, leagueBoards: map))
+    }
+
+    @MainActor
     func testMockPurchaseLostAckAndRepeatRefillPreserveLedger() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

@@ -89,6 +89,8 @@ struct SaveData: Codable {
     /// Absolute weekly totals awaiting a correctly scoped Game Center leaderboard mirror.
     /// No local score submission is permitted before acknowledgement.
     var canonicalLeagueScores: [String: CanonicalLeagueScore]?
+    /// Immutable private audit evidence for settled real occurrences (no rival identities).
+    var canonicalLeagueSettlementProofs: [String: CanonicalLeagueClosedEvidence]?
     /// Internal test simulation only, never legacy or production payment evidence.
     var canonicalMockCommerce: CanonicalMockCommerce?
     /// Streak-perk attempts used, by day (only today's matters).
@@ -276,7 +278,9 @@ final class ProgressStore {
     }
 
     static func reduceCanonicalProgress(snapshot: Data, command: CanonicalProgressCommand,
-                                        operationID: UUID, trustedDate: Date, mockScope: CanonicalScope? = nil) throws -> (snapshot: Data, events: Set<String>) {
+                                        operationID: UUID, trustedDate: Date, mockScope: CanonicalScope? = nil,
+                                        authorityScope: CanonicalScope? = nil, confirmedEvents: Set<String> = [],
+                                        leagueBoards: CanonicalLeagueBoardMap? = nil) throws -> (snapshot: Data, events: Set<String>) {
         let prior = try JSONDecoder().decode(SaveData.self, from: snapshot)
         let scratch = try canonicalScratch(prior, trustedDate: trustedDate, mockScope: mockScope)
         var events = scratch.canonicalSettleLeague()
@@ -313,6 +317,28 @@ final class ProgressStore {
                 throw CanonicalSyncError.invalidIntent
             }
             events.insert("voyage-start:\(scratch.expeditionCosmos.id.packID(for: .sudoku))")
+        case let .settleVerifiedLeague(proof):
+            let week = proof.score.week
+            let key = week.monday.description
+            let event = "league-settlement:\(key)"
+            guard let authorityScope, let confirmedScore = prior.canonicalLeagueScores?[key],
+                  confirmedEvents.contains("league-score:\(confirmedScore.identity)"),
+                  !confirmedEvents.contains(event), (prior.canonicalLeagueSettlementProofs ?? [:])[key] == nil,
+                  scratch.league.needsVerifiedRank(today: scratch.currentLeagueDay) else {
+                throw CanonicalSyncError.invalidIntent
+            }
+            try proof.validate(scope: authorityScope, score: confirmedScore,
+                               map: leagueBoards, trustedDate: trustedDate)
+            var next = scratch.league
+            let results = try next.settleVerified(score: confirmedScore, rank: proof.entry.rank,
+                population: proof.entry.participants, today: scratch.currentLeagueDay)
+            guard results.first?.week == week else { throw CanonicalSyncError.invalidIntent }
+            let settlementEvents = Set(results.map { "league-settlement:\($0.week.monday.description)" })
+            guard settlementEvents.isDisjoint(with: confirmedEvents) else { throw CanonicalSyncError.duplicateEvent }
+            scratch.applyLeagueSettlement(next, results: results)
+            scratch.data.canonicalLeagueSettlementProofs = scratch.data.canonicalLeagueSettlementProofs ?? [:]
+            scratch.data.canonicalLeagueSettlementProofs?[key] = proof
+            events.formUnion(settlementEvents)
         case let .acknowledgeLeague(expected):
             guard let result = scratch.league.unseenResult, result.week == expected else {
                 throw CanonicalSyncError.invalidIntent

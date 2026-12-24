@@ -489,3 +489,68 @@ place; a different historical calendar requires explicit recovery. Legacy
 noncanonical gameplay is unchanged; there are no live canonical League users.
 The provider remains disabled until actual configured IDs and signed
 verification. No rating/reward thresholds are changed here.
+
+### Verified closed occurrence settlement
+
+This slice supersedes the temporary "verified standing only" hold: once the
+configured internal GameKit adapter reads an **actual previous** recurring occurrence,
+the exact canonical writer may settle that held played week. Configuration, signing,
+and rollout remain unchanged and disabled. If the provider still exposes the old
+occurrence as current at rollover, settlement waits for the previous occurrence to
+become available; no writes or rank decisions from an open occurrence.
+
+The adapter verifies the canonical ledger's exact full-week score, global UTC start
+and end, configured rank/version board, account and persistent Game Center identity,
+entry context/date/absolute seconds and population. A second read of the local row
+plus immediate previous/next ranks must report the same row, rank and population:
+every expected neighbor must be present once, have the correct week context and date,
+and have a strictly faster/slower score as appropriate. A tied local placing,
+skipped/missing/duplicate neighbor or inconsistent provider response is unverified.
+No other player's identity is retained in the private canonical evidence. A single
+participant may verify rank 1 without neighbors; no automatic promotion occurs.
+
+Movement uses the existing rules-version fractions (top `(N-r)/N`, bottom
+`(r-1)/N`, where N is the number of leagues and r is this league's ordinal). The
+number of real promotion and demotion seats is floored separately using the actual
+observed cohort population. Every remaining seat stays. This keeps the exact legacy
+100-person distribution as a special case but adds no fake players, minimum cohort,
+or invented extra threshold. For example, in expanded Comet with 17 participants,
+13 rise, 3 stay, and 1 drops. For population 1, both floors are zero. Existing
+inactivity behavior remains: a verified played week awards its next-league base
+Vault Photons, doubles on first promotion to that destination only, and subsequent
+fully missed weeks demote/drop membership with no reward. The final Core bonus
+follows the updated membership. No pay-status input is consulted.
+
+The proof (scope, board occurrence, exact ledger score, local entry, anonymous
+adjacent ranks, cloud-observation date) and one `league-settlement:<week>` event
+are attached to the same CAS revision as league movement, reward, achievement
+events, and wallet. The reducer independently checks confirmed score ledger presence,
+configured board mapping, current held week/rank/rules, exact full-week total and
+proof age. Reusing an already-settled week, moving a different scope, mutable
+provider row, or missing exact ledger event fails. The original pending operation
+journal recovers a lost commit ACK without a second grant. Native host publishes
+the confirmed projection only after CAS acknowledgement; the result screen uses
+real ranked population or a no-play message, relative percentage bands and no
+fixed 100-player claim in canonical mode. As before, silent background settlement
+has no haptic; the player's Onward tap after acknowledged settlement retains the
+existing outcome haptic.
+
+Apple only exposes the player's most recent previous submitted occurrence for a
+limited period. A result at or beyond 30 days after close, skipped/unavailable
+occurrence, tie or missing proof remains pending, including when a user returns
+after several weeks. There is no guessed position, expiry-based promotion or
+relegation, synthetic settlement, or credit on a failed proof. The existing held
+week fences the wallet until verified. Evidence already committed before expiration
+remains canonical. Recovery of a pending acknowledged transaction relies on the
+original immutable ledger receipt; unresolved evidence beyond the retention
+window requires a separately approved recovery policy, never a fabricated outcome.
+Provider read-back remains device-side and cannot prove remote players' clean
+gameplay; signed GameKit occurrence/tie/retention and two-device CAS verification
+are required before rollout.
+
+New pure regression coverage exercises floor seats for small/huge populations,
+first promotion and later repromotion rewards, inactivity demotion/drop, exact
+closed proof, local ties, missing neighbors, wrong scope and stale/30-day evidence.
+Native reducer/committer regression covers actual confirmed score event, one
+lost settlement acknowledgement, immutable proof recovery and 40 Vault Photons
+credited just once for first Asteroid→Comet promotion.

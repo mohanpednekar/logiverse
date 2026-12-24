@@ -9,10 +9,10 @@ import PuzzleCore
 final class CanonicalGameCenterPublisher {
     enum Outcome {
         case currentVerified
-        case closedVerified(CanonicalLeagueProviderEntry)
+        case closedVerified(CanonicalLeagueClosedEvidence)
     }
 
-    private let map: CanonicalLeagueBoardMap
+    let map: CanonicalLeagueBoardMap
     init(map: CanonicalLeagueBoardMap) { self.map = map }
 
     static func configured() -> CanonicalGameCenterPublisher? {
@@ -43,23 +43,22 @@ final class CanonicalGameCenterPublisher {
         if observedAt >= plan.occurrence.end {
             // Apple accepts no writes to expired occurrences. The returned previous
             // occurrence may skip weeks without entries; compare its exact dates.
-            let board: GKLeaderboard
-            if observed == plan.occurrence { board = current }
-            else {
-                let previous: GKLeaderboard? = try await current.loadPreviousOccurrence()
-                guard let previous else { throw CanonicalSyncError.invalidIntent }
-                board = previous
+            guard observed.start >= plan.occurrence.end,
+                  observedAt < plan.occurrence.end.addingTimeInterval(30 * 86400) else {
+                throw CanonicalSyncError.invalidIntent
             }
+            // Only a genuinely previous occurrence; a current object at its
+            // expiry boundary may not yet expose final ranks.
+            let previous: GKLeaderboard? = try await current.loadPreviousOccurrence()
             try checkPlayer(scope)
-            guard let closed = occurrence(board), closed == plan.occurrence else {
+            guard let board = previous, let closed = occurrence(board), closed == plan.occurrence,
+                  let entry = try await localEntry(board, scope: scope),
+                  plan.verifiesClosedStanding(entry, observed: closed, at: observedAt) else {
                 throw CanonicalSyncError.invalidIntent
             }
-            let entry = try await localEntry(board, scope: scope)
+            let neighbors = try await adjacentEntries(board, scope: scope, entry: entry)
             let date = try await validatedDate(scope: scope, validateConfirmed: validateConfirmed)
-            guard let entry, plan.verifiesClosedStanding(entry, observed: closed, at: date) else {
-                throw CanonicalSyncError.invalidIntent
-            }
-            return .closedVerified(entry)
+            return .closedVerified(try plan.closedEvidence(entry, observed: closed, neighbors: neighbors, at: date))
         }
 
         guard plan.accepts(observed, at: observedAt) else { throw CanonicalSyncError.invalidIntent }
@@ -105,6 +104,32 @@ final class CanonicalGameCenterPublisher {
         return .init(boardID: board.baseLeaderboardID, start: start, end: start.addingTimeInterval(board.duration))
     }
 
+    /// Confirm the identical local row and population in a second read with the
+    /// immediate neighbors. Missing/skipped/duplicated ranks and equal neighboring
+    /// times cannot establish a unique placing. Do not persist other player IDs.
+    private func adjacentEntries(_ board: GKLeaderboard, scope: CanonicalScope,
+                                 entry: CanonicalLeagueProviderEntry) async throws -> [CanonicalLeagueNeighbor] {
+        try checkPlayer(scope)
+        let first = entry.rank > 1 ? entry.rank - 1 : entry.rank
+        let last = entry.rank < entry.participants ? entry.rank + 1 : entry.rank
+        let (local, rows, count) = try await board.loadEntries(for: .global, timeScope: .allTime,
+            range: NSRange(location: first, length: last - first + 1))
+        try checkPlayer(scope)
+        guard let local, providerEntry(local, population: count) == entry,
+              rows.count == last - first + 1, Set(rows.map(\.rank)) == Set(first...last),
+              rows.filter({ $0.player.gamePlayerID == scope.gamePlayer }).count == 1,
+              let own = rows.first(where: { $0.rank == entry.rank }),
+              providerEntry(own, population: count) == entry else { throw CanonicalSyncError.ambiguousCommit }
+        return rows.filter { $0.rank != entry.rank }.map {
+            CanonicalLeagueNeighbor(rank: $0.rank, seconds: $0.score, context: $0.context, date: $0.date)
+        }
+    }
+
+    private func providerEntry(_ entry: GKLeaderboard.Entry, population: Int) -> CanonicalLeagueProviderEntry {
+        .init(player: entry.player.gamePlayerID, seconds: entry.score, context: entry.context,
+              date: entry.date, rank: entry.rank, participants: population)
+    }
+
     private func localEntry(_ board: GKLeaderboard, scope: CanonicalScope) async throws -> CanonicalLeagueProviderEntry? {
         try checkPlayer(scope)
         let (entry, _, count) = try await board.loadEntries(for: .global, timeScope: .allTime,
@@ -112,7 +137,6 @@ final class CanonicalGameCenterPublisher {
         try checkPlayer(scope)
         guard let entry else { return nil }
         guard entry.player.gamePlayerID == scope.gamePlayer else { throw CanonicalSyncError.wrongAccount }
-        return .init(player: entry.player.gamePlayerID, seconds: entry.score, context: entry.context,
-                     date: entry.date, rank: entry.rank, participants: count)
+        return providerEntry(entry, population: count)
     }
 }
