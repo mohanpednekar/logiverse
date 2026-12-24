@@ -406,3 +406,70 @@ results without minting simulated promotion rewards or silently changing league
 membership. A separate approved configured Game Center leaderboard and signed-device
 verification are required. No ranking thresholds or reward amounts have changed. The missing-ranking hold
 is deliberately a readiness blocker, not a live League implementation.
+
+### Occurrence-bound Game Center mirror (still disabled)
+
+The source now implements an internal-only, configuration-driven GameKit publisher,
+rather than treating the old generic leaderboard as a real rank. It consumes only
+acknowledged current-writer records whose exact score identity exists in the canonical
+ledger. Before/after the provider requests, scope and writer revision are revalidated
+against CloudKit and the authenticated persistent Game Center player, with a fresh
+cloud time observation. The asynchronous mirror runs outside the gameplay transaction;
+failures show confirmation pending, retry the same absolute number, and never pause
+a solo clock or unlock an unverified reward. An identical observed entry recovers a
+lost submission ACK. A better/differently scoped/contexted remote entry is quarantined,
+not overwritten. One in-flight request and a minimum 30-second retry interval per
+unchanged statement avoid flooding the provider. An account change or disconnect
+cancels publication and prevents stale UI acknowledgement.
+
+The native configuration keys are **not added** to Info.plist or project settings:
+`LogiverseCanonicalLeagueLeaderboards` must map distinct saved
+`<rulesVersion.rawValue>:<league.rawValue>` identities to actual approved recurring
+leaderboard IDs (never the proposed old generic ID `logiverse.league.weekly`), and
+`LogiverseCanonicalLeagueAscendingBestVerified` must attest the ASC settings
+after real review. This is in addition to the compiled internal-only flag, sandbox
+receipt, and false canonical rollout gate. The mapping cannot share a board across
+different ranks or versions. Configuration must use ascending, keep-best absolute
+seconds; the runtime API does not expose these settings for independent assertion.
+No production configuration, entitlements, leaderboard, app record or signed build
+has been changed.
+
+The canonical full-week score basis v2 always sums Monday–Sunday, including caps
+for every missed day, even for a late join. The previous dormant draft used join-day
+suffixes, ideal for simulated comparable rivals but unfair on a global board. Old
+unqualified score rows cannot be published; only a still-retained played week can
+be recomputed from actual day records and recorded in a distinct ledger event.
+Legacy device scoring remains unchanged.
+
+GameKit's loaded recurring board instance must match the configured ID and the exact
+pinned calendar week start/end (not just a date label). Global schedules may not
+match all local timezones and DST transitions; refuse rather than put a score in an
+adjacent occurrence. The context encodes the saved week/version/raw league identity;
+read-back checks the Game Center local player, exact confirmed score, context,
+entry date within occurrence, and plausible rank/count. A closed occurrence is
+never written: its exact local entry can be verified via the current occurrence or
+the provider's most recent previous occurrence. Read-only verified standing is not
+a rank reward. Apple exposes only the latest submitted previous occurrence and
+retains occurrences for a limited time (up to 30 days), so weeks missed by the
+player or no longer accessible remain pending, never silently reconstructed.
+
+The still-held competitive settlement requires an explicit mapping from a real
+board's population/rank to the approved movement policy. The old group-size rules
+assume 100 entries; a global provider board may have 1, 17, thousands or ties.
+Do not invent fabricated rivals or compare global rank directly to fixed group
+thresholds. The current code intentionally applies no verified-standing movement
+or Vault reward until a real cohort/population policy and historical result storage
+are approved and signed verification passes. This is an activation blocker, not a claim
+that league progression works live. It also leaves exact boundary race and modified
+client anti-cheat limits requiring verification; GameKit read-back is not a
+server-side proof of legitimate gameplay.
+
+Official API references used: [Recurring leaderboards](https://developer.apple.com/documentation/gamekit/creating-recurring-leaderboards),
+[GKLeaderboard](https://developer.apple.com/documentation/gamekit/gkleaderboard),
+[loadEntries](https://developer.apple.com/documentation/gamekit/gkleaderboard/loadentries(for:timescope:range:completionhandler:)),
+and [GKLeaderboard.Entry](https://developer.apple.com/documentation/gamekit/gkleaderboard/entry).
+The new pure tests cover occurrence mismatch/timezone, stale/foreign/contexted
+scores, lost-ACK read-back, receipt basis and closed-entry validation. The native
+reducer test uses a real Sunday League admission/solve and proves the prior six
+capped days count. No haptic for silent external score publication; the existing
+board completion haptics stay tied to the canonical gameplay acknowledgement.

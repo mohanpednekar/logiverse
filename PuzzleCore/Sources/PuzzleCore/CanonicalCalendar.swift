@@ -33,11 +33,19 @@ public struct CanonicalLeagueScore: Codable, Equatable, Sendable {
     public let league: League
     public let version: LeagueRulesVersion
     public let seconds: Int
+    /// Older dormant drafts excluded days before a player joined, making global
+    /// rankings incomparable. Missing basis is legacy and must never be mirrored.
+    public let basis: Int?
+    public static let fullWeekBasis = 2
     public init(week: LeagueWeek, league: League, version: LeagueRulesVersion, seconds: Int) {
         self.week = week
         self.league = league
         self.version = version
         self.seconds = seconds
+        self.basis = Self.fullWeekBasis
     }
-    public var identity: String { "\(week.monday.description):\(version.rawValue):\(league.rawValue):\(seconds)" }
+    public var identity: String {
+        let key = "\(week.monday.description):\(version.rawValue):\(league.rawValue):\(seconds)"
+        return basis == Self.fullWeekBasis ? "full-week:" + key : key
+    }
 }

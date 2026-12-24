@@ -46,6 +46,11 @@ final class CanonicalSoloAuthority {
     /// Read-only confirmed snapshot, not an optimistic candidate.
     private(set) var confirmed: CanonicalRead?
     private(set) var admittedSession: GameSession?
+    private(set) var leaguePublicationStatus = "Game Center rankings are not connected."
+    @ObservationIgnored private let leaguePublisher: CanonicalGameCenterPublisher?
+    @ObservationIgnored private var leagueMirrorTask: Task<Void, Never>?
+    @ObservationIgnored private var verifiedLeagueMirrorKey: String?
+    @ObservationIgnored private var lastLeagueMirrorAttempt: (String, ContinuousClock.Instant)?
 
     @ObservationIgnored private let scope: CanonicalScope
     @ObservationIgnored private let mockScope: CanonicalScope?
@@ -61,8 +66,10 @@ final class CanonicalSoloAuthority {
     @ObservationIgnored private var pendingDisplay: (CanonicalIntent, GameSession)?
 
     init(scope: CanonicalScope, deviceID: UUID, storage: any CanonicalStorage,
-         journal: any CanonicalJournal, trustedDate: @escaping @Sendable () async throws -> Date, allowMockCommerce: Bool = false) {
+         journal: any CanonicalJournal, trustedDate: @escaping @Sendable () async throws -> Date,
+         allowMockCommerce: Bool = false, leaguePublisher: CanonicalGameCenterPublisher? = nil) {
         self.scope = scope
+        self.leaguePublisher = leaguePublisher
         mockScope = allowMockCommerce && scope.environment == .internalTest ? scope : nil
         self.deviceID = deviceID
         self.storage = storage
@@ -79,6 +86,11 @@ final class CanonicalSoloAuthority {
     /// An in-flight operation may still commit: its durable intent is recovered later.
     func invalidate(clearAccount: Bool) {
         generation += 1
+        leagueMirrorTask?.cancel()
+        leagueMirrorTask = nil
+        verifiedLeagueMirrorKey = nil
+        lastLeagueMirrorAttempt = nil
+        leaguePublicationStatus = leaguePublisher == nil ? "Game Center rankings are not connected." : "Game Center rankings pending."
         phase = .disconnected
         activeSince = nil
         admittedSession = nil
@@ -122,6 +134,7 @@ final class CanonicalSoloAuthority {
             }
             confirmed = acknowledged
             phase = .ready
+            scheduleLeagueMirror()
         } catch {
             guard attempt == generation else { return }
             phase = (error as? CanonicalSyncError) == .writerOccupied ? .occupied : .blocked
@@ -134,6 +147,7 @@ final class CanonicalSoloAuthority {
     /// fence the UI and recover the original journal on the next foreground connection.
     func gracefulRelease() async {
         guard mayMutate else { invalidate(clearAccount: false); return }
+        leagueMirrorTask?.cancel()
         let expectedGeneration = generation
         do {
             if let session = admittedSession, !session.completed,
@@ -256,6 +270,7 @@ final class CanonicalSoloAuthority {
             }
             confirmed = acknowledged
             phase = .ready
+            scheduleLeagueMirror()
         } catch {
             if attempt == generation, phase != .ready { phase = .blocked; activeSince = nil }
             throw error
@@ -276,6 +291,55 @@ final class CanonicalSoloAuthority {
         await connect(takeover: takingOver)
         guard mayMutate else { return }
         _ = await perform(.refresh, in: store)
+    }
+
+    /// Mirror only a current writer's exact acknowledged ledger statement. This
+    /// task never changes gameplay or holds the board's transaction/clock open.
+    private func scheduleLeagueMirror() {
+        guard let leaguePublisher else { leaguePublicationStatus = "Game Center rankings are not connected."; return }
+        guard mayMutate, activeSince == nil, let read = confirmed,
+              let save = try? JSONDecoder().decode(SaveData.self, from: read.state.snapshot),
+              let league = save.league, let week = league.week,
+              let score = save.canonicalLeagueScores?[week.monday.description],
+              score.week == week, score.league == league.league, score.version == league.rulesVersion,
+              read.state.eventIDs.contains("league-score:\(score.identity)"),
+              let zone = save.canonicalTimeZoneID, let calendar = CanonicalCalendar(timeZoneID: zone),
+              let date = save.canonicalConfirmedAt else { return }
+        let closed = date >= calendar.boundary(of: week.next.monday)
+        let key = score.identity + (closed ? ":closed" : ":current")
+        guard key != verifiedLeagueMirrorKey else { return }
+        leaguePublicationStatus = "Game Center score confirmation pending."
+        guard leagueMirrorTask == nil else { return }
+        if let last = lastLeagueMirrorAttempt, last.0 == key,
+           last.1.duration(to: clock.now) < .seconds(30) { return }
+        lastLeagueMirrorAttempt = (key, clock.now)
+        let expected = generation
+        leagueMirrorTask = Task { [weak self] in
+            guard let self else { return }
+            defer { if expected == self.generation { self.leagueMirrorTask = nil } }
+            do {
+                let outcome = try await leaguePublisher.publish(score: score, scope: self.scope, calendar: calendar) {
+                    guard !Task.isCancelled, expected == self.generation, self.mayMutate, self.confirmed == read,
+                          try await self.storage.load() == read else { throw CanonicalSyncError.staleWriter }
+                    let date = try await self.trustedDate()
+                    guard !Task.isCancelled, expected == self.generation, self.mayMutate, self.confirmed == read,
+                          try await self.storage.load() == read else { throw CanonicalSyncError.staleWriter }
+                    return date
+                }
+                guard !Task.isCancelled, expected == self.generation, self.confirmed == read else { return }
+                self.verifiedLeagueMirrorKey = key
+                switch outcome {
+                case .currentVerified:
+                    self.leaguePublicationStatus = "Game Center score confirmed."
+                case .closedVerified:
+                    // Verified read-only standing is NOT a league movement or reward.
+                    self.leaguePublicationStatus = "Game Center score confirmed. League settlement pending."
+                }
+            } catch {
+                guard expected == self.generation else { return }
+                self.leaguePublicationStatus = "Game Center score confirmation pending."
+            }
+        }
     }
 
     private func activeAttempt() throws -> (String, UUID) {
@@ -345,6 +409,7 @@ final class CanonicalSoloAuthority {
             if keepClock, reduction.session.leagueAttempt == nil, !reduction.session.completed, ClockStart.isRunning(reduction.session) {
                 activeSince = clock.now
             }
+            if reduction.session.completed, reduction.session.leagueAttempt != nil { scheduleLeagueMirror() }
         } catch {
             // A failed or uncertain write must not expose the candidate. Recovery consults
             // the original journal; no optimistic haptic, solve reward or navigation.

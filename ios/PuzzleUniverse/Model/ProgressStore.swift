@@ -407,6 +407,12 @@ final class ProgressStore {
         next.join(today: currentGameDay)
         let results = next.settleWithoutSyntheticRanking(today: currentGameDay)
         if !next.needsVerifiedRank(today: currentGameDay) { applyLeagueSettlement(next, results: results) }
+        // Reconstruct only an actual held/current played week. Never convert old
+        // partial-join statements without the original day records.
+        var events = Set(results.map { "league-settlement:\($0.week.monday.description)" })
+        if let week = next.week, week.days.contains(where: { next.day($0).bestSeconds != nil }) {
+            events.formUnion(recordCanonicalLeagueScore(for: next, week: week))
+        }
         // Retire expired/abandoned boards on day/week rollover. Old paid solo saves remain.
         let expired = data.inProgress.values.filter { session in
             guard let attempt = session.leagueAttempt else { return false }
@@ -416,7 +422,22 @@ final class ProgressStore {
             clearSession(id: id)
             data.canonicalAttemptIDs?.removeValue(forKey: id)
         }
-        return Set(results.map { "league-settlement:\($0.week.monday.description)" })
+        return events
+    }
+
+    /// Full Monday-through-Sunday absolute score, including caps for every missed
+    /// day. A late join must not gain a smaller weekly total against real players.
+    private func recordCanonicalLeagueScore(for league: LeagueState, week: LeagueWeek) -> Set<String> {
+        let statement = CanonicalLeagueScore(week: week, league: league.league, version: league.rulesVersion,
+                                             seconds: Int(league.weekSeconds(week, from: 0).rounded()))
+        let key = week.monday.description
+        let previous = data.canonicalLeagueScores?[key]
+        guard previous?.basis != CanonicalLeagueScore.fullWeekBasis || previous.map({ statement.seconds < $0.seconds }) == true else { return [] }
+        if let previous, previous.basis == CanonicalLeagueScore.fullWeekBasis,
+           previous.week != statement.week || previous.league != statement.league || previous.version != statement.version { return [] }
+        data.canonicalLeagueScores = (data.canonicalLeagueScores ?? [:])
+        data.canonicalLeagueScores?[key] = statement
+        return ["league-score:\(statement.identity)"]
     }
 
     /// Every mutation of the detached scratch candidate is synchronous and private. No
@@ -534,16 +555,7 @@ final class ProgressStore {
                         throw CanonicalSyncError.invalidIntent
                     }
                     events.insert("league-solve:\(attempt.canonicalIdentity)")
-                    let statement = CanonicalLeagueScore(week: week, league: scratch.league.league,
-                        version: scratch.league.rulesVersion,
-                        seconds: Int(scratch.league.weekSeconds(week, from: scratch.league.firstDay(of: week)).rounded()))
-                    let key = week.monday.description
-                    let priorScore = scratch.data.canonicalLeagueScores?[key]
-                    if priorScore == nil || statement.seconds < priorScore!.seconds {
-                        scratch.data.canonicalLeagueScores = (scratch.data.canonicalLeagueScores ?? [:])
-                        scratch.data.canonicalLeagueScores?[key] = statement
-                        events.insert("league-score:\(statement.identity)")
-                    }
+                    events.formUnion(scratch.recordCanonicalLeagueScore(for: scratch.league, week: week))
                 }
                 scratch.data.canonicalAttemptIDs?.removeValue(forKey: id)
             } else { scratch.save(result) }

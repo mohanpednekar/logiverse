@@ -61,6 +61,36 @@ final class CanonicalLeagueReductionTests: XCTestCase {
     }
 
     @MainActor
+    func testLateJoinScoreIncludesEveryMissedDayAndAcknowledgedBasis() throws {
+        let calendar = try XCTUnwrap(CanonicalCalendar(timeZoneID: "Etc/UTC"))
+        let day = DayKey(year: 2027, month: 1, day: 10) // Sunday
+        let date = calendar.boundary(of: day).addingTimeInterval(3600)
+        var initial = SaveData()
+        initial.playerSeed = 42
+        initial.canonicalTimeZoneID = "Etc/UTC"
+        let refreshed = try ProgressStore.reduceCanonicalRefresh(snapshot: JSONEncoder().encode(initial), trustedDate: date)
+        let prepared = try JSONDecoder().decode(SaveData.self, from: refreshed.snapshot)
+        let attempt = try XCTUnwrap(prepared.league?.nextAttempt(today: day))
+        let id = UUID()
+        var result = try ProgressStore.reduceCanonicalSolo(snapshot: refreshed.snapshot, command: .start(.league(attempt), seed: 0),
+            operationID: id, trustedDate: date)
+        let puzzle = result.session.puzzle
+        for cell in puzzle.givens.indices where puzzle.givens[cell] == nil {
+            result = try ProgressStore.reduceCanonicalSolo(snapshot: result.snapshot,
+                command: .board(id: puzzle.id, expectedAttempt: id, action: .set(cell: cell, value: puzzle.solution[cell])),
+                operationID: UUID(), trustedDate: date.addingTimeInterval(30))
+            if result.session.completed { break }
+        }
+        XCTAssertTrue(result.session.completed)
+        let solved = try JSONDecoder().decode(SaveData.self, from: result.snapshot)
+        let week = LeagueWeek(containing: day)
+        let statement = try XCTUnwrap(solved.canonicalLeagueScores?[week.monday.description])
+        XCTAssertEqual(statement.basis, CanonicalLeagueScore.fullWeekBasis)
+        XCTAssertEqual(statement.seconds, Int(6 * LeagueRules.dayCapSeconds) + 30)
+        XCTAssertTrue(result.eventIDs.contains("league-score:\(statement.identity)"))
+    }
+
+    @MainActor
     func testExpiredLeagueBoardNotReopenedByOldDeviceClock() throws {
         let calendar = try XCTUnwrap(CanonicalCalendar(timeZoneID: "Etc/UTC"))
         let day = DayKey(year: 2027, month: 1, day: 4)

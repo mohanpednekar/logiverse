@@ -82,9 +82,14 @@ struct LeagueView: View {
             if state.hasJoined, authority == nil {
                 StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league, version) ? field : nil)
             }
-            if authority != nil {
-                Text(state.needsVerifiedRank(today: today) ? "Waiting for verified weekly rankings. Rewards are pending." : "Game Center rankings are not connected.")
+            if let authority {
+                Text(authority.leaguePublicationStatus)
                     .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("canonical-league-publication-status")
+                if state.needsVerifiedRank(today: today) {
+                    Text("Waiting for verified weekly settlement. Rewards are pending.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             LadderCard(current: state.hasJoined ? state.league : nil, version: version)
             DisclosureGroup("League rules") {
