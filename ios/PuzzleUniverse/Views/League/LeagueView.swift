@@ -70,7 +70,10 @@ struct LeagueView: View {
             if let result = state.unseenResult {
                 // Until its flight hides the screen, a promotion still shows the league it leaves.
                 ResultCard(result: result, shown: state.promotionToFly == result ? result.league : result.next,
-                           emblemFrame: $resultEmblem) { acknowledge(result) }
+                           // While a journey carries the screen, keep the place it lands back in.
+                           emblemFrame: Binding(get: { resultEmblem }, set: { if deck.flight?.journey != true { resultEmblem = $0 } })) {
+                    acknowledge(result)
+                }
             }
             LeagueCard(league: state.league, version: version, joined: state.hasJoined)
             RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
@@ -146,12 +149,14 @@ struct LeagueView: View {
     // MARK: The promotion flight
 
     /// A week that ended in promotion flies the player through space from the old league's body
-    /// to the new one, the first time its result shows (and when dev mode replays one). A tap
-    /// skips it; Reduce Motion gets a cross-fade inside `SpaceFlightView`.
+    /// to the new one, the first time its result shows (and when dev mode replays one), and
+    /// stays on the arrival until the player taps; a tap before then skips to it. The first
+    /// promotion to a league is a journey. Reduce Motion gets a cross-fade inside `SpaceFlightView`.
     private func flyIfPromoted() {
         guard isOnScreen, !isFlying, !store.flightsHeld else { return }
         if let from = store.takeLeagueFlightReplay(), let to = from.up {
-            fly(from: from, to: to, subtitle: "A replay from dev mode", landing: nil, onHidden: {})
+            fly(from: from, to: to, subtitle: "A replay from dev mode", landing: nil,
+                journey: store.isFirstJourney(to: ProgressStore.journeyKey(league: to), replay: true), onHidden: {})
             return
         }
         guard let result = store.league.promotionToFly else { return }
@@ -163,22 +168,38 @@ struct LeagueView: View {
                   store.league.promotionToFly == result else { return }
             // The emblem draws its body a quarter larger than its frame (`LeagueEmblem`).
             let landing = resultEmblem.map { $0.insetBy(dx: -$0.width / 8, dy: -$0.height / 8) }
+            // The first promotion to a league is a journey: the whole screen flies into space.
+            let key = ProgressStore.journeyKey(league: result.next)
+            let journey = store.isFirstJourney(to: key)
             fly(from: result.league, to: result.next,
-                subtitle: "You finished \(ordinal(result.rank)) in \(result.league.displayName)", landing: landing) {
+                subtitle: "You finished \(ordinal(result.rank)) in \(result.league.displayName)", landing: landing,
+                journey: journey) {
                 // Hidden behind the flight, the result changes to the new league's body.
                 store.markLeaguePromotionFlown(result, generation: generation)
+                if journey, store.saveGeneration == generation { store.markJourneyFlown(key) }
             }
         }
     }
 
-    private func fly(from: League, to: League, subtitle: String, landing: CGRect?, onHidden: @escaping () -> Void) {
+    /// Higher leagues fly grander: Comet is the first step up, the top league the last.
+    static func grandeur(to league: League) -> FlightGrandeur {
+        FlightGrandeur(step: (League.allCases.firstIndex(of: league) ?? 1) - 1, of: League.allCases.count - 1)
+    }
+
+    /// What landing in `league` feels like.
+    static func arrival(to league: League) -> HapticEvent { grandeur(to: league).isGrand ? .promotedGrand : .promoted }
+
+    private func fly(from: League, to: League, subtitle: String, landing: CGRect?, journey: Bool, onHidden: @escaping () -> Void) {
         isFlying = true
         let generation = store.saveGeneration
         // Drawn as `LeagueEmblem` draws them, so nothing changes as the flight lands.
         deck.fly(SpaceFlight(route: .travel(from: FlightBody { LeagueBody(league: from, size: $0) },
                                             to: FlightBody { LeagueBody(league: to, size: $0) }),
                              title: "Promoted to \(to.displayName)", subtitle: subtitle,
-                             departure: .launch, arrival: .promoted,
+                             grandeur: Self.grandeur(to: to), journey: journey,
+                             // The arrival stays on screen until the player taps.
+                             waitsForTap: true,
+                             departure: journey ? .voyage : .launch, arrival: Self.arrival(to: to),
                              onHidden: onHidden,
                              onFinish: {
                                  isFlying = false
@@ -196,7 +217,7 @@ struct LeagueView: View {
         // Onward tapped before the flight took off: the climb is still felt, once.
         if store.league.promotionToFly == result {
             store.markLeaguePromotionFlown(result, generation: store.saveGeneration)
-            Haptics.shared.play(.promoted)
+            Haptics.shared.play(Self.arrival(to: result.next))
         }
         store.acknowledgeLeagueResult()
         if let event = Self.haptic(for: result.outcome) { Haptics.shared.play(event) }

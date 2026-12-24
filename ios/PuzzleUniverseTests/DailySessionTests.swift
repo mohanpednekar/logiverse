@@ -503,6 +503,35 @@ final class FlightDeckTests: XCTestCase {
         XCTAssertNil(deck.flight)
     }
 
+    /// A flight that waits for a tap is felt arriving once, waits, and lands only when tapped.
+    @MainActor
+    func testAFlightThatWaitsArrivesOnceThenLandsOnATap() throws {
+        let recorder = RecordingHapticPlayer()
+        let haptics = Haptics(player: recorder, reduceMotion: { false }, clock: { 0 })
+        let deck = FlightDeck(haptics: haptics)
+        let body = FlightBody { LevelBody(level: .beginner, size: $0) }
+        var log: [String] = []
+        deck.fly(SpaceFlight(route: .travel(from: body, to: body), title: "Wait", grandeur: FlightGrandeur(1),
+                             journey: true, waitsForTap: true, departure: .voyage, arrival: .promotedGrand,
+                             onHidden: { log.append("hidden") }, onFinish: { log.append("finished") }))
+        let id = try XCTUnwrap(deck.flight?.id)
+        XCTAssertTrue(deck.carriesScreen(reduceMotion: false), "a journey carries the screen")
+        XCTAssertFalse(deck.carriesScreen(reduceMotion: true), "except with Reduce Motion")
+        deck.advance(id)
+        XCTAssertEqual(log, ["hidden"], "a tap mid-flight skips to the arrival, which waits")
+        XCTAssertEqual(recorder.events, [.voyage, .promotedGrand])
+        XCTAssertEqual(deck.moment(at: .distantFuture, reduceMotion: false).p, FlightPath.held, "and stays there")
+        deck.arrive(id)
+        XCTAssertEqual(recorder.events, [.voyage, .promotedGrand], "felt once")
+        deck.advance(id)
+        XCTAssertNotNil(deck.flight, "the tap on the arrival starts the landing")
+        XCTAssertEqual(deck.moment(at: .distantFuture, reduceMotion: false).p, 1)
+        deck.finish(id)
+        XCTAssertEqual(log, ["hidden", "finished"])
+        XCTAssertEqual(recorder.events, [.voyage, .promotedGrand], "landing plays nothing more")
+        XCTAssertNil(deck.flight)
+    }
+
     /// Landing, skipping or being overtaken all change the hidden screen once, then finish once.
     @MainActor
     func testAFlightAlwaysHidesThenFinishesOnce() {

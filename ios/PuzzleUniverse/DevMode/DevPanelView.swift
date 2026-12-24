@@ -178,8 +178,13 @@ struct DevPanelView: View {
                     dismiss()
                 }
             }
+            Toggle("Replays fly as a first time", isOn: Binding(get: { store.replaysAsJourney }, set: { store.replaysAsJourney = $0 }))
+            Button("Forget first-time flights") {
+                store.forgetJourneys()
+                dev.status = "Every daily level and league flies its first-time journey again."
+            }
         } header: { Text("Space flights") } footer: {
-            Text("Replays the flight to the next level on Today, without solving anything. Galactic arrives locked unless pretend Infinity is on.")
+            Text("Replays the flight to the next level on Today, without solving anything. Galactic arrives locked unless pretend Infinity is on. The first flight to each level or league carries the whole screen into space; later ones are the ordinary flight. Higher steps fly grander. The toggle also applies to the league replays below.")
         }
     }
 

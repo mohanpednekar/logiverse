@@ -28,7 +28,8 @@ final class HapticVocabularyTests: XCTestCase {
             }
             // Haptics confirm what the player did; they must never outlast the moment. Only a
             // celebration, or a flight that is on screen all the while, may run long.
-            let limit: TimeInterval = event.spec.tier == .celebration ? 3 : [.launch, .gather].contains(event) ? FlightPath.duration : 0.6
+            let limit: TimeInterval = event.spec.tier == .celebration ? 3 : [.launch, .gather].contains(event) ? FlightPath.duration
+                : event == .voyage ? FlightPath.journeyDuration : 0.6
             XCTAssertLessThanOrEqual(pattern.duration, limit, "\(event) is too long")
             if case .custom = fallback { XCTFail("\(event) fallback must be a system primitive") }
             assertWellFormed(fallback, event)
@@ -41,7 +42,7 @@ final class HapticVocabularyTests: XCTestCase {
         for e in [HapticEvent.place, .clear, .undo, .hint, .confirm, .destructive, .move] {
             XCTAssertEqual(e.spec.tier, .feedback, "\(e)")
         }
-        for e in [HapticEvent.conflict, .lineComplete, .checkClean, .mistakesRemoved, .reward, .stuck, .countdownGo, .relegated, .launch, .gather, .arrive] {
+        for e in [HapticEvent.conflict, .lineComplete, .checkClean, .mistakesRemoved, .reward, .stuck, .countdownGo, .relegated, .launch, .gather, .arrive, .voyage] {
             XCTAssertEqual(e.spec.tier, .signal, "\(e)")
         }
         for e in HapticEvent.celebrationOrder {
@@ -66,6 +67,7 @@ final class HapticVocabularyTests: XCTestCase {
             "packFinished", "milestone", "meteorShower",
             "tierReward", "fullClear", "tierRewardGroup", "fullClearGroup",
             "gather",
+            "promotedGrand", "arriveGrand", "voyage",
         ])
     }
 
@@ -128,11 +130,14 @@ final class CelebrationTests: XCTestCase {
         let rumble = flight.filter { $0.duration > 0 }
         let peak = try XCTUnwrap(rumble.max { $0.intensity < $1.intensity })
         // Strongest while the stars are fastest, and over before the landing.
-        XCTAssertEqual((peak.time + peak.duration / 2) / FlightPath.duration, 0.43, accuracy: 0.06)
-        XCTAssertLessThan(HapticEvent.launch.spec.pattern.duration, FlightPath.duration * 0.84)
+        XCTAssertEqual((peak.time + peak.duration / 2) / FlightPath.duration, 0.39, accuracy: 0.06)
+        // Quiet by the arrival, so it stands out.
+        XCTAssertLessThanOrEqual(HapticEvent.launch.spec.pattern.duration, FlightPath.duration * FlightPath.held + 0.001)
+        XCTAssertLessThanOrEqual(HapticEvent.voyage.spec.pattern.duration, FlightPath.journeyDuration * FlightPath.held + 0.001)
+        XCTAssertGreaterThan(HapticEvent.voyage.spec.pattern.duration, HapticEvent.launch.spec.pattern.duration, "the first flight is the longer one")
         XCTAssertTrue(flight.contains { $0.duration == 0 && $0.time == FlightPath.passing * FlightPath.duration })
         XCTAssertGreaterThan(FlightPath.departing(at: FlightPath.passing).opacity, 0, "the body is still in sight as it passes")
-        XCTAssertLessThan(HapticEvent.gather.spec.pattern.duration, FlightPath.duration * 0.9)
+        XCTAssertLessThanOrEqual(HapticEvent.gather.spec.pattern.duration, FlightPath.duration * FlightPath.held + 0.001)
     }
 
     func testMeteorsTickAsTheyCrossTheScreen() {

@@ -65,7 +65,7 @@ enum DevSection: CaseIterable {
         case .openPuzzle: [.puzzle]
         case .ladder: [.today]
         case .streak: [.today, .profile]
-        case .flights: [.today]
+        case .flights: [.today, .league]
         case .haptics: [.puzzle, .profile]
         case .sky: [.profile]
         case .photons: [.today, .worlds, .puzzle]
