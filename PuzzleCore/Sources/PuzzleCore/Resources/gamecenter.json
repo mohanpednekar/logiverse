@@ -1,0 +1,286 @@
+{
+  "leaderboards": [
+    {
+      "id": "logiverse.daily.lunar",
+      "name": "Lunar daily",
+      "description": "Time to clear the Lunar daily challenges with no hints or checks, adjusted so different puzzle mixes compare fairly.",
+      "format": "ELAPSED_TIME_SECOND",
+      "sort": "ASC",
+      "recurrence": "daily"
+    },
+    {
+      "id": "logiverse.daily.solar",
+      "name": "Solar daily",
+      "description": "Time to clear the Solar daily challenges with no hints or checks, adjusted so different puzzle mixes compare fairly.",
+      "format": "ELAPSED_TIME_SECOND",
+      "sort": "ASC",
+      "recurrence": "daily"
+    },
+    {
+      "id": "logiverse.daily.stellar",
+      "name": "Stellar daily",
+      "description": "Time to clear the Stellar daily challenges with no hints or checks, adjusted so different puzzle mixes compare fairly.",
+      "format": "ELAPSED_TIME_SECOND",
+      "sort": "ASC",
+      "recurrence": "daily"
+    },
+    {
+      "id": "logiverse.streak.best",
+      "name": "Best streak",
+      "description": "Your longest daily streak.",
+      "format": "INTEGER",
+      "sort": "DESC",
+      "recurrence": null
+    },
+    {
+      "id": "logiverse.league.weekly.asteroid",
+      "name": "Asteroid league week",
+      "description": "This week's total time in the Asteroid league. Lowest wins.",
+      "format": "ELAPSED_TIME_SECOND",
+      "sort": "ASC",
+      "recurrence": "weekly"
+    },
+    {
+      "id": "logiverse.league.weekly.comet",
+      "name": "Comet league week",
+      "description": "This week's total time in the Comet league. Lowest wins.",
+      "format": "ELAPSED_TIME_SECOND",
+      "sort": "ASC",
+      "recurrence": "weekly"
+    },
+    {
+      "id": "logiverse.league.weekly.moon",
+      "name": "Moon league week",
+      "description": "This week's total time in the Moon league. Lowest wins.",
+      "format": "ELAPSED_TIME_SECOND",
+      "sort": "ASC",
+      "recurrence": "weekly"
+    },
+    {
+      "id": "logiverse.league.weekly.planet",
+      "name": "Planet league week",
+      "description": "This week's total time in the Planet league. Lowest wins.",
+      "format": "ELAPSED_TIME_SECOND",
+      "sort": "ASC",
+      "recurrence": "weekly"
+    },
+    {
+      "id": "logiverse.league.weekly.protostar",
+      "name": "Protostar league week",
+      "description": "This week's total time in the Protostar league. Lowest wins.",
+      "format": "ELAPSED_TIME_SECOND",
+      "sort": "ASC",
+      "recurrence": "weekly"
+    },
+    {
+      "id": "logiverse.league.weekly.hypergiant",
+      "name": "Hypergiant league week",
+      "description": "This week's total time in the Hypergiant league. Lowest wins.",
+      "format": "ELAPSED_TIME_SECOND",
+      "sort": "ASC",
+      "recurrence": "weekly"
+    },
+    {
+      "id": "logiverse.league.weekly.pulsar",
+      "name": "Pulsar league week",
+      "description": "This week's total time in the Pulsar league. Lowest wins.",
+      "format": "ELAPSED_TIME_SECOND",
+      "sort": "ASC",
+      "recurrence": "weekly"
+    },
+    {
+      "id": "logiverse.league.weekly.magnetar",
+      "name": "Magnetar league week",
+      "description": "This week's total time in the Magnetar league. Lowest wins.",
+      "format": "ELAPSED_TIME_SECOND",
+      "sort": "ASC",
+      "recurrence": "weekly"
+    },
+    {
+      "id": "logiverse.league.weekly.quasar",
+      "name": "Quasar league week",
+      "description": "This week's total time in the Quasar league. Lowest wins.",
+      "format": "ELAPSED_TIME_SECOND",
+      "sort": "ASC",
+      "recurrence": "weekly"
+    },
+    {
+      "id": "logiverse.league.weekly.singularity",
+      "name": "Singularity league week",
+      "description": "This week's total time in the Singularity league. Lowest wins.",
+      "format": "ELAPSED_TIME_SECOND",
+      "sort": "ASC",
+      "recurrence": "weekly"
+    }
+  ],
+  "achievements": [
+    {
+      "id": "logiverse.achievement.firstLight",
+      "title": "First Light",
+      "description": "Solve your first puzzle.",
+      "points": 10
+    },
+    {
+      "id": "logiverse.achievement.liftoff",
+      "title": "Liftoff",
+      "description": "Clear the Lunar level of a daily.",
+      "points": 10
+    },
+    {
+      "id": "logiverse.achievement.polymath",
+      "title": "Polymath",
+      "description": "Solve every type of puzzle at least once.",
+      "points": 75
+    },
+    {
+      "id": "logiverse.achievement.cartographer",
+      "title": "Cartographer",
+      "description": "Explore 12 Expedition sites.",
+      "points": 50
+    },
+    {
+      "id": "logiverse.achievement.unaided",
+      "title": "Unaided",
+      "description": "Clear the Solar or Stellar level of a daily with no hints or checks.",
+      "points": 25
+    },
+    {
+      "id": "logiverse.achievement.clockwork",
+      "title": "Clockwork",
+      "description": "Solve a Solar or Stellar puzzle that usually takes over two minutes in under one.",
+      "points": 50
+    },
+    {
+      "id": "logiverse.achievement.nightOwl",
+      "title": "Night Owl",
+      "description": "Solve a puzzle between midnight and 4 AM.",
+      "points": 10
+    },
+    {
+      "id": "logiverse.achievement.earlyBird",
+      "title": "Early Bird",
+      "description": "Solve a puzzle between 4 AM and 6 AM.",
+      "points": 10
+    },
+    {
+      "id": "logiverse.achievement.steadyOrbit",
+      "title": "Steady Orbit",
+      "description": "Keep a 30-day streak without using a freeze.",
+      "points": 75
+    },
+    {
+      "id": "logiverse.achievement.promoted",
+      "title": "Promoted",
+      "description": "Move up a league for the first time.",
+      "points": 25
+    },
+    {
+      "id": "logiverse.achievement.eventHorizon",
+      "title": "Event Horizon",
+      "description": "Reach the Singularity league.",
+      "points": 100
+    },
+    {
+      "id": "logiverse.achievement.planetaryAlignment",
+      "title": "Planetary Alignment",
+      "description": "Land on every planet in one star system on the same day.",
+      "points": 50
+    },
+    {
+      "id": "logiverse.achievement.lightYear",
+      "title": "Light Year",
+      "description": "Keep a 365-day streak.",
+      "points": 100
+    },
+    {
+      "id": "logiverse.achievement.notRocketScience",
+      "title": "Not Rocket Science",
+      "description": "Solve a Lunar puzzle that usually takes over a minute in under 30 seconds.",
+      "points": 25
+    },
+    {
+      "id": "logiverse.achievement.piInTheSky",
+      "title": "Pi in the Sky",
+      "description": "Solve a puzzle at 3:14.",
+      "points": 10
+    },
+    {
+      "id": "logiverse.achievement.houstonNoProblem",
+      "title": "Houston, No Problem",
+      "description": "Finish a Solar or Stellar puzzle without a single mistake or check.",
+      "points": 25
+    },
+    {
+      "id": "logiverse.achievement.gravityAssist",
+      "title": "Gravity Assist",
+      "description": "Use exactly one hint and still finish.",
+      "points": 10
+    },
+    {
+      "id": "logiverse.achievement.escapeVelocity",
+      "title": "Escape Velocity",
+      "description": "Solve three Solar or Stellar puzzles in a row, under five minutes in all, that usually take ten.",
+      "points": 75
+    },
+    {
+      "id": "logiverse.achievement.retrograde",
+      "title": "Retrograde",
+      "description": "Drop a league, then win it back the next week.",
+      "points": 50
+    },
+    {
+      "id": "logiverse.achievement.spacedOut",
+      "title": "Spaced Out",
+      "description": "Come back after 30 days away.",
+      "points": 10
+    },
+    {
+      "id": "logiverse.achievement.reEntry",
+      "title": "Re-entry",
+      "description": "Save a streak with a freeze.",
+      "points": 25
+    },
+    {
+      "id": "logiverse.achievement.multiverse",
+      "title": "Multiverse",
+      "description": "Solve the first level of every world pack.",
+      "points": 75
+    }
+  ],
+  "activities": [
+    {
+      "id": "logiverse.activity.today",
+      "name": "Today's puzzles",
+      "description": "Play today's daily challenges.",
+      "playStyle": "ASYNCHRONOUS"
+    },
+    {
+      "id": "logiverse.activity.league",
+      "name": "Your league",
+      "description": "Take a try at today's league puzzle.",
+      "playStyle": "ASYNCHRONOUS"
+    },
+    {
+      "id": "logiverse.activity.race",
+      "name": "Race a friend",
+      "description": "Solve the same puzzle at the same time.",
+      "playStyle": "SYNCHRONOUS",
+      "minPlayers": 2,
+      "maxPlayers": 2
+    }
+  ],
+  "challenges": [
+    {
+      "id": "logiverse.challenge.lunar",
+      "name": "Lunar daily dash",
+      "description": "Who clears the Lunar dailies fastest?",
+      "leaderboard": "logiverse.daily.lunar"
+    },
+    {
+      "id": "logiverse.challenge.streak",
+      "name": "Streak duel",
+      "description": "Who keeps the longer daily streak?",
+      "leaderboard": "logiverse.streak.best"
+    }
+  ]
+}

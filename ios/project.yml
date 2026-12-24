@@ -47,6 +47,8 @@ targets:
         GCSupportsGameMode: true
         LSSupportsGameMode: true
         ITSAppUsesNonExemptEncryption: false
+        # Asked for only when the player taps to see friends (Friends, from Profile).
+        NSGKFriendListUsageDescription: Logiverse shows your Game Center friends so you can play puzzles with them and compare times.
         # Empty unless both internal flags are passed. Never use a default container.
         LogiverseCanonicalContainer: $(LOGIVERSE_CANONICAL_CONTAINER_EFFECTIVE)
         UILaunchScreen:

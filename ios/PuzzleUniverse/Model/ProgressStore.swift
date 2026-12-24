@@ -1076,6 +1076,11 @@ final class ProgressStore {
         if let level = session.packLevel, ExpeditionCosmos.ID.parse(packID: level.packID)?.id == .curated {
             recordExpeditionLanding(kind, on: gameDay(at: solvedAt))
         }
+        // A daily counts for friends only on its own day.
+        if let daily, reportsToFriends, daily == gameDay(at: solvedAt) {
+            FriendScoreReporter.dailySolved(session, day: daily, set: dailyKinds(daily, tier: session.puzzle.difficulty),
+                                            streak: streak(today: daily).current, defaults: defaults, saveKey: saveKey)
+        }
         return isBest
     }
 
@@ -1651,10 +1656,20 @@ final class ProgressStore {
         unannouncedAchievements = []
     }
 
+    /// Only the player's own save reaches Game Center: never dev mode's, never a scratch copy.
+    var reportsToFriends: Bool { !isCanonicalCandidate && saveKey == Self.playerSaveKey }
+
+    /// Sends what Game Center may have missed while signed out.
+    func reportToFriends() {
+        guard reportsToFriends else { return }
+        AchievementGameCenter.reportAll(achievements)
+        FriendScoreReporter.sendStreak(streak(today: currentGameDay).current)
+    }
+
     private func announce(_ earned: [AchievementID]) {
         guard !earned.isEmpty else { return }
         unannouncedAchievements.append(contentsOf: earned.filter { !unannouncedAchievements.contains($0) })
-        if !isCanonicalCandidate { AchievementGameCenter.report(earned) }
+        if reportsToFriends { AchievementGameCenter.report(earned) }
     }
 
     /// Solves from before achievements existed still count, quietly (nothing is announced).
@@ -1669,7 +1684,7 @@ final class ProgressStore {
         let earned = progress.catchUp(kindsSolved: kinds, firstLevelsSolved: firstLevels,
                                       streak: hasDailies ? streak(today: currentGameDay) : nil, at: now())
         if progress != AchievementProgress() { data.achievements = progress }
-        if !isCanonicalCandidate { AchievementGameCenter.report(earned) }
+        if reportsToFriends { AchievementGameCenter.report(earned) }
     }
 
     /// Whether a puzzle type's record holds an achievement-eligible solve. All difficulty
@@ -1816,7 +1831,8 @@ final class ProgressStore {
         flush() // membership, score and Core eligibility persist together
         // The dev save never reaches the real leaderboard.
         if !isCanonicalCandidate, saveKey != Self.devSaveKey, let week = state.week {
-            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week, from: state.firstDay(of: week)))
+            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week, from: state.firstDay(of: week)),
+                                    league: state.league)
         }
         return true
     }
