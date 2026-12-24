@@ -403,7 +403,8 @@ struct StreakDetailView: View {
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var showSky = false
+    /// The reward whose tile opened the sky.
+    @State private var opened: SkyReward?
     @State private var month: CalendarMonth?
     @State private var showAccess = false
     @State private var showRules = false
@@ -426,26 +427,20 @@ struct StreakDetailView: View {
                     SummaryTile(title: "Keys", value: "\(store.keysAvailable(today: today))", symbol: "key.fill", tint: .yellow)
                 }
 
-                Button { showSky = true } label: {
-                    HStack {
-                        Label("Your sky", systemImage: "sparkles").font(.headline)
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.subheadline.weight(.semibold))
+                // Three across and two down, as in the sky itself. Each opens the sky with its
+                // newest reward chosen: navigation, no haptic.
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 2 : 3), spacing: 8) {
+                    ForEach(SkyReward.allCases) { reward in
+                        let count = reward.count(in: sky)
+                        Button { opened = reward } label: {
+                            SummaryTile(title: count == 1 ? reward.name : reward.plural, value: "\(count)",
+                                        symbol: reward.symbol, tint: reward.tint)
+                        }
+                        .buttonStyle(PressableStyle())
+                        .accessibilityLabel("\(count) \(count == 1 ? reward.name : reward.plural)")
+                        .accessibilityHint(count == 0 ? "Opens the sky and says how to earn one." : "Opens the sky on the newest.")
+                        .accessibilityIdentifier("streak-\(String(describing: reward))")
                     }
-                    .frame(minHeight: 44)
-                    .padding(.horizontal, 12)
-                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(PressableStyle())
-                .accessibilityIdentifier("streak-sky")
-
-                LazyVGrid(columns: columns, spacing: 8) {
-                    SummaryTile(title: "Stars", value: "\(sky.stars.count)", symbol: "star.fill", tint: .yellow)
-                    SummaryTile(title: "Nebulae", value: "\(sky.nebulae.count)", symbol: "sparkles", tint: .pink)
-                    SummaryTile(title: DailyRewards.fullClearRewardPlural, value: "\(sky.supernovae.count)", symbol: "sun.max.fill", tint: .orange)
-                    SummaryTile(title: "Constellations", value: "\(sky.constellations.count)", symbol: "point.3.connected.trianglepath.dotted", tint: .yellow)
-                    SummaryTile(title: "Galaxies", value: "\(sky.galaxies.count)", symbol: "hurricane", tint: .purple)
-                    SummaryTile(title: DailyRewards.fullClearGroupPlural, value: "\(sky.starbursts.count)", symbol: "burst.fill", tint: .orange)
                 }
 
                 SectionTitle(text: "Milestones")
@@ -513,7 +508,7 @@ struct StreakDetailView: View {
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
         }
-        .fullScreenCover(isPresented: $showSky) { SkyView(sky: sky, today: today) }
+        .fullScreenCover(item: $opened) { SkyView(sky: sky, today: today, opening: $0) }
         .sheet(isPresented: $showAccess) {
             OdysseyView(reason: "Older daily challenges require Eternity or Infinity.")
                 .presentationBackground(.ultraThinMaterial)

@@ -14,9 +14,12 @@ struct LocalOnlySkyPublisher: SkyPublishing {
 }
 
 /// Everything a sky can hold, for its counters and captions. Names come from `DailyRewards`.
-enum SkyReward: CaseIterable, Hashable {
-    // The counters show these in two rows: what a day earns, over what seven in a row form.
+enum SkyReward: CaseIterable, Hashable, Identifiable {
+    // The counters and the streak page show these in two rows of three: what a day earns, over
+    // what seven in a row form.
     case star, tierReward, fullClear, constellation, galaxy, starburst
+
+    var id: Self { self }
 
     var name: String {
         switch self {
@@ -63,22 +66,31 @@ enum SkyReward: CaseIterable, Hashable {
         }
     }
 
-    func count(in map: SkyMap) -> Int {
+    var tint: Color {
         switch self {
-        case .star: map.sky.stars.count
-        case .constellation: map.constellations.count
-        case .tierReward: map.sky.nebulae.count
-        case .fullClear: map.sky.supernovae.count
-        case .galaxy: map.galaxies.count
-        case .starburst: map.starbursts.count
+        case .star, .constellation: .yellow
+        case .tierReward: .pink
+        case .fullClear, .starburst: .orange
+        case .galaxy: .purple
+        }
+    }
+
+    func count(in sky: PublicSky) -> Int {
+        switch self {
+        case .star: sky.stars.count
+        case .constellation: sky.constellations.count
+        case .tierReward: sky.nebulae.count
+        case .fullClear: sky.supernovae.count
+        case .galaxy: sky.galaxies.count
+        case .starburst: sky.starbursts.count
         }
     }
 }
 
-/// The player's sky, full screen and all around them: drag to look around, pinch to travel
-/// through it. Every reward has its own place in 3D (`SkyMap`), the same for anyone who views
-/// the sky, so this also draws another player's once skies are shared (leave out `today`).
-/// Nothing here changes play.
+/// The player's sky, full screen and all around them: drag to look any way at all, straight up
+/// and down included, and pinch to travel through it. Every reward has its own place in 3D
+/// (`SkyMap`), the same for anyone who views the sky, so this also draws another player's once
+/// skies are shared (leave out `today`). Nothing here changes play.
 ///
 /// It draws only while something moves: about twenty seconds after the last touch it rests, and
 /// in Low Power Mode or with Reduce Motion it stays still unless the player moves it.
@@ -112,12 +124,26 @@ struct SkyView: View {
         case starburst(Int)
     }
 
-    /// - Parameter today: the viewer's day on their own sky, which marks where the next stars go
-    ///   and shows the week's meteor shower.
-    init(sky: PublicSky, today: DayKey? = nil) {
+    /// - Parameters:
+    ///   - today: the viewer's day on their own sky, which marks where the next stars go and
+    ///     shows the week's meteor shower.
+    ///   - opening: a reward to open on, with the newest one chosen (or how to earn the first).
+    init(sky: PublicSky, today: DayKey? = nil, opening: SkyReward? = nil) {
         let map = SkyMap(sky, today: today)
         self.map = map
-        _motion = State(initialValue: .rest(SkyCamera(lookingAt: map.home)))
+        guard let opening else {
+            _motion = State(initialValue: .rest(SkyCamera(lookingAt: map.home)))
+            return
+        }
+        guard let newest = Self.selection(opening, back: 0, in: map), let view = Self.view(of: newest, in: map) else {
+            // An empty sky already says where the first star goes and how to earn it.
+            _explaining = State(initialValue: map.days.isEmpty && opening == .star ? nil : opening)
+            _motion = State(initialValue: .rest(SkyCamera(lookingAt: map.home)))
+            return
+        }
+        _selection = State(initialValue: newest)
+        _visiting = State(initialValue: (reward: opening, index: 0))
+        _motion = State(initialValue: .rest(SkyCamera(lookingAt: view.point, travel: view.travel)))
     }
 
     var body: some View {
@@ -138,7 +164,7 @@ struct SkyView: View {
             .simultaneousGesture(drag)
             .simultaneousGesture(pinch)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Your sky")
+            .accessibilityLabel("Sky")
             .accessibilityValue(spokenValue)
             .accessibilityHint("Swipe up or down to visit each day's rewards.")
             .accessibilityAdjustableAction { step($0) }
@@ -188,18 +214,21 @@ struct SkyView: View {
         if !isAwake || awakeUntil.timeIntervalSinceNow < span * 0.8 { awakeUntil = Date.now.addingTimeInterval(span) }
     }
 
-    /// Opens on a wide view and glides in to the newest rewards.
+    /// Opens on a wide view and glides in to where the sky starts: the reward the player came
+    /// from, or else the newest ones.
     private func arrive() {
         stayAwake()
         guard !reduceMotion else { return }
-        var far = SkyCamera(lookingAt: map.home, travel: SkyCamera.travels.lowerBound)
-        far.yaw -= 0.5
-        motion = .fly(from: far, to: SkyCamera(lookingAt: map.home), at: now, seconds: 1.8)
+        let target = motion.camera(at: now)
+        var far = target.turned(right: -0.5, up: 0)
+        far.travel = SkyCamera.travels.lowerBound
+        motion = .fly(from: far, to: target, at: now, seconds: 1.8)
     }
 
     private func fly(to point: SkyPoint, travel: Double) {
-        let target = SkyCamera(lookingAt: point, travel: travel)
-        motion = reduceMotion ? .rest(target) : .fly(from: motion.camera(at: now), to: target, at: now)
+        let current = motion.camera(at: now)
+        let target = current.facing(point, travel: travel)
+        motion = reduceMotion ? .rest(target) : .fly(from: current, to: target, at: now)
         stayAwake()
     }
 
@@ -241,18 +270,12 @@ struct SkyView: View {
     /// Looking away from the chosen reward lets go of it, so the caption never names something
     /// that's no longer on screen.
     private func forgetIfOutOfView() {
-        let chosen: SkyPoint?
-        switch selection {
-        case .day(let day): chosen = map.position(of: day)
-        case .constellation(let index): chosen = map.constellations[index].center
-        case .galaxy(let index): chosen = map.galaxies[index].center
-        case .starburst(let index): chosen = map.starbursts[index].center
-        case nil: return
-        }
+        guard let selection else { return }
+        let chosen = Self.view(of: selection, in: map)?.point
         // Where the view will be once a flick has died away.
         let lens = motion.camera(at: now + 2).lens(width: size.width, height: size.height)
         if let chosen, let spot = lens.spot(chosen), lens.shows(spot, radius: 0.5) { return }
-        selection = nil
+        self.selection = nil
         visiting = nil
     }
 
@@ -276,7 +299,7 @@ struct SkyView: View {
 
     /// Flies to the newest reward of a type, then one further back on each press.
     private func visit(_ reward: SkyReward) {
-        let count = reward.count(in: map)
+        let count = reward.count(in: map.sky)
         guard count > 0 else {
             visiting = nil
             selection = nil
@@ -287,31 +310,38 @@ struct SkyView: View {
         explaining = nil
         let back = visiting.map { $0.reward == reward ? ($0.index + 1) % count : 0 } ?? 0
         visiting = (reward, back)
-        let index = count - 1 - back
-        switch reward {
-        case .star: show(.day(map.sky.stars[index]))
-        case .constellation: show(.constellation(index))
-        case .tierReward: show(.day(map.sky.nebulae[index]))
-        case .fullClear: show(.day(map.sky.supernovae[index]))
-        case .galaxy: show(.galaxy(index))
-        case .starburst: show(.starburst(index))
-        }
+        if let next = Self.selection(reward, back: back, in: map) { show(next) }
         AccessibilityNotification.Announcement(spokenValue).post()
+    }
+
+    /// The reward of a type that is `back` steps older than the newest, if there is one.
+    private static func selection(_ reward: SkyReward, back: Int, in map: SkyMap) -> Selection? {
+        let index = reward.count(in: map.sky) - 1 - back
+        guard index >= 0 else { return nil }
+        switch reward {
+        case .star: return .day(map.sky.stars[index])
+        case .constellation: return .constellation(index)
+        case .tierReward: return .day(map.sky.nebulae[index])
+        case .fullClear: return .day(map.sky.supernovae[index])
+        case .galaxy: return .galaxy(index)
+        case .starburst: return .starburst(index)
+        }
+    }
+
+    /// Where a reward is, and how far to travel towards it for a good look.
+    private static func view(of selection: Selection, in map: SkyMap) -> (point: SkyPoint, travel: Double)? {
+        switch selection {
+        case .day(let day): return map.position(of: day).map { (point: $0, travel: 1.6) }
+        case .constellation(let index): return (point: map.constellations[index].center, travel: 0.8)
+        case .galaxy(let index): return (point: map.galaxies[index].center, travel: 2.6)
+        case .starburst(let index): return (point: map.starbursts[index].center, travel: 2.6)
+        }
     }
 
     private func show(_ next: Selection) {
         selection = next
-        switch next {
-        case .day(let day):
-            guard let point = map.position(of: day) else { return }
-            fly(to: point, travel: 1.6)
-        case .constellation(let index):
-            fly(to: map.constellations[index].center, travel: 0.8)
-        case .galaxy(let index):
-            fly(to: map.galaxies[index].center, travel: 2.6)
-        case .starburst(let index):
-            fly(to: map.starbursts[index].center, travel: 2.6)
-        }
+        guard let view = Self.view(of: next, in: map) else { return }
+        fly(to: view.point, travel: view.travel)
         Haptics.shared.play(.select)
     }
 
@@ -332,24 +362,18 @@ struct SkyView: View {
     // MARK: Controls
 
     private var header: some View {
-        ZStack {
-            Text("Your sky")
-                .font(.system(.headline, design: .rounded, weight: .heavy))
-                .shadow(color: .black.opacity(0.6), radius: 4)
-                .accessibilityAddTraits(.isHeader)
-            HStack {
-                // Leaving the sky is navigation: no haptic.
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.bold))
-                        .frame(width: 44, height: 44)
-                        .background(.ultraThinMaterial, in: Circle())
-                }
-                .buttonStyle(PressableStyle())
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("sky-close")
-                Spacer()
+        HStack {
+            // Leaving the sky is navigation: no haptic.
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.subheadline.weight(.bold))
+                    .frame(width: 44, height: 44)
+                    .background(.ultraThinMaterial, in: Circle())
             }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("sky-close")
+            Spacer()
         }
     }
 
@@ -371,7 +395,7 @@ struct SkyView: View {
     private var counters: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 3), spacing: 0) {
             ForEach(SkyReward.allCases, id: \.self) { reward in
-                let count = reward.count(in: map)
+                let count = reward.count(in: map.sky)
                 Button { visit(reward) } label: {
                     VStack(spacing: 3) {
                         Label("\(count)", systemImage: reward.symbol)
@@ -415,6 +439,8 @@ struct SkyView: View {
         if let explaining { return explaining.howToEarn }
         switch selection {
         case .day(let day):
+            // Come for a Nebula and it's called one, whatever else that day earned.
+            if let visiting { return visiting.reward.name }
             if map.sky.supernovae.contains(day) { return SkyReward.fullClear.name }
             let earned = [map.sky.stars.contains(day) ? SkyReward.star.name : nil,
                           map.sky.nebulae.contains(day) ? SkyReward.tierReward.name : nil].compactMap { $0 }
@@ -461,7 +487,7 @@ struct SkyView: View {
     private var spokenValue: String {
         if selection == nil, !map.days.isEmpty {
             return SkyReward.allCases.map { reward in
-                let count = reward.count(in: map)
+                let count = reward.count(in: map.sky)
                 return "\(count) \((count == 1 ? reward.name : reward.plural).lowercased())"
             }.formatted(.list(type: .and))
         }

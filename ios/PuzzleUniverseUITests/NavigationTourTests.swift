@@ -22,7 +22,8 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["streak-current"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["streak-best"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["streak-next-milestone"].exists)
-        XCTAssertTrue(app.buttons["streak-sky"].exists)
+        XCTAssertTrue(app.buttons["streak-star"].exists)
+        XCTAssertFalse(app.buttons["Your sky"].exists)
         attachScreenshot(app, "ui-streak-hero")
         app.goBack()
         let daily = app.buttons["daily-sudoku"]
@@ -682,7 +683,35 @@ final class NavigationTourTests: XCTestCase {
         settle()
         attachScreenshot(app, "16-sky-stepped-back")
         app.buttons["sky-close"].tap()
-        XCTAssertTrue(app.buttons["streak-sky"].waitForExistence(timeout: 5), "back to the streak page")
+
+        // Three across and two down, and each tile opens the sky on its own reward.
+        let rows = [["star", "tierReward", "fullClear"], ["constellation", "galaxy", "starburst"]]
+        XCTAssertTrue(app.buttons["streak-galaxy"].waitForExistence(timeout: 5), "back to the streak page")
+        attachScreenshot(app, "18-streak-grid")
+        for row in rows {
+            let frames = row.map { app.buttons["streak-\($0)"].frame }
+            for (left, right) in zip(frames, frames.dropFirst()) {
+                XCTAssertEqual(left.minY, right.minY, accuracy: 1, "\(row) share a row")
+                XCTAssertLessThanOrEqual(left.maxX, right.minX)
+            }
+        }
+        XCTAssertLessThan(app.buttons["streak-star"].frame.maxY, app.buttons["streak-constellation"].frame.minY)
+        app.buttons["streak-galaxy"].tap()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        XCTAssertTrue(caption.label.contains("Galaxy"), "opens on the reward tapped: \(caption.label)")
+        settle()
+        attachScreenshot(app, "19-sky-opened-on-galaxy")
+
+        // Looking straight up and on over the top: the sky carries on in every direction.
+        app.buttons["sky-visit-star"].tap()
+        settle()
+        canvas.pinch(withScale: 0.4, velocity: -1)
+        for turn in 1...4 {
+            canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+                .press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)))
+            settle()
+            attachScreenshot(app, "20-sky-over-the-top-\(turn)")
+        }
     }
 
     /// A sky with nothing in it yet shows where the first star goes, and its counters say how.

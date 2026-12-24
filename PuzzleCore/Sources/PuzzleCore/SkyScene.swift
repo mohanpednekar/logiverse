@@ -20,9 +20,31 @@ public struct SkyPoint: Hashable, Sendable {
 
     public func dot(_ o: SkyPoint) -> Double { x * o.x + y * o.y + z * o.z }
     public var length: Double { dot(self).squareRoot() }
+
+    func cross(_ o: SkyPoint) -> SkyPoint { SkyPoint(y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x) }
+    /// The same direction, one unit long.
+    var unit: SkyPoint { self * (1 / max(length, 1e-12)) }
 }
 
-/// Where everything in a `PublicSky` sits.
+/// A direction from the viewer, with the two directions square to it. Defined everywhere, the
+/// poles included.
+struct SkyFrame {
+    let out: SkyPoint, right: SkyPoint, up: SkyPoint
+
+    /// - Parameters:
+    ///   - yaw: radians round the sky.
+    ///   - height: -1 (straight down) to 1 (straight up). Equal steps of it cut a sphere into
+    ///     rings of equal area, so even heights cover the sky evenly.
+    init(yaw: Double, height: Double) {
+        let flat = max(1 - height * height, 0).squareRoot()
+        out = SkyPoint(flat * sin(yaw), height, flat * cos(yaw))
+        right = SkyPoint(cos(yaw), 0, -sin(yaw))
+        up = SkyPoint(-height * sin(yaw), flat, -height * cos(yaw))
+    }
+}
+
+/// Where everything in a `PublicSky` sits: on a sphere all round the viewer, filled evenly in
+/// every direction, straight up and straight down included.
 ///
 /// Each week of a run of stars shares one patch of sky: its first day picks the patch and the
 /// shape its seven stars will make, so a constellation takes form star by star and nothing moves
@@ -189,29 +211,35 @@ public struct SkyMap: Sendable {
 
     // MARK: Layout
 
+    /// The direction that something starting on `day` hangs in. Each day turns the sky by the same
+    /// step, chosen so that the weeks of a streak land far apart and evenly all over the sphere,
+    /// a month or a year of them, and so do streaks that break and start again.
+    static func frame(for day: DayKey, yawOffset: Double = 0, heightOffset: Double = 0) -> SkyFrame {
+        func fraction(_ v: Double) -> Double { v - v.rounded(.down) }
+        let number = Double(day.dayNumber)
+        return SkyFrame(yaw: 2 * Double.pi * fraction(number * 0.9767283029622752 + yawOffset),
+                        height: -1 + 2 * fraction(number * 0.03254212671758213 + heightOffset))
+    }
+
+    // The offsets keep Galaxies and Superbubbles between their season's constellations, and apart
+    // from each other, rather than behind them.
     private static func galaxy(_ days: [DayKey]) -> Landmark {
-        landmark(days, yawOffset: 0, heightOffset: 0.525, seed: 0x4741_4C41_5859, tilts: 0.85...1.2)  // "GALAXY"
+        landmark(days, in: frame(for: days[0], yawOffset: 0.775, heightOffset: 0.075),
+                 seed: 0x4741_4C41_5859, tilts: 0.85...1.2)  // "GALAXY"
     }
 
     /// Seen nearly edge-on, so its plumes rise clear of its disc.
     private static func starburst(_ days: [DayKey]) -> Landmark {
-        landmark(days, yawOffset: 0.35, heightOffset: 0.975, seed: 0x4255_5253_54, tilts: 1.15...1.35)  // "BURST"
+        landmark(days, in: frame(for: days[0], heightOffset: 0.75),
+                 seed: 0x4255_5253_54, tilts: 1.15...1.35)  // "BURST"
     }
 
-    /// Hangs a group of seven where its first day puts it. The offsets keep it between that
-    /// season's constellations rather than behind them.
-    private static func landmark(_ days: [DayKey], yawOffset: Double, heightOffset: Double, seed: UInt64,
+    /// Hangs a group of seven where its first day puts it.
+    private static func landmark(_ days: [DayKey], in frame: SkyFrame, seed: UInt64,
                                  tilts: ClosedRange<Double>) -> Landmark {
-        let week = Double(days[0].dayNumber) / Double(DailyRewards.starsPerConstellation)
-        func fraction(_ v: Double) -> Double { v - v.rounded(.down) }
-        let yaw = 2 * Double.pi * fraction(week * 0.7548776662466927 + yawOffset)
-        let height = -0.55 + 1.1 * fraction(week * 0.5698402909980532 + heightOffset)
-        let flat = (1 - height * height).squareRoot()
         var rng = SeededRandom(seed: Seeds.combine(seed, UInt64(bitPattern: Int64(days[0].dayNumber))))
         let tilt = tilts.lowerBound + rng.unit() * (tilts.upperBound - tilts.lowerBound)
-        return Landmark(days: days, distance: 9, out: SkyPoint(flat * sin(yaw), height, flat * cos(yaw)),
-                        right: SkyPoint(cos(yaw), 0, -sin(yaw)),
-                        up: SkyPoint(-height * sin(yaw), flat, -height * cos(yaw)),
+        return Landmark(days: days, distance: 9, out: frame.out, right: frame.right, up: frame.up,
                         tilt: tilt, turn: rng.unit() * .pi)
     }
 
@@ -221,19 +249,11 @@ public struct SkyMap: Sendable {
     /// constellation (stars apart, lines uncrossed), laid on the patch of sky the day picks.
     /// Each star is also nearer or farther than the next, so the shape shifts as you travel.
     static func patch(from first: DayKey) -> [SkyPoint] {
-        // Low-discrepancy spacing: weeks in a row land well apart, all round the sky.
-        let week = Double(first.dayNumber) / Double(DailyRewards.starsPerConstellation)
-        func fraction(_ k: Double) -> Double { (week * k) - (week * k).rounded(.down) }
-        let yaw = 2 * Double.pi * fraction(0.7548776662466927)
-        // Kept off the poles, where looking around gets awkward.
-        let height = -0.72 + 1.44 * fraction(0.5698402909980532)
-        let distance = distances.lowerBound + (distances.upperBound - distances.lowerBound) * fraction(0.6180339887498949)
-        let flat = (1 - height * height).squareRoot()
-        let out = SkyPoint(flat * sin(yaw), height, flat * cos(yaw))
-        let right = SkyPoint(cos(yaw), 0, -sin(yaw))
-        let up = SkyPoint(-height * sin(yaw), flat, -height * cos(yaw))
+        let frame = Self.frame(for: first)
+        let depth = Double(first.dayNumber) / Double(DailyRewards.starsPerConstellation) * 0.6180339887498949
+        let distance = distances.lowerBound + (distances.upperBound - distances.lowerBound) * (depth - depth.rounded(.down))
         return shape(seed: Seeds.combine(shapeSeed, UInt64(bitPattern: Int64(first.dayNumber)))).map {
-            out * (distance + $0.z) + right * $0.x + up * $0.y
+            frame.out * (distance + $0.z) + frame.right * $0.x + frame.up * $0.y
         }
     }
 
@@ -276,24 +296,34 @@ public struct SkyMap: Sendable {
     }
 }
 
-/// Where the viewer looks, and how far they have travelled that way.
+/// Where the viewer looks, which way is up on the screen, and how far they have travelled.
+///
+/// There is no horizon and no pole in space, so this holds directions rather than angles: every
+/// turn is made from the current view, and works the same wherever it points.
 public struct SkyCamera: Hashable, Sendable {
-    /// Radians round the sky, and up from the horizon.
-    public var yaw: Double
-    public var pitch: Double { didSet { pitch = Self.clamp(pitch, Self.pitches) } }
+    /// One unit long and square to each other.
+    public private(set) var forward: SkyPoint, up: SkyPoint
     /// Map units along the view: forward is positive, stepping back shows more of the sky.
     public var travel: Double { didSet { travel = Self.clamp(travel, Self.travels) } }
 
-    public static let pitches = -1.3...1.3
+    var right: SkyPoint { up.cross(forward) }
+
     /// Never far enough to reach a reward (the nearest is about 4.9 away).
     public static let travels = -3.0...3.0
     /// Field of view across the screen's short side.
     static let halfView = 26 * Double.pi / 180
 
-    public init(yaw: Double = 0, pitch: Double = 0, travel: Double = 0) {
-        self.yaw = yaw
-        self.pitch = Self.clamp(pitch, Self.pitches)
+    /// Rounding is tidied away here, so no number of turns can bend the view.
+    private init(forward: SkyPoint, up: SkyPoint, travel: Double) {
+        self.forward = forward.unit
+        self.up = (up - self.forward * up.dot(self.forward)).unit
         self.travel = Self.clamp(travel, Self.travels)
+    }
+
+    /// Radians round the sky, and up from the middle of it.
+    public init(yaw: Double = 0, pitch: Double = 0, travel: Double = 0) {
+        let sy = sin(yaw), cy = cos(yaw), sp = sin(pitch), cp = cos(pitch)
+        self.init(forward: SkyPoint(cp * sy, sp, cp * cy), up: SkyPoint(-sp * sy, cp, -sp * cy), travel: travel)
     }
 
     /// Looking straight at a point.
@@ -310,20 +340,56 @@ public struct SkyCamera: Hashable, Sendable {
         max(min(width, height), 1) / 2 / tan(halfView)
     }
 
+    /// The camera turned towards its own right and up, in radians, about one axis.
+    public func turned(right a: Double, up b: Double) -> SkyCamera {
+        let angle = (a * a + b * b).squareRoot()
+        guard angle > 1e-12 else { return self }
+        let side = right * (a / angle) + up * (b / angle)
+        let turnedSide = side * cos(angle) - forward * sin(angle)
+        return SkyCamera(forward: forward * cos(angle) + side * sin(angle),
+                         up: up + (turnedSide - side) * (b / angle), travel: travel)
+    }
+
+    /// The turn, in radians to its own right and up, that faces a direction the short way.
+    private func turn(to direction: SkyPoint) -> (right: Double, up: Double) {
+        let ahead = direction.dot(forward), a = direction.dot(right), b = direction.dot(up)
+        let across = (a * a + b * b).squareRoot()
+        // Straight ahead, or straight behind, where every way round is as short.
+        guard across > 1e-9 else { return (ahead < 0 ? .pi : 0, 0) }
+        let angle = atan2(across, ahead)
+        return (a / across * angle, b / across * angle)
+    }
+
+    /// This camera turned the short way to look straight at a point.
+    public func facing(_ p: SkyPoint, travel: Double) -> SkyCamera {
+        let turn = self.turn(to: p.unit)
+        var camera = turned(right: turn.right, up: turn.up)
+        camera.travel = travel
+        return camera
+    }
+
     /// The camera after dragging the sky with a finger: what's under the finger follows it.
     public func dragged(dx: Double, dy: Double, focal: Double) -> SkyCamera {
-        SkyCamera(yaw: yaw - dx / focal / max(cos(pitch), 0.35), pitch: pitch + dy / focal, travel: travel)
+        turned(right: -dx / focal, up: dy / focal)
     }
 
     /// The camera after pinching: spreading the fingers travels forward.
     public func pinched(by magnification: Double) -> SkyCamera {
-        SkyCamera(yaw: yaw, pitch: pitch, travel: travel + log2(max(magnification, 0.01)) * 2.4)
+        var camera = self
+        camera.travel = travel + log2(max(magnification, 0.01)) * 2.4
+        return camera
     }
 
-    /// A part-way camera, turning the short way round. `t` is 0...1.
+    /// A part-way camera, turning the short way. `t` is 0...1.
     public func moved(toward other: SkyCamera, _ t: Double) -> SkyCamera {
-        let turn = (other.yaw - yaw).remainder(dividingBy: 2 * .pi)
-        return SkyCamera(yaw: yaw + turn * t, pitch: pitch + (other.pitch - pitch) * t,
+        guard t > 0 else { return self }
+        guard t < 1 else { return other }
+        let turn = self.turn(to: other.forward)
+        let arrived = turned(right: turn.right, up: turn.up)
+        // What's left once both face the same way: how far the other leans over.
+        let lean = atan2(other.up.dot(arrived.right), other.up.dot(arrived.up)) * t
+        let part = turned(right: turn.right * t, up: turn.up * t)
+        return SkyCamera(forward: part.forward, up: part.up * cos(lean) + part.right * sin(lean),
                          travel: travel + (other.travel - travel) * t)
     }
 
@@ -343,10 +409,9 @@ public struct SkyLens: Sendable {
     private let focal: Double, width: Double, height: Double
 
     init(camera: SkyCamera, width: Double, height: Double) {
-        let sy = sin(camera.yaw), cy = cos(camera.yaw), sp = sin(camera.pitch), cp = cos(camera.pitch)
-        forward = SkyPoint(cp * sy, sp, cp * cy)
-        right = SkyPoint(cy, 0, -sy)
-        up = SkyPoint(-sp * sy, cp, -sp * cy)
+        forward = camera.forward
+        right = camera.right
+        up = camera.up
         eye = forward * camera.travel
         focal = SkyCamera.focal(width: width, height: height)
         self.width = width
@@ -374,8 +439,8 @@ public struct SkyLens: Sendable {
 public struct SkyMotion: Hashable, Sendable {
     private enum Kind: Hashable, Sendable {
         case rest
-        /// Radians a second at the start; it dies away.
-        case coast(yaw: Double, pitch: Double)
+        /// Radians a second to the view's right and up at the start; it dies away.
+        case coast(right: Double, up: Double)
         case fly(to: SkyCamera, seconds: Double)
     }
 
@@ -398,9 +463,8 @@ public struct SkyMotion: Hashable, Sendable {
     /// Carries on from a flick of `dx`, `dy` screen points a second.
     public static func coast(_ camera: SkyCamera, dx: Double, dy: Double, focal: Double, at time: Double) -> SkyMotion {
         let limit = 4.0
-        let yaw = SkyCamera.clamp(-dx / focal / max(cos(camera.pitch), 0.35), -limit...limit)
-        let pitch = SkyCamera.clamp(dy / focal, -limit...limit)
-        return SkyMotion(from: camera, kind: .coast(yaw: yaw, pitch: pitch), start: time)
+        return SkyMotion(from: camera, kind: .coast(right: SkyCamera.clamp(-dx / focal, -limit...limit),
+                                                    up: SkyCamera.clamp(dy / focal, -limit...limit)), start: time)
     }
 
     public static func fly(from: SkyCamera, to: SkyCamera, at time: Double, seconds: Double = 1.1) -> SkyMotion {
@@ -412,9 +476,9 @@ public struct SkyMotion: Hashable, Sendable {
         switch kind {
         case .rest:
             return from
-        case .coast(let yaw, let pitch):
+        case .coast(let right, let up):
             let glide = (1 - exp(-Self.drag * min(t, Self.coastSeconds))) / Self.drag
-            return SkyCamera(yaw: from.yaw + yaw * glide, pitch: from.pitch + pitch * glide, travel: from.travel)
+            return from.turned(right: right * glide, up: up * glide)
         case .fly(let to, let seconds):
             let p = min(t / seconds, 1)
             return from.moved(toward: to, p * p * (3 - 2 * p))

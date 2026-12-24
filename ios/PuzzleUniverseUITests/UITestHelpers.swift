@@ -82,16 +82,17 @@ extension XCUIApplication {
         archive.tap()
     }
 
-    /// Opens the sky the way a player does: Profile, Day streak, Your sky. Returns its canvas.
+    /// Opens the sky the way a player does: Profile, Day streak, then a reward's tile. Returns
+    /// its canvas.
     @MainActor
     @discardableResult
-    func openSky(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+    func openSky(on reward: String = "star", file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         openTab("Profile", file: file, line: line)
         let streak = buttons["profile-streak"]
         XCTAssertTrue(streak.waitForExistence(timeout: 10), "day streak tile", file: file, line: line)
         streak.tap()
-        let entry = buttons["streak-sky"]
-        XCTAssertTrue(entry.waitForExistence(timeout: 5), "sky entry", file: file, line: line)
+        let entry = buttons["streak-\(reward)"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "\(reward) tile", file: file, line: line)
         entry.tap()
         let canvas = descendants(matching: .any)["sky-canvas"]
         XCTAssertTrue(canvas.waitForExistence(timeout: 5), "the sky", file: file, line: line)

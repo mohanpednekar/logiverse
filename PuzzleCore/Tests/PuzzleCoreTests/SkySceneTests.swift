@@ -56,7 +56,6 @@ final class SkyMapTests: XCTestCase {
             guard let p = map.position(of: day) else { return XCTFail("\(day) has no place") }
             XCTAssertGreaterThan(p.length, SkyCamera.travels.upperBound + 1, "never close enough to fly past")
             XCTAssertLessThan(p.length, 10)
-            XCTAssertLessThan(abs(SkyCamera(lookingAt: p).pitch), SkyCamera.pitches.upperBound, "always possible to face")
         }
         // A reward without a star that counted still shows.
         let late = SkyMap(sky([], nebulae: [3], supernovae: [3]))
@@ -78,8 +77,33 @@ final class SkyMapTests: XCTestCase {
         for (i, a) in map.constellations.enumerated() {
             for b in map.constellations[..<i] {
                 let cosine = a.center.dot(b.center) / a.center.length / b.center.length
-                XCTAssertLessThan(cosine, cos(18 * Double.pi / 180))
+                XCTAssertLessThan(cosine, cos(30 * Double.pi / 180))
             }
+        }
+    }
+
+    /// A sphere, not a cylinder: every direction gets its share, the poles included, and no part
+    /// of the sky stays empty.
+    func testTheSkyFillsEvenlyInEveryDirection() {
+        for (weeks, share) in [(52, 0.3), (520, 0.06)] {
+            let outs = (0..<weeks).map { SkyMap.frame(for: d.offset(by: $0 * 7)).out }
+            for axis in [SkyPoint(1, 0, 0), SkyPoint(0, 1, 0), SkyPoint(0, 0, 1)] {
+                // On a sphere, the cap beyond 0.8 along any axis is a tenth of the whole.
+                for side in [1.0, -1.0] {
+                    let cap = outs.filter { $0.dot(axis) * side > 0.8 }.count
+                    XCTAssertEqual(Double(cap) / Double(weeks), 0.1, accuracy: 0.05, "\(weeks) weeks along \(axis)")
+                    let half = outs.filter { $0.dot(axis) * side > 0 }.count
+                    XCTAssertEqual(Double(half) / Double(weeks), 0.5, accuracy: share)
+                }
+            }
+        }
+        // After a year, nowhere is far from a constellation.
+        let year = (0..<52).map { SkyMap.frame(for: d.offset(by: $0 * 7)).out }
+        var rng = SeededRandom(seed: 7)
+        for _ in 0..<2000 {
+            let anywhere = SkyFrame(yaw: rng.unit() * 2 * .pi, height: rng.unit() * 2 - 1).out
+            let nearest = year.map { $0.dot(anywhere) }.max() ?? -1
+            XCTAssertGreaterThan(nearest, cos(32 * Double.pi / 180))
         }
     }
 
@@ -103,7 +127,6 @@ final class SkyMapTests: XCTestCase {
         XCTAssertEqual(map.starbursts.map(\.days), [week.map { d.offset(by: $0) }])
         XCTAssertEqual(SkyMap(sky(Array(0..<21), nebulae: Array(0..<21))).galaxies.count, 3)
         for (landmark, target) in [(map.galaxies[0], SkyMap.Target.galaxy(0)), (map.starbursts[0], .starburst(0))] {
-            XCTAssertLessThan(abs(SkyCamera(lookingAt: landmark.center).pitch), SkyCamera.pitches.upperBound)
             XCTAssertEqual(landmark.point(0, 0, 0), landmark.center)
             for rim in [landmark.point(1, 0, 0), landmark.point(0, 1, 0), landmark.point(0, 0, 1)] {
                 XCTAssertEqual((rim - landmark.center).length, SkyMap.Landmark.radius, accuracy: 1e-9)
@@ -153,7 +176,7 @@ final class SkyMapTests: XCTestCase {
             let lens = SkyCamera(lookingAt: try XCTUnwrap(map.position(of: day)), travel: 1.6).lens(width: 390, height: 844)
             XCTAssertEqual(map.day(atX: 195, y: 422, through: lens), day)
         }
-        let away = SkyCamera(yaw: SkyCamera(lookingAt: map.home).yaw + .pi, pitch: 0).lens(width: 390, height: 844)
+        let away = SkyCamera(lookingAt: map.home * -1).lens(width: 390, height: 844)
         XCTAssertNil(map.day(atX: 195, y: 422, through: away))
     }
 }
@@ -188,12 +211,63 @@ final class SkyCameraTests: XCTestCase {
     }
 
     func testTheCameraStaysInBounds() {
-        var camera = SkyCamera(pitch: 9, travel: 50)
-        XCTAssertEqual(camera.pitch, SkyCamera.pitches.upperBound)
+        var camera = SkyCamera(travel: 50)
         XCTAssertEqual(camera.travel, SkyCamera.travels.upperBound)
-        camera.pitch = -9
-        XCTAssertEqual(camera.pitch, SkyCamera.pitches.lowerBound)
         XCTAssertEqual(camera.pinched(by: 0).travel, SkyCamera.travels.lowerBound)
+        camera.travel = -50
+        XCTAssertEqual(camera.travel, SkyCamera.travels.lowerBound)
+    }
+
+    private func assertClose(_ a: SkyPoint, _ b: SkyPoint, _ message: String = "", line: UInt = #line) {
+        XCTAssertLessThan((a - b).length, 1e-6, message, line: line)
+    }
+
+    func testDraggingLooksStraightUpAndOnOverTheTop() {
+        let focal = SkyCamera.focal(width: 390, height: 844)
+        let start = SkyCamera(yaw: 0.7)
+        var camera = start
+        // Forty drags down the screen make one whole loop.
+        for step in 1...40 {
+            camera = camera.dragged(dx: 0, dy: focal * .pi / 20, focal: focal)
+            if step == 10 { assertClose(camera.forward, SkyPoint(0, 1, 0), "straight up") }
+            if step == 30 { assertClose(camera.forward, SkyPoint(0, -1, 0), "straight down") }
+        }
+        assertClose(camera.forward, start.forward, "and back round")
+        assertClose(camera.up, start.up)
+    }
+
+    /// The sky keeps up with the finger wherever the view points: nothing sticks at a pole.
+    func testTheSkyFollowsTheFingerEverywhere() throws {
+        let focal = SkyCamera.focal(width: 390, height: 844)
+        for pitch in [-Double.pi / 2, -1.2, 0, 0.6, 1.5, Double.pi / 2] {
+            let camera = SkyCamera(yaw: 2, pitch: pitch), p = camera.forward * 6
+            let spot = try XCTUnwrap(camera.dragged(dx: 40, dy: 25, focal: focal).lens(width: 390, height: 844).spot(p))
+            XCTAssertEqual(spot.x, 235, accuracy: 1)
+            XCTAssertEqual(spot.y, 447, accuracy: 1)
+        }
+    }
+
+    func testAnyViewCanFlyToAnyPoint() throws {
+        var rng = SeededRandom(seed: 11)
+        var camera = SkyCamera()
+        for _ in 0..<200 {
+            camera = camera.turned(right: rng.unit() * 6 - 3, up: rng.unit() * 6 - 3)
+            XCTAssertEqual(camera.forward.length, 1, accuracy: 1e-9)
+            XCTAssertEqual(camera.forward.dot(camera.up), 0, accuracy: 1e-9)
+            let p = SkyFrame(yaw: rng.unit() * 6, height: rng.unit() * 2 - 1).out * 7
+            let there = camera.facing(p, travel: 1)
+            assertClose(there.forward, p * (1.0 / 7))
+            let spot = try XCTUnwrap(there.lens(width: 390, height: 844).spot(p))
+            XCTAssertEqual(spot.x, 195, accuracy: 1e-6)
+            // A flight ends where it was going, however the two views lean.
+            let other = SkyCamera(lookingAt: p).turned(right: rng.unit(), up: rng.unit())
+            let nearly = camera.moved(toward: other, 1 - 1e-9)
+            assertClose(nearly.forward, other.forward)
+            assertClose(nearly.up, other.up)
+        }
+        let straightUp = SkyCamera().facing(SkyPoint(0, 5, 0), travel: 0)
+        assertClose(straightUp.forward, SkyPoint(0, 1, 0))
+        assertClose(SkyCamera().facing(SkyPoint(0, 0, -5), travel: 0).forward, SkyPoint(0, 0, -1), "straight behind")
     }
 
     func testFlyingArrivesTheShortWayRoundAndCoastingStops() {
@@ -201,13 +275,12 @@ final class SkyCameraTests: XCTestCase {
         let flight = SkyMotion.fly(from: from, to: to, at: 100, seconds: 1)
         XCTAssertEqual(flight.camera(at: 99), from)
         let landed = flight.camera(at: 101)
-        XCTAssertEqual(landed.pitch, 0.4, accuracy: 1e-9)
-        XCTAssertEqual((landed.yaw - to.yaw).remainder(dividingBy: 2 * .pi), 0, accuracy: 1e-9)
-        XCTAssertGreaterThan(flight.camera(at: 100.5).yaw, 3, "across the back, not the whole way round")
+        XCTAssertEqual(landed, to)
+        XCTAssertLessThan(flight.camera(at: 100.5).forward.z, -0.9, "across the back, not the whole way round")
 
         let coast = SkyMotion.coast(SkyCamera(), dx: -500, dy: 0, focal: 400, at: 0)
-        XCTAssertGreaterThan(coast.camera(at: 0.5).yaw, 0)
-        XCTAssertGreaterThan(coast.camera(at: 1).yaw, coast.camera(at: 0.5).yaw)
+        XCTAssertGreaterThan(coast.camera(at: 0.5).forward.x, 0)
+        XCTAssertGreaterThan(coast.camera(at: 1).forward.x, coast.camera(at: 0.5).forward.x)
         XCTAssertEqual(coast.camera(at: 5), coast.camera(at: 50))
         XCTAssertEqual(SkyMotion.rest(to).camera(at: 7), to)
     }
