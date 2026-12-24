@@ -47,14 +47,19 @@ final class Haptics {
         player.prepare()
     }
 
-    func play(_ event: HapticEvent, soundTheme: SoundTheme = .cosmic, playsSound: Bool = true) {
+    func play(_ event: HapticEvent, soundTheme: SoundTheme = .cosmic, playsSound: Bool = true,
+              grandeur: FlightGrandeur? = nil, timeScale: Double = 1) {
         if playsSound { sound?.play(event, theme: soundTheme) }
         let now = clock()
-        guard isEnabled(), gate.admit(event, at: now) else { return }
+        let spec = event.spec
+        let reduced = reduceMotion()
+        let pattern = reduced ? spec.reducedPattern : grandeur.map { spec.pattern.scaled(for: $0, timeScale: timeScale) } ?? spec.pattern
+        let gateSpec = grandeur == nil || reduced ? spec : HapticSpec(tier: spec.tier, pattern: pattern,
+            reducedPattern: spec.reducedPattern, minimumInterval: spec.minimumInterval,
+            hold: spec.tier == .celebration ? max(spec.hold, pattern.duration + 0.1) : spec.hold)
+        guard isEnabled(), gate.admit(event, at: now, spec: gateSpec) else { return }
         // Whatever the gate lets through replaces a pattern still playing, never overlaps it.
         if let last, now < last.ends { player.stop() }
-        let spec = event.spec
-        let pattern = reduceMotion() ? spec.reducedPattern : spec.pattern
         last = (event, now + pattern.duration)
         player.play(event, pattern: pattern)
     }

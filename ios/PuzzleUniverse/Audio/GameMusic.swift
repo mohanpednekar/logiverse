@@ -15,7 +15,13 @@ func prepareAmbientAudio() throws {
 protocol GameMusicPlaying: AnyObject {
     func crossfade(to data: Data, volume: Float) -> Bool
     func setVolume(_ volume: Float)
+    /// A player preference is a hard ceiling, including any in-flight crossfade.
+    func limitVolume(_ ceiling: Float)
     func stop()
+}
+
+extension GameMusicPlaying {
+    func limitVolume(_ ceiling: Float) {}
 }
 
 @MainActor
@@ -53,6 +59,14 @@ private final class SystemGameMusicPlayer: GameMusicPlaying {
 
     func setVolume(_ volume: Float) { current?.setVolume(volume, fadeDuration: 0.14) }
 
+    func limitVolume(_ ceiling: Float) {
+        retirement?.cancel()
+        retirement = nil
+        retiring?.stop()
+        retiring = nil
+        if let current { current.volume = min(current.volume, ceiling) }
+    }
+
     func stop() {
         retirement?.cancel()
         retirement = nil
@@ -78,6 +92,30 @@ final class GameMusic {
     private var routeBlocked = false
     private var suppressions: Set<UUID> = []
     private var theme: SoundTheme = .cosmic
+    /// One presentation at a time. Its token prevents a stale completion from restoring
+    /// volume over a newer film or completion; existing theme and track remain unchanged.
+    private var anticipation: (id: UUID, grandeur: FlightGrandeur, approaching: Bool)?
+    private var playbackVolume: Float {
+        volume * Float(anticipation.map { $0.grandeur.musicGain(approaching: $0.approaching) } ?? 1)
+    }
+
+    func beginAnticipation(_ id: UUID, grandeur: FlightGrandeur, approaching: Bool = false) {
+        guard eligible else { return }
+        anticipation = (id, grandeur, approaching)
+        if playingTheme != nil { player.setVolume(playbackVolume) }
+    }
+
+    func approach(_ id: UUID) {
+        guard anticipation?.id == id else { return }
+        anticipation?.approaching = true
+        if playingTheme != nil { player.setVolume(playbackVolume) }
+    }
+
+    func endAnticipation(_ id: UUID) {
+        guard anticipation?.id == id else { return }
+        anticipation = nil
+        if playingTheme != nil { player.setVolume(playbackVolume) }
+    }
     private var route: GameRoute?
     private(set) var playingTheme: SoundTheme?
     private var pendingTheme: SoundTheme?
@@ -110,8 +148,11 @@ final class GameMusic {
             resumeBlocked = false
         }
         self.enabled = enabled
-        self.volume = Float(min(1, max(0, volume.isFinite ? volume : 0.25)))
-        if playingTheme != nil { player.setVolume(self.volume) }
+        if !enabled { anticipation = nil }
+        let ceiling = Float(min(1, max(0, volume.isFinite ? volume : 0.25)))
+        if ceiling < self.volume { player.limitVolume(ceiling) }
+        self.volume = ceiling
+        if playingTheme != nil { player.setVolume(playbackVolume) }
         refresh()
     }
 
@@ -135,11 +176,12 @@ final class GameMusic {
             resumeBlocked = true
         }
         self.active = active
+        if !active { anticipation = nil }
         refresh()
     }
 
     func interruption(began: Bool, shouldResume: Bool = false) {
-        if began { interrupted = true }
+        if began { interrupted = true; anticipation = nil }
         else {
             guard interrupted || resumeBlocked else { return }
             interrupted = false
@@ -148,11 +190,11 @@ final class GameMusic {
         refresh()
     }
 
-    func routeLost() { routeBlocked = true; refresh() }
+    func routeLost() { routeBlocked = true; anticipation = nil; refresh() }
     func routeConnected() { routeBlocked = false; refresh() }
 
     func suppress(_ token: UUID, _ suppressed: Bool) {
-        if suppressed { suppressions.insert(token) } else { suppressions.remove(token) }
+        if suppressed { suppressions.insert(token); anticipation = nil } else { suppressions.remove(token) }
         refresh()
     }
 
@@ -176,7 +218,7 @@ final class GameMusic {
         cancelRender()
         let wanted = theme
         if let data = cache[wanted] {
-            if player.crossfade(to: data, volume: volume) { playingTheme = wanted }
+            if player.crossfade(to: data, volume: playbackVolume) { playingTheme = wanted }
             return
         }
         let token = generation
@@ -196,7 +238,7 @@ final class GameMusic {
             self.cacheOrder.removeAll { $0 == wanted }
             self.cacheOrder.append(wanted)
             if self.cacheOrder.count > 3 { self.cache.removeValue(forKey: self.cacheOrder.removeFirst()) }
-            if self.player.crossfade(to: data, volume: self.volume) { self.playingTheme = wanted }
+            if self.player.crossfade(to: data, volume: self.playbackVolume) { self.playingTheme = wanted }
         }
     }
 }

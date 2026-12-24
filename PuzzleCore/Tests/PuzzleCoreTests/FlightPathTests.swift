@@ -82,7 +82,7 @@ extension FlightPathTests {
         for (low, high) in zip(steps, steps.dropFirst()) {
             XCTAssertLessThanOrEqual(low.stars, high.stars)
             XCTAssertLessThanOrEqual(low.glow, high.glow)
-            XCTAssertLessThanOrEqual(low.flash, high.flash)
+            XCTAssertLessThanOrEqual(low.arrivalHalo, high.arrivalHalo)
             XCTAssertLessThanOrEqual(low.rings, high.rings)
             XCTAssertLessThanOrEqual(low.rays, high.rays)
         }
@@ -92,6 +92,61 @@ extension FlightPathTests {
         XCTAssertFalse(FlightGrandeur(0.4).isGrand)
         XCTAssertTrue(FlightGrandeur(0.5).isGrand)
     }
+    func testProgressionProfileUsesDifficultyRankAndJourneyWithBoundedIntensity() {
+        let profiles = [
+            Difficulty.allCases.map(FlightGrandeur.difficulty),
+            League.allCases.map(FlightGrandeur.league),
+            League.allCases.map(FlightGrandeur.promotion),
+            (0..<5).map { FlightGrandeur.traverse(system: $0, of: 5) } + [.voyageComplete],
+            (0..<10).map { FlightGrandeur.nextVoyage(completed: $0) }
+        ]
+        for profile in profiles {
+            for value in profile {
+                XCTAssertTrue((0...1).contains(value.level))
+                XCTAssertTrue((0...0.38).contains(value.arrivalHalo))
+                XCTAssertTrue((24...90).contains(value.confettiCount))
+                XCTAssertLessThanOrEqual(value.confettiSeconds, 4.6 + 0.001)
+                XCTAssertTrue((0...1).contains(value.hapticGain))
+                XCTAssertTrue((0...1).contains(value.musicGain(approaching: false)))
+                XCTAssertTrue((0...1).contains(value.musicGain(approaching: true)))
+                XCTAssertLessThanOrEqual(value.musicGain(approaching: false), value.musicGain(approaching: true))
+                XCTAssertEqual(value.duration(journey: true, reduceMotion: true), FlightPath.reducedDuration)
+                XCTAssertEqual(value.duration(journey: false, reduceMotion: true), FlightPath.reducedDuration)
+                XCTAssertLessThanOrEqual(value.duration(journey: true, reduceMotion: false), FlightPath.journeyDuration + 0.001)
+            }
+            for (low, high) in zip(profile, profile.dropFirst()) {
+                XCTAssertLessThanOrEqual(low.level, high.level)
+                XCTAssertLessThanOrEqual(low.duration(journey: false, reduceMotion: false), high.duration(journey: false, reduceMotion: false))
+                XCTAssertLessThanOrEqual(low.duration(journey: true, reduceMotion: false), high.duration(journey: true, reduceMotion: false))
+                XCTAssertLessThanOrEqual(low.confettiCount, high.confettiCount)
+                XCTAssertLessThanOrEqual(low.confettiSeconds, high.confettiSeconds)
+                XCTAssertLessThanOrEqual(low.hapticGain, high.hapticGain)
+                XCTAssertLessThanOrEqual(low.musicGain(approaching: false), high.musicGain(approaching: false))
+                XCTAssertLessThanOrEqual(low.musicGain(approaching: true), high.musicGain(approaching: true))
+            }
+        }
+        XCTAssertEqual(FlightGrandeur(.nan), .quiet)
+        XCTAssertEqual(FlightGrandeur(-4), .quiet)
+        XCTAssertEqual(FlightGrandeur(4), .voyageComplete)
+    }
+
+    func testFlightHapticsRetimedToArrivalAndBounded() throws {
+        for event in [HapticEvent.launch, .gather, .voyage] {
+            for grandeur in [FlightGrandeur.quiet, FlightGrandeur(0.5), .voyageComplete] {
+                let journey = event == .voyage
+                let base = journey ? FlightPath.journeyDuration : FlightPath.duration
+                let duration = grandeur.duration(journey: journey, reduceMotion: false)
+                let pattern = event.spec.pattern.scaled(for: grandeur, timeScale: duration / base)
+                guard case let .custom(pulses, _) = pattern else { return XCTFail("Missing travel pulses") }
+                XCTAssertLessThanOrEqual(pattern.duration, duration * FlightPath.held + 0.001)
+                XCTAssertTrue(pulses.allSatisfy { (0...1).contains($0.intensity) && (0...1).contains($0.sharpness) && $0.time >= 0 })
+                XCTAssertEqual(pattern.duration, event.spec.pattern.duration * duration / base, accuracy: 0.001)
+            }
+        }
+        XCTAssertEqual(HapticEvent.solved.spec.pattern.scaled(for: .voyageComplete), HapticEvent.solved.spec.pattern)
+        XCTAssertNotEqual(HapticEvent.solved.spec.pattern.scaled(for: .quiet), HapticEvent.solved.spec.pattern)
+    }
+
 }
 
 final class NextLevelTests: XCTestCase {

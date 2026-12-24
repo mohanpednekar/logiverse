@@ -52,7 +52,7 @@ struct SpaceFlight: Identifiable {
 
     /// Seconds from take-off to landing, when nothing waits.
     func duration(reduceMotion: Bool) -> Double {
-        reduceMotion ? FlightPath.reducedDuration : journey ? FlightPath.journeyDuration : FlightPath.duration
+        grandeur.duration(journey: journey, reduceMotion: reduceMotion)
     }
 }
 
@@ -72,6 +72,18 @@ struct FlightMoment {
 @Observable
 final class FlightDeck {
     private(set) var flight: SpaceFlight?
+    private(set) var isActive = true
+    @ObservationIgnored private var lastArrival: HapticEvent?
+
+    func setActive(_ active: Bool) {
+        isActive = active
+        if !active { cancel() }
+    }
+
+    private func stopLastArrival() {
+        if let lastArrival { haptics.stop(lastArrival) }
+        lastArrival = nil
+    }
     /// Where the bodies belong on the screen behind, in global coordinates: a flight lifts off
     /// from there and lands there. Keep it up to date if that screen changes. Without one, the
     /// flight happens in the middle of the screen.
@@ -82,21 +94,29 @@ final class FlightDeck {
     private(set) var landingAt: Date?
     @ObservationIgnored private var wasHidden = false
     @ObservationIgnored private let haptics: Haptics
+    @ObservationIgnored private let music: GameMusic
 
-    init(haptics: Haptics? = nil) {
+    init(haptics: Haptics? = nil, music: GameMusic? = nil) {
         self.haptics = haptics ?? .shared
+        self.music = music ?? .shared
     }
 
     func fly(_ flight: SpaceFlight, from place: CGRect? = nil) {
         // One at a time: whatever was in the air lands first.
-        finish()
+        guard isActive else { return }
+        finish(playArrival: false)
+        stopLastArrival()
         self.place = place
         wasHidden = false
         startedAt = .now
         arrivedAt = nil
         landingAt = nil
         self.flight = flight
-        if let event = flight.departure { haptics.play(event) }
+        music.beginAnticipation(flight.id, grandeur: flight.grandeur)
+        if let event = flight.departure {
+            let base = event == .voyage ? FlightPath.journeyDuration : FlightPath.duration
+            haptics.play(event, grandeur: flight.grandeur, timeScale: flight.duration(reduceMotion: false) / base)
+        }
         AccessibilityNotification.Announcement([flight.title, flight.subtitle].compactMap { $0 }.joined(separator: ". ")).post()
     }
 
@@ -127,6 +147,7 @@ final class FlightDeck {
     func hide(_ id: UUID) {
         guard let flight, flight.id == id, !wasHidden else { return }
         wasHidden = true
+        music.approach(id)
         flight.onHidden()
     }
 
@@ -135,35 +156,51 @@ final class FlightDeck {
     func arrive(_ id: UUID) {
         guard let flight, flight.id == id, flight.waitsForTap, arrivedAt == nil else { return }
         hide(id)
+        guard self.flight?.id == id else { return }
         arrivedAt = .now
         if let event = flight.departure { haptics.stop(event) }
-        if let event = flight.arrival { haptics.play(event) }
+        if let event = flight.arrival {
+            lastArrival = event
+            haptics.play(event, grandeur: flight.grandeur)
+        }
     }
 
     /// The player tapped: a flight that waits skips to its arrival, then lands; any other lands now.
     func advance(_ id: UUID) {
         guard let flight, flight.id == id else { return }
-        if !flight.waitsForTap { finish() } else if arrivedAt == nil { arrive(id) } else if landingAt == nil { landingAt = .now }
+        if !flight.waitsForTap { finish() } else if arrivedAt == nil { arrive(id) } else if landingAt == nil {
+            stopLastArrival()
+            landingAt = .now
+        }
     }
 
     /// Lands the flight, now if it's still in the air.
-    func finish() {
+    func finish(playArrival: Bool = true) {
         guard let flight else { return }
         hide(flight.id)
+        guard self.flight?.id == flight.id else { return }
         let arrived = arrivedAt != nil
         self.flight = nil
+        music.endAnticipation(flight.id)
         if !arrived {
             if let event = flight.departure { haptics.stop(event) }
-            if let event = flight.arrival { haptics.play(event) }
+            if playArrival, let event = flight.arrival {
+                lastArrival = event
+                haptics.play(event, grandeur: flight.grandeur)
+            }
+        } else {
+            stopLastArrival()
         }
         flight.onFinish()
     }
 
     /// An obsolete flight must not switch the screen or play its arrival.
     func cancel() {
+        stopLastArrival()
         guard let flight else { return }
         self.flight = nil
-        if let event = flight.departure { haptics.stop(event) }
+        music.endAnticipation(flight.id)
+        if arrivedAt == nil, let event = flight.departure { haptics.stop(event) }
         flight.onFinish()
     }
 
@@ -220,11 +257,11 @@ private struct SpaceBackdrop: View {
         GeometryReader { geo in
             ZStack {
                 Theme.space
-                RadialGradient(colors: [sky.glow.opacity(g.glow * (1 + (reduceMotion ? 0 : 0.2) * calm * sin(moment.waited * 2))), .clear],
+                RadialGradient(colors: [sky.glow.opacity(g.glow * (1 + (reduceMotion ? 0 : 0.2) * calm * sin(min(moment.waited, 1.5) * 2))), .clear],
                                center: UnitPoint(x: 0.5, y: SpaceFlightView.eyeLine), startRadius: 0,
                                endRadius: max(geo.size.width, geo.size.height) * (0.5 + 0.2 * g.level))
                 if !reduceMotion {
-                    StarStreaks(progress: moment.p, drift: 0.015 * moment.waited, share: g.stars, stretch: g.streaks)
+                    StarStreaks(progress: moment.p, drift: 0.015 * min(moment.waited, 1.5), share: g.stars, stretch: g.streaks)
                 }
             }
         }
@@ -252,6 +289,7 @@ struct SpaceFlightView: View {
         .accessibilityAddTraits([.isButton, .isModal])
         .accessibilityAction { deck.advance(flight.id) }
         .accessibilityIdentifier("space-flight")
+        .onChange(of: reduceMotion) { _, _ in deck.finish(flight.id) }
         .task {
             if let frozen = Self.frozenAt {
                 // A still picture: the screen behind is as it would be at that moment.
@@ -293,7 +331,7 @@ struct SpaceFlightView: View {
 
     /// Seconds the arrival's extras have been turning.
     private func idle(_ m: FlightMoment) -> Double {
-        flight.waitsForTap ? m.waited : max(0, m.p - 0.68) * flight.duration(reduceMotion: reduceMotion)
+        flight.waitsForTap ? min(m.waited, 1.5) : max(0, m.p - 0.68) * flight.duration(reduceMotion: reduceMotion)
     }
 
     @ViewBuilder
@@ -328,10 +366,11 @@ struct SpaceFlightView: View {
                         .position(middle)
                 }
                 bodies(m, size: size, origin: origin, cover: cover, journey: carries)
-                // A flash as the new body arrives, brighter higher up.
-                Color.white
-                    .opacity(g.flash * FlightPath.ease(p, 0.66, 0.72) * (flight.waitsForTap ? exp(-3 * m.waited) : 1 - FlightPath.ease(p, 0.72, 0.86)))
-                    .blendMode(.plusLighter)
+                // A gentle local halo settles around the arrival, without a white-screen flash.
+                RadialGradient(colors: [sky.glow.opacity(g.arrivalHalo * calm), .clear],
+                               center: .center, startRadius: across * 0.35, endRadius: across * 1.2)
+                    .frame(width: across * 2.4, height: across * 2.4)
+                    .position(middle)
                     .allowsHitTesting(false)
             }
             VStack(spacing: 6) {
@@ -365,7 +404,7 @@ struct SpaceFlightView: View {
     private func bodies(_ m: FlightMoment, size: CGSize, origin: CGPoint, cover: Double, journey: Bool) -> some View {
         let p = m.p
         // The new body breathes while the flight waits.
-        let breathe = 1 + 0.03 * min(m.waited / 0.6, 1) * (1 - m.landed) * sin(m.waited * 2.2)
+        let breathe = 1 + 0.03 * min(m.waited / 0.6, 1) * (1 - m.landed) * sin(min(m.waited, 1.5) * 2.2)
         switch flight.route {
         case .travel(let from, let to):
             show(to, FlightPath.arriving(at: p), size: size, origin: origin, cover: cover, breathe: breathe)
@@ -380,7 +419,7 @@ struct SpaceFlightView: View {
             show(middle, FlightPath.gathering(at: p), size: size, origin: origin, cover: cover, breathe: breathe)
                 .opacity(inside)
             // While it waits, the others keep circling slowly.
-            let drift = 0.25 * m.waited
+            let drift = 0.25 * min(m.waited, 1.5)
             ForEach(others.indices, id: \.self) { index in
                 let pose = FlightPath.companion(index, of: others.count, at: p)
                 let rest = Self.rest(size) * pose.scale

@@ -28,7 +28,7 @@ struct RootView: View {
         // A new save (dev mode switching) starts every tab afresh, so no game from the old save
         // stays open.
         .id(store.saveGeneration)
-        .onAppear { today = DayKey(date: store.now()) }
+        .onAppear { today = DayKey(date: store.now()); deck.setActive(scenePhase == .active) }
         .devModeButton(tab: tab)
         // A journey carries the whole screen into space and back (`SpaceFlight.journey`).
         .modifier(FlightScreen(deck: deck))
@@ -51,11 +51,13 @@ struct RootView: View {
             if !Task.isCancelled { today = DayKey(date: store.now()) }
         }
         .onChange(of: scenePhase) { _, phase in
+            deck.setActive(phase == .active)
             if phase == .active {
                 today = DayKey(date: store.now())
                 opened()
             }
         }
+        .onChange(of: store.saveGeneration) { _, _ in deck.cancel() }
         // Dev mode's time skips move the store's clock.
         .onChange(of: store.clockRevision) {
             today = DayKey(date: store.now())

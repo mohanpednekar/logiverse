@@ -97,6 +97,7 @@ final class GameModel: SaveWriter {
     /// Expedition planet).
     private(set) var finishedPack = false
     private(set) var earnedVoyage = false
+    private(set) var completionGrandeur = FlightGrandeur.quiet
     /// The daily tier this solve opened, by finishing every puzzle of the tier before it.
     private(set) var openedTier: Difficulty?
     /// Whether this solve earned the day's streak star (the first whole tier cleared that day).
@@ -401,6 +402,7 @@ final class GameModel: SaveWriter {
     }
 
     func suspend() {
+        endCelebration()
         settlingConflict?.cancel()
         stepping = nil
         guard ownsSave else { return }
@@ -782,8 +784,22 @@ final class GameModel: SaveWriter {
                 earnedGalaxy ? .tierRewardGroup : nil,
                 earnedStarburst ? .fullClearGroup : nil,
             ]
+            // Difficulty, actual league rank and rare route milestones share one bounded intensity.
+            // The highest earned marker wins; a high paid entitlement alone never grants intensity.
+            completionGrandeur = .difficulty(s.puzzle.difficulty)
+            if let league = s.leagueAttempt?.league {
+                completionGrandeur = completionGrandeur.stronger(than: .league(league))
+            }
+            if let cosmos = solvedCosmos {
+                if finishedPack { completionGrandeur = completionGrandeur.stronger(than: FlightGrandeur(0.45)) }
+                if openedSystem {
+                    completionGrandeur = completionGrandeur.stronger(than: .traverse(system: systemsAfter - 1, of: cosmos.systems.count))
+                }
+                if earnedVoyage { completionGrandeur = .voyageComplete }
+            }
+            if earnedFullClear || earnedStarburst { completionGrandeur = .voyageComplete }
             celebration = HapticEvent.strongest(earned.compactMap { $0 })
-            if let celebration { feedback(celebration) }
+            if let celebration { haptics.play(celebration, soundTheme: soundTheme, grandeur: completionGrandeur) }
             if earnedStar || earnedTierReward || earnedFullClear || earnedMeteorShower {
                 let sky = store.publicSky(today: today)
                 let publisher = skyPublisher

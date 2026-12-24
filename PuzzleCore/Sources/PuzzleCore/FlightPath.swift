@@ -118,17 +118,61 @@ public enum FlightPath {
 }
 
 /// How grand a flight is, from 0 (the first step up a ladder) to 1 (its top). Higher steps draw
-/// more stars and longer streaks, a stronger glow, a flash on arrival and rings and rays around the
-/// new body, and land with a bigger haptic.
+/// more stars and longer streaks, a stronger glow and gentle rings around the new body.
+/// The same bounded profile also scales semantic haptics and existing music playback.
 public struct FlightGrandeur: Hashable, Sendable {
     public let level: Double
 
-    public init(_ level: Double) { self.level = min(max(level, 0), 1) }
+    public init(_ level: Double) { self.level = min(max(level.isFinite ? level : 0, 0), 1) }
 
     /// The `step`th of `count` steps up (from 0): the first is 0, the last 1.
     public init(step: Int, of count: Int) { self.init(count > 1 ? Double(step) / Double(count - 1) : 1) }
 
     public static let quiet = FlightGrandeur(0)
+
+    public static func difficulty(_ difficulty: Difficulty) -> Self {
+        Self(step: Difficulty.allCases.firstIndex(of: difficulty) ?? 0, of: Difficulty.allCases.count)
+    }
+
+    public static func league(_ league: League) -> Self {
+        Self(step: League.allCases.firstIndex(of: league) ?? 0, of: League.allCases.count)
+    }
+
+    /// Promotions climb from Comet upwards, while the standalone rank ladder includes Asteroid.
+    public static func promotion(_ league: League) -> Self {
+        Self(step: max(0, (League.allCases.firstIndex(of: league) ?? 0) - 1), of: League.allCases.count - 1)
+    }
+
+    /// A new destination deepens anticipation along the route, not on ordinary map browsing.
+    public static func traverse(system: Int, of count: Int) -> Self {
+        let route = Self(step: system, of: count)
+        return Self(0.45 + 0.4 * route.level)
+    }
+
+    /// A completed voyage is the grandest Odyssey milestone; next departure grows gradually.
+    public static let voyageComplete = Self(1)
+    public static func nextVoyage(completed: Int) -> Self {
+        Self(0.45 + 0.1 * Double(min(max(completed, 0), 5)))
+    }
+
+    public func stronger(than other: Self) -> Self { Self(max(level, other.level)) }
+
+    /// Bounded time envelope. Less motion always has the same short cross-fade.
+    public func duration(journey: Bool, reduceMotion: Bool) -> Double {
+        guard !reduceMotion else { return FlightPath.reducedDuration }
+        return journey ? FlightPath.journeyDuration * (0.72 + 0.28 * level)
+            : FlightPath.duration * (0.72 + 0.28 * level)
+    }
+
+    /// Existing soundtrack only: begin gently, swell on approach; never amplify above the
+    /// player's own volume. Landing or cancellation restores ordinary playback.
+    public func musicGain(approaching: Bool) -> Double {
+        approaching ? 0.72 + 0.28 * level : 0.52 + 0.20 * level
+    }
+
+    public var confettiCount: Int { 24 + Int((66 * level).rounded()) }
+    public var confettiSeconds: Double { 2.2 + 2.4 * level }
+    public var hapticGain: Double { 0.60 + 0.40 * level }
 
     /// The share of the star field drawn.
     public var stars: Double { 0.45 + 0.55 * level }
@@ -136,8 +180,8 @@ public struct FlightGrandeur: Hashable, Sendable {
     public var streaks: Double { 1 + 0.9 * level }
     /// The glow behind the action.
     public var glow: Double { 0.35 + 0.45 * level }
-    /// How bright the flash is as the new body arrives.
-    public var flash: Double { 0.6 * level }
+    /// A softly fading coloured halo, never a full-screen white flash.
+    public var arrivalHalo: Double { 0.38 * level }
     /// Rings that pulse out from the new body once it has arrived.
     public var rings: Int { Int((3 * level).rounded()) }
     /// Rays turning behind the new body once it has arrived; none on the lower steps.
