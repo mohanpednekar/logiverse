@@ -243,3 +243,79 @@ No Swift compiler or native device test was available for these added iOS tests.
 Actual native screen navigation, flight/gesture lifecycle, signed account and
 two-device verification, graceful ownership release, purchase/entitlement/Vault
 receipt provenance, migration and Watch remain activation prerequisites.
+
+## Dormant first account initialization and graceful device handoff
+
+The configured native host first verifies the actual signed private iCloud zone. Only an
+explicit Apple zone-not-found result can create that zone; unavailable/denied/corrupt
+records never become a blank save. It checks the canonical account record before inspecting
+any local state. If a valid canonical record exists, it wins, even if another device
+created it while an approved local candidate was pending. No legacy upload replaces it.
+A truly empty regular player key (absent, or a decoded new-player seed/settings-only state)
+automatically receives the standard initial state. There is no game sync opt-in.
+
+Existing regular player history has no recorded Apple-account provenance. The host shows
+one explicit migration choice with a clear summary of what transfers and what stays local.
+It reads only the exact regular player save key, never the active Dev key, sample save or
+Watch container. Known Test Store product/pending/credited receipts, subscription-derived
+bank/preclear state, unsupported canonical provenance or malformed data are ineligible.
+An ineligible or ambiguous save never automatically starts fresh. The user can explicitly
+choose fresh online instead, preserving the original. For an eligible regular save, the
+owner must confirm that the source belongs to their account before upload.
+
+The transferred subset is conservative: verified-shape ordinary mastery (one completion per
+actually recorded mastered difficulty, not unverified exact timing/counts), contiguous
+levels of shipped/free World collections, and the free introductory curated Expedition
+system. The old stats, exact times, unfinished boards, Daily/streak/league history,
+achievements, keys, wallet and reward balances, purchases, generated Odyssey history and
+other paid progression stay in the original local archive. The initial Core is the ordinary
+new-account grant; no historical Photons or reward ledger are credited. The exact original
+blob is preserved separately on disk before either explicit choice, never supplied as
+canonical state. This normalizes only structurally valid ordinary records, not server-verified
+historical skill. Proof from a modified client or another install is not available; a separate
+review is still required if broader history transfer is desired.
+
+Before create, a local scope-independent claim file binds the exact legacy SHA-256
+fingerprint to the confirmed Apple scope (opaque Game Center + iCloud IDs + internal
+environment). It cannot be claimed into a second scope on this install. This file
+and the original archive are not uploaded. The scope-specific bootstrap journal persists
+the exact initial canonical candidate including imported fingerprint/new seed before CAS
+creation. Lost response/relaunch reads existing canonical state first, or retries the exact
+candidate, never mints another seed or overwrites an existing record. The operation journal
+for existing revisions remains separate. A changed account locks old UI and scope files;
+only explicit provenance confirmation can initialize a different scope from ambiguous
+older local state. Before canonical initialization with an imported fingerprint, the native transport also
+requires an immutable Apple-private ownership claim. The custom schema needs a
+`LogiverseLegacyClaimV1` record type in `LogiverseCanonicalV1` with Bytes field
+`ownerScope` (32-byte SHA-256 of the sorted canonical scope encoding). The record ID
+`legacy-<hex source SHA-256>` is independent of Game Center player identity. A confirmed
+eligible import journals the candidate, then CAS-creates the claim only if absent;
+it never updates/deletes an existing claim. Every imported initial-state CAS separately
+reads and verifies ownership, including relaunch recovery. A lost claim acknowledgement
+can be recovered by reading the same record. Partial reservations may only be reused by
+the same scope/player; a competing Game Center account cannot overwrite one. The old
+local claim and archive remain extra guards. This prevents duplicate claims of identical
+bytes in the same private iCloud database across installations, but not on different
+iCloud accounts, nor modified bytes/clients. No schema or signing changes are made here.
+
+On background, the host attempts a bounded iOS background task to checkpoint known active
+time (competitive elapsed remains wall time), then performs a version-checked release of
+the currently acknowledged writer. It locks new input before release. A failed, pending or
+unknown transaction is never force-released: stop UI mutation and retain the journal.
+A released account can be acquired by another device without a takeover prompt. On
+foreground the original device fresh-reads/reconciles and attempts ordinary acquisition;
+only a genuinely occupied writer shows Continue here. Late CAS responses are generation-
+fenced; a lost release acknowledgement is resolved by the next canonical read. No
+offline branch or old save is written. GameView's background suspension no longer races
+to invalidate before the host can attempt release. Abrupt process termination, account
+switch while CloudKit is unavailable, and background-task expiry remain conservative
+locked/uncertain cases, not an unsafe forced transfer.
+
+Linux first-create tests cover absent vs unavailable, first-create ACK loss and relaunch,
+existing-record precedence, foreign-scope journal, lost claim ACK/relaunch before create, and immutable competing-owner refusal. Native tests cover regular-only
+source, known mock exclusion, sanitized reward stripping, persistent account claim and
+sequential writer release/acquire. The native compiler and signed account were unavailable
+here. Signed iPhone/iPad/Watch validation, approved configured container/schema/profiles,
+full live ranking, ads/entitlements/StoreKit, and Watch online integration remain explicit
+activation blockers. Rollout remains false; no portal changes, signing, live IAP, or Mac
+run is made by this patch.

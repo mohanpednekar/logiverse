@@ -45,12 +45,13 @@ enum CanonicalCloudError: Error {
 /// Apple private custom record zone. One record contains the canonical state AND ledger;
 /// CKRecord's change tag fences concurrent writers. A record snapshot is a CKAsset to avoid
 /// inline-field limits. Never use changedKeys/allKeys or overwrite a remote conflict.
-actor CloudKitCanonicalStorage: CanonicalStorage {
+actor CloudKitCanonicalStorage: CanonicalStorage, CanonicalLegacyClaimStorage {
     private let container: CKContainer
     private let database: CKDatabase
     private let scope: CanonicalScope
     private let recordID: CKRecord.ID
     private let zoneID: CKRecordZone.ID
+    private let claimOwner: Data
     // Refuse further commits safely when nearing a practical asset limit. Ledger archival is
     // a separate prerequisite; do not prune idempotency receipts to make a write succeed.
     private static let maxEncodedBytes = 20 * 1024 * 1024
@@ -63,7 +64,9 @@ actor CloudKitCanonicalStorage: CanonicalStorage {
         self.scope = scope
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        let digest = SHA256.hash(data: try encoder.encode(scope)).map { String(format: "%02x", Int($0)) }.joined()
+        let owner = Data(SHA256.hash(data: try encoder.encode(scope)))
+        let digest = owner.map { String(format: "%02x", Int($0)) }.joined()
+        self.claimOwner = owner
         let zone = CKRecordZone.ID(zoneName: "LogiverseCanonicalV1", ownerName: CKCurrentUserDefaultName)
         self.zoneID = zone
         self.recordID = CKRecord.ID(recordName: "state-\(digest)", zoneID: zone)
@@ -73,7 +76,11 @@ actor CloudKitCanonicalStorage: CanonicalStorage {
     /// Run only in an approved first-import transaction after scope and provenance review.
     func prepareZoneForApprovedImport() async throws {
         try await checkIdentity()
-        _ = try await database.save(CKRecordZone(zoneID: zoneID))
+        do { _ = try await database.recordZone(for: zoneID) }
+        catch let error as CKError where error.code == .zoneNotFound {
+            try await checkIdentity()
+            _ = try await database.save(CKRecordZone(zoneID: zoneID))
+        }
         try await checkIdentity()
     }
 
@@ -111,6 +118,52 @@ actor CloudKitCanonicalStorage: CanonicalStorage {
         return date
     }
 
+    private func legacyClaimID(_ fingerprint: Data) throws -> CKRecord.ID {
+        guard fingerprint.count == 32 else { throw CanonicalSyncError.invalidIntent }
+        let key = fingerprint.map { String(format: "%02x", Int($0)) }.joined()
+        return CKRecord.ID(recordName: "legacy-" + key, zoneID: zoneID)
+    }
+
+    func loadLegacyClaimOwner(fingerprint: Data) async throws -> Data? {
+        try await checkIdentity()
+        let id = try legacyClaimID(fingerprint)
+        do {
+            let record = try await database.record(for: id)
+            try await checkIdentity()
+            guard record.recordID == id, record.recordType == "LogiverseLegacyClaimV1",
+                  record.recordChangeTag != nil, let owner = record["ownerScope"] as? Data,
+                  owner.count == 32 else { throw CanonicalCloudError.notAcknowledged }
+            return owner
+        } catch let error as CKError where error.code == .unknownItem {
+            try await checkIdentity()
+            return nil
+        }
+    }
+
+    func canClaimLegacy(fingerprint: Data) async throws -> Bool {
+        let owner = try await loadLegacyClaimOwner(fingerprint: fingerprint)
+        return owner == nil || owner == claimOwner
+    }
+
+    /// Only called after the regular-player migration confirmation. Never fetch
+    /// and modify an existing claim; first creation has no server change tag.
+    func reserveLegacyClaim(fingerprint: Data) async throws {
+        try await CanonicalLegacyClaimPolicy.reserve(fingerprint: fingerprint, owner: claimOwner, storage: self)
+    }
+
+    func insertLegacyClaim(fingerprint: Data, owner: Data) async throws {
+        try await checkIdentity()
+        guard owner == claimOwner else { throw CanonicalSyncError.wrongAccount }
+        let id = try legacyClaimID(fingerprint)
+        let record = CKRecord(recordType: "LogiverseLegacyClaimV1", recordID: id)
+        record["ownerScope"] = owner as NSData
+        let results = try await database.modifyRecords(saving: [record], deleting: [],
+                                                       savePolicy: .ifServerRecordUnchanged, atomically: true)
+        guard let result = results.saveResults[id] else { throw CanonicalCloudError.notAcknowledged }
+        _ = try result.get()
+        try await checkIdentity()
+    }
+
     func compareAndSwap(expected: CanonicalRead?, replacing: CanonicalState) async throws -> CanonicalRead {
         try await checkIdentity()
         try replacing.validate(scope: scope)
@@ -138,6 +191,12 @@ actor CloudKitCanonicalStorage: CanonicalStorage {
                 throw CanonicalCloudError.invalidTransition
             }
             guard try await load() == nil else { throw CanonicalSyncError.staleRevision }
+            // Also enforced on first-create journal recovery: no imported candidate
+            // can initialize canonical state without the confirmed immutable claim.
+            if let fingerprint = replacing.importedLegacyFingerprint {
+                guard let owner = try await loadLegacyClaimOwner(fingerprint: fingerprint),
+                      owner == claimOwner else { throw CanonicalSyncError.wrongAccount }
+            }
             record = CKRecord(recordType: "LogiverseCanonicalStateV1", recordID: recordID)
         }
 

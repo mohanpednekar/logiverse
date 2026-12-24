@@ -439,9 +439,12 @@ final class GameModel: SaveWriter {
     }
 
     func suspend() {
-        if let authority {
-            authority.invalidate(clearAccount: false)
-            onlineFailure = true
+        if isCanonical {
+            // CanonicalOnlineHost owns scene handoff/release. Stop visible input/timer
+            // immediately without racing its checkpoint transaction.
+            isPaused = true
+            timerTask?.cancel()
+            timerTask = nil
             endCelebration()
             return
         }

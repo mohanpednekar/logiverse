@@ -116,6 +116,39 @@ final class CanonicalSoloAuthority {
         }
     }
 
+    /// Graceful handoff on background: first close a known active solo interval (or
+    /// checkpoint competitive wall time), then release only this acknowledged writer.
+    /// If an operation is in flight or the network is uncertain, do not force-release:
+    /// fence the UI and recover the original journal on the next foreground connection.
+    func gracefulRelease() async {
+        guard mayMutate else { invalidate(clearAccount: false); return }
+        let expectedGeneration = generation
+        do {
+            if let session = admittedSession, !session.completed,
+               activeSince != nil || session.leagueAttempt != nil {
+                try await checkpoint(pausing: true)
+            }
+            guard expectedGeneration == generation, mayMutate, let acknowledged = confirmed,
+                  let owner = acknowledged.state.writer, owner.deviceID == deviceID else { return }
+            // Lock before the next await: no UI input can sneak in behind the release.
+            phase = .synchronizing
+            activeSince = nil
+            guard let current = try await storage.load(), current == acknowledged else {
+                throw CanonicalSyncError.staleRevision
+            }
+            let released = try current.state.release(writer: owner, expectedRevision: current.state.revision)
+            let result = try await storage.compareAndSwap(expected: current, replacing: released)
+            guard expectedGeneration == generation, result.state == released else {
+                throw CanonicalSyncError.ambiguousCommit
+            }
+            confirmed = result
+            admittedSession = nil
+            phase = .disconnected
+        } catch {
+            if expectedGeneration == generation { invalidate(clearAccount: false) }
+        }
+    }
+
     /// No local resume writes or debit; the acknowledged attempt is the only board on offer.
     func resume(id: String) {
         admittedSession = nil

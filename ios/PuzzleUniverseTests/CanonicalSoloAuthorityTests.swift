@@ -93,6 +93,30 @@ final class CanonicalSoloAuthorityTests: XCTestCase {
     }
 
     @MainActor
+    func testGracefulReleasePermitsOrdinaryNextDeviceWithoutTakeover() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let storage = SoloTestCAS(try initialState())
+        let first = CanonicalSoloAuthority(scope: scope, deviceID: UUID(), storage: storage,
+            journal: FileCanonicalJournal(file: dir.appendingPathComponent("first")), trustedDate: { [date] in date })
+        let next = CanonicalSoloAuthority(scope: scope, deviceID: UUID(), storage: storage,
+            journal: FileCanonicalJournal(file: dir.appendingPathComponent("next")), trustedDate: { [date] in date })
+        await first.connect()
+        try await first.start(.new(.sudoku, .beginner))
+        let id = try XCTUnwrap(first.admittedSession?.puzzle.id)
+        let before = try XCTUnwrap(first.confirmed)
+        await first.gracefulRelease()
+        XCTAssertFalse(first.mayMutate)
+        XCTAssertNil(first.confirmed?.state.writer)
+        await next.connect()
+        XCTAssertTrue(next.mayMutate)
+        XCTAssertGreaterThan(try XCTUnwrap(next.confirmed).state.writerEpoch, before.state.writerEpoch)
+        XCTAssertEqual(next.confirmed?.state.snapshot, before.state.snapshot)
+        next.resume(id: id)
+        XCTAssertEqual(next.admittedSession?.puzzle.id, id)
+    }
+
+    @MainActor
     func testSecondWriterNeedsTakeoverAndFencesFirstBeforeAnyDebit() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
