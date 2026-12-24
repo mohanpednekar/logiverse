@@ -292,6 +292,8 @@ public actor CanonicalCommitter {
     }
 }
 
+// The browser intentionally keeps independent progress; WASI has no atomic file writing.
+#if !os(WASI)
 /// An atomic, scoped disk journal. The caller supplies a private account/environment-specific
 /// file; a failed decode is an error (not an empty journal).
 public actor FileCanonicalJournal: CanonicalJournal {
@@ -311,3 +313,5 @@ public actor FileCanonicalJournal: CanonicalJournal {
         catch let error as CocoaError where error.code == .fileNoSuchFile { }
     }
 }
+
+#endif
