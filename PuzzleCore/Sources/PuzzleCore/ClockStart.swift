@@ -21,10 +21,6 @@ public enum ClockStart: Hashable, Sendable {
         return 0
     }
 
-    /// Whether the running clock ticks (a faint haptic each second). Multiplayer only: solo
-    /// play stays quiet.
-    public var ticksDuringPlay: Bool { countdownSeconds > 0 }
-
     /// Competitive rounds: everyone races the same board at once.
     public var isCompetitive: Bool { countdownSeconds > 0 }
 

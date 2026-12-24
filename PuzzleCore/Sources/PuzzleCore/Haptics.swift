@@ -71,7 +71,7 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     /// A timed round begins, the board opens and the clock runs: a countdown finished, or the
     /// player tapped Start on a league try.
     case countdownGo
-    /// One second of a multiplayer round's clock passed. Fainter still than the countdown.
+    /// One second of a running game clock passed. Fainter still than the countdown.
     case clockTick
 
     // Weekly leagues
