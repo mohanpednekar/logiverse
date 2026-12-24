@@ -10,6 +10,9 @@ options:
 packages:
   PuzzleCore:
     path: ../PuzzleCore
+  GoogleMobileAds:
+    url: https://github.com/googleads/swift-package-manager-google-mobile-ads.git
+    majorVersion: 12.0.0
 
 settings:
   base:
@@ -23,6 +26,9 @@ settings:
     # Separate signing opt-in, passed only by the guarded internal upload caller.
     # Defaults remain off; the runtime rollout is a separate source gate.
     LOGIVERSE_CANONICAL_SIGNING: "NO"
+    # AdMob. These are Google's public sample IDs, which only ever serve test ads.
+    LOGIVERSE_ADMOB_APP_ID: ca-app-pub-3940256099942544~1458002511
+    LOGIVERSE_ADMOB_REWARDED_UNIT: ca-app-pub-3940256099942544/1712485313
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 
@@ -34,6 +40,7 @@ targets:
       - path: PuzzleUniverse
     dependencies:
       - package: PuzzleCore
+      - package: GoogleMobileAds
       - target: LogiverseWatch
         embed: true
     info:
@@ -49,6 +56,10 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # Asked for only when the player taps to see friends (Friends, from Profile).
         NSGKFriendListUsageDescription: Logiverse shows your Game Center friends so you can play puzzles with them and compare times.
+        GADApplicationIdentifier: $(LOGIVERSE_ADMOB_APP_ID)
+        LogiverseRewardedAdUnit: $(LOGIVERSE_ADMOB_REWARDED_UNIT)
+        SKAdNetworkItems:
+          - SKAdNetworkIdentifier: cstr6suwn9.skadnetwork
         # Empty unless both internal flags are passed. Never use a default container.
         LogiverseCanonicalContainer: $(LOGIVERSE_CANONICAL_CONTAINER_EFFECTIVE)
         UILaunchScreen:
@@ -90,6 +101,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: YES
+        # The ad SDK needs its Objective-C categories linked.
+        OTHER_LDFLAGS: $(inherited) -ObjC
         SUPPORTS_MACCATALYST: NO
   LogiverseWatch:
     type: application
