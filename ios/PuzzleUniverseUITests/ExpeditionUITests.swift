@@ -114,8 +114,9 @@ final class ExpeditionUITests: XCTestCase {
         XCTAssertTrue(next.waitForExistence(timeout: 10))
         next.tap()
         XCTAssertTrue(app.staticTexts["expedition-cosmos-name"].waitForExistence(timeout: 10))
-        let progress = app.staticTexts.containing(NSPredicate(format: "label MATCHES %@", "0 of [1-9][0-9]+ sites explored")).firstMatch
+        let progress = app.descendants(matching: .any)["expedition-progress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertNotNil(progress.label.range(of: "^0 of [1-9][0-9]+ sites explored$", options: .regularExpression))
         XCTAssertTrue(app.staticTexts["Odyssey"].exists)
         XCTAssertFalse(next.exists)
         let history = app.buttons["expedition-cosmos-history"]
@@ -124,7 +125,7 @@ final class ExpeditionUITests: XCTestCase {
         let original = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Original Cosmos")).firstMatch
         XCTAssertTrue(original.waitForExistence(timeout: 5))
         original.tap()
-        XCTAssertTrue(app.staticTexts["115 of 115 sites explored"].waitForExistence(timeout: 5))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "115 of 115 sites explored"), object: progress)], timeout: 5)
         XCTAssertFalse(next.exists, "a completed historic Cosmos cannot generate another")
     }
 }

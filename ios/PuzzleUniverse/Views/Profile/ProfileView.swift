@@ -18,7 +18,7 @@ struct ProfileView: View {
         let streak = store.streak(today: today)
         let summary = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         TabScreen {
-            TabHeader(title: "Profile", subtitle: subtitle) {
+            TabHeader(title: "Profile") {
                 // Opening the Plus page is navigation: no haptic.
                 Button { showPlus = true } label: {
                     Label(purchases.hasPlus ? "Infinity" : "Get Infinity", systemImage: "sparkles")
@@ -50,11 +50,7 @@ struct ProfileView: View {
                 SummaryTile(title: "Solved", value: "\(store.totalSolved)", symbol: "checkmark.seal.fill", tint: .green)
                 // The streak's freezes, keys and badges open on their own page: navigation, no haptic.
                 NavigationLink {
-                    StreakDetailView(streak: streak, keys: store.keysAvailable(today: today),
-                                     milestones: purchases.rules.streak.milestones, tierRewards: store.tierRewards,
-                                     fullClears: store.fullClearDays.count,
-                                     fullClearRun: DailyRewards.currentRun(of: store.fullClearDays, through: today),
-                                     sky: store.publicSky(today: today), today: today)
+                    StreakDetailView(today: today)
                 } label: {
                     SummaryTile(title: "Day streak", value: "\(streak.current)", symbol: "flame.fill", tint: .orange)
                 }
@@ -140,12 +136,6 @@ struct ProfileView: View {
     }
 
     private var plusGold: Color { Color(red: 1.0, green: 0.80, blue: 0.36) }
-
-    private var subtitle: String {
-        let solved = store.totalSolved
-        return solved == 0 ? "Your journey across the cosmos starts here."
-            : "\(solved) puzzle\(solved == 1 ? "" : "s") solved across the cosmos."
-    }
 }
 
 private struct SummaryTile: View {
@@ -187,10 +177,9 @@ private struct ArchiveTile: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Archive")
                     .font(.subheadline.weight(.semibold))
-                Text("Play past daily challenges and mend your streak.")
+                Text("Past puzzles · Repairs")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.65))
-                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
@@ -403,110 +392,183 @@ extension Bundle {
     }
 }
 
-/// The streak in full: freezes, keys and milestones. All of it is earned by playing, never sold,
-/// and works the same with or without Plus.
-private struct StreakCard: View {
-    let streak: StreakSummary
-    let keys: Int
-    let milestones: [Int]
-    let tierRewards: Int
-    let fullClears: Int
-    let fullClearRun: Int
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 16) {
-                Fact(symbol: "flame.fill", tint: .orange, value: "\(streak.best)", label: "Best streak")
-                Fact(symbol: "snowflake", tint: .cyan, value: "\(streak.freezes)/\(streak.freezeSlots)", label: "Freezes")
-                Fact(symbol: "key.fill", tint: .yellow, value: "\(keys)", label: "Level keys")
-                Fact(symbol: "sparkles", tint: .yellow, value: "\(tierRewards)", label: DailyRewards.tierRewardPlural)
-            }
-            HStack(spacing: 8) {
-                ForEach(milestones, id: \.self) { days in
-                    let reached = streak.milestonesReached.contains(days)
-                    // Badges, not a rating: a row of stars would read as one.
-                    Label("\(days)", systemImage: "rosette")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(reached ? .yellow : .white.opacity(0.4))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Theme.panel, in: Capsule())
-                        .accessibilityLabel("\(days) day badge, \(reached ? "earned" : "not yet")")
-                }
-            }
-            Text("Clear five daily challenges to add a day's star to your streak; every \(DailyRewards.starsPerConstellation) stars in a row join into a constellation (\(DailyRewards.constellations(stars: streak.stars)) so far). Clear three tiers in a day for a \(DailyRewards.tierReward.lowercased()), and all \(DailyChallenge.tiers.count) for a \(DailyRewards.fullClearReward.lowercased()) (\(fullClears) so far, \(fullClearRun) days in a row). Seven \(DailyRewards.tierRewardPlural.lowercased()) in a row form a \(DailyRewards.tierRewardGroup.lowercased()), and seven \(DailyRewards.fullClearRewardPlural.lowercased()) a \(DailyRewards.fullClearGroup.lowercased()). Every 7 days in a row earns a freeze and a key that waives a World puzzle attempt. Each badge adds a freeze slot.")
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.55))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(12)
-        .cosmicCard(.orange, radius: 16, emphasis: 0.6)
-    }
-
-    private struct Fact: View {
-        let symbol: String
-        let tint: Color
-        let value: String
-        let label: String
-
-        var body: some View {
-            VStack(alignment: .leading, spacing: 2) {
-                Label(value, systemImage: symbol)
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(tint)
-                Text(label).font(.caption2).foregroundStyle(.white.opacity(0.6))
-            }
-            .accessibilityElement(children: .combine)
-        }
-    }
-}
-
-/// The streak in full, opened from the Day streak tile.
-private struct StreakDetailView: View {
-    let streak: StreakSummary
-    let keys: Int
-    let milestones: [Int]
-    let tierRewards: Int
-    let fullClears: Int
-    let fullClearRun: Int
-    let sky: PublicSky
+/// Streak is a live view of earned progression, not a marketing explanation.
+struct StreakDetailView: View {
     let today: DayKey
+    @Environment(ProgressStore.self) private var store
+    @Environment(Purchases.self) private var purchases
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showSky = false
+    @State private var month: CalendarMonth?
+    @State private var showAccess = false
+    @State private var showRules = false
+
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 130 : 84), spacing: 8)]
+    }
 
     var body: some View {
+        let streak = store.streak(today: today)
+        let sky = store.publicSky(today: today)
+        let rules = purchases.rules.streak
+        let policy = purchases.policy(for: store)
+        let months = policy.calendarMonths(today: today)
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                StreakCard(streak: streak, keys: keys, milestones: milestones, tierRewards: tierRewards,
-                           fullClears: fullClears, fullClearRun: fullClearRun)
-                // The sky takes the whole screen, with nothing to swipe back from while looking
-                // around: navigation, no haptic.
+            VStack(alignment: .leading, spacing: 14) {
+                hero(streak, milestones: rules.milestones)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 8) {
+                    SummaryTile(title: "Freezes", value: "\(streak.freezes)/\(streak.freezeSlots)", symbol: "snowflake", tint: .cyan)
+                    SummaryTile(title: "Keys", value: "\(store.keysAvailable(today: today))", symbol: "key.fill", tint: .yellow)
+                }
+
                 Button { showSky = true } label: {
                     HStack {
-                        Label("Your sky", systemImage: "sparkles")
-                            .font(.subheadline.weight(.semibold))
+                        Label("Your sky", systemImage: "sparkles").font(.headline)
                         Spacer()
-                        Text("\(sky.stars.count) stars")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.6))
-                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.5))
+                        Image(systemName: "chevron.right").font(.subheadline.weight(.semibold))
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .frame(minHeight: 44)
+                    .padding(.horizontal, 12)
+                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("streak-sky")
-                Text("Clearing five daily challenges keeps the day. Missed one? Clear five of that day's puzzles within a week to mend it, or a freeze covers it for you. Freezes, keys and badges are earned by playing and are the same with or without Infinity.")
-                    .font(.footnote)
+
+                LazyVGrid(columns: columns, spacing: 8) {
+                    SummaryTile(title: "Stars", value: "\(sky.stars.count)", symbol: "star.fill", tint: .yellow)
+                    SummaryTile(title: "Nebulae", value: "\(sky.nebulae.count)", symbol: "sparkles", tint: .pink)
+                    SummaryTile(title: DailyRewards.fullClearRewardPlural, value: "\(sky.supernovae.count)", symbol: "sun.max.fill", tint: .orange)
+                    SummaryTile(title: "Constellations", value: "\(sky.constellations.count)", symbol: "point.3.connected.trianglepath.dotted", tint: .yellow)
+                    SummaryTile(title: "Galaxies", value: "\(sky.galaxies.count)", symbol: "hurricane", tint: .purple)
+                    SummaryTile(title: DailyRewards.fullClearGroupPlural, value: "\(sky.starbursts.count)", symbol: "burst.fill", tint: .orange)
+                }
+
+                SectionTitle(text: "Milestones")
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(rules.milestones, id: \.self) { days in
+                        let earned = streak.milestonesReached.contains(days)
+                        Label("\(days)d", systemImage: earned ? "rosette" : "lock.fill")
+                            .font(.headline.monospacedDigit())
+                            .frame(maxWidth: .infinity, minHeight: 42)
+                            .foregroundStyle(earned ? .yellow : .white.opacity(0.5))
+                            .background(Theme.panel, in: Capsule())
+                            .accessibilityLabel("\(days) day milestone, \(earned ? "earned" : "not earned")")
+                    }
+                }
+
+                if !months.isEmpty {
+                    SectionTitle(text: "Calendar")
+                    let shown = Binding(get: { month.flatMap { months.contains($0) ? $0 : nil } ?? months[months.count - 1] },
+                                        set: { month = $0 })
+                    ArchiveCalendar(months: months, shown: shown,
+                                    isActive: { policy.isArchiveDay($0, today: today) }) { day in
+                        let status = calendarStatus(day, streak: streak, policy: policy)
+                        if status.locked {
+                            Button { showAccess = true } label: {
+                                ArchiveDateCell(day: day, isToday: day == today, status: status)
+                            }.buttonStyle(PressableStyle())
+                        } else {
+                            NavigationLink {
+                                ArchiveDayView(day: day, today: today)
+                            } label: {
+                                ArchiveDateCell(day: day, isToday: day == today, status: status)
+                            }.buttonStyle(PressableStyle())
+                        }
+                    }
+                    ArchiveLegend()
+                    if let first = streak.stars.first,
+                       let repair = streak.repairable.first(where: { $0 > first && $0 >= purchases.rules.launchDay }) {
+                        NavigationLink {
+                            ArchiveDayView(day: repair, today: today)
+                        } label: {
+                            Label("Mend \(repair.date().formatted(date: .abbreviated, time: .omitted))", systemImage: "bandage.fill")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(Theme.panel, in: Capsule())
+                        }
+                        .buttonStyle(PressableStyle())
+                        .accessibilityIdentifier("streak-repair")
+                    }
+                }
+
+                DisclosureGroup("How streaks work", isExpanded: $showRules) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("5 daily puzzles → Star. \(DailyRewards.starsPerConstellation) consecutive stars → Constellation.")
+                        Text("3 tiers → Nebula. \(DailyChallenge.tiers.count) tiers → Supernova.")
+                        Text("7 consecutive Nebulae → Galaxy; 7 Supernovae → Superbubble.")
+                        Text("Every \(rules.freezeEveryDays) days earns a freeze; every \(rules.keyEveryDays) days earns a key for a World puzzle. Milestones add freeze slots.")
+                        Text("Mend a missed day within \(rules.repairWindowDays) days, or use a freeze automatically.")
+                    }
+                    .font(.caption)
                     .foregroundStyle(.white.opacity(0.7))
-                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 6)
+                }
+                .accessibilityIdentifier("streak-rules")
             }
-            .padding(20)
+            .padding(16)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
         .fullScreenCover(isPresented: $showSky) { SkyView(sky: sky, today: today) }
+        .sheet(isPresented: $showAccess) {
+            OdysseyView(reason: "Older daily challenges require Eternity or Infinity.")
+                .presentationBackground(.ultraThinMaterial)
+        }
         .background { StarfieldBackground(accent: .orange) }
         .clearsTabBar()
         .navigationTitle("Day streak")
         .navigationBarTitleDisplayMode(.inline)
+        .shoulderReadout(ShoulderReadout(text: "", symbol: "", label: "", priority: 5))
+    }
+
+    private func hero(_ streak: StreakSummary, milestones: [Int]) -> some View {
+        VStack(spacing: 12) {
+            let figures = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 20))
+            figures {
+                VStack(spacing: 3) {
+                    Image(systemName: "flame.fill").font(.title).foregroundStyle(.orange)
+                    Text("\(streak.current)").font(.system(.largeTitle, design: .rounded, weight: .heavy).monospacedDigit())
+                    Text("Current").font(.caption)
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("streak-current")
+                VStack(spacing: 3) {
+                    Image(systemName: "trophy.fill").font(.title).foregroundStyle(.yellow)
+                    Text("\(streak.best)").font(.system(.largeTitle, design: .rounded, weight: .heavy).monospacedDigit())
+                    Text("Best").font(.caption)
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("streak-best")
+            }
+            if let next = milestones.first(where: { !streak.milestonesReached.contains($0) }) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Label("Next milestone", systemImage: "rosette").font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("\(min(streak.current, next))/\(next)").font(.subheadline.monospacedDigit())
+                    }
+                    ProgressView(value: Double(min(streak.current, next)), total: Double(max(1, next))).tint(.orange)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("streak-next-milestone")
+            } else {
+                Label("All milestones earned", systemImage: "checkmark.seal.fill").font(.subheadline)
+            }
+            Label(streak.todayDone ? "Today complete" : "Today pending", systemImage: streak.todayDone ? "star.fill" : "star")
+                .font(.caption.weight(.semibold)).foregroundStyle(.yellow)
+        }
+        .padding(14)
+        .cosmicCard(.orange, radius: 20, emphasis: 0.9)
+    }
+
+    private func calendarStatus(_ day: DayKey, streak: StreakSummary, policy: AccessPolicy) -> ArchiveDayStatus {
+        let tiers = DailyChallenge.tiers.filter { policy.access(to: $0).isPlayable }
+        var status = ArchiveDayStatus()
+        status.locked = !policy.access(toDaily: day, today: today).isPlayable && !store.hasSavedDaily(on: day)
+        status.solved = store.dailyStardustCount(day, tiers: tiers)
+        status.total = tiers.count * DailyChallenge.setSize
+        status.applyRewards(day: day, clearedTiers: store.dailyTiersCleared(day), streak: streak)
+        return status
     }
 }

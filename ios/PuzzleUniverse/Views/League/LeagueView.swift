@@ -41,6 +41,7 @@ struct LeagueView: View {
     @Environment(ProgressStore.self) private var store
     @Environment(\.playGame) private var play
     @Environment(FlightDeck.self) private var deck
+    @Environment(\.shoulderHUD) private var shoulderHUD
     /// Where the week's result shows its league, for the promotion flight to land on.
     @State private var resultEmblem: CGRect?
     @State private var isOnScreen = false
@@ -81,11 +82,16 @@ struct LeagueView: View {
                 StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league, version) ? field : nil)
             }
             LadderCard(current: state.hasJoined ? state.league : nil, version: version)
-            Text("Time is the score. Your best time each day adds up over the week, and a day without a solve counts as \(LeagueRules.dayCapSeconds.clockString). League puzzles are free for everyone and have no Hint or Check. Each try is a new board. The week ends on Sunday at midnight.")
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.6))
-                .fixedSize(horizontal: false, vertical: true)
+            DisclosureGroup("League rules") {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Weekly score = daily best times; missed day = \(LeagueRules.dayCapSeconds.clockString).")
+                    Text("Free puzzles. No Hint or Check. New board each try. Finish by midnight.")
+                    Text("Week ends Sunday at midnight.")
+                }.font(.footnote).foregroundStyle(.white.opacity(0.7))
+            }
         }
+        .shoulderReadout(ShoulderReadout(text: "\(max(1, day.days(to: week.sunday) + 1))d", symbol: "calendar",
+                                         label: "League week ends in \(max(1, day.days(to: week.sunday) + 1)) days"))
         .onAppear {
             isOnScreen = true
             flyIfPromoted()
@@ -119,7 +125,8 @@ struct LeagueView: View {
     private func subtitle(_ week: LeagueWeek) -> String {
         let left = day.days(to: week.sunday)
         let ends = left <= 0 ? "Ends tonight" : left == 1 ? "Ends tomorrow night" : "Ends in \(left + 1) days"
-        return "Week of \(week.monday.date().formatted(.dateTime.month(.abbreviated).day())) · \(ends)"
+        let weekName = "Week of \(week.monday.date().formatted(.dateTime.month(.abbreviated).day()))"
+        return shoulderHUD ? weekName : "\(weekName) · \(ends)"
     }
 
     /// Opens the next try's board, hidden behind Start. Nothing is spent until the player taps
@@ -340,15 +347,7 @@ private struct RoundCard: View {
                 HStack(spacing: 12) {
                     PlanetDot(kind: kind, size: 40)
                     VStack(alignment: .leading, spacing: 2) {
-                        // One line when it fits; on a small screen the difficulty goes on its own
-                        // line rather than wrapping after the separator.
-                        ViewThatFits(in: .horizontal) {
-                            Text("Today's league puzzle · \(state.difficulty.displayName)")
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text("Today's league puzzle")
-                                Text(state.difficulty.displayName)
-                            }
-                        }
+                        Text(state.difficulty.displayName)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.6))
                         Text(kind.displayName)
@@ -386,12 +385,11 @@ private struct RoundCard: View {
 
     private func status(day: LeagueDay, left: Int, open: LeagueAttempt?) -> String {
         let tries = "\(left) of \(state.triesPerDay) \(state.triesPerDay == 1 ? "try" : "tries") left"
-        if open != nil { return "A try is under way. Once started, its clock keeps running until you finish it. \(tries)." }
+        if open != nil { return "Clock running · \(tries)" }
         if left == 0 {
-            return day.bestSeconds == nil ? "No tries left today. A new league puzzle comes at midnight."
-                : "That's all your tries for today. A new league puzzle comes at midnight."
+            return "No tries left · Next puzzle at midnight"
         }
-        return "No Hint or Check. The clock starts when you tap Start and keeps running until you finish, even if you pause or leave. Finish before midnight for it to count. Your best try counts. \(tries)."
+        return "\(tries) · No Hint or Check"
     }
 
     private func primary(_ title: String, color: Color, id: String, action: @escaping () -> Void) -> some View {

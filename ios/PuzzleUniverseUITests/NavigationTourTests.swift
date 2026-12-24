@@ -7,6 +7,50 @@ import XCTest
 /// one iPhone; the Screenshots workflow (on request) runs it on the smallest and largest.
 final class NavigationTourTests: XCTestCase {
     @MainActor
+    func testCompactHUDStreakAndDirectSoloRestart() {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]
+        app.launch()
+        let bank = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(bank.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10 of 10"), object: bank)], timeout: 10)
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "token-bank").count, 1)
+        attachScreenshot(app, "ui-compact-today")
+        let streak = app.buttons["today-streak"]
+        XCTAssertTrue(streak.isHittable)
+        streak.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["streak-current"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["streak-best"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["streak-next-milestone"].exists)
+        XCTAssertTrue(app.buttons["streak-sky"].exists)
+        attachScreenshot(app, "ui-streak-hero")
+        app.goBack()
+        let daily = app.buttons["daily-sudoku"]
+        XCTAssertTrue(daily.waitForExistence(timeout: 5))
+        daily.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["number-grid-cell-0"].waitForExistence(timeout: 30))
+        app.dismissFirstRules()
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "9 of 10"), object: bank)], timeout: 5)
+        let restart = app.buttons["game-tool-restart"]
+        XCTAssertTrue(restart.isHittable)
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "token-bank").count, 1)
+        attachScreenshot(app, "ui-compact-game")
+        restart.tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertTrue(cancel.isHittable)
+        cancel.tap()
+        XCTAssertTrue(bank.label.contains("9 of 10"), "Cancellation is free")
+        restart.tap()
+        let confirm = app.buttons["Restart · 1 Photon"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirm.isHittable)
+        confirm.tap()
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "8 of 10"), object: bank)], timeout: 5)
+        XCTAssertTrue(app.descendants(matching: .any)["number-grid-cell-0"].exists)
+    }
+
+    @MainActor
     func testPhotonShopRepeatPurchaseAndManualRefill() {
         continueAfterFailure = false
         let app = XCUIApplication.onTestDay()
@@ -303,6 +347,7 @@ final class NavigationTourTests: XCTestCase {
         app.dismissFirstRules()
         XCTAssertFalse(app.buttons["game-tool-hint"].exists, "league games have no Hint")
         XCTAssertFalse(app.buttons["game-tool-check"].exists, "league games have no Check")
+        XCTAssertFalse(app.buttons["game-tool-restart"].exists, "league games cannot restart")
         // The board stays hidden, with no clock, until Start.
         let start = app.buttons["league-start"]
         XCTAssertTrue(start.waitForExistence(timeout: 5), "a league try waits for Start")

@@ -19,10 +19,11 @@ struct ArchiveView: View {
         let policy = purchases.policy(for: store)
         let months = policy.calendarMonths(today: today)
         TabScreen(title: "Archive") {
-            Text(subtitle)
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.65))
-                .fixedSize(horizontal: false, vertical: true)
+            if !purchases.hasPlus && !purchases.ownsOdyssey {
+                Label("Last \(purchases.rules.freeArchiveDays) days free", systemImage: "calendar")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.65))
+            }
 
             // Switching views is navigation: no haptic.
             Picker("Browse", selection: $browse) {
@@ -47,11 +48,6 @@ struct ArchiveView: View {
             OdysseyView(reason: "Daily challenges older than a week come with Eternity or Infinity. The last 7 days are free.")
                 .presentationBackground(.ultraThinMaterial)
         }
-    }
-
-    private var subtitle: String {
-        purchases.hasPlus || purchases.ownsOdyssey ? "Every daily challenge since launch, by date or by puzzle."
-            : "The last \(purchases.rules.freeArchiveDays) days are free. Older days come with Eternity or Infinity."
     }
 
     @ViewBuilder

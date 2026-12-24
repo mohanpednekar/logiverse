@@ -31,7 +31,7 @@ struct PlusView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .accessibilityAddTraits(.isHeader)
-                    Text(reason ?? "More of the universe, for as long as you like.")
+                    Text(reason ?? "Subscription")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.75))
                 }

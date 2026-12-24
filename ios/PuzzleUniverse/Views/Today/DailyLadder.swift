@@ -713,7 +713,19 @@ private struct LevelFooter: View {
                 }
                 DailyExtras(day: day, level: level, showPlus: $showPlus)
             } else {
-                if let reward = goal(next: next) { Text(reward).note() }
+                if day == DayKey(date: store.now()), !store.hasDailyStar(day) {
+                    NavigationLink {
+                        StreakDetailView(today: day)
+                    } label: {
+                        Label("\(DailyChallenge.setSize) puzzles → Streak star", systemImage: "star.fill")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.yellow)
+                            .frame(minHeight: 36)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Complete \(DailyChallenge.setSize) puzzles for a streak star; open streak")
+                    .accessibilityIdentifier("daily-goal-streak")
+                } else if let reward = goal(next: next) { Text(reward).note() }
             }
         }
         .frame(maxWidth: .infinity)

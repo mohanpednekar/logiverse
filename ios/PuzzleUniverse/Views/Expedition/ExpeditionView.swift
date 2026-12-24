@@ -15,6 +15,7 @@ import SwiftUI
 struct ExpeditionView: View {
     @Environment(ProgressStore.self) private var store
     @Environment(FlightDeck.self) private var deck
+    @Environment(\.shoulderHUD) private var shoulderHUD
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -82,6 +83,9 @@ struct ExpeditionView: View {
             }
         }
         .clearsTabBar()
+        .shoulderReadout(ShoulderReadout(text: "\(store.expeditionSitesSolved(in: cosmos))/\(cosmos.totalSites)", symbol: "location",
+                                         label: "\(store.expeditionSitesSolved(in: cosmos)) of \(cosmos.totalSites) sites explored",
+                                         identifier: "expedition-progress"))
         .animation(reduceMotion ? nil : .snappy, value: selected)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showOdyssey) {
@@ -112,11 +116,14 @@ struct ExpeditionView: View {
                     Text(cosmos.isVoyage ? "Odyssey" : "Expedition")
                         .font(.system(.title, design: .rounded, weight: .heavy))
                         .accessibilityAddTraits(.isHeader)
-                    Text("\(store.expeditionSitesSolved(in: cosmos)) of \(cosmos.totalSites) sites explored")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.65))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    if !shoulderHUD {
+                        Text("\(store.expeditionSitesSolved(in: cosmos)) of \(cosmos.totalSites) sites explored")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.65))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .accessibilityIdentifier("expedition-progress")
+                    }
                 }
                 Spacer(minLength: 0)
                 if store.expeditionCosmosIDs.count > 1 {
@@ -145,7 +152,7 @@ struct ExpeditionView: View {
                     }
                     .background(Theme.panel, in: Capsule())
                     .overlay(Capsule().strokeBorder(Theme.panelStroke))
-                    TokenStatus()
+                    if !shoulderHUD { TokenStatus() }
                 }
             }
             if cosmos.id != .curated {
