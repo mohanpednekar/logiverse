@@ -46,83 +46,86 @@ struct ProfileView: View {
                 .accessibilityIdentifier("profile-settings")
             }
 
-            summary {
-                SummaryTile(title: "Solved", value: "\(store.totalSolved)", symbol: "checkmark.seal.fill", tint: .green)
-                // The streak's freezes, keys and badges open on their own page: navigation, no haptic.
-                NavigationLink {
-                    StreakDetailView(today: today)
-                } label: {
-                    SummaryTile(title: "Day streak", value: "\(streak.current)", symbol: "flame.fill", tint: .orange)
-                }
-                .buttonStyle(PressableStyle())
-                .accessibilityIdentifier("profile-streak")
-                SummaryTile(title: "Collections", value: "\(packsDone)", symbol: "rosette",
-                            tint: Color(red: 0.78, green: 0.70, blue: 1.0))
-            }
-
-            Button { showPhotonShop = true } label: {
-                HStack {
-                    Label("Photon Vault", systemImage: "sun.max.fill")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text(store.tokensNow.reserve.formatted()).font(.subheadline.monospacedDigit())
-                    Image(systemName: "chevron.right").font(.caption)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("profile-photons")
-
-            Button { showEternity = true } label: {
-                Label(purchases.ownsOdyssey ? "Eternity · Owned" : "Eternity · One-time unlock", systemImage: "infinity")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("profile-eternity")
-
-            // Every past daily challenge, by the streak that they can mend. Opening it is
-            // navigation: no haptic.
-            NavigationLink {
-                ArchiveView(today: today)
-            } label: {
-                ArchiveTile()
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityIdentifier("profile-archive")
-
-            SectionTitle(text: "Achievements")
-            // Opening the achievements is navigation: no haptic.
-            NavigationLink {
-                AchievementsView()
-            } label: {
-                AchievementsTile(progress: store.achievements)
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityIdentifier("profile-achievements")
-
-            SectionTitle(text: "Planets")
-            // Records read as a table, one row per planet, so they don't look like free play's planets.
-            LazyVStack(spacing: 0) {
-                ForEach(Array(PuzzleKind.allCases.enumerated()), id: \.element) { index, kind in
-                    if index > 0 {
-                        Divider().overlay(Theme.panelStroke).padding(.leading, 52)
-                    }
-                    // Opening a planet's records is navigation: no haptic.
+            AdaptivePair {
+                summary {
+                    SummaryTile(title: "Solved", value: "\(store.totalSolved)", symbol: "checkmark.seal.fill", tint: .green)
+                    // The streak's freezes, keys and badges open on their own page: navigation, no haptic.
                     NavigationLink {
-                        KindStatsView(kind: kind)
+                        StreakDetailView(today: today)
                     } label: {
-                        KindStatTile(kind: kind, stats: store.stats(for: kind))
+                        SummaryTile(title: "Day streak", value: "\(streak.current)", symbol: "flame.fill", tint: .orange)
                     }
                     .buttonStyle(PressableStyle())
-                    .accessibilityIdentifier("profile-kind-\(kind.rawValue)")
+                    .accessibilityIdentifier("profile-streak")
+                    SummaryTile(title: "Collections", value: "\(packsDone)", symbol: "rosette",
+                                tint: Color(red: 0.78, green: 0.70, blue: 1.0))
                 }
+    
+                Button { showPhotonShop = true } label: {
+                    HStack {
+                        Label("Photon Vault", systemImage: "sun.max.fill")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text(store.tokensNow.reserve.formatted()).font(.subheadline.monospacedDigit())
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile-photons")
+    
+                Button { showEternity = true } label: {
+                    Label(purchases.ownsOdyssey ? "Eternity · Owned" : "Eternity · One-time unlock", systemImage: "infinity")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile-eternity")
+    
+                // Every past daily challenge, by the streak that they can mend. Opening it is
+                // navigation: no haptic.
+                NavigationLink {
+                    ArchiveView(today: today)
+                } label: {
+                    ArchiveTile()
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("profile-archive")
+    
+            } trailing: {
+                SectionTitle(text: "Achievements")
+                // Opening the achievements is navigation: no haptic.
+                NavigationLink {
+                    AchievementsView()
+                } label: {
+                    AchievementsTile(progress: store.achievements)
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("profile-achievements")
+    
+                SectionTitle(text: "Planets")
+                // Records read as a table, one row per planet, so they don't look like free play's planets.
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(PuzzleKind.allCases.enumerated()), id: \.element) { index, kind in
+                        if index > 0 {
+                            Divider().overlay(Theme.panelStroke).padding(.leading, 52)
+                        }
+                        // Opening a planet's records is navigation: no haptic.
+                        NavigationLink {
+                            KindStatsView(kind: kind)
+                        } label: {
+                            KindStatTile(kind: kind, stats: store.stats(for: kind))
+                        }
+                        .buttonStyle(PressableStyle())
+                        .accessibilityIdentifier("profile-kind-\(kind.rawValue)")
+                    }
+                }
+                .padding(.vertical, 4)
+                .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.panelStroke))
             }
-            .padding(.vertical, 4)
-            .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.panelStroke))
         }
         .sheet(isPresented: $showPlus) {
             PlusView()

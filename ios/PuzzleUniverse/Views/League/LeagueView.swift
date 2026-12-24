@@ -55,6 +55,7 @@ struct LeagueView: View {
     @State private var midnightTick = 0
     /// True while a new try is being started, so a second tap can't spend another try.
     @State private var starting = false
+    @State private var rulesLeague: League?
 
     /// The real day: `today` only refreshes when the app comes back, so an app left
     /// open past midnight would otherwise show yesterday's round.
@@ -69,53 +70,56 @@ struct LeagueView: View {
         let version = state.rulesVersion
         TabScreen {
             TabHeader(title: "League", subtitle: subtitle(week))
-            if let result = state.unseenResult {
-                // Until its flight hides the screen, a promotion still shows the league it leaves.
-                ResultCard(result: result, shown: authority == nil && state.promotionToFly == result ? result.league : result.next,
-                           canonical: authority != nil,
-                           // While a journey carries the screen, keep the place it lands back in.
-                           emblemFrame: Binding(get: { resultEmblem }, set: { if deck.flight?.journey != true { resultEmblem = $0 } })) {
-                    acknowledge(result)
-                }
-            }
-            if authority != nil, let expired = store.latestLeagueNoContest {
-                Text("Week of \(expired.monday.description): No contest · Game Center ranking expired. No rank or reward.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("canonical-league-no-contest")
-            }
+            LadderStrip(state: state) { rulesLeague = $0 }
             let standings = state.hasJoined && authority == nil
                 ? WeekStandings(state: state, week: week, today: today,
                                 field: fieldKey == key(week, state.league, version) ? field : nil) : nil
-            // Where the player stands comes first: their league, their place and which way it's heading.
-            LeagueHero(league: state.league, version: version, joined: state.hasJoined, canonical: authority != nil,
-                       standings: standings, loading: state.hasJoined && authority == nil && standings == nil)
-            if store.leagueRankPending {
-                Text("Previous League result awaiting verification. Solo play remains available.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("canonical-league-rank-pending")
-            } else {
-                RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
-            }
-            if state.hasJoined, authority == nil {
-                StandingsCard(state: state, version: version, standings: standings)
-            }
-            if let authority {
-                Text(authority.leaguePublicationStatus)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("canonical-league-publication-status")
-                if state.needsVerifiedRank(today: today) {
-                    Text("Waiting for verified weekly settlement. Rewards are pending.")
+            AdaptivePair {
+                if store.leagueRankPending {
+                    Text("Previous League result awaiting verification. Solo play remains available.")
                         .font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("canonical-league-rank-pending")
+                } else {
+                    RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
                 }
+                if let result = state.unseenResult {
+                    // Until its flight hides the screen, a promotion still shows the league it leaves.
+                    ResultCard(result: result, shown: authority == nil && state.promotionToFly == result ? result.league : result.next,
+                               canonical: authority != nil,
+                               // While a journey carries the screen, keep the place it lands back in.
+                               emblemFrame: Binding(get: { resultEmblem }, set: { if deck.flight?.journey != true { resultEmblem = $0 } })) {
+                        acknowledge(result)
+                    }
+                }
+                if authority != nil, let expired = store.latestLeagueNoContest {
+                    Text("Week of \(expired.monday.description): No contest · Game Center ranking expired. No rank or reward.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("canonical-league-no-contest")
+                }
+                // The rank and benefit follow the current puzzle.
+                LeagueHero(league: state.league, version: version, joined: state.hasJoined, canonical: authority != nil,
+                           standings: standings, loading: state.hasJoined && authority == nil && standings == nil)
+            } trailing: {
+                if state.hasJoined, authority == nil {
+                    StandingsCard(state: state, version: version, standings: standings)
+                }
+                if let authority {
+                    Text(authority.leaguePublicationStatus)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("canonical-league-publication-status")
+                    if state.needsVerifiedRank(today: today) {
+                        Text("Waiting for verified weekly settlement. Rewards are pending.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                // Rules are presented on every league's own sheet, including unreached leagues.
             }
-            LadderStrip(current: state.hasJoined ? state.league : nil, version: version)
-            DisclosureGroup("League rules") {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Weekly score = daily best times; missed day = \(LeagueRules.dayCapSeconds.clockString).")
-                    Text(authority != nil ? "Free puzzles. No Hint or Check. New board each try. Finish by midnight UTC." : "Free puzzles. No Hint or Check. New board each try. Finish by midnight.")
-                    Text(authority != nil ? "Week ends Sunday at midnight UTC." : "Week ends Sunday at midnight.")
-                }.font(.footnote).foregroundStyle(.white.opacity(0.7))
-            }
+        }
+        .sheet(item: $rulesLeague) { league in
+            LeagueRulesSheet(league: league, version: version, canonical: authority != nil,
+                             current: state.hasJoined && state.league == league, reached: state.hasReached(league))
+                .presentationDragIndicator(.visible)
+                .presentationBackground(.ultraThinMaterial)
         }
         .shoulderReadout(ShoulderReadout(text: "\(max(1, day.days(to: week.sunday) + 1))d", symbol: "calendar",
                                          label: "League week ends in \(max(1, day.days(to: week.sunday) + 1)) days"))
@@ -727,62 +731,167 @@ private struct StandingsCard: View {
 
 /// The whole ladder as one path, bottom league on the left, scrolled to the player's league.
 /// Leagues already reached are lit; the ones above wait in the dark.
+/// The complete ladder comes before the daily round. Locked nodes are still
+/// buttons: a player can inspect their rules without joining that league.
 private struct LadderStrip: View {
-    let current: League?
-    let version: LeagueRulesVersion
+    @Environment(\.adaptiveNavigation) private var navigation
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
+    let state: LeagueState
+    let inspect: (League) -> Void
+
+    private var order: [League] { state.rulesVersion.order }
+    private var count: Int {
+        if typeSize.isAccessibilitySize { return 2 }
+        if navigation.isSide && width >= CGFloat(order.count) * 62 { return order.count }
+        return width > 0 && width < 330 ? 4 : max(1, order.count / 2)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(text: "The ladder")
-            ScrollViewReader { reader in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 0) {
-                        ForEach(Array(version.order.enumerated()), id: \.element) { index, league in
-                            if index > 0 {
-                                Capsule()
-                                    .fill(reached(league) ? league.color.opacity(0.7) : .white.opacity(0.15))
-                                    .frame(width: 18, height: 3)
-                                    .padding(.bottom, 34)
-                            }
-                            node(league)
-                                .id(league)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 2)
-                }
-                .onAppear { if let current { reader.scrollTo(current, anchor: .center) } }
-                .onChange(of: current) { _, league in
-                    if let league { withAnimation { reader.scrollTo(league, anchor: .center) } }
+        VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 6), count: count), spacing: 8) {
+                ForEach(order, id: \.self) { league in
+                    node(league)
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityIdentifier("league-ladder")
     }
 
-    private func reached(_ league: League) -> Bool {
-        current.map { version.rank(league) <= version.rank($0) } ?? false
+    private func node(_ league: League) -> some View {
+        let here = league == state.league
+        let reached = state.hasReached(league)
+        let available = reached || here
+        return Button { inspect(league) } label: {
+            VStack(spacing: 4) {
+                LeagueEmblem(league: league, size: here ? 46 : 36)
+                    .saturation(available ? 1 : 0)
+                    .opacity(available ? 1 : 0.48)
+                    .frame(height: 49)
+                Text(league.displayName)
+                    .font(.caption2.weight(here ? .bold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.70)
+                    .foregroundStyle(available ? .white : .white.opacity(0.48))
+            }
+            .frame(maxWidth: .infinity, minHeight: 72)
+            .background(here ? league.color.opacity(0.19) : Theme.panel, in: RoundedRectangle(cornerRadius: 11))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(here ? league.color : Theme.panelStroke,
+                                                                      lineWidth: here ? 1.6 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("\(league.displayName), \(state.rulesVersion.difficulty(in: league).displayName)" +
+                            (here ? (state.hasJoined ? ", your league" : ", entry league") : (reached ? ", reached" : ", not yet reached")))
+        .accessibilityAddTraits(here && state.hasJoined ? .isSelected : [])
+        .accessibilityIdentifier("league-ladder-\(league.rawValue)")
+    }
+}
+
+/// Describes the selected league using the game's own emblem, colour, rule
+/// tiles and movement bar. Inspecting a locked league never starts a try.
+private struct LeagueRulesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let league: League
+    let version: LeagueRulesVersion
+    let canonical: Bool
+    let current: Bool
+    let reached: Bool
+
+    private var count: Double { Double(version.order.count) }
+    private var rank: Double { Double(version.rank(league)) }
+    private var bands: (up: Int, stay: Int, down: Int) { LeagueRules.bands(in: league, version: version) }
+
+    private func percent(_ share: Double) -> String {
+        (share / count).formatted(.percent.precision(.fractionLength(0...1)))
     }
 
-    private func node(_ league: League) -> some View {
-        let here = league == current
-        return VStack(spacing: 5) {
-            LeagueEmblem(league: league, size: here ? 50 : 38)
-                .frame(width: 54, height: 54)
-                .background {
-                    if here { Circle().fill(league.color.opacity(0.22)).overlay(Circle().strokeBorder(league.color, lineWidth: 2)) }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    LeagueEmblem(league: league, size: 84)
+                    Text(league.displayName).font(.title.bold())
+                    Text(current ? "Your league" : reached ? "Previously reached" : league == .asteroid ? "Entry league" : "Not yet reached")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(league.color)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
+                        ruleTile("Difficulty", value: version.difficulty(in: league).displayName, symbol: "chart.bar.xaxis", tint: league.color)
+                        ruleTile("Attempts per day", value: "\(version.tries(in: league))", symbol: "repeat", tint: league.color)
+                        ruleTile("Undo penalty", value: "×\(LeagueRules.undoPenaltyMultiplier(in: league))", symbol: "arrow.uturn.backward", tint: .orange)
+                        ruleTile("Core capacity", value: "+\(LeagueState.basePhotonReward(in: league))", symbol: "sun.max.fill", tint: Theme.hint)
+                    }
+                    Panel(tint: league.color) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            SectionTitle(text: "Weekly movement")
+                            movementRow("Promote", value: canonical ? percent(count - rank) : "\(bands.up) of \(LeagueRules.groupSize)", symbol: "arrow.up", tint: Theme.lineDone)
+                            movementRow("Stay", value: canonical ? percent(1) : "\(bands.stay) of \(LeagueRules.groupSize)", symbol: "minus", tint: .white)
+                            movementRow("Drop", value: canonical ? percent(rank - 1) : "\(bands.down) of \(LeagueRules.groupSize)", symbol: "arrow.down", tint: Theme.conflict)
+                            if !canonical { ZoneBar(bands: bands, rank: nil, color: league.color) }
+                            if canonical {
+                                Text("Actual places depend on the number of players; promotion and drop bands round down.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    Panel(tint: league.color) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            SectionTitle(text: "Weekly reward")
+                            movementRow("If you finish in this league", value: "+\(LeagueState.basePhotonReward(in: league))", symbol: "sun.max.fill", tint: Theme.hint)
+                            movementRow("First promotion here", value: "×2", symbol: "arrow.up.circle", tint: Theme.lineDone)
+                            Text("Awarded to Vault after a week with a completed League puzzle, based on your next league.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Panel(tint: league.color) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            SectionTitle(text: "How scoring works")
+                            movementRow("Daily best time", value: "Lower wins", symbol: "timer", tint: league.color)
+                            movementRow("Missed day", value: LeagueRules.dayCapSeconds.clockString, symbol: "calendar.badge.exclamationmark", tint: .orange)
+                            movementRow("Puzzle entry", value: "Free", symbol: "checkmark.circle.fill", tint: Theme.lineDone)
+                            movementRow("Hint and Check", value: "Unavailable", symbol: "lock.fill", tint: .white.opacity(0.65))
+                            Text(canonical ? "One new board per try. Real time continues until you finish; the week ends Sunday at midnight UTC." : "One new board per try. Real time continues until you finish; the week ends Sunday at midnight.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }
-                .opacity(reached(league) || current == nil ? 1 : 0.45)
-            Text(league.displayName)
-                .font(.caption2.weight(here ? .bold : .medium))
-                .lineLimit(1)
-            Text(here ? "You" : version.difficulty(in: league).displayName)
-                .font(.caption2.weight(here ? .bold : .regular))
-                .foregroundStyle(here ? league.color : .white.opacity(0.55))
+                .padding(20)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+            }
+            .background { StarfieldBackground(accent: league.color) }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("league-rules-done")
+                }
+            }
         }
-        .frame(width: 72)
+        .accessibilityIdentifier("league-rules-sheet")
+    }
+
+    private func ruleTile(_ label: String, value: String, symbol: String, tint: Color) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol).font(.title3).foregroundStyle(tint)
+            Text(value).font(.headline.monospacedDigit())
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 88)
+        .padding(8)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(league.displayName), \(version.difficulty(in: league).displayName)\(here ? ", your league" : "")")
+        .accessibilityIdentifier("league-rule-\(label.lowercased().replacingOccurrences(of: " ", with: "-"))")
+    }
+
+    private func movementRow(_ title: String, value: String, symbol: String, tint: Color) -> some View {
+        HStack {
+            Label(title, systemImage: symbol).foregroundStyle(tint)
+            Spacer(minLength: 8)
+            Text(value).fontWeight(.semibold)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
     }
 }
 

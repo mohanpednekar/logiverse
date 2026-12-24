@@ -13,6 +13,7 @@ import SwiftUI
 struct DailyLadder: View {
     let day: DayKey
     @Environment(ProgressStore.self) private var store
+    @Environment(\.adaptiveNavigation) private var navigation
     @Environment(Purchases.self) private var purchases
     /// The level on show. It stays put when its fifth puzzle is solved, so the player sees it
     /// cleared and moves on themselves.
@@ -35,7 +36,8 @@ struct DailyLadder: View {
         let open = store.openDailyTiers(day)
         let states = DailyChallenge.tiers.map { LevelState($0, day: day, open: open, store: store, purchases: purchases) }
         let state = states[DailyChallenge.tiers.firstIndex(of: level) ?? 0]
-        VStack(spacing: 14) {
+        let arrangement = navigation.isSide ? AnyLayout(PaneLayout(navigation: navigation, daily: true)) : AnyLayout(VStackLayout(spacing: 14))
+        arrangement {
             LevelPicker(states: states, state: state) { pick($0) }
             LevelOrbit(day: day, state: state, settled: settled) { frame in
                 // While a journey carries the screen, its frame moves with it: keep the place it

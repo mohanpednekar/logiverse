@@ -5,6 +5,7 @@ struct NumberPad: View {
     let session: GameSession
     let tint: Color
     let noteMode: Bool
+    var preferredColumns: Int? = nil
     let onEnter: (Int) -> Void
 
     var body: some View {
@@ -14,7 +15,7 @@ struct NumberPad: View {
         let perSymbol = max(1, session.puzzle.cellCount / symbols.count)
         // Up to nine keys fit one row; a 4×4 magic square's sixteen take two rows of eight,
         // and a 5×5 square's twenty-five take three rows of nine.
-        let columns = symbols.count > 16 ? 9 : (symbols.count > 9 ? 8 : symbols.count)
+        let columns = max(1, min(symbols.count, preferredColumns ?? (symbols.count > 16 ? 9 : (symbols.count > 9 ? 8 : symbols.count))))
         let spacing: CGFloat = columns > 6 ? 6 : 10
         let fontSize: CGFloat = symbols.count > 16 ? 20 : (symbols.count > 9 ? 22 : (columns > 6 ? 26 : 30))
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing), count: columns), spacing: spacing) {

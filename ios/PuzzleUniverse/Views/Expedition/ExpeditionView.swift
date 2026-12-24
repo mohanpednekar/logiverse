@@ -17,6 +17,8 @@ struct ExpeditionView: View {
     @Environment(ProgressStore.self) private var store
     @Environment(FlightDeck.self) private var deck
     @Environment(\.shoulderHUD) private var shoulderHUD
+    @Environment(\.adaptiveNavigation) private var navigation
+    @State private var viewportWidth: CGFloat = 0
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -75,8 +77,24 @@ struct ExpeditionView: View {
         }
         .background { CosmosBackdropColor() }
         .safeAreaInset(edge: .top, spacing: 0) { header }
+        .safeAreaInset(edge: .trailing, spacing: 0) {
+            if navigation.isSide, let selected {
+                let panes = AdaptiveDisplayLayout.paneWidths(width: Double(viewportWidth > 0 ? viewportWidth : 700),
+                                                             rail: Double(navigation.railWidth),
+                                                             railOnLeading: navigation == .leading)
+                // Keep the map interactive. Long planet details scroll in
+                // their own area rather than hiding the map or other controls.
+                ScrollView {
+                    panel(for: selected)
+                        .padding(.vertical, 16)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(width: max(240, CGFloat(panes.trailing)))
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let selected {
+            if !navigation.isSide, let selected {
                 panel(for: selected)
                     // Today rises out of the tab bar just below.
                     .padding(.bottom, CosmicTabBar.rise - 4)
@@ -84,6 +102,7 @@ struct ExpeditionView: View {
             }
         }
         .clearsTabBar()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
         .shoulderReadout(ShoulderReadout(text: "\(store.expeditionSitesSolved(in: cosmos))/\(cosmos.totalSites)", symbol: "location",
                                          label: "\(store.expeditionSitesSolved(in: cosmos)) of \(cosmos.totalSites) sites explored",
                                          identifier: "expedition-progress"))
@@ -114,7 +133,7 @@ struct ExpeditionView: View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(cosmos.isVoyage ? "Odyssey" : "Expedition")
+                    Text(store.expeditionTitle)
                         .font(.system(.title, design: .rounded, weight: .heavy))
                         .accessibilityAddTraits(.isHeader)
                     if !shoulderHUD {
@@ -156,7 +175,7 @@ struct ExpeditionView: View {
                     if !shoulderHUD { TokenStatus() }
                 }
             }
-            if cosmos.id != .curated {
+            if store.expeditionTitle == "Odyssey" {
                 Text(cosmosName(cosmos.id))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.hint)
