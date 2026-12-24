@@ -30,7 +30,7 @@ Play with pencil notes, contextual hints, checks and undo in solo modes. Higher 
 
 Photons power solo attempts and assistance. The rechargeable Photon Core is what you spend; the Vault holds reserve Photons that can be transferred manually. Eternity unlocks premium puzzle content permanently, while Infinity includes that content during the subscription and adds ongoing benefits. The current TestFlight purchase and ad flows are **mock/test-only**; live monetization is not enabled.
 
-Logiverse is designed for iPhone and iPad, with adaptive layouts, VoiceOver labels, Reduce Motion support, sound and haptic feedback. On a Mac with Apple silicon it runs in a resizable window, and number puzzles and Nonogram play from the keyboard, there and on an iPad with one. The Apple Watch companion offers quick, one-handed mini puzzles, using touch gestures and the Digital Crown.
+Logiverse is designed for iPhone and iPad, with adaptive layouts, VoiceOver labels, Reduce Motion support, sound and haptic feedback. On a Mac with Apple silicon it runs in a resizable window, and number puzzles play from the keyboard, there and on an iPad with one. The Apple Watch companion offers quick, one-handed mini puzzles, using touch gestures and the Digital Crown.
 
 ## Availability
 
