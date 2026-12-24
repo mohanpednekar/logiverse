@@ -32,6 +32,18 @@ struct GameView: View {
 
     private var accent: Color { model.puzzle?.kind.color ?? model.route.kind?.color ?? .purple }
 
+    /// What the top of the screen says for this game: its clock, which is also its pause button.
+    /// Nothing before there is a board to time, or once it's solved.
+    private var shoulderClock: ShoulderReadout {
+        guard model.session != nil, !model.showCompletion, !model.leagueAwaitingStart else {
+            return ShoulderReadout(text: "", symbol: "", label: "", priority: 10)
+        }
+        let clock = ShoulderClock(game: ObjectIdentifier(model), isPaused: model.isPaused, isRunning: model.clockRunning,
+                                  toggle: { [model] in model.togglePause() }, hold: { [model] in model.holdClock() })
+        return ShoulderReadout(text: model.shownElapsed.clockString, symbol: "", label: clockLabel,
+                               priority: 10, clock: clock)
+    }
+
     var body: some View {
         ZStack {
             StarfieldBackground(accent: accent)
@@ -76,14 +88,7 @@ struct GameView: View {
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.showCompletion)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
-        .shoulderReadout(model.session == nil || model.showCompletion || model.leagueAwaitingStart
-            ? ShoulderReadout(text: "", symbol: "", label: "", priority: 10)
-            : ShoulderReadout(text: model.shownElapsed.clockString, symbol: "",
-                              label: clockLabel, priority: 10,
-                              clock: ShoulderClock(game: ObjectIdentifier(model), isPaused: model.isPaused,
-                                                   isRunning: model.clockRunning,
-                                                   toggle: { [model] in model.togglePause() },
-                                                   hold: { [model] in model.holdClock() })))
+        .shoulderReadout(shoulderClock)
         .confirmationDialog("Restart puzzle?", isPresented: $confirmRestart, titleVisibility: .visible) {
             Button(restartCost == 0 ? "Restart" : "Restart · \(restartCost) Photon\(restartCost == 1 ? "" : "s")", role: .destructive) {
                 restart()
