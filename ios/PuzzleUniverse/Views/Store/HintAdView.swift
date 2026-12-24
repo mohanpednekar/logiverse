@@ -5,9 +5,8 @@ import SwiftUI
 /// tokens, which then pay for what they asked for. Hints stay unlimited, and the game clock is
 /// paused while the ad shows, so it never costs time.
 ///
-/// This is a stand-in until an ad network is chosen: it shows where the ad goes and runs the
-/// same flow (wait, then reward). A network's rewarded ad replaces `AdSlot` and calls `finish`
-/// when the player has earned the reward.
+/// Release builds show a Google AdMob rewarded ad over this screen (`RewardedAdPlayer`). DEBUG
+/// builds and UI tests show a placeholder with the same flow (wait, then reward).
 struct HintAdView: View {
     /// What the ad pays for, in the words on screen. Hints by default; an ad-unlocked Galactic or
     /// Cosmic attempt uses the same flow.
@@ -18,7 +17,12 @@ struct HintAdView: View {
     var plusReason = "Logiverse Infinity has a bank of 30 photons with one refill every 20 minutes. Hints cost one photon."
     /// Called with true when the player sat through the ad and earned the reward.
     let finish: (Bool) -> Void
+    #if DEBUG
     @State private var secondsLeft = 5
+    #else
+    @State private var player = RewardedAdPlayer()
+    @State private var unavailable = false
+    #endif
     @State private var musicSuppression = UUID()
     @State private var showPlus = false
     @State private var finished = false
@@ -40,19 +44,34 @@ struct HintAdView: View {
                         .padding(.vertical, 3)
                         .background(.white.opacity(0.15), in: Capsule())
                     Spacer()
-                    Button("Not now") { finishOnce(false) }
+                    Button("Not now") {
+                        #if !DEBUG
+                        player.cancel()
+                        #endif
+                        finishOnce(false)
+                    }
                         .font(.subheadline.weight(.semibold))
                         .accessibilityIdentifier("hint-ad-cancel")
                 }
 
                 Spacer()
+                #if DEBUG
                 AdSlot()
+                #else
+                if unavailable {
+                    Text("No ad is available right now. Please try again later.")
+                        .font(.headline).multilineTextAlignment(.center)
+                } else {
+                    ProgressView("Loading the ad…")
+                }
+                #endif
                 Text(message)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.75))
                     .multilineTextAlignment(.center)
                 Spacer()
 
+                #if DEBUG
                 Button { finishOnce(true) } label: {
                     Text(secondsLeft > 0 ? "\(waiting) \(secondsLeft)…" : reward)
                         .font(.headline.monospacedDigit())
@@ -65,6 +84,7 @@ struct HintAdView: View {
                 .buttonStyle(.plain)
                 .disabled(secondsLeft > 0)
                 .accessibilityIdentifier("hint-ad-done")
+                #endif
 
                 Button { showPlus = true } label: {
                     Label(plusPitch, systemImage: "sparkles")
@@ -76,6 +96,7 @@ struct HintAdView: View {
         }
         .onAppear { GameMusic.shared.suppress(musicSuppression, true) }
         .onDisappear { GameMusic.shared.suppress(musicSuppression, false) }
+        #if DEBUG
         .task {
             while secondsLeft > 0 {
                 try? await Task.sleep(for: .seconds(1))
@@ -83,6 +104,13 @@ struct HintAdView: View {
                 secondsLeft -= 1
             }
         }
+        #else
+        .onAppear {
+            player.play { earned in
+                if let earned { finishOnce(earned) } else { unavailable = true }
+            }
+        }
+        #endif
         .sheet(isPresented: $showPlus) {
             PlusView(reason: plusReason)
                 .presentationBackground(.ultraThinMaterial)
@@ -93,7 +121,8 @@ struct HintAdView: View {
     }
 }
 
-/// Where the ad network's view goes.
+#if DEBUG
+/// Where the ad goes in a release build.
 private struct AdSlot: View {
     var body: some View {
         RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -109,3 +138,4 @@ private struct AdSlot: View {
             .accessibilityLabel("Advertisement")
     }
 }
+#endif
