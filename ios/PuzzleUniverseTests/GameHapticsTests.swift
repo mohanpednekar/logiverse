@@ -44,6 +44,26 @@ final class GameHapticsTests: XCTestCase {
     }
 
     @MainActor
+    func testUndoPersistsAllowanceImmediately() async throws {
+        let suite = "GameHaptics-undo-persistence"
+        let (model, _, _) = try await makeGame(.daily(.sudoku, DayKey(year: 2026, month: 3, day: 4)), suite: suite)
+        defer { model.stop() }
+        let p = try XCTUnwrap(model.puzzle)
+        let cell = try XCTUnwrap(p.givens.firstIndex(where: { $0 == nil }))
+        model.tap(cell)
+        model.enter(p.solution[cell])
+        model.undo()
+        model.enter(p.solution[cell])
+        model.undo()
+        let restored = ProgressStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        let saved = try XCTUnwrap(restored.savedSession(id: p.id))
+        XCTAssertEqual(saved.undoCount, 2)
+        XCTAssertEqual(saved.undoPenaltySeconds, 1)
+        XCTAssertEqual(saved.nextUndoPenaltySeconds, 2)
+        XCTAssertNil(saved.entries[cell])
+    }
+
+    @MainActor
     func testSudokuInteractionsEachHaveTheirOwnFeel() async throws {
         let day = DayKey(year: 2026, month: 3, day: 4)
         let (model, _, haptics) = try await makeGame(.daily(.sudoku, day), suite: "GameHaptics-sudoku")

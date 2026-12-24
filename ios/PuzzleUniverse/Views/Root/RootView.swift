@@ -535,42 +535,54 @@ extension View {
 /// Small resource HUD at the top of the safe content area, not drawn over the status bar.
 struct TokenStatus: View {
     var compact = false
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { timeline in
+            TokenStatusContent(compact: compact, tick: timeline.date)
+        }
+    }
+}
+
+/// Keep observable wallet and purchase dependencies in a View body. The timeline is
+/// only the refill tick, not the observation boundary for spend, credit or store readiness.
+private struct TokenStatusContent: View {
+    let compact: Bool
+    let tick: Date
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { _ in
-            let _ = store.clockRevision
-            let bank = store.tokensNow
-            let remaining = bank.nextRefill(at: store.now()).map {
-                max(1, Int(($0.timeIntervalSince(store.now()) / 60).rounded(.up)))
-            }
-            HStack(spacing: 4) {
-                Image(systemName: "sun.max.fill")
-                    .foregroundStyle(Theme.hint)
-                    .accessibilityHidden(true)
-                Text((purchases.hasLoaded && store.walletReady) ? (compact ? "\(bank.stored)" : "\(bank.stored)/\(bank.capacity)") : "…")
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
-                if !compact, purchases.hasLoaded, store.walletReady, bank.reserve > 0 {
-                    Text("+\(bank.reserve.formatted()) Vault")
-                        .foregroundStyle(.white.opacity(0.75))
-                        .monospacedDigit()
-                }
-                if !compact, let remaining, purchases.hasLoaded, store.walletReady {
-                    Text("+1 in \(remaining)m")
-                        .foregroundStyle(.white.opacity(0.65))
-                        .monospacedDigit()
-                }
-            }
-            .font(.caption2)
-            .foregroundStyle(.white)
-            .lineLimit(1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel((purchases.hasLoaded && store.walletReady) ? "\(bank.stored) of \(bank.capacity) photons" + (bank.reserve > 0 ? ", \(bank.reserve) in Vault" : "") : "Loading photons")
-            .accessibilityHint((purchases.hasLoaded && store.walletReady) ? (remaining.map { "One more in \($0) minutes" } ?? "Photon bank full") : "")
-            .accessibilityIdentifier("token-bank")
+        let _ = tick
+        let _ = store.clockRevision
+        let bank = store.tokensNow
+        let remaining = bank.nextRefill(at: store.now()).map {
+            max(1, Int(($0.timeIntervalSince(store.now()) / 60).rounded(.up)))
         }
+        HStack(spacing: 4) {
+            Image(systemName: "sun.max.fill")
+                .foregroundStyle(Theme.hint)
+                .accessibilityHidden(true)
+            Text((purchases.hasLoaded && store.walletReady) ? (compact ? "\(bank.stored)" : "\(bank.stored)/\(bank.capacity)") : "…")
+                .fontWeight(.semibold)
+                .monospacedDigit()
+            if !compact, purchases.hasLoaded, store.walletReady, bank.reserve > 0 {
+                Text("+\(bank.reserve.formatted()) Vault")
+                    .foregroundStyle(.white.opacity(0.75))
+                    .monospacedDigit()
+            }
+            if !compact, let remaining, purchases.hasLoaded, store.walletReady {
+                Text("+1 in \(remaining)m")
+                    .foregroundStyle(.white.opacity(0.65))
+                    .monospacedDigit()
+            }
+        }
+        .font(.caption2)
+        .foregroundStyle(.white)
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((purchases.hasLoaded && store.walletReady) ? "\(bank.stored) of \(bank.capacity) photons" + (bank.reserve > 0 ? ", \(bank.reserve) in Vault" : "") : "Loading photons")
+        .accessibilityHint((purchases.hasLoaded && store.walletReady) ? (remaining.map { "One more in \($0) minutes" } ?? "Photon bank full") : "")
+        .accessibilityIdentifier("token-bank")
     }
 }
 

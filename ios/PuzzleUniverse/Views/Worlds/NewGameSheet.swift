@@ -265,7 +265,7 @@ private struct UnfinishedGames: View {
                 ForEach(Array(games.enumerated()), id: \.element.puzzle.id) { index, game in
                     Button { resume(game.puzzle.id) } label: { row(game) }
                         .buttonStyle(PressableStyle())
-                        .accessibilityLabel("Continue \(place(game)), \(game.puzzle.difficulty.displayName), \(game.elapsed.clockString)")
+                        .accessibilityLabel("Continue \(place(game)), \(game.puzzle.difficulty.displayName), \(game.effectiveElapsed.clockString)")
                         .accessibilityIdentifier("unfinished-\(index)")
                 }
                 Text("New game").font(.headline).accessibilityAddTraits(.isHeader).padding(.top, 8)
@@ -283,7 +283,7 @@ private struct UnfinishedGames: View {
                     .minimumScaleFactor(0.8)
                 ProgressView(value: game.progress).tint(color)
             }
-            Text(game.elapsed.clockString)
+            Text(game.effectiveElapsed.clockString)
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.white.opacity(0.7))
             Image(systemName: "play.fill").foregroundStyle(color)

@@ -104,6 +104,13 @@ extension XCUIApplication {
     func dismissFirstRules(file: StaticString = #filePath, line: UInt = #line) {
         let gotIt = buttons["rules-got-it"]
         guard gotIt.waitForExistence(timeout: 3) else { return }
+        // The accessibility element can exist while the sheet is still presenting.
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: gotIt)
+        guard XCTWaiter.wait(for: [visible], timeout: 5) == .completed else {
+            XCTFail("rules button is not reachable: \(gotIt.debugDescription)", file: file, line: line)
+            return
+        }
+        XCTAssertTrue(gotIt.isHittable, "rules button is visible", file: file, line: line)
         gotIt.tap()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: gotIt)
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "rules closed", file: file, line: line)
