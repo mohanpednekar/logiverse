@@ -64,6 +64,8 @@ final class CanonicalSoloAuthority {
     @ObservationIgnored private let trustedDate: @Sendable () async throws -> Date
     @ObservationIgnored private let clock = ContinuousClock()
     @ObservationIgnored private var activeSince: ContinuousClock.Instant?
+    @ObservationIgnored private var watchLease: CanonicalWatchLease?
+    @ObservationIgnored private var watchActiveSince: ContinuousClock.Instant?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var pendingDisplay: (CanonicalIntent, GameSession)?
 
@@ -90,6 +92,7 @@ final class CanonicalSoloAuthority {
     /// An in-flight operation may still commit: its durable intent is recovered later.
     func invalidate(clearAccount: Bool) {
         generation += 1
+        disconnectWatch()
         leagueMirrorTask?.cancel()
         leagueMirrorTask = nil
         verifiedLeagueMirrorKey = nil
@@ -105,6 +108,7 @@ final class CanonicalSoloAuthority {
     /// Call with takeover only from an explicit Continue here confirmation.
     func connect(takeover: Bool = false) async {
         guard phase != .saving, phase != .synchronizing else { return }
+        disconnectWatch()
         let attempt = generation
         phase = .synchronizing
         activeSince = nil
@@ -151,6 +155,7 @@ final class CanonicalSoloAuthority {
     /// fence the UI and recover the original journal on the next foreground connection.
     func gracefulRelease() async {
         guard mayMutate else { invalidate(clearAccount: false); return }
+        disconnectWatch()
         leagueMirrorTask?.cancel()
         let expectedGeneration = generation
         do {
@@ -181,6 +186,7 @@ final class CanonicalSoloAuthority {
 
     /// No local resume writes or debit; the acknowledged attempt is the only board on offer.
     func resume(id: String) {
+        disconnectWatch()
         admittedSession = nil
         activeSince = nil
         guard mayMutate, let confirmed,
@@ -204,6 +210,7 @@ final class CanonicalSoloAuthority {
     }
 
     func start(_ route: GameRoute) async throws {
+        disconnectWatch()
         try await execute(.start(route, seed: UInt64.random(in: 1...UInt64.max)), keepClock: false)
     }
 
@@ -296,6 +303,120 @@ final class CanonicalSoloAuthority {
         await connect(takeover: takingOver)
         guard mayMutate else { return }
         _ = await perform(.refresh, in: store)
+    }
+
+    /// Immediate paired-phone relay: no queue, local fallback or Watch-supplied
+    /// identity/board/time. Foreground and actual paired reachability are rechecked
+    /// by the caller across cloud awaits.
+    func disconnectWatch() {
+        watchLease = nil
+        watchActiveSince = nil
+    }
+
+    private var canRelayWatch: Bool {
+        mayMutate && scope.environment == .internalTest && activeSince == nil &&
+            (admittedSession == nil || admittedSession?.completed == true)
+    }
+
+    func watchHello(client: UUID, link: @MainActor () -> Bool) async throws -> CanonicalWatchReply {
+        guard link(), scope.environment == .internalTest else { throw CanonicalSyncError.wrongAccount }
+        if phase == .blocked || phase == .disconnected { await connect() } // recover the same journal, never takeover
+        guard link(), canRelayWatch, let acknowledged = confirmed, let owner = acknowledged.state.writer else {
+            throw CanonicalSyncError.staleWriter
+        }
+        let expected = generation
+        do {
+            guard try await storage.load() == acknowledged else { throw CanonicalSyncError.staleRevision }
+            _ = try await trustedDate()
+            guard try await storage.load() == acknowledged,
+                  expected == generation, link(), canRelayWatch, confirmed == acknowledged else { throw CanonicalSyncError.staleWriter }
+        } catch {
+            if expected == generation, phase == .ready, confirmed == acknowledged { invalidate(clearAccount: false) }
+            throw error
+        }
+        let practice = try JSONDecoder().decode(SaveData.self, from: acknowledged.state.snapshot).canonicalTinyPractice ?? .init()
+        try practice.validate()
+        let token = UUID()
+        watchLease = .init(client: client, token: token, scope: scope, writer: owner)
+        watchActiveSince = nil
+        return .confirmed(client: client, token: token, operation: nil, practice: .init(practice))
+    }
+
+    func watchOperation(client: UUID, token: UUID, command: CanonicalWatchOperation,
+                        link: @MainActor () -> Bool) async throws -> CanonicalWatchReply {
+        guard link(), canRelayWatch, let read = confirmed, let writer = read.state.writer,
+              let lease = watchLease, lease.authorizes(client: client, token: token, scope: scope, writer: writer) else {
+            throw CanonicalSyncError.staleWriter
+        }
+        let expected = generation
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let commandHash = CloudKitCanonicalStorage.digest(try encoder.encode(command)).map { String(format: "%02x", Int($0)) }.joined()
+        let event = "watch-op:\(command.id.uuidString):\(commandHash)"
+        var save = try JSONDecoder().decode(SaveData.self, from: read.state.snapshot)
+        var practice = save.canonicalTinyPractice ?? .init()
+        try practice.validate()
+        // Exact repeated callback/command can only return confirmed state. Reusing
+        // the UUID for any different command is rejected.
+        if let receipt = read.state.receipts[command.id] {
+            guard receipt.intent.eventIDs.contains(event), try await storage.load() == read,
+                  expected == generation, link(), canRelayWatch, confirmed == read, watchLease == lease else {
+                throw CanonicalSyncError.operationCollision
+            }
+            return .confirmed(client: client, token: token, operation: command.id, practice: .init(practice))
+        }
+        if let board = practice.board, !board.session.completed, ClockStart.isRunning(board.session),
+           watchActiveSince == nil {
+            switch command.action {
+            case .resume, .pause, .begin: break
+            default: throw CanonicalSyncError.invalidIntent
+            }
+        }
+        var elapsed: TimeInterval = 0
+        if let started = watchActiveSince {
+            let parts = started.duration(to: clock.now).components
+            elapsed = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+            guard elapsed <= 15 else { disconnectWatch(); throw CanonicalSyncError.expiredIntent }
+        }
+        phase = .saving
+        watchActiveSince = nil
+        var knownInvalid = false
+        do {
+            let date = try await trustedDate()
+            guard expected == generation, link(), watchLease == lease,
+                  save.canonicalConfirmedAt.map({ date >= $0 }) ?? true,
+                  date.timeIntervalSinceReferenceDate.isFinite, try await storage.load() == read else { throw CanonicalSyncError.staleWriter }
+            var events: Set<String>
+            do { events = try practice.apply(command, seed: UInt64.random(in: 1...UInt64.max), elapsed: elapsed) }
+            catch { knownInvalid = true; throw error }
+            events.insert(event)
+            save.canonicalTinyPractice = practice
+            save.canonicalConfirmedAt = date
+            let snapshot = try encoder.encode(save)
+            let unsigned = CanonicalIntent(scope: scope, id: command.id, parentRevision: read.state.revision,
+                writer: writer, fingerprint: Data(), eventIDs: events, notAfter: date.addingTimeInterval(15))
+            let input = CanonicalPending(intent: unsigned, proposedSnapshot: snapshot)
+            let intent = CanonicalIntent(scope: scope, id: command.id, parentRevision: read.state.revision,
+                writer: writer, fingerprint: CloudKitCanonicalStorage.digest(try input.fingerprintInput()),
+                eventIDs: events, notAfter: unsigned.notAfter)
+            guard expected == generation, link(), watchLease == lease else { throw CanonicalSyncError.staleWriter }
+            let committed = try await committer.commit(.init(intent: intent, proposedSnapshot: snapshot))
+            guard expected == generation, try committed.state.receipt(for: intent) != nil,
+                  committed.state.snapshot == snapshot else { throw CanonicalSyncError.ambiguousCommit }
+            // Phone and Watch projection only after authoritative acknowledgement.
+            confirmed = committed
+            phase = .ready
+            guard link(), watchLease == lease else { disconnectWatch(); throw CanonicalSyncError.staleWriter }
+            if case .pause = command.action {} else if let board = practice.board,
+                !board.session.completed, ClockStart.isRunning(board.session) { watchActiveSince = clock.now }
+            return .confirmed(client: client, token: token, operation: command.id, practice: .init(practice))
+        } catch {
+            if expected == generation {
+                disconnectWatch()
+                if phase != .ready { phase = knownInvalid ? .ready : .blocked }
+            }
+            throw error
+        }
     }
 
     /// Mirror only a current writer's exact acknowledged ledger statement. This

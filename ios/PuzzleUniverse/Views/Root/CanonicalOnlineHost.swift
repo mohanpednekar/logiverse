@@ -12,6 +12,7 @@ struct CanonicalOnlineHost: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var purchases = Purchases.canonical()
     @State private var identity = CanonicalGameCenterIdentity()
+    @State private var watchRelay = CanonicalWatchPhoneRelay()
     @State private var authority: CanonicalSoloAuthority?
     @State private var generation = 0
     @State private var status = "Connecting to Game Center…"
@@ -62,9 +63,15 @@ struct CanonicalOnlineHost: View {
             accountChanged(CanonicalGameCenterIdentity.currentPlayerID())
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active { watchRelay.bind(nil) }
             if phase == .background { releaseForBackground() }
             else if phase == .active && !releasing {
-                if let authority { Task { await authority.reconnect(in: store) } }
+                if let authority {
+                    Task {
+                        await authority.reconnect(in: store)
+                        if self.authority === authority { bindWatch(authority) }
+                    }
+                }
                 else if migration == nil && !migrating && !connecting { accountChanged(CanonicalGameCenterIdentity.currentPlayerID()) }
             }
         }
@@ -72,11 +79,24 @@ struct CanonicalOnlineHost: View {
 
     private func reconnect(takeover: Bool = false) {
         guard let authority else { return }
-        Task { await authority.reconnect(in: store, takingOver: takeover) }
+        Task {
+            await authority.reconnect(in: store, takingOver: takeover)
+            if self.authority === authority { bindWatch(authority) }
+        }
+    }
+
+    private func bindWatch(_ controller: CanonicalSoloAuthority) {
+        guard scenePhase == .active else { return }
+        let expected = generation
+        watchRelay.bind(controller) { read in
+            guard generation == expected, self.authority === controller else { return }
+            try? store.showCanonical(read)
+        }
     }
 
     private func accountChanged(_ gamePlayer: String?) {
         generation += 1
+        watchRelay.bind(nil)
         let expected = generation
         authority?.invalidate(clearAccount: true)
         authority = nil
@@ -172,6 +192,7 @@ struct CanonicalOnlineHost: View {
             try store.showCanonical(read)
         }
         authority = controller
+        bindWatch(controller)
         purchases.bindCanonical(controller, store: store)
         migration = nil
     }
@@ -271,7 +292,10 @@ struct CanonicalOnlineHost: View {
             await authority.gracefulRelease()
             if background != .invalid { app.endBackgroundTask(background); background = .invalid }
             releasing = false
-            if scenePhase == .active { await authority.reconnect(in: store) }
+            if scenePhase == .active {
+                await authority.reconnect(in: store)
+                if self.authority === authority { bindWatch(authority) }
+            }
         }
     }
 

@@ -554,3 +554,65 @@ closed proof, local ties, missing neighbors, wrong scope and stale/30-day eviden
 Native reducer/committer regression covers actual confirmed score event, one
 lost settlement acknowledgement, immutable proof recovery and 40 Vault Photons
 credited just once for first Asteroid→Comet promotion.
+
+### Canonical tiny Watch practice: foreground paired iPhone relay
+
+This source slice supersedes the temporary unavailable-only Watch fence but does
+**not** enable the shared rollout. The existing standalone watchOS practice app
+and its local storage remain unchanged when rollout is false, including the
+Debug lock-only test. Canonical mode mounts a different board-first screen and
+never mounts or imports the legacy practice. The phone is the sole cloud writer.
+It must be a signed internal TestFlight app in the foreground, have its verified
+automatic Game Center/private CloudKit authority, and have an activated, paired,
+installed and currently reachable WatchConnectivity session. A locked/background
+phone, independent/unreachable Watch, account switch, other live device writer
+or active phone board is unavailable. No independent Watch cloud credentials,
+background wake/write queue, transferUserInfo, file transfer, application context
+or speculative local practice copy is used. Native Watch alone cannot fulfill
+the always-online contract with today's capabilities.
+
+The Watch sends a random ephemeral client handshake; the phone binds a random
+connection token to that client, the current canonical scope and writer epoch.
+The phone checks foreground/reachability on both ends of cloud awaits and revokes
+the lease on account/connection/background changes or phone board admission.
+A single in-flight request contains only operation UUID, expected tiny revision
+and attempt, and visible begin/tap/Crown-set/Undo/resume/pause/checkpoint action.
+No Watch-supplied account, board, seed, score or elapsed duration is accepted.
+Each admitted command's UUID and sorted encoded action digest are durable in
+the existing scoped CAS ledger/journal; exact callbacks can read the same
+confirmed state, conflicting IDs or stale attempts cannot replay. If connectivity
+drops after a command has already been submitted, its original receipt may
+commit; the next live handshake recovers that exact journal before returning
+the acknowledged board. It never resends as a new command or force-takes a
+different device's writer. On disconnection the Watch clears its in-memory
+projection and waits for reconnect, rather than allowing actions or a local clock.
+
+The account snapshot now has a distinct tiny-practice board/attempt/revision and
+per-type completion counts. The phone generates tiny boards with the existing
+TinyPuzzle engine, replays legal cell edits and Undo, and increments one count
+only at an actual solve; the solve event keys the attempt. No regular mastery,
+achievement, Photon, Daily, League or mock entitlement/reward is awarded.
+Watch replies are compact validated display fields only (type, visible entries,
+given/conflict indices, elapsed/Undo state, completion counts); no solution,
+history, other account data or restorable canonical save. The existing maximal
+board layout, Crown cell editing, menu/Undo gestures and rules remain visible
+with confirmed feedback. An unfinished board needs explicit replacement.
+Solo time uses acknowledged phone monotonic active intervals only; no timer until
+first move or explicit Resume, bounded periodic live checkpoints, gaps over
+15 seconds require reconnect, and the Watch displays confirmed elapsed time.
+No haptic for a checkpoint, reconnect or silent background status. Confirmed
+moves/Undo/solve use the existing Watch semantic haptics, never optimistic buzz.
+Only local haptic preference can remain on the Watch.
+
+Pure engine/lease/projection tests exercise all four tiny generators, stale
+revision/attempt and invalid cells, solve once, explicit replacement, bounded
+clock and no serialized solution/history. Native authority fake-CAS regression
+tests successful handshake, stale lease refusal, exact repeated operation,
+lost commit acknowledgement and recovered board without wallet/League/mastery
+change. Linux static guard tests enforce immediate foreground-only paired
+request/reply and no local data crossover. Signed physical iPhone/Watch
+verification still required (the existing native simulator UI suite covers the
+legacy branch while rollout is false); the real canonical pairing/latency,
+background/lock, repeated Crown moves, account/device handoff, receive-after-loss,
+and Watch UI geometry cannot be verified in this Linux workspace. No signing or
+provider configuration has changed.

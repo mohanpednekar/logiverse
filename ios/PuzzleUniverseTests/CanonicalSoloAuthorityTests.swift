@@ -129,6 +129,58 @@ final class CanonicalSoloAuthorityTests: XCTestCase {
     }
 
     @MainActor
+    func testWatchRouteAcknowledgedOnlyLostReplyRecoveryAndNoWalletOrLeagueMutation() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let journal = FileCanonicalJournal(file: dir.appendingPathComponent("watch"))
+        let storage = SoloTestCAS(try initialState())
+        let authority = CanonicalSoloAuthority(scope: scope, deviceID: UUID(), storage: storage,
+            journal: journal, trustedDate: { [date] in date })
+        await authority.connect()
+        let client = UUID()
+        do {
+            _ = try await authority.watchHello(client: client, link: { false })
+            XCTFail("Disconnected Watch must not get a lease")
+        } catch {}
+        let hello = try await authority.watchHello(client: client, link: { true })
+        guard case let .confirmed(_, token, nil, initial) = hello else { return XCTFail("Missing confirmed lease") }
+        let begin = CanonicalWatchOperation(id: UUID(), expectedRevision: initial.revision,
+            expectedAttempt: nil, action: .begin(.latin, replace: false))
+        let started = try await authority.watchOperation(client: client, token: token, command: begin, link: { true })
+        guard case let .confirmed(_, _, _, first) = started else { return XCTFail("Missing board") }
+        let board = try XCTUnwrap(first.board)
+        let cell = try XCTUnwrap(board.entries.indices.first(where: { !board.given.contains($0) }))
+        let repeated = try await authority.watchOperation(client: client, token: token, command: begin, link: { true })
+        XCTAssertEqual(repeated, started)
+        let move = CanonicalWatchOperation(id: UUID(), expectedRevision: first.revision,
+            expectedAttempt: board.attempt, action: .tap(cell))
+        await storage.loseNextAcknowledgement()
+        do {
+            _ = try await authority.watchOperation(client: client, token: token, command: move, link: { true })
+            XCTFail("No acknowledged move")
+        } catch {}
+        XCTAssertEqual(authority.phase, .blocked)
+        let old = try JSONDecoder().decode(SaveData.self, from: XCTUnwrap(authority.confirmed).state.snapshot)
+        XCTAssertEqual(old.canonicalTinyPractice?.revision, 1)
+        let newClient = UUID()
+        let recovered = try await authority.watchHello(client: newClient, link: { true })
+        guard case let .confirmed(_, _, nil, projection) = recovered else { return XCTFail("Missing recovered board") }
+        XCTAssertEqual(projection.revision, 2)
+        XCTAssertEqual(projection.board?.entries[cell], 1)
+        let saved = try JSONDecoder().decode(SaveData.self, from: XCTUnwrap(authority.confirmed).state.snapshot)
+        XCTAssertEqual(saved.tokens, old.tokens)
+        XCTAssertEqual(saved.league, old.league)
+        XCTAssertEqual(saved.stats, old.stats)
+        XCTAssertEqual(saved.canonicalTinyPractice?.board?.session.history.count, 1)
+        let cleared = try await journal.read()
+        XCTAssertNil(cleared)
+        do {
+            _ = try await authority.watchOperation(client: client, token: token, command: move, link: { true })
+            XCTFail("Old connection capability must be refused")
+        } catch {}
+    }
+
+    @MainActor
     func testMockPurchaseLostAckAndRepeatRefillPreserveLedger() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Watch-sized boards. Separate from the phone difficulty ladder and pack seeds.
-public enum TinyPuzzle: String, CaseIterable, Codable, Sendable, Identifiable {
+public enum TinyPuzzle: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
     case latin, binary, magic, queens
     public var id: String { rawValue }
     public var title: String {

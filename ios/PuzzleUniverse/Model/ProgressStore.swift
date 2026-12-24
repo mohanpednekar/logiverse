@@ -91,6 +91,8 @@ struct SaveData: Codable {
     var canonicalLeagueScores: [String: CanonicalLeagueScore]?
     /// Immutable private audit evidence for settled real occurrences (no rival identities).
     var canonicalLeagueSettlementProofs: [String: CanonicalLeagueClosedEvidence]?
+    /// Canonical Watch-only practice, never mirrored to ordinary progression/economy.
+    var canonicalTinyPractice: CanonicalTinyPractice?
     /// Internal test simulation only, never legacy or production payment evidence.
     var canonicalMockCommerce: CanonicalMockCommerce?
     /// Streak-perk attempts used, by day (only today's matters).
