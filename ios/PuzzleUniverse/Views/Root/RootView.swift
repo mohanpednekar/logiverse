@@ -5,6 +5,7 @@ struct RootView: View {
     @State private var tab: AppTab = .today
     @State private var today = DayKey(date: .now)
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     /// Achievements earned outside a game, shown briefly at the top.
@@ -36,8 +37,8 @@ struct RootView: View {
         // A new save (dev mode switching) starts every tab afresh, so no game from the old save
         // stays open.
         .id(store.saveGeneration)
-        .onAppear { today = DayKey(date: store.now()); deck.setActive(scenePhase == .active) }
-        .devModeButton(tab: tab)
+        .onAppear { today = store.currentGameDay; deck.setActive(scenePhase == .active) }
+        .modifier(CanonicalDevGate(tab: tab, canonical: authority != nil))
         // A journey carries the whole screen into space and back (`SpaceFlight.journey`).
         .modifier(FlightScreen(deck: deck))
         .environment(\.shoulderHUD, showsShoulders)
@@ -84,26 +85,27 @@ struct RootView: View {
         }
         .task { opened() }
         .task(id: today) {
+            guard authority == nil else { return }
             let next = today.offset(by: 1).date()
             try? await Task.sleep(for: .seconds(max(1, next.timeIntervalSince(store.now()) + 1)))
-            if !Task.isCancelled { today = DayKey(date: store.now()) }
+            if !Task.isCancelled { today = store.currentGameDay }
         }
         .onChange(of: scenePhase) { _, phase in
             deck.setActive(phase == .active)
             if phase == .active {
-                today = DayKey(date: store.now())
-                opened()
+                today = store.currentGameDay
+                if authority == nil { opened() }
             }
         }
         .onChange(of: store.saveGeneration) { _, _ in deck.cancel() }
         // Dev mode's time skips move the store's clock.
         .onChange(of: store.clockRevision) {
-            today = DayKey(date: store.now())
-            opened()
+            today = store.currentGameDay
+            if authority == nil { opened() }
         }
         .onChange(of: dailyEntitlementKey, initial: true) { _, _ in
-            if purchases.hasLoaded {
-                store.applyDailyHeadStart(purchases.policy(for: store), on: DayKey(date: store.now()))
+            if authority == nil, purchases.hasLoaded {
+                store.applyDailyHeadStart(purchases.policy(for: store), on: store.currentGameDay)
             }
         }
         .onChange(of: store.unannouncedAchievements) { _, earned in
@@ -117,7 +119,11 @@ struct RootView: View {
 
     /// Counts the visit (for Spaced Out) and shows anything it earned.
     private func opened() {
-        store.recordAchievement(.opened(day: DayKey(date: store.now())))
+        if let authority {
+            Task { _ = await authority.perform(.visit, in: store) }
+            return
+        }
+        store.recordAchievement(.opened(day: store.currentGameDay))
         showToast()
     }
 
@@ -132,13 +138,23 @@ struct RootView: View {
     }
 }
 
+private struct CanonicalDevGate: ViewModifier {
+    let tab: AppTab
+    let canonical: Bool
+    func body(content: Content) -> some View {
+        if canonical { content } else { content.devModeButton(tab: tab) }
+    }
+}
+
 /// The five tabs with the tab bar over them. The system tab view keeps each tab's place while the
 /// player looks at another; its own bar stays hidden in favour of `CosmicTabBar`.
 private struct AppTabs: View {
     @Binding var tab: AppTab
     let today: DayKey
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
     @Environment(ProgressStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     /// The game open in each tab, if any. The bar hides while the tab on show has one.
     @State private var games: [AppTab: [GameRoute]] = [:]
     /// Bumped when the current tab is tapped again, which takes it back to its first page.
@@ -168,6 +184,35 @@ private struct AppTabs: View {
             }
             .animation(.easeOut(duration: 0.2), value: isPlaying)
         }
+        .overlay(alignment: .top) {
+            if let authority, !isPlaying {
+                if authority.phase == .saving || authority.phase == .synchronizing {
+                    ProgressView("Saving…").padding(12)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .accessibilityIdentifier("canonical-root-pending")
+                } else if !authority.mayMutate {
+                    Button(authority.phase == .occupied ? "Continue here" : "Reconnect") {
+                        Task { await authority.reconnect(in: store, takingOver: authority.phase == .occupied) }
+                    }
+                    .buttonStyle(.borderedProminent).padding(10)
+                    .accessibilityIdentifier("canonical-root-reconnect")
+                }
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, !isPlaying, let authority {
+                Task { await authority.reconnect(in: store) }
+            }
+        }
+        .task(id: isPlaying) {
+            guard let authority, !isPlaying else { return }
+            if !authority.mayMutate { await authority.reconnect(in: store) }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled else { return }
+                if scenePhase == .active, authority.mayMutate { _ = await authority.perform(.refresh, in: store) }
+            }
+        }
         // A resumed puzzle's saved session is removed after solving; keep its palette until
         // the presented route changes, rather than re-resolving its now-missing save.
         .onChange(of: musicRoute, initial: true) { _, route in
@@ -176,7 +221,8 @@ private struct AppTabs: View {
         // Settle a finished league week as the app opens, so League can say its result is in.
         // Only for a player who has joined by completing a League puzzle.
         .task(id: today) {
-            if store.league.hasJoined { await store.settleLeague(today: DayKey(date: store.now())) }
+            guard authority == nil else { return }
+            if store.league.hasJoined { await store.settleLeague(today: store.currentGameDay) }
         }
     }
 
@@ -227,6 +273,7 @@ extension EnvironmentValues {
 /// A tab's navigation stack. Games push full screen over it, and the tab bar hides so the
 /// board has the whole screen.
 struct GameStack<Content: View>: View {
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     /// The game open over the tab's pages, if any.
@@ -252,17 +299,26 @@ struct GameStack<Content: View>: View {
                     GameView(route: route, store: store, authorizeNewAttempt: { session in
                         guard let ticket else { return false }
                         return authorize(route, ticket: ticket, session: session)
-                    }, isRouteCurrent: { owner != nil && routeOwners[route] == owner && path.last == route }) { next in
+                    }, authority: authority, isRouteCurrent: { owner != nil && routeOwners[route] == owner && path.last == route }) { next in
                         // "Next puzzle" from the completion screen replaces the current game.
                         if !path.isEmpty { path.removeLast() }
-                        if let next, open(next) { Haptics.shared.play(.confirm, soundTheme: next.soundTheme(in: store)) }
+                        if let next {
+                            if let authority {
+                                Task {
+                                    await Task.yield()
+                                    await authority.reconnect(in: store)
+                                    if authority.mayMutate, path.isEmpty { _ = open(next) }
+                                }
+                            } else if open(next) { Haptics.shared.play(.confirm, soundTheme: next.soundTheme(in: store)) }
+                        }
                     }
                 }
         }
         .environment(\.playGame, PlayGameAction(run: { route in
             // Every way into a puzzle feels the same; a locked one opens what unlocks it instead.
-            if open(route) { Haptics.shared.play(.confirm, soundTheme: route.soundTheme(in: store)) }
+            if open(route), authority == nil { Haptics.shared.play(.confirm, soundTheme: route.soundTheme(in: store)) }
         }, adUnlocked: { route in
+            guard authority == nil else { return }
             if open(route) { Haptics.shared.play(.confirm, soundTheme: route.soundTheme(in: store)) }
         }))
         .onChange(of: path) { _, routes in
@@ -307,19 +363,31 @@ struct GameStack<Content: View>: View {
     private func canVoucher(_ route: GameRoute) -> Bool {
         guard let attempt = attempt(route),
               attempt.difficulty == .hard || attempt.difficulty == .expert else { return false }
-        return store.freeAttemptsLeft(today: DayKey(date: store.now())) > 0
+        return store.freeAttemptsLeft(today: store.currentGameDay) > 0
     }
 
     /// Existing earned keys now waive one World entry charge rather than buying content.
     private func canKey(_ route: GameRoute) -> Bool {
         guard case .pack(let ref) = route, cost(route) > 0, !store.keyedLevels.contains(ref) else { return false }
-        return store.keysAvailable(today: DayKey(date: store.now())) > 0
+        return store.keysAvailable(today: store.currentGameDay) > 0
     }
 
     /// A route unlock and its payment are separate. Never spend while viewing a locked route.
     private func open(_ route: GameRoute) -> Bool {
+        if let authority {
+            guard authority.mayMutate, path.last != route else { return false }
+            if case .locked(let lock) = GameAdmission.access(route, store: store, policy: AccessPolicy(entitlements: .none)) {
+                locked = LockedRoute(lock: lock, route: route)
+                return false
+            }
+            // Canonical admission performs the debit and generates the board. No legacy
+            // ticket, paid ad or speculative navigation haptic.
+            routeOwners[route] = UUID()
+            path.append(route)
+            return true
+        }
         if purchases.hasLoaded {
-            store.applyDailyHeadStart(purchases.policy(for: store), on: DayKey(date: store.now()))
+            store.applyDailyHeadStart(purchases.policy(for: store), on: store.currentGameDay)
         }
         if case .locked(let lock) = access(route) {
             locked = LockedRoute(lock: lock, route: route)
@@ -357,10 +425,10 @@ struct GameStack<Content: View>: View {
         let paid: Bool
         switch ticket.payment {
         case .tokens: paid = store.spendTokens(tokenCost)
-        case .streakAttempt: paid = canVoucher(route) && store.spendFreeAttempt(today: DayKey(date: store.now()))
+        case .streakAttempt: paid = canVoucher(route) && store.spendFreeAttempt(today: store.currentGameDay)
         case .streakKey:
             if case .pack(let ref) = route, canKey(route) {
-                paid = store.useKey(on: ref, today: DayKey(date: store.now()))
+                paid = store.useKey(on: ref, today: store.currentGameDay)
             } else { paid = false }
         }
         guard paid else { return false }

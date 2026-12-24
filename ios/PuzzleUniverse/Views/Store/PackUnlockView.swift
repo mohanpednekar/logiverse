@@ -91,7 +91,9 @@ struct AdUnlockView: View {
                     let refill = min(bank.reserve, max(0, bank.capacity - tokens))
                     if refill > 0 && store.walletReady {
                         unlockButton("Refill \(refill) from Vault", tint: .cyan, id: "photon-refill") {
-                            if store.refillFromReserve() { Haptics.shared.play(.confirm) }
+                            if let authority {
+                            Task { if await authority.perform(.refillVault, in: store) { Haptics.shared.play(.confirm) } }
+                        } else if store.refillFromReserve() { Haptics.shared.play(.confirm) }
                         }
                     }
                 }
@@ -154,6 +156,7 @@ struct AdUnlockView: View {
 
 /// Active balance and manually refillable reserve are deliberately separate.
 struct PhotonShopView: View {
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @State private var message: String?
@@ -199,7 +202,7 @@ struct PhotonShopView: View {
                             .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
                     }
                     .buttonStyle(PressableStyle())
-                    .disabled(refill == 0 || !purchases.hasLoaded || !store.walletReady)
+                    .disabled(refill == 0 || !purchases.hasLoaded || !store.walletReady || (authority.map { !$0.mayMutate } ?? false))
                     .accessibilityIdentifier("photons-refill")
 
                     if purchases.isTestStore {

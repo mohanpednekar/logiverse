@@ -303,6 +303,7 @@ struct KindStatsView: View {
 }
 
 struct SettingsView: View {
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
     @State private var confirmReset = false
@@ -334,12 +335,13 @@ struct SettingsView: View {
                 .foregroundStyle(store.settings.music ? Color.primary : Color.secondary)
             }
             Section {
-                SkyPicker(today: DayKey(date: store.now()))
+                SkyPicker(today: store.currentGameDay)
             } header: {
                 Text("Sky")
             } footer: {
                 Text("Skies are looks only. Four are earned with streaks and three come with Infinity.")
             }
+            if authority == nil {
             Section {
                 Button("Restore purchases") {
                     Task { storeMessage = await purchases.restore() ?? "Purchases are up to date." }
@@ -365,6 +367,7 @@ struct SettingsView: View {
             } footer: {
                 Text("Every puzzle in Logiverse is generated on your device and automatically verified to have exactly one solution.")
             }
+            }
             Section("About") {
                 LabeledContent("Version", value: Bundle.main.versionString)
             }
@@ -378,6 +381,7 @@ struct SettingsView: View {
         .confirmationDialog("Reset all statistics, streaks and saved games?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset", role: .destructive) {
                 Haptics.shared.play(.destructive)
+                guard authority == nil else { return }
                 store.resetAll()
             }
         }

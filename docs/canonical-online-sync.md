@@ -201,3 +201,45 @@ expired boards and one-time weekly settlement. Signed simulator/iPhone/Watch ver
 has not run. No portal/signing changes and rollout stays false; no claim of complete
 online sync or live Game Center rankings. Graceful release, verified purchase/ads, World/
 Odyssey route UI, full account migration and Watch integration still require work.
+
+## Dormant full native navigation and route progression
+
+The canonical host now mounts the original RootView/AppTabs/CosmicTabBar and its actual
+five native pages (Worlds, Expedition, Today, League, Profile), including the existing
+Archive and puzzle details. It no longer substitutes a segmented placeholder. GameStack
+checks the same free AccessPolicy and original GameAdmission rules, then enters the real
+GameView whose authority admits/charges the attempt once. No legacy payment ticket,
+mock purchase, local debit or premature entry haptic is used in canonical mode.
+World collection progression, seeded pack/Expedition site identity and Archive day/tier
+admission use the existing engine gates and canonical solve path. The actual completion
+projection reflects completed packs, charted systems, voyage achievement and earned
+daily star after acknowledgement.
+
+Non-board actions have explicit digest-bound canonical commands, not writes to a copied
+legacy SaveData. Expedition travel validates the actual map, star system, entitlement,
+and route before committing position and first journey together; a Voyage advances only
+when the real engine says the current map is complete and the start-anchored cooldown
+has elapsed. Both flight animations follow the acknowledged action; historical maps and
+earned rewards remain intact. The same command path handles hiding Continue without
+losing the session, manually refilling earned Vault, recording a visit, and acknowledging
+a settled league result. Competitive standings still intentionally omit simulated
+rivals in canonical mode; Game Center remains disconnected until the real ranking mirror
+and occurrence policy are verified. Canonical league promotion acknowledgement is
+durable before haptic feedback. No claim of native live ranking.
+
+A separate acknowledged projection rejects accidental legacy data mutations. Scratch
+reducers remain mutable in isolation. Device-local presentation/audio settings use a
+distinct preference blob only; they do not rewrite canonical progression. The old
+reset/purchase restore and Dev entry are hidden in canonical mode. Mock purchases,
+paid-only worlds, unverified entitlements/ads, earned voucher/key payment, and live
+IAP remain unsupported rather than secretly changing the economy. The canonical host
+still requires the separately approved internal container/schema/profile and the rollout
+flag remains false. Existing public/legacy UI is unchanged.
+
+Native tests cover actual World route mastery/seed/solve, Archive identity, blocked
+travel and early/stale Voyage advance, completed history preservation, cooldown and
+projection write rejection (with independent local presentation preferences).
+No Swift compiler or native device test was available for these added iOS tests.
+Actual native screen navigation, flight/gesture lifecycle, signed account and
+two-device verification, graceful ownership release, purchase/entitlement/Vault
+receipt provenance, migration and Watch remain activation prerequisites.

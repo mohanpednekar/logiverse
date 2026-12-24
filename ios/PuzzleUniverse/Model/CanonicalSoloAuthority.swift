@@ -11,6 +11,17 @@ enum CanonicalSoloCommand {
     case checkpoint(id: String, expectedAttempt: UUID)
 }
 
+/// Non-board player actions use the same canonical journal and CAS as puzzle commands.
+enum CanonicalProgressCommand {
+    case refresh
+    case visit
+    case hideContinue(id: String)
+    case travel(kind: PuzzleKind, cosmos: ExpeditionCosmos.ID)
+    case beginVoyage(expected: ExpeditionCosmos.ID)
+    case acknowledgeLeague(expected: LeagueWeek)
+    case refillVault
+}
+
 struct CanonicalSoloReduction {
     let snapshot: Data
     let session: GameSession
@@ -159,7 +170,12 @@ final class CanonicalSoloAuthority {
 
     /// Refresh the trusted date before offering daily or league admission. No attempt
     /// or board is created here; settlement and its rewards are the same CAS transaction.
-    func refreshCalendar() async throws {
+    func refreshCalendar() async throws { try await performProgress(.refresh) }
+
+    func performProgress(_ command: CanonicalProgressCommand) async throws {
+        if case .refresh = command {} else {
+            guard admittedSession == nil || admittedSession?.completed == true else { throw CanonicalSyncError.invalidIntent }
+        }
         guard mayMutate, let read = confirmed, let writer = read.state.writer else {
             throw CanonicalSyncError.staleWriter
         }
@@ -168,8 +184,16 @@ final class CanonicalSoloAuthority {
         do {
             let date = try await trustedDate()
             guard attempt == generation else { throw CanonicalSyncError.staleWriter }
-            let reduction = try ProgressStore.reduceCanonicalRefresh(snapshot: read.state.snapshot, trustedDate: date)
             let operation = UUID()
+            let reduction: (snapshot: Data, events: Set<String>)
+            do {
+                reduction = try ProgressStore.reduceCanonicalProgress(snapshot: read.state.snapshot, command: command,
+                    operationID: operation, trustedDate: date)
+            } catch {
+                // Known invalid route never entered the journal; keep the confirmed state.
+                if attempt == generation { phase = .ready }
+                throw error
+            }
             let deadline = date.addingTimeInterval(30)
             let unsigned = CanonicalIntent(scope: scope, id: operation, parentRevision: read.state.revision,
                 writer: writer, fingerprint: Data(), eventIDs: reduction.events, notAfter: deadline)
@@ -184,9 +208,25 @@ final class CanonicalSoloAuthority {
             confirmed = acknowledged
             phase = .ready
         } catch {
-            if attempt == generation { phase = .blocked; activeSince = nil }
+            if attempt == generation, phase != .ready { phase = .blocked; activeSince = nil }
             throw error
         }
+    }
+
+    @discardableResult
+    func perform(_ command: CanonicalProgressCommand, in store: ProgressStore) async -> Bool {
+        do {
+            try await performProgress(command)
+            guard let confirmed, mayMutate else { return false }
+            try store.showCanonical(confirmed)
+            return true
+        } catch { return false }
+    }
+
+    func reconnect(in store: ProgressStore, takingOver: Bool = false) async {
+        await connect(takeover: takingOver)
+        guard mayMutate else { return }
+        _ = await perform(.refresh, in: store)
     }
 
     private func activeAttempt() throws -> (String, UUID) {

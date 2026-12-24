@@ -122,12 +122,28 @@ protocol SaveWriter: AnyObject {
 @Observable
 final class ProgressStore {
     private var data: SaveData {
-        didSet { scheduleSave() }
+        didSet {
+            // A view's legacy helper must never mutate the acknowledged projection.
+            // Only showCanonical/clearCanonicalProjection may replace its data.
+            if isCanonicalProjection && !acceptingProjection {
+                // Observation may route this assignment through its generated setter.
+                // Explicitly fence re-entry while restoring the confirmed value.
+                acceptingProjection = true
+                data = oldValue
+                acceptingProjection = false
+                return
+            }
+            scheduleSave()
+        }
     }
 
     private let defaults: UserDefaults
     /// A scratch reducer never writes defaults, announces externally or runs a debounced save.
     private let isCanonicalCandidate: Bool
+    private let isCanonicalProjection: Bool
+    @ObservationIgnored private var acceptingProjection = false
+    private var localPresentationSettings: Settings?
+    private static let localPresentationSettingsKey = "logiverse.canonical.presentation-settings"
     /// The player's own save.
     static let playerSaveKey = "puzzle-universe.save.v1"
     /// Dev mode's save (internal TestFlight builds only), kept apart so testing never touches
@@ -151,9 +167,12 @@ final class ProgressStore {
         // Fail closed if a future build accidentally toggles the dormant flag before
         // canonical Root wiring is complete. The old player save is never loaded or written.
         isCanonicalCandidate = CanonicalCloudRollout.isEnabled
+        isCanonicalProjection = CanonicalCloudRollout.isEnabled
         saveKey = key
         if CanonicalCloudRollout.isEnabled {
             data = SaveData()
+            localPresentationSettings = defaults.data(forKey: Self.localPresentationSettingsKey)
+                .flatMap { try? JSONDecoder().decode(Settings.self, from: $0) }
             return
         }
         data = Self.load(key, from: defaults)
@@ -187,9 +206,10 @@ final class ProgressStore {
         catchUpAchievements()
     }
 
-    private init(canonicalCandidate: SaveData, trustedDate: Date) {
+    private init(canonicalCandidate: SaveData, trustedDate: Date, projection: Bool = false) {
         defaults = .standard
         isCanonicalCandidate = true
+        isCanonicalProjection = projection
         saveKey = Self.playerSaveKey
         data = canonicalCandidate
         now = { trustedDate }
@@ -199,21 +219,27 @@ final class ProgressStore {
     /// Display projection only: this instance is never persisted to the legacy save. Only
     /// an acknowledged CanonicalRead may supply the snapshot, not a GameModel's board.
     func showCanonical(_ acknowledged: CanonicalRead) throws {
-        guard isCanonicalCandidate else { throw CanonicalSyncError.invalidIntent }
+        guard isCanonicalProjection else { throw CanonicalSyncError.invalidIntent }
+        acceptingProjection = true
+        defer { acceptingProjection = false }
         data = try JSONDecoder().decode(SaveData.self, from: acknowledged.state.snapshot)
         let admittedDate = data.canonicalConfirmedAt ?? Date.distantPast
         now = { admittedDate }
         tokenPlan = data.tokens?.plan ?? .standard
+        clockRevision += 1
     }
 
     static func canonicalProjection() -> ProgressStore {
-        ProgressStore(canonicalCandidate: SaveData(), trustedDate: .distantPast)
+        ProgressStore(canonicalCandidate: SaveData(), trustedDate: .distantPast, projection: true)
     }
 
     func clearCanonicalProjection() {
-        guard isCanonicalCandidate else { return }
+        guard isCanonicalProjection else { return }
+        acceptingProjection = true
+        defer { acceptingProjection = false }
         data = SaveData()
         now = { Date.distantPast }
+        clockRevision += 1
     }
 
     var currentGameDay: DayKey { gameDay(at: now()) }
@@ -233,9 +259,58 @@ final class ProgressStore {
     /// A standalone authoritative refresh establishes a confirmed date and settles the
     /// existing league weeks before browsing today's ladder, even with no puzzle open.
     static func reduceCanonicalRefresh(snapshot: Data, trustedDate: Date) throws -> (snapshot: Data, events: Set<String>) {
+        try reduceCanonicalProgress(snapshot: snapshot, command: .refresh, operationID: UUID(), trustedDate: trustedDate)
+    }
+
+    static func reduceCanonicalProgress(snapshot: Data, command: CanonicalProgressCommand,
+                                        operationID: UUID, trustedDate: Date) throws -> (snapshot: Data, events: Set<String>) {
         let prior = try JSONDecoder().decode(SaveData.self, from: snapshot)
         let scratch = try canonicalScratch(prior, trustedDate: trustedDate)
-        let events = scratch.canonicalSettleLeague()
+        var events = scratch.canonicalSettleLeague()
+        let policy = AccessPolicy(entitlements: .none)
+        switch command {
+        case .refresh: break
+        case .visit:
+            scratch.recordAchievement(.opened(day: scratch.currentGameDay))
+        case let .hideContinue(id):
+            guard scratch.savedSession(id: id) != nil else { throw CanonicalSyncError.invalidIntent }
+            scratch.hideFromContinue(id: id)
+        case let .travel(kind, cosmosID):
+            let cosmos = ExpeditionCosmos(id: cosmosID)
+            guard scratch.expeditionCosmosIDs.contains(cosmosID),
+                  scratch.isExpeditionOpen(kind, in: cosmos),
+                  let system = cosmos.system(of: kind), policy.access(to: system).isPlayable else {
+                throw CanonicalSyncError.invalidIntent
+            }
+            let origin = scratch.expeditionLocation(policy: policy, in: cosmos)
+            scratch.travel(to: kind, in: cosmos)
+            if cosmos.isVoyage, cosmosID == scratch.expeditionCosmos.id,
+               let index = cosmos.systemIndex(of: kind), index > 0,
+               index != cosmos.systemIndex(of: origin) {
+                let key = "voyage.\(cosmos.packID(for: .sudoku)).\(system.id)"
+                if scratch.isFirstJourney(to: key) {
+                    scratch.markJourneyFlown(key)
+                    events.insert("journey:\(key)")
+                }
+            }
+        case let .beginVoyage(expected):
+            // The actual engine enforces all sites complete AND cooldown; never accept a
+            // fabricated seed or skip a prior cosmos. Existing completed maps are retained.
+            guard scratch.expeditionCosmos.id == expected, scratch.advanceExpedition() else {
+                throw CanonicalSyncError.invalidIntent
+            }
+            events.insert("voyage-start:\(scratch.expeditionCosmos.id.packID(for: .sudoku))")
+        case let .acknowledgeLeague(expected):
+            guard let result = scratch.league.unseenResult, result.week == expected else {
+                throw CanonicalSyncError.invalidIntent
+            }
+            scratch.markLeaguePromotionFlown(result, generation: scratch.saveGeneration)
+            scratch.acknowledgeLeagueResult()
+            events.insert("league-result-seen:\(expected.monday.description)")
+        case .refillVault:
+            guard scratch.refillFromReserve() else { throw CanonicalSyncError.invalidIntent }
+            events.insert("vault-refill:\(operationID.uuidString)")
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         return (try encoder.encode(scratch.data), events.union(scratch.newCanonicalAchievements(since: prior)))
@@ -675,8 +750,16 @@ final class ProgressStore {
     // MARK: Settings
 
     var settings: Settings {
-        get { data.settings }
-        set { data.settings = newValue }
+        get { isCanonicalProjection ? (localPresentationSettings ?? data.settings) : data.settings }
+        set {
+            if isCanonicalProjection {
+                // Device-local audio/presentation only; no progress or entitlement mutation.
+                localPresentationSettings = newValue
+                if CanonicalCloudRollout.isEnabled, let bytes = try? JSONEncoder().encode(newValue) {
+                    defaults.set(bytes, forKey: Self.localPresentationSettingsKey)
+                }
+            } else { data.settings = newValue }
+        }
     }
 
     /// Mastery is per kind. Prior solves (including best times from legacy saves) count.
@@ -1083,6 +1166,7 @@ final class ProgressStore {
 
     /// A purchase credits reserve, never the active counter. Persist its receipt with the balance.
     func creditMockPhotons(_ receipt: MockPhotonReceipt) -> Bool {
+        guard !isCanonicalCandidate else { return false }
         guard receipt.saveKey == saveKey, walletReady else { return false }
         if hasCreditedMockPhoton(receipt.id) { return true }
         let date = now()
@@ -1325,6 +1409,7 @@ final class ProgressStore {
     /// or a check.
     @discardableResult
     func recordAchievement(_ event: AchievementEvent) -> [AchievementID] {
+        guard !isCanonicalProjection else { return [] }
         var progress = achievements
         let earned = progress.record(event, at: now())
         if progress != data.achievements { data.achievements = progress }

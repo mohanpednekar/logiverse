@@ -288,6 +288,7 @@ final class GameModel: SaveWriter {
                 } else { try await authority.start(route) }
                 try publishCanonical()
                 if case .resume = route, let session { isPaused = ClockStart.isRunning(session) }
+                else { feedback(.confirm) }
             } catch { onlineFailure = true }
             return
         }
@@ -475,6 +476,12 @@ final class GameModel: SaveWriter {
               let confirmedSession = authority.admittedSession else { throw CanonicalSyncError.missingState }
         let previous = session
         let previousAchievements = store.achievements
+        let completedCosmos = confirmedSession.packLevel.flatMap { ExpeditionCosmos.ID.parse(packID: $0.packID)?.id }.map { ExpeditionCosmos(id: $0) }
+        let voyageBefore = completedCosmos.map { store.hasVoyageReward($0.id) } ?? false
+        let systemsBefore = completedCosmos.map { store.expeditionOpenSystems(in: $0) } ?? 0
+        let beforePackComplete = pack.map { store.isComplete($0) } ?? false
+        let beforeDailyCleared = confirmedSession.dailyDay.map { store.dailyProgressionCleared($0, tier: confirmedSession.puzzle.difficulty) } ?? false
+        let beforeStar = confirmedSession.dailyDay.map { store.hasDailyStar($0) } ?? false
         let beforeBest = store.stats(for: confirmedSession.puzzle.kind).bestTimes[confirmedSession.puzzle.difficulty]
         try store.showCanonical(acknowledged)
         session = confirmedSession
@@ -491,10 +498,20 @@ final class GameModel: SaveWriter {
             isNewBest = confirmedSession.hintsUsed == 0 &&
                 (beforeBest.map { confirmedSession.effectiveElapsed < $0 } ?? true)
             newAchievements = AchievementID.allCases.filter { !previousAchievements.isEarned($0) && store.achievements.isEarned($0) }
-            finishedPack = pack.map { store.isComplete($0) } ?? false
-            completionGrandeur = .difficulty(confirmedSession.puzzle.difficulty)
-            celebration = .solved
-            haptics.play(.solved, soundTheme: soundTheme, grandeur: completionGrandeur)
+            finishedPack = !beforePackComplete && (pack.map { store.isComplete($0) } ?? false)
+            earnedVoyage = !voyageBefore && (completedCosmos.map { store.hasVoyageReward($0.id) } ?? false)
+            if let cosmos = completedCosmos, store.expeditionOpenSystems(in: cosmos) > systemsBefore,
+               cosmos.systems.indices.contains(systemsBefore) { chartedSystem = cosmos.systems[systemsBefore] }
+            if let day = confirmedSession.dailyDay {
+                earnedStar = !beforeStar && store.hasDailyStar(day)
+                if !beforeDailyCleared, store.dailyProgressionCleared(day, tier: confirmedSession.puzzle.difficulty) {
+                    openedTier = DailyChallenge.next(after: confirmedSession.puzzle.difficulty,
+                        open: store.openDailyTiers(day), cleared: { store.dailyProgressionCleared(day, tier: $0) })
+                }
+            }
+            completionGrandeur = earnedVoyage ? .voyageComplete : .difficulty(confirmedSession.puzzle.difficulty)
+            celebration = earnedVoyage ? .fullClearGroup : .solved
+            if let celebration { haptics.play(celebration, soundTheme: soundTheme, grandeur: completionGrandeur) }
             showCompletion = true
             timerTask?.cancel()
             timerTask = nil
@@ -1065,7 +1082,7 @@ final class GameModel: SaveWriter {
     /// Returns false when the puzzle couldn't be finished.
     @discardableResult
     func solveForDev() -> Bool {
-        guard var s = session, !s.completed, countdown == nil else { return false }
+        guard !isCanonical, var s = session, !s.completed, countdown == nil else { return false }
         isPaused = false
         if leagueAwaitingStart { startLeagueTry() }
         guard !leagueAwaitingStart, s.solveForDev() else { return false }
