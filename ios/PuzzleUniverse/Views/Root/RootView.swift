@@ -13,6 +13,7 @@ struct RootView: View {
     @State private var deck = FlightDeck()
     @State private var shoulderLayout: ShoulderLayout?
     @State private var shoulderReadout: ShoulderReadout?
+    @State private var showPhotons = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -50,29 +51,53 @@ struct RootView: View {
         .overlay {
             if showsShoulders, deck.flight == nil, let layout = shoulderLayout {
                 GeometryReader { geometry in
-                    // Each sits midway between its screen edge and the cutout, as the system's
-                    // own clock and battery do, and never reaches into the cutout.
-                    TokenStatus(compact: true)
-                        .frame(width: layout.itemWidth)
-                        .position(x: layout.width / 2, y: layout.centerY)
+                    // The clock on the left and Photons on the right, as the system places its own
+                    // clock and battery: each midway between its screen edge and the cutout.
+                    // Tapping the counter opens Photons: Core, Vault, the next refill. A game's
+                    // clock is held while it's open, as for How to play.
+                    Button {
+                        shoulderReadout?.clock?.hold()
+                        showPhotons = true
+                    } label: {
+                        TokenStatus(compact: true, showsRefill: true)
+                            .hudCapsule()
+                            .frame(width: layout.itemWidth, height: layout.targetHeight)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableStyle())
+                    .position(x: geometry.size.width - layout.width / 2, y: layout.centerY)
                     if let shoulderReadout, !shoulderReadout.text.isEmpty {
-                        Label(shoulderReadout.text, systemImage: shoulderReadout.symbol)
-                            .font(.caption2.monospacedDigit().weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(width: layout.itemWidth)
+                        if let clock = shoulderReadout.clock {
+                            Button(action: clock.toggle) {
+                                // The whole shoulder takes the tap, not only the capsule.
+                                ClockPill(time: shoulderReadout.text, isPaused: clock.isPaused, isRunning: clock.isRunning)
+                                    .frame(width: layout.itemWidth, height: layout.targetHeight)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressableStyle())
                             .accessibilityLabel(shoulderReadout.label)
-                            .accessibilityIdentifier(shoulderReadout.identifier)
-                            .position(x: geometry.size.width - layout.width / 2, y: layout.centerY)
+                            .accessibilityIdentifier("game-clock")
+                            .position(x: layout.width / 2, y: layout.centerY)
+                        } else {
+                            Label(shoulderReadout.text, systemImage: shoulderReadout.symbol)
+                                .font(.caption2.monospacedDigit().weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .frame(width: layout.itemWidth)
+                                .accessibilityLabel(shoulderReadout.label)
+                                .accessibilityIdentifier(shoulderReadout.identifier)
+                                .position(x: layout.width / 2, y: layout.centerY)
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
                 .ignoresSafeArea(.container, edges: .top)
-                .allowsHitTesting(false)
             }
         }
         .overlay {
             if let flight = deck.flight { SpaceFlightView(flight: flight).id(flight.id) }
         }
+        .sheet(isPresented: $showPhotons) { PhotonShopView() }
         .environment(deck)
         .environment(\.sky, currentSky)
         .overlay(alignment: .top) {
@@ -583,6 +608,8 @@ struct ShoulderLayout: Equatable, Sendable {
     let width: CGFloat
     /// Where the cutout's middle sits, from the top of the screen.
     let centerY: CGFloat
+    /// The height a tappable item may take around `centerY` without leaving the top safe area.
+    let targetHeight: CGFloat
     /// The most an item may take of its shoulder, clear of the edge and the cutout.
     var itemWidth: CGFloat { width - 10 }
 
@@ -596,7 +623,9 @@ struct ShoulderLayout: Equatable, Sendable {
         let shoulder = (width - cutout) / 2
         guard shoulder >= 60 else { return nil }
         self.width = shoulder
-        self.centerY = island ? top - 30 : top / 2
+        let centerY = island ? top - 30 : top / 2
+        self.centerY = centerY
+        self.targetHeight = 2 * min(centerY, top - centerY)
     }
 }
 
@@ -606,6 +635,55 @@ struct ShoulderReadout: Equatable, Sendable {
     let label: String
     var priority = 1
     var identifier = "shoulder-context"
+    /// Set for a game's clock, which is also its pause button.
+    var clock: ShoulderClock?
+}
+
+struct ShoulderClock: Equatable, Sendable {
+    /// Which game `toggle` pauses, so a new one replaces it.
+    let game: ObjectIdentifier
+    let isPaused: Bool
+    let isRunning: Bool
+    let toggle: @MainActor @Sendable () -> Void
+    /// Pauses a running clock without resuming a paused one, for a panel opened over the game.
+    let hold: @MainActor @Sendable () -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.game == rhs.game && lhs.isPaused == rhs.isPaused && lhs.isRunning == rhs.isRunning
+    }
+}
+
+/// A game's time with its pause button built in: a capsule with a pause glyph, or a play glyph
+/// while paused.
+struct ClockPill: View {
+    let time: String
+    let isPaused: Bool
+    let isRunning: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                .font(.footnote.weight(.bold))
+            Text(time)
+                .font(.callout.monospacedDigit().weight(.semibold))
+                .contentTransition(.numericText())
+                .opacity(isRunning ? 1 : 0.6)
+        }
+        .foregroundStyle(.white)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .hudCapsule()
+    }
+}
+
+extension View {
+    /// The capsule that marks a readout at the top of the screen as something to tap.
+    func hudCapsule() -> some View {
+        padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(.white.opacity(0.16), in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.4)))
+    }
 }
 
 struct ShoulderPreference: PreferenceKey {
@@ -647,10 +725,12 @@ extension View {
 /// Small resource HUD at the top of the safe content area, not drawn over the status bar.
 struct TokenStatus: View {
     var compact = false
+    /// Adds the minutes to the next Photon to a compact counter.
+    var showsRefill = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
-            TokenStatusContent(compact: compact, tick: timeline.date)
+            TokenStatusContent(compact: compact, showsRefill: showsRefill, tick: timeline.date)
         }
     }
 }
@@ -659,6 +739,7 @@ struct TokenStatus: View {
 /// only the refill tick, not the observation boundary for spend, credit or store readiness.
 private struct TokenStatusContent: View {
     let compact: Bool
+    let showsRefill: Bool
     let tick: Date
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
@@ -682,8 +763,8 @@ private struct TokenStatusContent: View {
                     .foregroundStyle(.white.opacity(0.75))
                     .monospacedDigit()
             }
-            if !compact, let remaining, purchases.hasLoaded, store.walletReady {
-                Text("+1 in \(remaining)m")
+            if !compact || showsRefill, let remaining, purchases.hasLoaded, store.walletReady {
+                Text(compact ? "\(remaining)m" : "+1 in \(remaining)m")
                     .foregroundStyle(.white.opacity(0.65))
                     .monospacedDigit()
             }
@@ -691,6 +772,7 @@ private struct TokenStatusContent: View {
         .font(.caption2)
         .foregroundStyle(.white)
         .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel((purchases.hasLoaded && store.walletReady) ? "\(bank.stored) of \(bank.capacity) photons" + (bank.reserve > 0 ? ", \(bank.reserve) in Vault" : "") : "Loading photons")
         .accessibilityHint((purchases.hasLoaded && store.walletReady) ? (remaining.map { "One more in \($0) minutes" } ?? "Photon bank full") : "")

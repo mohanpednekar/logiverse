@@ -600,6 +600,8 @@ final class ShoulderLayoutTests: XCTestCase {
         let air = try XCTUnwrap(ShoulderLayout(width: 420, height: 810, top: 68, leading: 0, trailing: 0))
         XCTAssertEqual(air.width, 147)
         XCTAssertEqual(air.centerY, 38)
+        XCTAssertEqual(air.targetHeight, 60)
+        XCTAssertGreaterThanOrEqual(island.targetHeight, 44)
         let notch = try XCTUnwrap(ShoulderLayout(width: 390, height: 763, top: 47, leading: 0, trailing: 0))
         XCTAssertEqual(notch.width, 110)
         XCTAssertEqual(notch.centerY, 23.5)
