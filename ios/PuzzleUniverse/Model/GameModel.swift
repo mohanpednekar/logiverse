@@ -385,8 +385,8 @@ final class GameModel: SaveWriter {
         }
     }
 
-    /// One second of play: adds it to the clock (unless paused) and, in multiplayer, plays
-    /// the faint clock tick. Solo play stays silent.
+    /// One second of play: adds it to the clock and plays the faint clock tick, unless paused.
+    /// Solo play only feels the tick; a multiplayer round also hears it.
     func secondPassed() {
         // A league try's real-time clock keeps running while paused.
         if let attempt = league, clockRunning { leagueWallSeconds = store.leagueElapsed(attempt) ?? leagueWallSeconds }
@@ -398,7 +398,7 @@ final class GameModel: SaveWriter {
             secondsSinceSave = 0
             if ownsSave { store.save(s) }
         }
-        if clockStart.ticksDuringPlay { feedback(.clockTick) }
+        haptics.play(.clockTick, soundTheme: soundTheme, playsSound: clockStart.isCompetitive)
     }
 
     func suspend() {
