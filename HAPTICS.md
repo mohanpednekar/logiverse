@@ -80,7 +80,7 @@ They are one family, listed from the most everyday to the rarest. Each solve ope
 | `solved` | the crescendo, 0.5 s | The puzzle is solved | The end of a climb | Used: `GameModel.commit` |
 | `personalBest` | crescendo, then two bright sparkles, 0.7 s | A clean solve sets a new best time | A glint on top | Used: `GameModel.commit` |
 | `streakExtended` | crescendo, then a warm double heartbeat, 0.8 s | The solve earns the day's streak star (its five Lunar challenges). It also opens Solar, which the flight on Today celebrates next | The streak is alive | Used: `GameModel.commit` |
-| `unlock` | crescendo, then a latch that gives and a door that swings open, 1.1 s | A later daily level is cleared and opens the next; an Expedition solve charts the route to a star system the player can enter (without Odyssey a paid system stays closed, so charting it is an ordinary solve); a solve earns an achievement; a streak key opens a pack level; the player explicitly opens their next Cosmos | Something opens | Used: `GameModel.commit`, `PackUnlockPanel`, `ExpeditionView` |
+| `unlock` | crescendo, then a latch that gives and a door that swings open, 1.1 s | A later daily level is cleared and opens the next; an Expedition solve charts the route to a star system the player can enter (without Odyssey a paid system stays closed, so charting it is an ordinary solve); a solve earns an achievement; a streak key opens a pack level | Something opens | Used: `GameModel.commit`, `PackUnlockPanel` |
 | `promoted` | four taps climbing in strength and brightness, then a warm swell, 0.6 s | A league week moved the player up to Comet, Moon, Planet or Protostar. Plays as the promotion flight arrives on the new league's body (or the player taps to skip to it); the flight then waits there until tapped. If *Onward* was tapped before take-off, it plays then instead. At most once a week | A climb, and the top of it | Used: `LeagueView.arrival` |
 | `promotedGrand` | `promoted` climbing two steps higher, then a swell with a second crest, 1.2 s | The same, up to Hypergiant or any league above it, whose flights are grander | The climb goes on as the leagues get rarer | Used: `LeagueView.arrival` |
 | `packFinished` | crescendo, then the same again a step higher: a fanfare, 1.3 s | The last unsolved level of a World collection, or the last site on a planet | Twelve solves summed up in two | Used: `GameModel.commit` |
@@ -98,10 +98,10 @@ A flight's haptic lasts as long as the flight and is built from `FlightPath`, so
 | Event | Pattern (iOS) | When | Why this one | Status |
 | --- | --- | --- | --- | --- |
 | `launch` | a tap at lift-off, a rumble as strong as the stars are fast, a bump as the old body sweeps past, then quiet before the arrival, 2 s (fallback and Reduce Motion: soft impact) | The view flies from one body to the next: back on Today or an Archive day after clearing a daily level, or on League when a week ends in promotion, after the first time there | Lift-off, travel, arrival, as seen | Used: `DailyLadder`, `LeagueView.fly` |
-| `voyage` | `launch`, slower: a tap, a swell as the screen tips back into space, the rumble, a bump as it vanishes into the distance, then quiet before the arrival, 3.2 s (fallback and Reduce Motion: soft impact) | The first flight to each daily level, to all five gathered, or to each league: the whole screen flies into space and the next flies back in | The bigger journey, felt as one | Used: `DailyLadder`, `LeagueView.fly` |
+| `voyage` | `launch`, slower: a tap, a swell as the screen tips back into space, the rumble, a bump as it vanishes into the distance, then quiet before the arrival, 3.2 s (fallback and Reduce Motion: soft impact) | The first flight to each daily level, to all five gathered, or to each league, and the first new Traverse or Voyage in the active Cosmos: the whole screen flies into space and the next flies back in | The bigger journey, felt as one | Used: `DailyLadder`, `LeagueView.fly`, `ExpeditionView` |
 | `gather` | a tap at lift-off, a swell as the four other bodies come out and a beat for each as they circle, 2 s (fallback and Reduce Motion: soft impact) | The last daily level is cleared, so there is nowhere further to fly: all five bodies come together (after the first time, which is a `voyage`) | A gathering, not a journey | Used: `DailyLadder` |
 | `arrive` | a deep thud that settles (fallback: heavy impact; Reduce Motion: medium impact) | A flight to Solar or Stellar lands, by itself or because the player tapped to skip | Touchdown | Used: `DailyLadder` |
-| `arriveGrand` | a deep thud, a swell and a second, wider one, 1.2 s | A flight to Galactic or Cosmic, or the gathering of all five, lands | The arrival rolls on, higher up | Used: `DailyLadder` |
+| `arriveGrand` | a deep thud, a swell and a second, wider one, 1.2 s | A flight to Galactic or Cosmic, or the gathering of all five, or an advanced Odyssey flight, lands | The arrival rolls on, higher up | Used: `DailyLadder`, `ExpeditionView` |
 | `relegated` | two soft taps sinking away (fallback: soft impact) | A league week dropped the player, on their tap on *Onward*. Staying in a league plays nothing | Gentler than a warning: it's news, not a mistake | Used: `LeagueView.acknowledge` |
 
 ## Where nothing plays, and why
@@ -186,3 +186,18 @@ The Watch boards (Tiny Latin Square, Binary Puzzle, Magic Square and Five Queens
 The replayable World collection archive menu is silent navigation. Existing confirm, reward, unlock, and packFinished events apply; token payment controls use the same confirmation haptic on accepted entry.
 
 Mock Photon packs use the existing `reward` event once after durable receipt credit. A manual refill uses `confirm` once when any reserve transfers; unsuccessful and zero-amount transfers are silent. Neither applies to League.
+
+
+## Progression anticipation
+
+The shared FlightGrandeur scales difficulty (Lunar to Cosmic), league (Asteroid
+to Singularity), first charted Traverse and Voyage milestones. Flight launch,
+voyage and gather patterns retime to the same visual phase, and arrival and
+solve celebrations scale their existing semantic patterns (never above their
+original maximum). Normal board input, costs, timing, and event priority are
+unchanged. The largest earned celebration still plays alone. First travel to
+a charted system in an active generated Cosmos and beginning the next Voyage
+use the existing voyage/arrival events; ordinary map browsing and historical
+Cosmos browsing are silent. A skipped flight stops its departure; an obsolete
+flight or inactive app stops the associated departure or arrival immediately.
+Reduce Motion keeps the original reduced haptic and a short cross-fade.

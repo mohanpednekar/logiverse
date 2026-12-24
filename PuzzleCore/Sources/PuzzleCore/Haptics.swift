@@ -199,6 +199,24 @@ public indirect enum HapticPattern: Hashable, Sendable {
     }
 }
 
+extension HapticPattern {
+    /// Progression changes strength and, for travel only, retimes the existing pattern
+    /// to the same relative phase as the flight. No new event or overlapping celebration.
+    public func scaled(for grandeur: FlightGrandeur, timeScale: Double = 1) -> HapticPattern {
+        let timing = timeScale.isFinite ? max(0.25, min(timeScale, 2)) : 1
+        switch self {
+        case .selection, .notification: return self
+        case .impact(let style, let intensity):
+            return .impact(style, intensity: min(1, max(0, intensity * grandeur.hapticGain)))
+        case .custom(let pulses, let fallback):
+            return .custom(pulses.map {
+                HapticPulse(at: $0.time * timing, intensity: min(1, max(0, $0.intensity * grandeur.hapticGain)),
+                            sharpness: $0.sharpness, duration: $0.duration * timing)
+            }, fallback: fallback.scaled(for: grandeur, timeScale: timing))
+        }
+    }
+}
+
 public struct HapticSpec: Hashable, Sendable {
     public let tier: HapticTier
     public let pattern: HapticPattern
@@ -512,8 +530,8 @@ public struct HapticGate: Sendable {
 
     public init() {}
 
-    public mutating func admit(_ event: HapticEvent, at now: TimeInterval) -> Bool {
-        let spec = event.spec
+    public mutating func admit(_ event: HapticEvent, at now: TimeInterval, spec suppliedSpec: HapticSpec? = nil) -> Bool {
+        let spec = suppliedSpec ?? event.spec
         if let tier = shieldTier, now < shieldUntil, spec.tier < tier { return false }
         if let last = lastPlayed[event], now - last < spec.minimumInterval { return false }
         lastPlayed[event] = now

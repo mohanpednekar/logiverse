@@ -52,7 +52,7 @@ struct GameView: View {
             }
             if model.showCompletion, let session = model.session {
                 CompletionView(session: session, isNewBest: model.isNewBest, isDaily: model.daily != nil,
-                               pack: model.pack, finishedPack: model.finishedPack, earnedVoyage: model.earnedVoyage, openedTier: model.openedTier,
+                               pack: model.pack, finishedPack: model.finishedPack, earnedVoyage: model.earnedVoyage, grandeur: model.completionGrandeur, openedTier: model.openedTier,
                                earnedStar: model.earnedStar, earnedTierReward: model.earnedTierReward,
                                earnedFullClear: model.earnedFullClear, earnedGalaxy: model.earnedGalaxy,
                                earnedStarburst: model.earnedStarburst, earnedMeteorShower: model.earnedMeteorShower,

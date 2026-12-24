@@ -532,6 +532,32 @@ final class FlightDeckTests: XCTestCase {
         XCTAssertNil(deck.flight)
     }
 
+
+    @MainActor
+    func testBackgroundStopsHeldArrivalAndRejectsStaleCallbacks() throws {
+        let recorder = RecordingHapticPlayer()
+        let haptics = Haptics(player: recorder, reduceMotion: { false }, clock: { 0 })
+        let deck = FlightDeck(haptics: haptics)
+        let body = FlightBody { LevelBody(level: .expert, size: $0) }
+        let flight = SpaceFlight(route: .travel(from: body, to: body), title: "Journey",
+                                 grandeur: .voyageComplete, journey: true, waitsForTap: true,
+                                 departure: .voyage, arrival: .arriveGrand)
+        deck.fly(flight)
+        deck.arrive(flight.id)
+        XCTAssertEqual(recorder.events, [.voyage, .arriveGrand])
+        let stops = recorder.stops
+        deck.setActive(false)
+        XCTAssertEqual(recorder.stops, stops + 1)
+        XCTAssertNil(deck.flight)
+        deck.arrive(flight.id)
+        deck.finish(flight.id)
+        deck.fly(flight)
+        XCTAssertEqual(recorder.events, [.voyage, .arriveGrand])
+        XCTAssertNil(deck.flight)
+        deck.setActive(true)
+        XCTAssertNil(deck.flight)
+    }
+
     /// Landing, skipping or being overtaken all change the hidden screen once, then finish once.
     @MainActor
     func testAFlightAlwaysHidesThenFinishesOnce() {

@@ -14,6 +14,7 @@ import SwiftUI
 /// can enter is an `unlock` (in `GameModel.commit`).
 struct ExpeditionView: View {
     @Environment(ProgressStore.self) private var store
+    @Environment(FlightDeck.self) private var deck
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -157,12 +158,7 @@ struct ExpeditionView: View {
                 TimelineView(.periodic(from: .now, by: 60)) { _ in
                     let _ = store.clockRevision
                     if store.expeditionCanAdvance(now: store.now()) {
-                        Button {
-                            if store.advanceExpedition() {
-                                chosenCosmos = nil
-                                Haptics.shared.play(.unlock)
-                            }
-                        } label: {
+                        Button(action: beginVoyage) {
                             Label("Begin next Voyage", systemImage: "sparkles")
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
@@ -184,6 +180,21 @@ struct ExpeditionView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.ultraThinMaterial.opacity(0.85))
+    }
+
+    private func beginVoyage() {
+        let old = cosmos
+        let before = old.kinds.last ?? .sudoku
+        guard store.advanceExpedition() else { return }
+        chosenCosmos = nil
+        let next = store.expeditionCosmos
+        let destination = next.kinds.first ?? .sudoku
+        let grandeur = FlightGrandeur.nextVoyage(completed: store.expeditionHistory.completed.count)
+        deck.fly(SpaceFlight(route: .travel(from: FlightBody { PlanetDot(kind: before, size: $0) },
+                                            to: FlightBody { PlanetDot(kind: destination, size: $0) }),
+                             title: "Voyage begins", subtitle: next.systems.first?.name,
+                             grandeur: grandeur, journey: true, departure: .voyage,
+                             arrival: grandeur.isGrand ? .arriveGrand : .arrive))
     }
 
     private func remainingTime(until date: Date) -> String {
@@ -249,10 +260,29 @@ struct ExpeditionView: View {
     }
 
     /// Choosing a planet shows its sites; an open one is also where the ship travels.
-    /// Both are navigation: no haptic.
+    /// Ordinary browsing is silent. The first genuine jump to a charted, newly reached
+    /// system is a remembered journey, progressively grander along a Cosmos's route.
     private func choose(_ kind: PuzzleKind, proxy: ScrollViewProxy) {
+        let map = cosmos
+        let policy = purchases.policy(for: store)
+        let origin = store.expeditionLocation(policy: policy, in: map)
         selected = kind
-        if gate(kind, policy: purchases.policy(for: store)) == .open { store.travel(to: kind, in: cosmos) }
+        if gate(kind, policy: policy) == .open {
+            store.travel(to: kind, in: map)
+            if map.isVoyage, map.id == store.expeditionCosmos.id, let index = map.systemIndex(of: kind), index > 0,
+               index != map.systemIndex(of: origin), let system = map.system(of: kind) {
+                let key = "voyage.\(map.packID(for: .sudoku)).\(system.id)"
+                if store.isFirstJourney(to: key) {
+                    store.markJourneyFlown(key)
+                    let grandeur = FlightGrandeur.traverse(system: index, of: map.systems.count)
+                    deck.fly(SpaceFlight(route: .travel(from: FlightBody { PlanetDot(kind: origin, size: $0) },
+                                                        to: FlightBody { PlanetDot(kind: kind, size: $0) }),
+                                         title: system.name, subtitle: "Traverse",
+                                         grandeur: grandeur, journey: true, departure: .voyage,
+                                         arrival: grandeur.isGrand ? .arriveGrand : .arrive))
+                }
+            }
+        }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { proxy.scrollTo(kind, anchor: .center) }
     }
 }

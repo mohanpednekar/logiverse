@@ -91,6 +91,7 @@ struct LeagueView: View {
             flyIfPromoted()
         }
         .onDisappear { isOnScreen = false }
+        .onChange(of: deck.isActive) { _, active in if active { flyIfPromoted() } }
         .onChange(of: store.leagueFlightCue) { flyIfPromoted() }
         .onChange(of: store.league.promotionToFly?.week) { flyIfPromoted() }
         .task(id: day) {
@@ -153,7 +154,7 @@ struct LeagueView: View {
     /// stays on the arrival until the player taps; a tap before then skips to it. The first
     /// promotion to a league is a journey. Reduce Motion gets a cross-fade inside `SpaceFlightView`.
     private func flyIfPromoted() {
-        guard isOnScreen, !isFlying, !store.flightsHeld else { return }
+        guard deck.isActive, isOnScreen, !isFlying, !store.flightsHeld else { return }
         if let from = store.takeLeagueFlightReplay(), let to = from.up {
             fly(from: from, to: to, subtitle: "A replay from dev mode", landing: nil,
                 journey: store.isFirstJourney(to: ProgressStore.journeyKey(league: to), replay: true), onHidden: {})
@@ -164,7 +165,7 @@ struct LeagueView: View {
         Task {
             // Let the screen settle first, so the flight lifts off from the result as it shows.
             try? await Task.sleep(for: .seconds(0.6))
-            guard isOnScreen, !isFlying, !store.flightsHeld, store.saveGeneration == generation,
+            guard deck.isActive, isOnScreen, !isFlying, !store.flightsHeld, store.saveGeneration == generation,
                   store.league.promotionToFly == result else { return }
             // The emblem draws its body a quarter larger than its frame (`LeagueEmblem`).
             let landing = resultEmblem.map { $0.insetBy(dx: -$0.width / 8, dy: -$0.height / 8) }
@@ -183,7 +184,7 @@ struct LeagueView: View {
 
     /// Higher leagues fly grander: Comet is the first step up, the top league the last.
     static func grandeur(to league: League) -> FlightGrandeur {
-        FlightGrandeur(step: (League.allCases.firstIndex(of: league) ?? 1) - 1, of: League.allCases.count - 1)
+        FlightGrandeur.promotion(league)
     }
 
     /// What landing in `league` feels like.
@@ -217,7 +218,7 @@ struct LeagueView: View {
         // Onward tapped before the flight took off: the climb is still felt, once.
         if store.league.promotionToFly == result {
             store.markLeaguePromotionFlown(result, generation: store.saveGeneration)
-            Haptics.shared.play(Self.arrival(to: result.next))
+            Haptics.shared.play(Self.arrival(to: result.next), grandeur: Self.grandeur(to: result.next))
         }
         store.acknowledgeLeagueResult()
         if let event = Self.haptic(for: result.outcome) { Haptics.shared.play(event) }

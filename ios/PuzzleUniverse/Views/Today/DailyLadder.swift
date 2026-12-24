@@ -54,6 +54,12 @@ struct DailyLadder: View {
             flyIfCleared()
         }
         .onDisappear { isOnScreen = false; stopFlight() }
+        .onChange(of: deck.isActive) { _, active in
+            if active { flyIfCleared() } else if isFlying || pendingFlight != nil {
+                stopFlight()
+                chosen = store.currentDailyTier(day)
+            }
+        }
         .onChange(of: store.levelClearCue) { flyIfCleared() }
         .onChange(of: store.dailyPreclearedTiers(day)) { previous, current in
             // Entitlements can load after the first render. Only advance a newly
@@ -83,13 +89,13 @@ struct DailyLadder: View {
     /// A level cleared in the game the player just came back from: shows it done for a moment,
     /// then flies on to the next one. It plays once, however the player got back here.
     private func flyIfCleared() {
-        guard isOnScreen, let clear = store.levelClear, clear.day == day else { return }
+        guard deck.isActive, isOnScreen, let clear = store.levelClear, clear.day == day else { return }
         chosen = clear.level
         pendingFlight?.cancel()
         pendingFlight = Task {
             // The game is still sliding away, and the last planet lighting up is worth a look.
             try? await Task.sleep(for: .seconds(0.7))
-            guard !Task.isCancelled, isOnScreen, shownDay == clear.day, store.takeLevelClear(clear) else { return }
+            guard !Task.isCancelled, deck.isActive, isOnScreen, shownDay == clear.day, store.takeLevelClear(clear) else { return }
             pendingFlight = nil
             fly(clear)
         }
@@ -126,14 +132,13 @@ struct DailyLadder: View {
             deck.fly(SpaceFlight(route: .gather(Self.flightBody(clear.level), with: others),
                                  title: all ? "Every level cleared" : "\(clear.level.displayName) cleared",
                                  subtitle: "\(store.dailyStardustCount(day)) Stardust earned",
-                                 grandeur: FlightGrandeur(1), journey: journey,
-                                 departure: journey ? .voyage : .gather, arrival: .arriveGrand,
+                                 grandeur: all ? FlightGrandeur(1) : .difficulty(clear.level), journey: journey,
+                                 departure: journey ? .voyage : .gather, arrival: all || FlightGrandeur.difficulty(clear.level).isGrand ? .arriveGrand : .arrive,
                                  onHidden: flown, onFinish: land), from: middle)
             return
         }
         // Higher levels fly grander: Solar is the first step up, Cosmic the last.
-        let step = (DailyChallenge.tiers.firstIndex(of: next) ?? 1) - 1
-        let grandeur = FlightGrandeur(step: step, of: DailyChallenge.tiers.count - 1)
+        let grandeur = FlightGrandeur.difficulty(next)
         // Without Infinity the top levels arrive locked: tokens or an ad open their puzzles.
         deck.fly(SpaceFlight(route: .travel(from: Self.flightBody(clear.level), to: Self.flightBody(next)),
                              title: next.displayName,

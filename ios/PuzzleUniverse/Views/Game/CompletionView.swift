@@ -8,6 +8,8 @@ struct CompletionView: View {
     var pack: PuzzlePack? = nil
     var finishedPack = false
     var earnedVoyage = false
+    var grandeur: FlightGrandeur = .quiet
+    @State private var musicMoment = UUID()
     /// The daily tier this solve opened, if it finished the tier before.
     var openedTier: Difficulty? = nil
     var earnedStar = false
@@ -40,7 +42,7 @@ struct CompletionView: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.55).ignoresSafeArea()
-            ConfettiView(colors: [session.puzzle.kind.color, session.puzzle.kind.secondaryColor, .white, .yellow])
+            ConfettiView(colors: [session.puzzle.kind.color, session.puzzle.kind.secondaryColor, .white, .yellow], grandeur: grandeur)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
             if earnedMeteorShower { MeteorShowerView().ignoresSafeArea() }
@@ -174,6 +176,12 @@ struct CompletionView: View {
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(session.puzzle.kind.color.opacity(0.5)))
             .padding(24)
         }
+        .onAppear { GameMusic.shared.beginAnticipation(musicMoment, grandeur: grandeur, approaching: true) }
+        .task {
+            try? await Task.sleep(for: .seconds(grandeur.confettiSeconds))
+            if !Task.isCancelled { GameMusic.shared.endAnticipation(musicMoment) }
+        }
+        .onDisappear { GameMusic.shared.endAnticipation(musicMoment) }
     }
 
     private func stat(_ title: String, _ value: String) -> some View {
@@ -188,14 +196,17 @@ struct CompletionView: View {
 /// A short burst of falling confetti, drawn in a single Canvas.
 struct ConfettiView: View {
     let colors: [Color]
+    var grandeur: FlightGrandeur = .quiet
     @State private var start = Date()
+    @State private var running = true
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Piece {
         let x: Double, delay: Double, speed: Double, spin: Double, size: Double, sway: Double, color: Int
     }
 
-    private let pieces: [Piece] = {
+    @State private var pieces: [Piece] = {
         var rng = SeededRandom(seed: UInt64.random(in: 1...UInt64.max))
         return (0..<90).map { _ in
             Piece(x: rng.unit(), delay: rng.unit() * 0.6, speed: 0.25 + rng.unit() * 0.35,
@@ -204,26 +215,35 @@ struct ConfettiView: View {
     }()
 
     var body: some View {
-        if reduceMotion {
-            EmptyView()
-        } else {
-            TimelineView(.animation) { context in
-                let t = context.date.timeIntervalSince(start)
-                Canvas { ctx, size in
-                    for p in pieces {
-                        let life = t - p.delay
-                        guard life > 0 else { continue }
-                        let y = -20 + life * p.speed * size.height
-                        guard y < size.height + 20 else { continue }
-                        let x = p.x * size.width + sin(life * 3 + p.sway) * 18
-                        var c = ctx
-                        c.translateBy(x: x, y: y)
-                        c.rotate(by: .radians(life * p.spin))
-                        let rect = CGRect(x: -p.size / 2, y: -p.size / 4, width: p.size, height: p.size / 2)
-                        c.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(colors[p.color % colors.count]))
+        Group {
+            if reduceMotion || !running || scenePhase != .active {
+                EmptyView()
+            } else {
+                TimelineView(.animation) { context in
+                    let t = context.date.timeIntervalSince(start)
+                    Canvas { ctx, size in
+                        for p in pieces.prefix(grandeur.confettiCount) {
+                            guard t < grandeur.confettiSeconds else { continue }
+                            let life = t - p.delay
+                            guard life > 0 else { continue }
+                            let y = -20 + life * p.speed * size.height
+                            guard y < size.height + 20 else { continue }
+                            let x = p.x * size.width + sin(life * 3 + p.sway) * 18
+                            var c = ctx
+                            c.translateBy(x: x, y: y)
+                            c.rotate(by: .radians(life * p.spin))
+                            let rect = CGRect(x: -p.size / 2, y: -p.size / 4, width: p.size, height: p.size / 2)
+                            c.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(colors[p.color % colors.count]))
+                        }
                     }
+                }
+                .task {
+                    try? await Task.sleep(for: .seconds(grandeur.confettiSeconds))
+                    if !Task.isCancelled { running = false }
                 }
             }
         }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { running = false } }
+        .onChange(of: reduceMotion) { _, reduced in if reduced { running = false } }
     }
 }

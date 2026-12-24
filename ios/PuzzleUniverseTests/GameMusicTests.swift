@@ -147,4 +147,38 @@ final class GameMusicTests: XCTestCase {
         XCTAssertTrue(player.starts.isEmpty)
         XCTAssertNil(music.playingTheme)
     }
+    @MainActor
+    func testAnticipationFadesExistingLoopAndStaleTokensCannotChangeVolume() async {
+        let player = MusicRecorder()
+        let music = GameMusic(player: player, renderer: { Data($0.rawValue.utf8) })
+        music.setActive(true)
+        music.preferences(enabled: true, volume: 0.4)
+        await waitFor(music, .cosmic)
+        let old = UUID(), high = UUID()
+        music.beginAnticipation(old, grandeur: .quiet)
+        XCTAssertEqual(player.volumes.last ?? -1, Float(0.4 * FlightGrandeur.quiet.musicGain(approaching: false)), accuracy: 0.001)
+        music.beginAnticipation(high, grandeur: .voyageComplete)
+        let highVolume = player.volumes.last
+        music.endAnticipation(old); music.approach(old)
+        XCTAssertEqual(player.volumes.last, highVolume)
+        music.approach(high)
+        XCTAssertEqual(player.volumes.last ?? -1, 0.4, accuracy: 0.001)
+        music.preferences(enabled: true, volume: 0.1)
+        XCTAssertEqual(player.volumes.last ?? -1, 0.1, accuracy: 0.001)
+        XCTAssertEqual(player.starts.count, 1, "No new loop or composition")
+        music.endAnticipation(high)
+        XCTAssertEqual(player.volumes.last ?? -1, 0.1, accuracy: 0.001)
+        music.beginAnticipation(old, grandeur: .quiet)
+        music.setActive(false)
+        music.endAnticipation(old); music.approach(old)
+        XCTAssertNil(music.playingTheme)
+        music.setActive(true)
+        await waitFor(music, .cosmic)
+        XCTAssertEqual(player.volumes.last ?? -1, 0.1, accuracy: 0.001)
+        music.preferences(enabled: false, volume: 0.1)
+        music.beginAnticipation(high, grandeur: .voyageComplete)
+        XCTAssertNil(music.playingTheme)
+        XCTAssertEqual(player.starts.count, 2)
+    }
+
 }
