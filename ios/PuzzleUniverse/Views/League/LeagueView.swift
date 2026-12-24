@@ -45,6 +45,7 @@ struct LeagueView: View {
     @Environment(\.shoulderHUD) private var shoulderHUD
     /// Where the week's result shows its league, for the promotion flight to land on.
     @State private var resultEmblem: CGRect?
+    @State private var viewportFrame: CGRect?
     @State private var isOnScreen = false
     /// Whether a promotion flight from this screen is in the air.
     @State private var isFlying = false
@@ -115,6 +116,7 @@ struct LeagueView: View {
                 // Rules are presented on every league's own sheet, including unreached leagues.
             }
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { viewportFrame = $0 }
         .sheet(item: $rulesLeague) { league in
             LeagueRulesSheet(league: league, version: version, canonical: authority != nil,
                              current: state.hasJoined && state.league == league, reached: state.hasReached(league))
@@ -211,7 +213,13 @@ struct LeagueView: View {
             guard deck.isActive, isOnScreen, !isFlying, !store.flightsHeld, store.saveGeneration == generation,
                   store.league.promotionToFly == result else { return }
             // The emblem draws its body a quarter larger than its frame (`LeagueEmblem`).
-            let landing = resultEmblem.map { $0.insetBy(dx: -$0.width / 8, dy: -$0.height / 8) }
+            // The current puzzle now leads the page. If the result has scrolled
+            // below the visible viewport, use the flight's centered fallback,
+            // not an offscreen landing coordinate.
+            let landing: CGRect? = resultEmblem.flatMap { emblem in
+                guard let viewportFrame, viewportFrame.contains(emblem) else { return nil }
+                return emblem.insetBy(dx: -emblem.width / 8, dy: -emblem.height / 8)
+            }
             // The first promotion to a league is a journey: the whole screen flies into space.
             let key = ProgressStore.journeyKey(league: result.next)
             let journey = store.isFirstJourney(to: key)
@@ -814,7 +822,7 @@ private struct LeagueRulesSheet: View {
                 VStack(spacing: 16) {
                     LeagueEmblem(league: league, size: 84)
                     Text(league.displayName).font(.title.bold())
-                    Text(current ? "Your league" : reached ? "Previously reached" : league == .asteroid ? "Entry league" : "Not yet reached")
+                    Text(current ? "Your league" : reached ? "Unlocked" : league == .asteroid ? "Entry league" : "Not yet reached")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(league.color)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
                         ruleTile("Difficulty", value: version.difficulty(in: league).displayName, symbol: "chart.bar.xaxis", tint: league.color)
