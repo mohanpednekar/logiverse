@@ -51,11 +51,12 @@ final class FutoshikiGameplayTests: XCTestCase {
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", initialLabel), object: selectedCell)
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
 
-        XCTAssertEqual(undo.label, "Undo, adds 1 second")
+        // A note is no earlier move, so undoing it never adds time.
+        XCTAssertEqual(undo.label, "Undo")
         one.tap()
         XCTAssertTrue(undo.isEnabled)
         undo.tap()
-        XCTAssertEqual(undo.label, "Undo, adds 2 seconds")
+        XCTAssertEqual(undo.label, "Undo")
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Daily Futoshiki after notes and undo"

@@ -960,7 +960,9 @@ final class GameModel: SaveWriter {
         if s.completed { return } // The celebration already played.
         // Keep added time with the board it was added for.
         if s.undoPenaltySeconds != before.undoPenaltySeconds && ownsSave {
-            store.save(s)
+            var kept = s
+            kept.endBatch() // A save mid-stroke mustn't reopen inside the stroke.
+            store.save(kept)
             store.flush()
         }
         if stepping?.cell != cell || s.entries[cell] == 1 { stepping = (cell, before.completedGroups) }
