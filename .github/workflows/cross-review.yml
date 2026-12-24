@@ -1,12 +1,16 @@
 name: Cross review
 
-# Claude and Codex review each other's PRs through the shared workflow in mohanpednekar/.github: one
-# adversarial review per PR when it's ready for review, normal reviews otherwise. It sets the commit
-# status `cross-review`. Runs on pull_request_target so a PR can't change its own reviewer; the PR's
-# code is only read. Needs Actions secrets OPENAI_API_KEY and CLAUDE_CODE_OAUTH_TOKEN (or ANTHROPIC_API_KEY).
+# Claude and Codex review each other's PRs through the shared workflow in mohanpednekar/.github. Codex's own
+# GitHub review of PRs Claude wrote becomes the commit status `cross-review/codex`; Claude reviews PRs Codex
+# wrote (one adversarial review when the PR is ready, normal reviews otherwise) as `cross-review/claude`.
+# Runs on pull_request_target so a PR can't change its own reviewer, and on PR comments from Codex or a
+# maintainer so the Codex status updates when Codex finishes. The PR's code is only read.
+# Needs the Actions secret CLAUDE_CODE_OAUTH_TOKEN (or ANTHROPIC_API_KEY), and Codex reviewing this repo.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
+  issue_comment:
+    types: [created, edited]
 
 permissions:
   contents: read
@@ -16,9 +20,13 @@ permissions:
 
 jobs:
   cross-review:
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event.issue.pull_request &&
+       (github.event.comment.user.login == 'chatgpt-codex-connector[bot]' ||
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)))
     uses: mohanpednekar/.github/.github/workflows/cross-review.yml@main
-    # Only the reviewers' keys, so the shared workflow never sees this repo's other secrets.
+    # Only Claude's keys, so the shared workflow never sees this repo's other secrets.
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
