@@ -568,6 +568,10 @@ final class GameModel: SaveWriter {
                 try await authority.play(action)
                 try self.publishCanonical()
                 if self.session?.completed == false, let event { self.feedback(event) }
+                if action == .check {
+                    self.checkOffer = self.session?.checkFinding
+                    self.feedback(self.checkOffer == nil ? .checkClean : .conflict)
+                }
                 if let session = self.session, let hint = session.nextHint {
                     switch action {
                     case .hint: self.shownHint = ShownHint(hint: hint, depth: .look, entries: session.entries)
@@ -867,15 +871,33 @@ final class GameModel: SaveWriter {
         shownHint = nil
     }
 
+    /// What Check found, while the player decides whether to take it out.
+    private(set) var checkOffer: CheckFinding?
+
+    /// Says whether anything is wrong and what putting it right would add. Changes nothing
+    /// on the board.
     @discardableResult
-    func clearMistakes() -> Int {
-        if isCanonical { submitCanonical(.check, feedback: .checkClean); return 0 }
-        guard checkAllowed, var s = session, countdown == nil else { return 0 }
-        let removed = s.clearMistakes()
+    func check() -> CheckFinding? {
+        if isCanonical { submitCanonical(.check); return nil }
+        guard checkAllowed, var s = session, !s.completed, countdown == nil else { return nil }
+        let found = s.check()
         commit(s)
-        feedback(removed > 0 ? .mistakesRemoved : .checkClean)
-        return removed
+        if ownsSave { store.save(s); store.flush() } // The paid Check is kept.
+        checkOffer = found
+        feedback(found == nil ? .checkClean : .conflict)
+        return found
     }
+
+    func takeBackMistakes() {
+        checkOffer = nil
+        if isCanonical { submitCanonical(.takeBackMistakes, feedback: .mistakesRemoved); return }
+        guard var s = session, !s.completed, countdown == nil, s.takeBackMistakes() > 0 else { return }
+        commit(s)
+        if ownsSave { store.save(s); store.flush() }
+        feedback(.mistakesRemoved)
+    }
+
+    func keepMistakes() { checkOffer = nil }
 
     /// Pauses a running clock or countdown, as opening a panel over the game does. It plays no
     /// haptic, and only Resume starts it again.

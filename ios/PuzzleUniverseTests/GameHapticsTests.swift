@@ -96,7 +96,7 @@ final class GameHapticsTests: XCTestCase {
         model.erase()
         model.undo()
         model.erase()
-        model.clearMistakes()
+        model.check()
         XCTAssertEqual(haptics.events, [.select, .toggle, .mark, .toggle, .conflict, .clear, .undo, .clear, .checkClean])
 
         haptics.clear()
@@ -505,7 +505,7 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertTrue([HapticEvent.move, .stuck].contains(haptics.events.last), "\(haptics.events)")
 
         haptics.clear()
-        model.clearMistakes()
+        model.check()
         model.hint()
         XCTAssertEqual(haptics.events.first, .checkClean)
         XCTAssertTrue([HapticEvent.hint, .solved, .personalBest].contains(haptics.events.last), "\(haptics.events)")
@@ -846,7 +846,7 @@ final class GameHapticsTests: XCTestCase {
         XCTAssertFalse(model.hintAvailable)
         XCTAssertNil(model.nextRoute)
         model.hint()
-        XCTAssertEqual(model.clearMistakes(), 0)
+        XCTAssertNil(model.check())
         model.restart()
         XCTAssertEqual(recorder.events, [.countdownGo], "Hint, Check and Restart do nothing in a league game")
 

@@ -27,7 +27,7 @@ function command(type, extra={}, paint=true) {
     localStorage.setItem(saveKey,result.save)
     saved=result.save; model=result
     if (!result.error && type==='hint') { hintText=result.hint??''; hintCells=result.hintCells??[] }
-    if (!result.error && ['start','set','note','undo','check'].includes(type)) {hintText='';hintCells=[]}
+    if (!result.error && ['start','set','note','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
     if (type==='start'&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false }
     if (result.completed) { stop(); elapsed=result.elapsed }
     if (paint) { status(result.error??(result.completed?'Puzzle solved!':'')); render() }
@@ -111,7 +111,13 @@ function showRules(){
 }
 $('rulesButton').onclick=showRules
 $('rulesClose').onclick=()=>$('rules').close()
-$('check').onclick=()=>command('check')
+$('check').onclick=()=>{
+  // Check only reports. Taking the mistakes out is the player's choice.
+  if (!command('check')||!model.checkCount) return
+  const what=model.checkCount===1?'1 mistake':`${model.checkCount} mistakes`
+  const cost=model.checkSeconds?`adds ${model.checkSeconds}s`:'adds no time'
+  if (confirm(`${what}. Undoing ${model.checkCount===1?'it':'them'} ${cost}. Undo?`)) command('fix')
+}
 $('refill').onclick=()=>command('refill')
 document.addEventListener('keydown',e=>{
   // How to play holds the game: no board edits behind it.
