@@ -68,7 +68,7 @@ Exact intensities, timings, repeat limits and holds are in `HapticSpec.of(_:)`.
 | `confirm` | medium impact, 0.7 | A puzzle opens, from anywhere: a daily planet, an Archive day, *Continue*, a difficulty, a pack level, an Expedition site, a league board, or *Next* on the completion screen. A route behind a lock opens what unlocks it instead, with no haptic | The one push that commits to something | Used: `GameStack` |
 | `countdownTick` | soft impact, 0.25: softer than any gameplay touch | Each second of the 10-second countdown before a multiplayer round. Solo games have no countdown | Something to count along with | Used: `GameModel.startCountdown` |
 | `countdownGo` | one sharp full tap with a short tail (fallback and Reduce Motion: rigid impact, 1.0) | A timed round begins and its board opens: the countdown ends, or *Start* is tapped on a league try | A starting gun. From here the clock counts | Used: `GameModel.startCountdown`, `GameModel.startLeagueTry` |
-| `clockTick` | soft impact, 0.2: the faintest event | Each second of a multiplayer round's running clock (not while paused). Solo play has no clock tick | Presence, never pressure | Used: `GameModel.secondPassed` |
+| `clockTick` | soft impact, 0.2: the faintest event | Each second of a running game clock, solo, league or multiplayer. Silent before the first move, while paused, after the solve and with the app in the background. Solo ticks make no sound | Presence, never pressure | Used: `GameModel.secondPassed` |
 | `reward` | three quick sparkles (fallback and Reduce Motion: light impact) | A pack, Logiverse Odyssey or Logiverse Infinity is bought. A cancelled, pending or failed purchase plays nothing: the system's sheet or the page says what happened | Coins, not a trophy: buying is never celebrated like playing well | Used: `Purchases.buy` |
 
 ### Celebrations
@@ -161,7 +161,7 @@ The simulator plays no haptics, so after a haptics change, try on an iPhone 8 or
 - Crossing out a square that a queen attacks never warns; leaving a queen there does.
 - Completing a row, column or box gives a rising double tap.
 - A peg jump or a sowing feels like a lift and a landing; a move that leaves nothing to do falls away softly.
-- A league *Start* is one sharp tap. A solo game's clock is silent.
+- A league *Start* is one sharp tap. After a solo game's first move, a very faint tick each second stops on pause.
 - An ordinary solve is short; a pack, a Nebula and a Supernova each feel bigger and unlike each other. There is no stray tap after any of them, and closing the screen ends them.
 - A flight builds, passes and goes quiet before it lands. Skipping lands at once.
 - With Reduce Motion on, a solve is a single success tap. With *Haptic feedback* off, nothing plays.
@@ -172,7 +172,7 @@ The Watch boards (Tiny Latin Square, Binary Puzzle, Magic Square and Five Queens
 
 | Watch haptic | Events | Why |
 | --- | --- | --- |
-| click | placing, clearing, crossing out, undo, turning haptics on | Small steps |
+| click | placing, clearing, crossing out, undo, turning haptics on, each second of a running clock | Small steps |
 | up | a finished line | A step up, clearly short of the solve |
 | retry | a broken rule | Not right, and easy to put right; *failure* is too harsh for a move |
 | success | the solve | Done |
@@ -180,6 +180,7 @@ The Watch boards (Tiny Latin Square, Binary Puzzle, Magic Square and Five Queens
 | stop | replacing an unfinished puzzle | The one under way ended |
 
 - **Verdicts wait for the player to stop.** Taps and the Digital Crown both step a cell through up to nine values. Each step clicks; a broken rule or a finished line is felt 0.35 s after the last one. A solve is felt at once.
+- **A running clock clicks once a second**, only while the board is on screen and the clock counts.
 - **The crown clicks by itself**, with the system's own detents, so turning it adds no `place` or `clear` on top.
 - Menus, rules, saving and resuming don't vibrate. The on-watch switch silences feedback and the crown's detents together.
 

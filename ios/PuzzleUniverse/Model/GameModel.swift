@@ -421,8 +421,8 @@ final class GameModel: SaveWriter {
         }
     }
 
-    /// One second of play: adds it to the clock (unless paused) and, in multiplayer, plays
-    /// the faint clock tick. Solo play stays silent.
+    /// One second of play: adds it to the clock and plays the faint clock tick, unless paused.
+    /// Solo play only feels the tick; a multiplayer round also hears it.
     func secondPassed() {
         guard !isCanonical else { return }
         // A league try's real-time clock keeps running while paused.
@@ -435,7 +435,7 @@ final class GameModel: SaveWriter {
             secondsSinceSave = 0
             if ownsSave { store.save(s) }
         }
-        if clockStart.ticksDuringPlay { feedback(.clockTick) }
+        haptics.play(.clockTick, soundTheme: soundTheme, playsSound: clockStart.isCompetitive)
     }
 
     func suspend() {
@@ -807,6 +807,19 @@ final class GameModel: SaveWriter {
         commit(s)
         feedback(removed > 0 ? .mistakesRemoved : .checkClean)
         return removed
+    }
+
+    /// Pauses a running clock or countdown, as opening a panel over the game does. It plays no
+    /// haptic, and only Resume starts it again.
+    func holdClock() {
+        if isCanonical {
+            // The new shoulder clock, Rules and Photon sheet all use the
+            // same acknowledged pause. A direct local flag would leave the
+            // canonical solo clock running behind the panel.
+            if clockRunning && !isPaused { togglePause() }
+            return
+        }
+        if (clockRunning || countdown != nil), !isPaused { isPaused = true }
     }
 
     func togglePause() {

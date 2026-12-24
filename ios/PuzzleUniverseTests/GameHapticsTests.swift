@@ -11,8 +11,13 @@ final class RecordingHapticPlayer: HapticPlaying {
     private(set) var stops = 0
     private var now: TimeInterval = 0
 
+    /// Clock ticks, counted apart: the real one-second timer can fire during a slow test.
+    private(set) var ticks = 0
+
     func prepare() {}
-    func play(_ event: HapticEvent, pattern: HapticPattern) { events.append(event) }
+    func play(_ event: HapticEvent, pattern: HapticPattern) {
+        if event == .clockTick { ticks += 1 } else { events.append(event) }
+    }
     func stop() { stops += 1 }
 
     /// A clock that moves a full second per action, so repeat limits never hide an event.
@@ -21,7 +26,10 @@ final class RecordingHapticPlayer: HapticPlaying {
         return now
     }
 
-    func clear() { events.removeAll() }
+    func clear() {
+        events.removeAll()
+        ticks = 0
+    }
 }
 
 final class GameHapticsTests: XCTestCase {

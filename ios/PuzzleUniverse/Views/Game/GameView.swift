@@ -35,6 +35,18 @@ struct GameView: View {
 
     private var accent: Color { model.puzzle?.kind.color ?? model.route.kind?.color ?? .purple }
 
+    /// What the top of the screen says for this game: its clock, which is also its pause button.
+    /// Nothing before there is a board to time, or once it's solved.
+    private var shoulderClock: ShoulderReadout {
+        guard model.session != nil, !model.showCompletion, !model.leagueAwaitingStart else {
+            return ShoulderReadout(text: "", symbol: "", label: "", priority: 10)
+        }
+        let clock = ShoulderClock(game: ObjectIdentifier(model), isPaused: model.isPaused, isRunning: model.clockRunning,
+                                  toggle: { [model] in model.togglePause() }, hold: { [model] in model.holdClock() })
+        return ShoulderReadout(text: model.shownElapsed.clockString, symbol: "", label: clockLabel,
+                               priority: 10, clock: clock)
+    }
+
     var body: some View {
         ZStack {
             StarfieldBackground(accent: accent)
@@ -87,10 +99,7 @@ struct GameView: View {
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.showCompletion)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
-        .shoulderReadout(model.session == nil || model.showCompletion || model.leagueAwaitingStart
-            ? ShoulderReadout(text: "", symbol: "", label: "", priority: 10)
-            : ShoulderReadout(text: model.shownElapsed.clockString, symbol: "timer",
-                              label: "Time \(model.shownElapsed.clockString)", priority: 10))
+        .shoulderReadout(shoulderClock)
         .confirmationDialog("Restart puzzle?", isPresented: $confirmRestart, titleVisibility: .visible) {
             Button(restartCost == 0 ? "Restart" : "Restart · \(restartCost) Photon\(restartCost == 1 ? "" : "s")", role: .destructive) {
                 restart()
@@ -496,34 +505,34 @@ struct GameView: View {
                         .accessibilityIdentifier("league-game-label")
                 }
             }
-            Spacer()
+            Spacer(minLength: 8)
             if session.hintsUsed > 0 {
                 Label("\(session.hintsUsed)", systemImage: "lightbulb.fill")
                     .font(.subheadline)
                     .foregroundStyle(.yellow.opacity(0.8))
                     .accessibilityLabel("\(session.hintsUsed) hints used")
             }
-            Button {
-                model.togglePause()
-            } label: {
-                HStack(spacing: 6) {
-                    if !shoulderHUD {
-                        Text(model.shownElapsed.clockString)
-                            .font(.body.monospacedDigit().weight(.semibold))
-                            .contentTransition(.numericText())
-                            .opacity(model.clockRunning ? 1 : 0.55)
-                    }
-                    Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
-                        .font(.caption)
+            if !shoulderHUD && model.league == nil && !model.clockStart.isCompetitive {
+                Button {
+                    model.holdClock()
+                    showPhotonShop = true
+                } label: {
+                    TokenStatus(compact: true, showsRefill: true)
+                        .hudCapsule()
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Theme.panel, in: Capsule())
+                .buttonStyle(PressableStyle())
             }
-            .buttonStyle(PressableStyle())
-            .disabled(model.leagueAwaitingStart)
-            .accessibilityLabel(clockLabel(session))
-            .accessibilityIdentifier("game-clock")
+            HeaderTool(symbol: "questionmark") { openRules() }
+                .accessibilityLabel("How to play")
+                .accessibilityIdentifier("game-rules")
+            if model.canRestart {
+                HeaderTool(symbol: "arrow.counterclockwise") { confirmRestart = true }
+                    .accessibilityLabel("Restart puzzle")
+                    .accessibilityIdentifier("game-tool-restart")
+                    .disabled(session.completed || (!model.isCanonical && !purchases.hasLoaded) || !store.walletReady || model.onlinePending || model.onlineLocked || model.onlineFailure)
+            }
         }
         .padding(.horizontal, 8)
     }
@@ -568,7 +577,7 @@ struct GameView: View {
         return base + " Starting gives up try \(open.number)."
     }
 
-    private func clockLabel(_ session: GameSession) -> String {
+    private var clockLabel: String {
         if model.isPaused { return "Resume, \(model.shownElapsed.clockString)" }
         if model.leagueAwaitingStart { return "The clock starts when you tap Start" }
         if model.countdown != nil { return "Pause, the clock starts after the countdown" }
@@ -829,22 +838,29 @@ struct GameView: View {
     /// running once started, and before Start there's no clock to stop. Opening them plays no
     /// haptic.
     private func openRules() {
-        if model.isCanonical {
-            if model.clockRunning && !model.isPaused { model.togglePause() }
-            showRules = true
-            return
-        }
-        if (model.clockRunning || model.countdown != nil), !model.isPaused {
-            model.isPaused = true
-        }
+        model.holdClock()
         showRules = true
     }
 
-    /// The top bar holds the tools a player reaches for now and then: Check, Hint and How to
-    /// play, each one tap away. The bottom keeps Undo, Erase and Notes, beside the board.
+    /// The top bar holds the paid help, Check and Hint; How to play and Restart sit beside the
+    /// title. The bottom keeps Undo, Erase and Notes, beside the board. The clock is its own
+    /// pause button: beside the cutout where there is room (`ShoulderHUD`), else in this bar.
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        if !shoulderHUD && model.league == nil && !model.clockStart.isCompetitive { ToolbarItem(placement: .principal) { TokenStatus(compact: true) } }
+        if !shoulderHUD && model.session != nil {
+            ToolbarItem(placement: .principal) {
+                Button { model.togglePause() } label: {
+                    ClockPill(time: model.shownElapsed.clockString, isPaused: model.isPaused,
+                              isRunning: model.clockRunning)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle())
+                .disabled(model.leagueAwaitingStart)
+                .accessibilityLabel(clockLabel)
+                .accessibilityIdentifier("game-clock")
+            }
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if let session = model.session {
                 let kind = session.puzzle.kind
@@ -863,17 +879,29 @@ struct GameView: View {
                         .disabled(idle)
                 }
             }
-            Button { openRules() } label: { Image(systemName: "questionmark.circle") }
-                .accessibilityLabel("How to play")
-                .accessibilityIdentifier("game-rules")
-                .disabled(model.session == nil)
-            if model.canRestart {
-                Button { confirmRestart = true } label: { Image(systemName: "arrow.counterclockwise") }
-                    .accessibilityLabel("Restart puzzle")
-                    .accessibilityIdentifier("game-tool-restart")
-                    .disabled(model.session == nil || model.session?.completed == true || (!model.isCanonical && !purchases.hasLoaded) || !store.walletReady || model.onlinePending || model.onlineLocked || model.onlineFailure)
-            }
+
         }
+    }
+}
+
+/// A round button beside the puzzle's title, drawn small with a full-size tap target.
+struct HeaderTool: View {
+    let symbol: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.4))
+                .frame(width: 34, height: 34)
+                .background(Theme.panel, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.panelStroke))
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
     }
 }
 

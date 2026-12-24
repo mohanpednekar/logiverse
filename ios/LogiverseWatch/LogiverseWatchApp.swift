@@ -116,6 +116,7 @@ private struct TinyPuzzleView: View {
                 current.elapsed += 1
                 game = current
                 persist()
+                play(.clockTick)
             }
         }
         .onChange(of: scenePhase) { _, phase in
