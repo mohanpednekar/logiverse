@@ -284,25 +284,36 @@ final class GameModel: SaveWriter {
             onlinePending = true
             defer { onlinePending = false }
             do {
-                if case .league(let attempt) = route {
-                    authority.resume(id: LeagueRound.puzzleID(for: attempt))
-                    if authority.admittedSession?.leagueAttempt == attempt {
-                        try publishCanonical()
-                        return
-                    }
-                    // Preview is never admitted or readable before explicit Start. The
-                    // actual puzzle identity is generated again by the canonical reducer.
+                var leagueRoute = false
+                switch route {
+                case .league: leagueRoute = true
+                case .resume(let id):
+                    leagueRoute = store.savedSession(id: id)?.leagueAttempt != nil
+                default: break
+                }
+                if leagueRoute {
+                    // Refresh the trusted global day before revealing a saved League board
+                    // or previewing a new try; a cached date cannot reopen yesterday.
+                    try await authority.refreshCalendar()
+                    guard let read = authority.confirmed else { throw CanonicalSyncError.missingState }
+                    try store.showCanonical(read)
+                }
+                let resumed = try authority.resume(route: route)
+                if case .league(let attempt) = route, !resumed {
+                    // The canonical route gate verified this is the actual next try.
+                    // The private preview spends nothing until the explicit Start.
                     session = GameSession(puzzle: LeagueRound.puzzle(for: attempt), leagueAttempt: attempt)
                     leagueAwaitingStart = true
                     clockRunning = false
                     return
                 }
-                let resumed = try authority.resume(route: route)
                 let firstMeeting = !resumed && (route.kind.map { store.isFirstMeeting($0) } ?? false)
                 if !resumed { try await authority.start(route, payment: canonicalPayment) }
                 try publishCanonical()
                 if firstMeeting { rulesDue = true }
-                if resumed, let session { isPaused = ClockStart.isRunning(session) }
+                if resumed, let session {
+                    isPaused = session.leagueAttempt == nil && ClockStart.isRunning(session)
+                }
                 else { feedback(.confirm) }
             } catch { onlineFailure = true }
             return

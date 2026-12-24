@@ -327,6 +327,85 @@ final class CanonicalSoloAuthorityTests: XCTestCase {
     }
 
     @MainActor
+    func testActualLeagueContinueAndGenericResumeKeepOneAdmittedTryUntilTrustedMidnight() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let calendar = CanonicalCalendar.globalLeague
+        let day = DayKey(year: 2027, month: 1, day: 4)
+        let instant = calendar.boundary(of: day).addingTimeInterval(60)
+        let clock = SoloTestDate(instant)
+        var initial = SaveData()
+        initial.playerSeed = 42
+        initial.canonicalTimeZoneID = "Etc/UTC"
+        initial.tokens = TokenBank(stored: 10, since: instant)
+        let cloud = SoloTestCAS(try CanonicalState(scope: scope, snapshot: JSONEncoder().encode(initial)))
+        let authority = CanonicalSoloAuthority(scope: scope, deviceID: UUID(), storage: cloud,
+            journal: FileCanonicalJournal(file: dir.appendingPathComponent("league-resume")), trustedDate: { await clock.now() })
+        let store = ProgressStore.canonicalProjection()
+        await authority.connect()
+        try await authority.refreshCalendar()
+        try store.showCanonical(try XCTUnwrap(authority.confirmed))
+        let next = try XCTUnwrap(store.nextLeagueAttempt(today: day))
+        let start = GameModel(route: .league(next), store: store, authority: authority)
+        await start.load()
+        XCTAssertTrue(start.leagueAwaitingStart)
+        XCTAssertEqual(store.league.day(day).triesUsed, 0)
+        start.startLeagueTry()
+        for _ in 0..<1000 where start.onlinePending { await Task.yield() }
+        XCTAssertFalse(start.onlinePending)
+        XCTAssertFalse(start.leagueAwaitingStart)
+        let admitted = try XCTUnwrap(start.session)
+        XCTAssertEqual(admitted.leagueAttempt, next)
+        XCTAssertEqual(store.league.day(day).triesUsed, 1)
+        XCTAssertEqual(store.tokensNow.stored, 10)
+        let original = try XCTUnwrap(authority.confirmed)
+        let originalSave = try JSONDecoder().decode(SaveData.self, from: original.state.snapshot)
+        let attemptID = try XCTUnwrap(originalSave.canonicalAttemptIDs?[admitted.puzzle.id])
+        start.stop()
+        await authority.connect()
+
+        let continued = GameModel(route: .league(next), store: store, authority: authority)
+        await continued.load()
+        XCTAssertFalse(continued.onlineFailure)
+        XCTAssertFalse(continued.leagueAwaitingStart)
+        XCTAssertEqual(continued.session, admitted)
+        XCTAssertEqual(store.league.day(day).triesUsed, 1)
+        XCTAssertEqual(store.tokensNow.stored, 10)
+        continued.stop()
+        await authority.connect()
+
+        let generic = GameModel(route: .resume(admitted.puzzle.id), store: store, authority: authority)
+        await generic.load()
+        XCTAssertFalse(generic.onlineFailure)
+        XCTAssertEqual(generic.session, admitted)
+        XCTAssertFalse(generic.isPaused, "League wall time is never paused by reopening")
+        let resumed = try XCTUnwrap(authority.confirmed)
+        let resumedSave = try JSONDecoder().decode(SaveData.self, from: resumed.state.snapshot)
+        XCTAssertEqual(resumedSave.canonicalAttemptIDs?[admitted.puzzle.id], attemptID)
+        XCTAssertEqual(resumed.state.eventIDs, original.state.eventIDs)
+        XCTAssertEqual(store.league.day(day).triesUsed, 1)
+        XCTAssertEqual(store.tokensNow.stored, 10)
+        generic.stop()
+        await authority.connect()
+
+        let wrongLeague = LeagueAttempt(day: day, number: next.number, league: .comet)
+        XCTAssertThrowsError(try authority.resume(route: .league(wrongLeague)))
+        XCTAssertNil(authority.admittedSession)
+        // The real UI route must obtain a fresh server observation before displaying
+        // a saved board; the prior confirmed snapshot still belongs to yesterday.
+        await clock.set(calendar.boundary(of: day.offset(by: 1)))
+        let expired = GameModel(route: .league(next), store: store, authority: authority)
+        await expired.load()
+        XCTAssertTrue(expired.onlineFailure)
+        XCTAssertNil(expired.session)
+        XCTAssertFalse(expired.leagueAwaitingStart)
+        XCTAssertNil(store.savedSession(id: admitted.puzzle.id))
+        XCTAssertEqual(store.league.day(day.offset(by: 1)).triesUsed, 0)
+        XCTAssertThrowsError(try authority.resume(route: .resume(admitted.puzzle.id)))
+        expired.stop()
+    }
+
+    @MainActor
     func testActualModelReopensFixedDailyWorldAndVoyageTilesForFree() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -437,6 +516,13 @@ final class CanonicalSoloAuthorityTests: XCTestCase {
         XCTAssertTrue(value.inProgress.isEmpty)
         XCTAssertTrue(current.state.receipts.isEmpty)
     }
+}
+
+private actor SoloTestDate {
+    private var value: Date
+    init(_ value: Date) { self.value = value }
+    func now() -> Date { value }
+    func set(_ value: Date) { self.value = value }
 }
 
 /// Test transport intentionally reproduces revision-token CAS and post-commit network loss;

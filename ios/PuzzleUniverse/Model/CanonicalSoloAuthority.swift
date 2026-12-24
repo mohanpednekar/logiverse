@@ -196,9 +196,11 @@ final class CanonicalSoloAuthority {
         guard mayMutate, let confirmed,
               let save = try? JSONDecoder().decode(SaveData.self, from: confirmed.state.snapshot),
               save.canonicalAttemptIDs?[id] != nil,
-              let session = save.inProgress[id] else { return }
+              let session = save.inProgress[id], session.puzzle.id == id, !session.completed else { return }
         if let attempt = session.leagueAttempt {
-            guard let date = save.canonicalConfirmedAt,
+            guard id == LeagueRound.puzzleID(for: attempt),
+                  save.inProgress.values.filter({ $0.leagueAttempt == attempt }).count == 1,
+                  let date = save.canonicalConfirmedAt,
                   save.canonicalLeagueCalendarVersion == CanonicalCalendar.leagueCalendarVersion,
                   CanonicalCalendar.globalLeague.day(at: date) == attempt.day,
                   save.league?.openAttempt(today: attempt.day) == attempt else { return }
@@ -210,6 +212,9 @@ final class CanonicalSoloAuthority {
     /// Fixed puzzle tiles are also resume entry points. Match only a saved, admitted
     /// session in the acknowledged snapshot, never regenerate an already-paid board.
     func resume(route: GameRoute) throws -> Bool {
+        disconnectWatch()
+        admittedSession = nil
+        activeSince = nil
         guard mayMutate, let confirmed,
               let save = try? JSONDecoder().decode(SaveData.self, from: confirmed.state.snapshot) else {
             throw CanonicalSyncError.staleWriter
@@ -225,12 +230,36 @@ final class CanonicalSoloAuthority {
             }
         case .pack(let ref), .expedition(let ref):
             matches = save.inProgress.values.filter { $0.packLevel == ref }
-        case .new, .league: return false
+        case .league(let attempt):
+            guard let date = save.canonicalConfirmedAt,
+                  save.canonicalLeagueCalendarVersion == CanonicalCalendar.leagueCalendarVersion,
+                  CanonicalCalendar.globalLeague.day(at: date) == attempt.day,
+                  let state = save.league else { throw CanonicalSyncError.invalidIntent }
+            matches = save.inProgress.values.filter { $0.leagueAttempt == attempt }
+            if matches.isEmpty {
+                // Only the true next try can show a private, unspent preview.
+                // An abandoned/open-but-missing/wrong-day try must never be regenerated.
+                let id = LeagueRound.puzzleID(for: attempt)
+                guard state.nextAttempt(today: attempt.day) == attempt,
+                      save.inProgress[id] == nil, save.canonicalAttemptIDs?[id] == nil else {
+                    throw CanonicalSyncError.invalidIntent
+                }
+                return false
+            }
+            guard state.openAttempt(today: attempt.day) == attempt else {
+                throw CanonicalSyncError.invalidIntent
+            }
+        case .new: return false
         }
         if matches.isEmpty { return false }
-        guard matches.count == 1, let match = matches.first, match.leagueAttempt == nil,
+        guard matches.count == 1, let match = matches.first,
               !match.completed, save.canonicalAttemptIDs?[match.puzzle.id] != nil,
               save.inProgress[match.puzzle.id] == match else { throw CanonicalSyncError.invalidIntent }
+        switch route {
+        case .resume, .league: break // resume(id:) validates the exact current open League attempt
+        default:
+            guard match.leagueAttempt == nil else { throw CanonicalSyncError.invalidIntent }
+        }
         resume(id: match.puzzle.id)
         guard admittedSession == match else { throw CanonicalSyncError.invalidIntent }
         return true
