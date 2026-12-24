@@ -67,7 +67,7 @@ struct PlusView: View {
                 }
 
                 if purchases.isTestStore {
-                    Label("Test store: purchases are free and stay on this device.", systemImage: "testtube.2")
+                    Label(purchases.testStoreDescription, systemImage: "testtube.2")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.orange)
                         .accessibilityIdentifier("test-store-note")
@@ -85,7 +85,17 @@ struct PlusView: View {
                     .disabled(busy)
                     .accessibilityIdentifier("restore-purchases")
 
-                FinePrint()
+                if purchases.canRefundCanonicalAnnual {
+                    Button("Refund mock annual") {
+                        busy = true
+                        Task {
+                            message = await purchases.refundCanonicalAnnual() ? "Mock annual refunded." : "Could not confirm mock refund."
+                            busy = false
+                        }
+                    }.disabled(busy || !purchases.mockActionsAvailable)
+                        .accessibilityIdentifier("canonical-mock-refund-annual")
+                }
+                if !purchases.isCanonicalMock { FinePrint() }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
@@ -134,7 +144,7 @@ struct PlusView: View {
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(plusTint.opacity(0.5)))
                     }
                     .buttonStyle(PressableStyle())
-                    .disabled(busy)
+                    .disabled(busy || !purchases.mockActionsAvailable)
                     .accessibilityLabel("Logiverse Infinity, \(plan.name), \(plan.item.displayPrice) \(plan.period)")
                     .accessibilityIdentifier("plus-\(plan.name.lowercased())")
                 }
@@ -149,7 +159,7 @@ struct PlusView: View {
             busy = false
             switch outcome {
             case .purchased: message = nil
-            case .pending: message = "Your purchase is waiting for approval. Logiverse Infinity starts as soon as it's approved."
+            case .pending: message = purchases.isCanonicalMock ? "Mock purchase awaiting online confirmation. Reconnect to recover." : "Your purchase is waiting for approval. Logiverse Infinity starts as soon as it's approved."
             case .cancelled: message = nil
             case .failed(let text): message = text
             }

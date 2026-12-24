@@ -87,6 +87,8 @@ struct SaveData: Codable {
     /// Absolute weekly totals awaiting a correctly scoped Game Center leaderboard mirror.
     /// No local score submission is permitted before acknowledgement.
     var canonicalLeagueScores: [String: CanonicalLeagueScore]?
+    /// Internal test simulation only, never legacy or production payment evidence.
+    var canonicalMockCommerce: CanonicalMockCommerce?
     /// Streak-perk attempts used, by day (only today's matters).
     var freeAttemptsUsed: [String: Int]?
     /// Daily levels (by `dailyKey`) where a solve used a hint or a check, for achievements that
@@ -242,6 +244,13 @@ final class ProgressStore {
         clockRevision += 1
     }
 
+    var canonicalMockEntitlements: Entitlements {
+        Entitlements(hasPlus: data.canonicalMockCommerce?.hasInfinity(at: now()) ?? false,
+                     ownsOdyssey: data.canonicalMockCommerce?.hasEternity ?? false, ownedPacks: [], keyedLevels: keyedLevels)
+    }
+
+    var canonicalMockHasAnnual: Bool { data.canonicalMockCommerce?.annualEternity == true }
+
     var currentGameDay: DayKey { gameDay(at: now()) }
 
     private func gameDay(at date: Date) -> DayKey {
@@ -263,11 +272,11 @@ final class ProgressStore {
     }
 
     static func reduceCanonicalProgress(snapshot: Data, command: CanonicalProgressCommand,
-                                        operationID: UUID, trustedDate: Date) throws -> (snapshot: Data, events: Set<String>) {
+                                        operationID: UUID, trustedDate: Date, mockScope: CanonicalScope? = nil) throws -> (snapshot: Data, events: Set<String>) {
         let prior = try JSONDecoder().decode(SaveData.self, from: snapshot)
-        let scratch = try canonicalScratch(prior, trustedDate: trustedDate)
+        let scratch = try canonicalScratch(prior, trustedDate: trustedDate, mockScope: mockScope)
         var events = scratch.canonicalSettleLeague()
-        let policy = AccessPolicy(entitlements: .none)
+        let policy = AccessPolicy(entitlements: scratch.canonicalMockEntitlements)
         switch command {
         case .refresh: break
         case .visit:
@@ -310,28 +319,75 @@ final class ProgressStore {
         case .refillVault:
             guard scratch.refillFromReserve() else { throw CanonicalSyncError.invalidIntent }
             events.insert("vault-refill:\(operationID.uuidString)")
+        case let .mockPurchase(product, receipt):
+            guard let mockScope else { throw CanonicalSyncError.wrongAccount }
+            var commerce = try scratch.data.canonicalMockCommerce ?? CanonicalMockCommerce(scope: mockScope)
+            try commerce.validate(scope: mockScope)
+            try commerce.purchase(product, receipt: receipt, at: trustedDate)
+            if product.photons > 0 {
+                guard let credited = scratch.tokensNow.addingPurchased(product.photons, at: trustedDate) else {
+                    throw CanonicalSyncError.invalidIntent
+                }
+                scratch.data.tokens = credited
+            }
+            scratch.data.canonicalMockCommerce = commerce
+            events.insert("mock-purchase:\(receipt.uuidString)")
+        case .mockRefundAnnual:
+            guard let mockScope, var commerce = scratch.data.canonicalMockCommerce else { throw CanonicalSyncError.wrongAccount }
+            try commerce.validate(scope: mockScope)
+            try commerce.refundAnnual(at: trustedDate)
+            scratch.data.canonicalMockCommerce = commerce
+            events.insert("mock-refund:\(operationID.uuidString)")
+        case let .mockAdStart(id, cost):
+            guard let mockScope else { throw CanonicalSyncError.wrongAccount }
+            var commerce = try scratch.data.canonicalMockCommerce ?? CanonicalMockCommerce(scope: mockScope)
+            try commerce.validate(scope: mockScope)
+            try commerce.startAd(id: id, cost: cost, bank: scratch.tokensNow, at: trustedDate)
+            scratch.data.canonicalMockCommerce = commerce
+            events.insert("mock-ad-start:\(id.uuidString)")
+        case let .mockAdFinish(id):
+            guard let mockScope, var commerce = scratch.data.canonicalMockCommerce else { throw CanonicalSyncError.wrongAccount }
+            try commerce.validate(scope: mockScope)
+            scratch.data.tokens = try commerce.finishAd(id: id, bank: scratch.tokensNow, at: trustedDate)
+            scratch.data.canonicalMockCommerce = commerce
+            events.insert("mock-ad-credit:\(id.uuidString)")
         }
+        scratch.refreshCanonicalMockBenefits()
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         return (try encoder.encode(scratch.data), events.union(scratch.newCanonicalAchievements(since: prior)))
     }
 
-    private static func canonicalScratch(_ prior: SaveData, trustedDate: Date) throws -> ProgressStore {
+    private static func canonicalScratch(_ prior: SaveData, trustedDate: Date, mockScope: CanonicalScope?) throws -> ProgressStore {
         guard (prior.creditedPhotonReceipts ?? []).isEmpty,
-              (prior.tokens?.purchased ?? 0) == 0,
-              prior.tokens?.plan != .infinity,
               prior.playerSeed != nil,
-              (prior.dailyPrecleared ?? [:]).values.allSatisfy({ $0.isEmpty }),
+              prior.canonicalMockCommerce != nil || ((prior.tokens?.purchased ?? 0) == 0 &&
+                  prior.tokens?.plan != .infinity && (prior.dailyPrecleared ?? [:]).values.allSatisfy({ $0.isEmpty })),
               prior.canonicalConfirmedAt.map({ trustedDate >= $0 }) ?? true,
               trustedDate.timeIntervalSinceReferenceDate.isFinite else {
             throw CanonicalSyncError.invalidIntent
         }
+        if let commerce = prior.canonicalMockCommerce {
+            guard let mockScope else { throw CanonicalSyncError.wrongAccount }
+            try commerce.validate(scope: mockScope)
+        }
         let scratch = ProgressStore(canonicalCandidate: prior, trustedDate: trustedDate)
+        if let commerce = prior.canonicalMockCommerce, scratch.tokenPlan == .infinity,
+           !commerce.hasInfinity(at: trustedDate), let end = commerce.lastInfinityEnd, let bank = prior.tokens {
+            scratch.data.tokens = bank.changingPlan(to: .standard, at: min(end, trustedDate))
+            scratch.tokenPlan = .standard
+        }
         let zone = prior.canonicalTimeZoneID ?? TimeZone.current.identifier
         guard CanonicalCalendar(timeZoneID: zone) != nil else { throw CanonicalSyncError.invalidIntent }
         scratch.data.canonicalTimeZoneID = zone
         scratch.data.canonicalConfirmedAt = trustedDate
         return scratch
+    }
+
+    private func refreshCanonicalMockBenefits() {
+        guard data.canonicalMockCommerce != nil else { return }
+        setTokenPlan(canonicalMockEntitlements.hasPlus ? .infinity : .standard)
+        applyDailyHeadStart(AccessPolicy(entitlements: canonicalMockEntitlements), on: currentGameDay)
     }
 
     private func newCanonicalAchievements(since prior: SaveData) -> Set<String> {
@@ -363,14 +419,15 @@ final class ProgressStore {
     /// Every mutation of the detached scratch candidate is synchronous and private. No
     /// irreversible view or external Game Center event can observe it before cloud acknowledgement.
     static func reduceCanonicalSolo(snapshot: Data, command: CanonicalSoloCommand,
-                                    operationID: UUID, trustedDate: Date, activeElapsed: TimeInterval = 0) throws -> CanonicalSoloReduction {
+                                    operationID: UUID, trustedDate: Date, activeElapsed: TimeInterval = 0, mockScope: CanonicalScope? = nil) throws -> CanonicalSoloReduction {
         let prior = try JSONDecoder().decode(SaveData.self, from: snapshot)
         guard activeElapsed.isFinite, activeElapsed >= 0, activeElapsed <= 15 else {
             throw CanonicalSyncError.invalidIntent
         }
-        let scratch = try canonicalScratch(prior, trustedDate: trustedDate)
-        let policy = AccessPolicy(entitlements: .none)
+        let scratch = try canonicalScratch(prior, trustedDate: trustedDate, mockScope: mockScope)
+        let policy = AccessPolicy(entitlements: scratch.canonicalMockEntitlements)
         var events = scratch.canonicalSettleLeague()
+        scratch.refreshCanonicalMockBenefits()
         guard scratch.walletReady else { throw CanonicalSyncError.invalidIntent }
         var result: GameSession
         var cost = 0

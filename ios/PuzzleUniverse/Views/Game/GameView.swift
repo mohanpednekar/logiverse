@@ -2,6 +2,9 @@ import PuzzleCore
 import SwiftUI
 
 struct GameView: View {
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
+    @State private var showCanonicalAd = false
+    @State private var canonicalAdID: UUID?
     @State private var model: GameModel
     @State private var showRules = false
     @State private var confirmRestart = false
@@ -108,6 +111,19 @@ struct GameView: View {
             if phase != .active {
                 model.isPaused = true
                 model.suspend()
+            }
+        }
+        .fullScreenCover(isPresented: $showCanonicalAd) {
+            HintAdView(message: "Mock ad · \(TokenBank.perAd) Photons", waiting: "Collect in", reward: "Collect Photons") { earned in
+                let id = canonicalAdID
+                canonicalAdID = nil
+                showCanonicalAd = false
+                guard earned, let id, let authority else { return }
+                Task {
+                    if await authority.perform(.mockAdFinish(id: id), in: store) {
+                        Haptics.shared.play(.reward)
+                    }
+                }
             }
         }
         .fullScreenCover(isPresented: $showHintAd) {
@@ -275,7 +291,7 @@ struct GameView: View {
         }
     }
 
-    private var hintNeedsAd: Bool { !model.isCanonical && purchases.policy(for: store).hintNeedsAd }
+    private var hintNeedsAd: Bool { (!model.isCanonical || authority?.mayMockCommerce == true) && purchases.policy(for: store).hintNeedsAd }
     private var validAd: Bool {
         !model.isCanonical && purchases.hasLoaded && hintNeedsAd && adGeneration == store.saveGeneration && adPuzzle == model.puzzle?.id &&
             model.session?.completed == false
@@ -313,10 +329,20 @@ struct GameView: View {
                 }
                 if refill > 0 {
                     Button("Refill \(refill) from Vault") {
-                        if store.refillFromReserve() { Haptics.shared.play(.confirm) }
-                        showPhotonOptions = false
+                        if let authority {
+                            Task {
+                                if await authority.perform(.refillVault, in: store) {
+                                    Haptics.shared.play(.confirm)
+                                    showPhotonOptions = false
+                                }
+                            }
+                        } else {
+                            if store.refillFromReserve() { Haptics.shared.play(.confirm) }
+                            showPhotonOptions = false
+                        }
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(authority.map { !$0.mayMutate } ?? false)
                     .accessibilityIdentifier("game-photon-refill")
                 }
                 if purchases.hasLoaded, store.walletReady, hintNeedsAd, bank.canOfferAd(for: shortfallCost, at: store.now()) {
@@ -333,6 +359,7 @@ struct GameView: View {
                         showPhotonOptions = false
                     }
                     .buttonStyle(.bordered)
+                    .disabled(authority.map { !$0.mayMutate } ?? false)
                     .accessibilityIdentifier("game-photon-shop")
                 }
                 Button("Wait", role: .cancel) { showPhotonOptions = false }
@@ -350,13 +377,24 @@ struct GameView: View {
     private func shortOfTokens(_ action: PhotonAction) {
         photonOptionDestination = nil
         pendingPhotonAction = action
-        model.isPaused = true
+        if model.isCanonical, model.clockRunning, !model.isPaused {
+            model.togglePause()
+        } else { model.isPaused = true }
         showPhotonOptions = true
     }
 
     private func watchAdForShortfall() {
         guard isRouteCurrent(), purchases.hasLoaded, store.walletReady, hintNeedsAd,
               store.tokensNow.canOfferAd(for: shortfallCost, at: store.now()) else { return }
+        if let authority {
+            let id = UUID()
+            Task {
+                guard await authority.perform(.mockAdStart(id: id, cost: shortfallCost), in: store) else { return }
+                canonicalAdID = id
+                showCanonicalAd = true
+            }
+            return
+        }
         markAd()
         switch pendingPhotonAction {
         case .hint: showHintAd = true
@@ -367,12 +405,15 @@ struct GameView: View {
     }
     private var restartCost: Int {
         guard let difficulty = model.session?.puzzle.difficulty else { return 0 }
-        return model.isCanonical ? AccessPolicy(entitlements: .none).attemptCost(difficulty, retry: true)
-            : purchases.policy(for: store).attemptCost(difficulty, retry: true)
+        return purchases.policy(for: store).attemptCost(difficulty, retry: true)
     }
 
     private func restart() {
-        if model.isCanonical { model.restartCanonical(); return }
+        if model.isCanonical {
+            if store.tokensNow.stored < restartCost { shortOfTokens(.retry) }
+            else { model.restartCanonical() }
+            return
+        }
         guard purchases.hasLoaded, store.walletReady, model.canRestart, let session = model.session, !session.completed else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         let cost = purchases.policy(for: store).attemptCost(session.puzzle.difficulty, retry: true)
@@ -384,7 +425,12 @@ struct GameView: View {
     /// bank; with none left, a short ad brings five more first. Opening the same hint further
     /// (from where to look to the rule) needs no second token.
     private func requestHint() {
-        if model.isCanonical { model.hint(); return }
+        if model.isCanonical {
+            guard model.hintsAllowed, model.hintAvailable || model.hintCanOpenFurther else { return }
+            if store.tokensNow.stored < TokenBank.perHint { shortOfTokens(.hint) }
+            else { model.hint() }
+            return
+        }
         guard !model.hintCanOpenFurther else {
             model.hint()
             return
@@ -752,7 +798,12 @@ struct GameView: View {
     /// Check costs a free player one token from the hourly bank, like a hint; with none left, a
     /// short ad brings five more first. Plus players check freely.
     private func check() {
-        if model.isCanonical { _ = model.clearMistakes(); return }
+        if model.isCanonical {
+            guard model.checkAllowed else { return }
+            if store.tokensNow.stored < TokenBank.perCheck { shortOfTokens(.check) }
+            else { _ = model.clearMistakes() }
+            return
+        }
         guard purchases.hasLoaded, store.walletReady, model.checkAllowed, model.session?.completed == false, !model.isLocked else { return }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         if store.spendTokens(TokenBank.perCheck) { return runCheck() }

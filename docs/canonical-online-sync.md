@@ -319,3 +319,36 @@ here. Signed iPhone/iPad/Watch validation, approved configured container/schema/
 full live ranking, ads/entitlements/StoreKit, and Watch online integration remain explicit
 activation blockers. Rollout remains false; no portal changes, signing, live IAP, or Mac
 run is made by this patch.
+
+### Internal mock commerce (no real money or live ads)
+
+The dormant canonical host requires both the existing compiled internal-only archive
+flag and Apple's sandbox receipt. It exposes the existing Eternity, monthly/annual
+Infinity and Glimmer/Beam/Flare catalog through a read-only mock catalog provider, not
+the local Test Store defaults. No StoreKit payment, receipt restore, ad SDK or live
+product setup is called. The UI explicitly labels these account-scoped mock purchases
+as free simulations; local legacy mock purchase evidence remains ineligible for import.
+Product IDs and mock display prices are unchanged. The mock subscription uses 30/365
+days of verified cloud time (no simulated auto-renewal); annual earns permanent
+Eternity until mock annual refund, separately purchased Eternity survives that refund.
+Reconcile the same confirmed state into AccessPolicy and Core plan before solo admission;
+Daily head starts remain governed by genuine-solve reward qualification. Competitive
+admission, tries, timer and assistance rules remain entitlement-independent. An expired
+plan preserves excess Core Photons and converts the bank to standard at its known expiry.
+
+Each explicit mock purchase has a unique account-scoped receipt, persisted in the
+canonical snapshot and the immutable CAS event ledger; an interrupted acknowledgement
+uses the existing pending operation journal, not a second receipt. The existing shop
+and shortfall routes perform manual Vault transfers only up to Core capacity; no
+automatic purchased/reserve spending. A mock ad is an acknowledged offer for a
+1–3 Photon shortfall, with insufficient combined Core/Vault, never Infinity, and no
+competitive board. Completion requires matching active offer, verified elapsed 5–300s,
+continued eligibility, and a distinct once-only event. The placeholder is visibly not a
+live ad. A gameplay shortfall pauses the board, adds Photons after acknowledgement, then
+leaves the player to Resume/retry; no hidden local help debit. Reward haptics occur only
+once for a confirmed visible credit (not reconnect), refill confirmation follows CAS,
+refund and navigation play nothing. Restore means refresh the confirmed account, not
+the platform payment service. Full native UI, signed latency, live purchases and real
+ad proof, exact financial reconciliation (including refunded consumable/expired plans),
+and production segregation are still blockers. No production account is authorized to
+interpret these records as payment evidence.

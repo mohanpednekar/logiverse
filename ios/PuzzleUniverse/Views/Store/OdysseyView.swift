@@ -62,7 +62,7 @@ struct OdysseyView: View {
                 if !purchases.ownsOdyssey { offers }
 
                 if purchases.isTestStore {
-                    Label("Test store: purchases are free and stay on this device.", systemImage: "testtube.2")
+                    Label(purchases.testStoreDescription, systemImage: "testtube.2")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.orange)
                 }
@@ -79,7 +79,7 @@ struct OdysseyView: View {
                     .disabled(busy)
                     .accessibilityIdentifier("odyssey-restore")
 
-                FinePrint()
+                if !purchases.isCanonicalMock { FinePrint() }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
@@ -123,7 +123,7 @@ struct OdysseyView: View {
                 .background(odysseyTint.opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(PressableStyle())
-            .disabled(busy)
+            .disabled(busy || !purchases.mockActionsAvailable)
             .accessibilityLabel("Buy Logiverse Eternity once, \(item.displayPrice)")
             .accessibilityIdentifier("odyssey-buy")
         } else {
@@ -150,7 +150,7 @@ struct OdysseyView: View {
             busy = false
             switch outcome {
             case .purchased, .cancelled: message = nil
-            case .pending: message = "Your purchase is waiting for approval. The star systems open as soon as it's approved."
+            case .pending: message = purchases.isCanonicalMock ? "Mock purchase awaiting online confirmation. Reconnect to recover." : "Your purchase is waiting for approval. The star systems open as soon as it's approved."
             case .failed(let text): message = text
             }
         }

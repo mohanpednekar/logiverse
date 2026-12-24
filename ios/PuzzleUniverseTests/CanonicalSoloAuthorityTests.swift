@@ -51,6 +51,65 @@ final class CanonicalSoloAuthorityTests: XCTestCase {
     }
 
     @MainActor
+    func testMockPurchaseLostAckAndRepeatRefillPreserveLedger() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let storage = SoloTestCAS(try initialState())
+        let authority = CanonicalSoloAuthority(scope: scope, deviceID: UUID(), storage: storage,
+            journal: FileCanonicalJournal(file: dir.appendingPathComponent("commerce")), trustedDate: { [date] in date }, allowMockCommerce: true)
+        let store = ProgressStore.canonicalProjection()
+        await authority.connect()
+        try store.showCanonical(try XCTUnwrap(authority.confirmed))
+        let id = UUID()
+        await storage.loseNextAcknowledgement()
+        let pending = await authority.perform(.mockPurchase(.glimmer, receipt: id), in: store)
+        XCTAssertFalse(pending)
+        XCTAssertEqual(store.tokensNow.reserve, 0)
+        await authority.reconnect(in: store)
+        XCTAssertEqual(store.tokensNow.reserve, 50)
+        let duplicate = await authority.perform(.mockPurchase(.glimmer, receipt: id), in: store)
+        XCTAssertFalse(duplicate)
+        XCTAssertEqual(store.tokensNow.reserve, 50)
+        try await authority.start(.new(.sudoku, .beginner))
+        try store.showCanonical(try XCTUnwrap(authority.confirmed))
+        XCTAssertEqual(store.tokensNow.stored, 9)
+        let refilled = await authority.perform(.refillVault, in: store)
+        XCTAssertTrue(refilled)
+        XCTAssertEqual(store.tokensNow.stored, 10)
+        XCTAssertEqual(store.tokensNow.reserve, 49)
+        let repeated = await authority.perform(.refillVault, in: store)
+        XCTAssertFalse(repeated)
+        XCTAssertEqual(store.tokensNow.reserve, 49)
+    }
+
+    @MainActor
+    func testMockEntitlementAdmissionAndProductionIsolation() throws {
+        let initial = try initialState().snapshot
+        let id = UUID()
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: initial,
+            command: .mockPurchase(.annual, receipt: id), operationID: UUID(), trustedDate: date))
+        let bought = try ProgressStore.reduceCanonicalProgress(snapshot: initial,
+            command: .mockPurchase(.annual, receipt: id), operationID: UUID(), trustedDate: date, mockScope: scope)
+        let decoded = try JSONDecoder().decode(SaveData.self, from: bought.snapshot)
+        XCTAssertEqual(decoded.tokens?.plan, .infinity)
+        XCTAssertTrue(decoded.canonicalMockCommerce?.hasEternity == true)
+        XCTAssertTrue(decoded.dailyPrecleared?.values.contains(where: { !$0.isEmpty }) == true)
+        let denied = CanonicalScope(cloudUser: "icloud-test", gamePlayer: "other", environment: .internalTest)
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: bought.snapshot,
+            command: .refresh, operationID: UUID(), trustedDate: date, mockScope: denied))
+        let attempt = try ProgressStore.reduceCanonicalSolo(snapshot: bought.snapshot,
+            command: .start(.new(.sudoku, .beginner), seed: 42), operationID: UUID(), trustedDate: date, mockScope: scope)
+        XCTAssertEqual(attempt.photonCost, 0)
+        let refunded = try ProgressStore.reduceCanonicalProgress(snapshot: attempt.snapshot,
+            command: .mockRefundAnnual, operationID: UUID(), trustedDate: date, mockScope: scope)
+        let after = try JSONDecoder().decode(SaveData.self, from: refunded.snapshot)
+        XCTAssertEqual(after.tokens?.plan, .standard)
+        XCTAssertFalse(after.canonicalMockCommerce?.hasEternity ?? true)
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: refunded.snapshot,
+            command: .mockPurchase(.annual, receipt: id), operationID: UUID(), trustedDate: date, mockScope: scope))
+    }
+
+    @MainActor
     func testActualGameModelAdmissionMoveRestartAndSolve() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

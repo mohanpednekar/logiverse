@@ -20,6 +20,10 @@ enum CanonicalProgressCommand {
     case beginVoyage(expected: ExpeditionCosmos.ID)
     case acknowledgeLeague(expected: LeagueWeek)
     case refillVault
+    case mockPurchase(CanonicalMockProduct, receipt: UUID)
+    case mockRefundAnnual
+    case mockAdStart(id: UUID, cost: Int)
+    case mockAdFinish(id: UUID)
 }
 
 struct CanonicalSoloReduction {
@@ -44,6 +48,7 @@ final class CanonicalSoloAuthority {
     private(set) var admittedSession: GameSession?
 
     @ObservationIgnored private let scope: CanonicalScope
+    @ObservationIgnored private let mockScope: CanonicalScope?
     @ObservationIgnored private let deviceID: UUID
     @ObservationIgnored private let storage: any CanonicalStorage
     @ObservationIgnored private let committer: CanonicalCommitter
@@ -56,14 +61,17 @@ final class CanonicalSoloAuthority {
     @ObservationIgnored private var pendingDisplay: (CanonicalIntent, GameSession)?
 
     init(scope: CanonicalScope, deviceID: UUID, storage: any CanonicalStorage,
-         journal: any CanonicalJournal, trustedDate: @escaping @Sendable () async throws -> Date) {
+         journal: any CanonicalJournal, trustedDate: @escaping @Sendable () async throws -> Date, allowMockCommerce: Bool = false) {
         self.scope = scope
+        mockScope = allowMockCommerce && scope.environment == .internalTest ? scope : nil
         self.deviceID = deviceID
         self.storage = storage
         self.trustedDate = trustedDate
         committer = CanonicalCommitter(scope: scope, storage: storage, journal: journal,
                                        digest: CloudKitCanonicalStorage.digest, confirmedTime: trustedDate)
     }
+
+    var mayMockCommerce: Bool { mockScope != nil && mayMutate }
 
     var mayMutate: Bool { phase == .ready && confirmed?.state.writer?.deviceID == deviceID }
 
@@ -102,6 +110,10 @@ final class CanonicalSoloAuthority {
             }
             // No legacy data is read, copied or implicitly created here.
             let saved = try JSONDecoder().decode(SaveData.self, from: acknowledged.state.snapshot)
+            if let commerce = saved.canonicalMockCommerce {
+                guard let mockScope else { throw CanonicalSyncError.wrongAccount }
+                try commerce.validate(scope: mockScope)
+            }
             if let (pending, session) = pendingDisplay {
                 if try acknowledged.state.receipt(for: pending) != nil {
                     admittedSession = saved.inProgress[session.puzzle.id] ?? (session.completed ? session : nil)
@@ -206,7 +218,11 @@ final class CanonicalSoloAuthority {
     func refreshCalendar() async throws { try await performProgress(.refresh) }
 
     func performProgress(_ command: CanonicalProgressCommand) async throws {
-        if case .refresh = command {} else {
+        switch command {
+        case .refresh: break
+        case .refillVault, .mockPurchase, .mockRefundAnnual, .mockAdStart, .mockAdFinish:
+            guard admittedSession?.leagueAttempt == nil, activeSince == nil else { throw CanonicalSyncError.invalidIntent }
+        default:
             guard admittedSession == nil || admittedSession?.completed == true else { throw CanonicalSyncError.invalidIntent }
         }
         guard mayMutate, let read = confirmed, let writer = read.state.writer else {
@@ -221,7 +237,7 @@ final class CanonicalSoloAuthority {
             let reduction: (snapshot: Data, events: Set<String>)
             do {
                 reduction = try ProgressStore.reduceCanonicalProgress(snapshot: read.state.snapshot, command: command,
-                    operationID: operation, trustedDate: date)
+                    operationID: operation, trustedDate: date, mockScope: mockScope)
             } catch {
                 // Known invalid route never entered the journal; keep the confirmed state.
                 if attempt == generation { phase = .ready }
@@ -294,7 +310,7 @@ final class CanonicalSoloAuthority {
             let reduction: CanonicalSoloReduction
             do {
                 reduction = try ProgressStore.reduceCanonicalSolo(snapshot: read.state.snapshot,
-                    command: command, operationID: operation, trustedDate: now, activeElapsed: elapsed)
+                    command: command, operationID: operation, trustedDate: now, activeElapsed: elapsed, mockScope: mockScope)
             } catch {
                 // A known invalid command never entered the journal. Keep the original
                 // active clock and board, unless the checkpoint budget was already missed.

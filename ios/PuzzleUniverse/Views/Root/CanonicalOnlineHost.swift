@@ -10,7 +10,7 @@ import UIKit
 struct CanonicalOnlineHost: View {
     @Environment(ProgressStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
-    @State private var purchases = Purchases(backend: DisabledPurchaseBackend())
+    @State private var purchases = Purchases.canonical()
     @State private var identity = CanonicalGameCenterIdentity()
     @State private var authority: CanonicalSoloAuthority?
     @State private var generation = 0
@@ -80,6 +80,7 @@ struct CanonicalOnlineHost: View {
         let expected = generation
         authority?.invalidate(clearAccount: true)
         authority = nil
+        purchases.bindCanonical(nil, store: nil)
         migration = nil
         migrating = false
         connecting = false
@@ -87,7 +88,7 @@ struct CanonicalOnlineHost: View {
         guard let gamePlayer else { status = "Sign in to Game Center to continue."; return }
         // This exact future config key must be supplied by the approved signing/CloudKit
         // setup; never guess an iCloud container or silently use the default app database.
-        guard Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt",
+        guard DevMode.isCompiledIn, Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt",
               let identifier = Bundle.main.object(forInfoDictionaryKey: "LogiverseCanonicalContainer") as? String,
               !identifier.isEmpty else {
             status = "Online play is not configured for this build."
@@ -157,7 +158,8 @@ struct CanonicalOnlineHost: View {
     private func attach(scope: CanonicalScope, cloud: CloudKitCanonicalStorage, device: UUID,
                         journal: FileCanonicalJournal, generation expected: Int) async throws {
         let controller = CanonicalSoloAuthority(scope: scope, deviceID: device, storage: cloud,
-            journal: journal, trustedDate: { try await cloud.observeServerTime(deviceID: device) })
+            journal: journal, trustedDate: { try await cloud.observeServerTime(deviceID: device) },
+            allowMockCommerce: Purchases.canonicalMockAllowed)
         await controller.connect()
         guard generation == expected else { controller.invalidate(clearAccount: true); return }
         if controller.mayMutate {
@@ -166,6 +168,7 @@ struct CanonicalOnlineHost: View {
             try store.showCanonical(read)
         }
         authority = controller
+        purchases.bindCanonical(controller, store: store)
         migration = nil
     }
 

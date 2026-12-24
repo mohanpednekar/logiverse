@@ -332,7 +332,7 @@ struct GameStack<Content: View>: View {
         }
         .sheet(item: $paymentRoute) { item in
             let generation = store.saveGeneration
-            AdUnlockView(difficulty: item.route.attemptDifficulty, tokenCost: cost(item.route), allowVoucher: canVoucher(item.route), allowKey: canKey(item.route)) { payment in
+            AdUnlockView(difficulty: item.route.attemptDifficulty, tokenCost: cost(item.route), allowVoucher: authority == nil && canVoucher(item.route), allowKey: authority == nil && canKey(item.route)) { payment in
                 guard generation == store.saveGeneration, paymentRoute?.id == item.id,
                       access(item.route).isPlayable, purchases.hasLoaded, store.walletReady, path.last != item.route else { return }
                 let affordable: Bool
@@ -343,8 +343,14 @@ struct GameStack<Content: View>: View {
                 }
                 guard affordable else { return }
                 paymentRoute = nil
-                enqueue(item.route, payment: payment)
-                Haptics.shared.play(.confirm, soundTheme: item.route.soundTheme(in: store))
+                if let authority {
+                    guard authority.mayMutate, case .tokens = payment else { return }
+                    routeOwners[item.route] = UUID()
+                    path.append(item.route)
+                } else {
+                    enqueue(item.route, payment: payment)
+                    Haptics.shared.play(.confirm, soundTheme: item.route.soundTheme(in: store))
+                }
             }
             .presentationDragIndicator(.visible)
             .presentationBackground(.ultraThinMaterial)
@@ -376,8 +382,12 @@ struct GameStack<Content: View>: View {
     private func open(_ route: GameRoute) -> Bool {
         if let authority {
             guard authority.mayMutate, path.last != route else { return false }
-            if case .locked(let lock) = GameAdmission.access(route, store: store, policy: AccessPolicy(entitlements: .none)) {
+            if case .locked(let lock) = GameAdmission.access(route, store: store, policy: purchases.policy(for: store)) {
                 locked = LockedRoute(lock: lock, route: route)
+                return false
+            }
+            if attempt(route) != nil, store.tokensNow.stored < cost(route) {
+                paymentRoute = LockedRoute(lock: .difficulty, route: route)
                 return false
             }
             // Canonical admission performs the debit and generates the board. No legacy
