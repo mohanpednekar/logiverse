@@ -667,11 +667,13 @@ final class NavigationTourTests: XCTestCase {
         app.assertReachable(app.buttons["league-play"], "Cosmic league play is free")
         app.buttons["league-play"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["league-game-label"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["rules-got-it"].waitForExistence(timeout: 10), "fresh Cosmic try presents its rules")
         app.dismissFirstRules()
         XCTAssertFalse(app.buttons["game-tool-hint"].exists)
         XCTAssertFalse(app.buttons["game-tool-check"].exists)
         let start = app.buttons["league-start"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertTrue(start.isHittable, "Start is reachable after closing the rules")
         start.tap()
         XCTAssertTrue(start.waitForNonExistence(timeout: 5))
     }
