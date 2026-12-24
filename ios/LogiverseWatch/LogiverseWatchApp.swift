@@ -7,7 +7,7 @@ struct LogiverseWatchApp: App {
         WindowGroup {
             if WatchPracticeAccess.isAllowed {
                 TinyPuzzleView()
-            } else if CanonicalOnlineRollout.isEnabled && !WatchPracticeAccess.isForcedLocked {
+            } else if WatchPracticeAccess.onlineEnabled && !WatchPracticeAccess.isForcedLocked {
                 CanonicalTinyPuzzleView()
             } else {
                 WatchOnlineUnavailableView()
@@ -19,6 +19,13 @@ struct LogiverseWatchApp: App {
 /// Legacy Watch practice is independent and never mounted when canonical
 /// online mode is active. The online route uses a separate phone relay.
 private enum WatchPracticeAccess {
+    static var onlineEnabled: Bool {
+        #if LOGIVERSE_DEV_MODE
+        CanonicalOnlineRollout.isEnabled
+        #else
+        false
+        #endif
+    }
     static var isForcedLocked: Bool {
         #if DEBUG
         // Test may only tighten the gate, never bypass an enabled online rollout.
@@ -29,7 +36,7 @@ private enum WatchPracticeAccess {
     }
     static var isAllowed: Bool {
         CanonicalOnlineRollout.allowsLocalWatchPractice(
-            onlineEnabled: CanonicalOnlineRollout.isEnabled, forceLock: isForcedLocked)
+            onlineEnabled: onlineEnabled, forceLock: isForcedLocked)
     }
 }
 

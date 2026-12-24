@@ -27,8 +27,8 @@ struct GameView: View {
 
     /// `clockStart` is `.solo` for every mode today; multiplayer modes pass `.multiplayer`.
     init(route: GameRoute, store: ProgressStore, clockStart: ClockStart = .solo, authorizeNewAttempt: ((GameSession) -> Bool)? = nil,
-         authority: CanonicalSoloAuthority? = nil, isRouteCurrent: @escaping () -> Bool = { true }, onFinish: @escaping (GameRoute?) -> Void) {
-        _model = State(initialValue: GameModel(route: route, store: store, clockStart: clockStart, authorizeNewAttempt: authorizeNewAttempt, authority: authority))
+         authority: CanonicalSoloAuthority? = nil, canonicalPayment: AttemptPayment = .tokens, isRouteCurrent: @escaping () -> Bool = { true }, onFinish: @escaping (GameRoute?) -> Void) {
+        _model = State(initialValue: GameModel(route: route, store: store, clockStart: clockStart, authorizeNewAttempt: authorizeNewAttempt, authority: authority, canonicalPayment: canonicalPayment))
         self.isRouteCurrent = isRouteCurrent
         self.onFinish = onFinish
     }
@@ -436,7 +436,8 @@ struct GameView: View {
     private func requestHint() {
         if model.isCanonical {
             guard model.hintsAllowed, model.hintAvailable || model.hintCanOpenFurther else { return }
-            if store.tokensNow.stored < TokenBank.perHint { shortOfTokens(.hint) }
+            if model.canonicalHintAlreadyPaid || model.hintCanOpenFurther { model.hint() }
+            else if store.tokensNow.stored < TokenBank.perHint { shortOfTokens(.hint) }
             else { model.hint() }
             return
         }

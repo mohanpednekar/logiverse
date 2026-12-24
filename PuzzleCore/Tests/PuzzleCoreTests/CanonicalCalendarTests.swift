@@ -23,6 +23,7 @@ final class CanonicalCalendarTests: XCTestCase {
         let moved = try CanonicalBoardAction.set(cell: cell, value: puzzle.solution[cell]).replay(on: session, admittedLeague: true)
         XCTAssertEqual(moved.entries[cell], puzzle.solution[cell])
         XCTAssertThrowsError(try CanonicalBoardAction.hint.replay(on: session, admittedLeague: true))
+        XCTAssertThrowsError(try CanonicalBoardAction.deepenHint.replay(on: session, admittedLeague: true))
         XCTAssertThrowsError(try CanonicalBoardAction.check.replay(on: session, admittedLeague: true))
         XCTAssertNotEqual(session.leagueAttempt?.canonicalIdentity,
                           LeagueAttempt(day: day, number: 2, league: .asteroid).canonicalIdentity)

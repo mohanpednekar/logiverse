@@ -22,7 +22,7 @@ final class CanonicalLeagueReductionTests: XCTestCase {
         var result = try ProgressStore.reduceCanonicalSolo(snapshot: refreshed.snapshot,
             command: .start(.league(attempt), seed: 0), operationID: id, trustedDate: date)
         XCTAssertEqual(result.photonCost, 0)
-        XCTAssertTrue(result.eventIDs.contains("league-try:\\(attempt.canonicalIdentity)"))
+        XCTAssertTrue(result.eventIDs.contains("league-try:\(attempt.canonicalIdentity)"))
         let puzzle = result.session.puzzle
         let started = try JSONDecoder().decode(SaveData.self, from: result.snapshot)
         XCTAssertEqual(started.league?.day(day).triesUsed, 1)
@@ -50,7 +50,10 @@ final class CanonicalLeagueReductionTests: XCTestCase {
         XCTAssertTrue(settled.events.filter({ $0.hasPrefix("league-settlement:") }).isEmpty)
         let after = try JSONDecoder().decode(SaveData.self, from: settled.snapshot)
         XCTAssertEqual(after.league, solved.league)
-        XCTAssertEqual(after.tokens, solved.tokens)
+        XCTAssertEqual(after.tokens?.leagueBonus, 0)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(after.tokens?.stored), try XCTUnwrap(solved.tokens?.stored))
+        XCTAssertEqual(after.tokens?.earned, solved.tokens?.earned)
+        XCTAssertEqual(after.tokens?.purchased, solved.tokens?.purchased)
         XCTAssertEqual(after.canonicalLeagueScores, solved.canonicalLeagueScores)
         XCTAssertTrue(after.league?.needsVerifiedRank(today: day.offset(by: 7)) == true)
         let repeated = try ProgressStore.reduceCanonicalRefresh(snapshot: settled.snapshot, trustedDate: nextWeek)
@@ -58,6 +61,23 @@ final class CanonicalLeagueReductionTests: XCTestCase {
         XCTAssertTrue(repeated.events.filter({ $0.hasPrefix("league-settlement:") }).isEmpty)
         XCTAssertEqual(after.tokens, again.tokens)
         XCTAssertEqual(after.league, again.league)
+        // Long return beyond Game Center retention: solo still spends only its
+        // available balance, while the exact held League stays closed and unpaid.
+        let later = nextWeek.addingTimeInterval(40 * 86400)
+        let solo = try ProgressStore.reduceCanonicalSolo(snapshot: repeated.snapshot,
+            command: .start(.new(.sudoku, .beginner), seed: 9), operationID: UUID(), trustedDate: later)
+        let independent = try JSONDecoder().decode(SaveData.self, from: solo.snapshot)
+        XCTAssertEqual(solo.photonCost, 1)
+        XCTAssertEqual(independent.league, after.league)
+        XCTAssertEqual(independent.tokens?.leagueBonus, 0)
+        XCTAssertEqual(independent.tokens?.earned, after.tokens?.earned)
+        XCTAssertNil(independent.league?.nextAttempt(today: calendar.day(at: later)))
+        XCTAssertTrue(solo.eventIDs.filter { $0.hasPrefix("league-settlement:") }.isEmpty)
+        let projected = ProgressStore.canonicalProjection()
+        let scope = CanonicalScope(cloudUser: "test", gamePlayer: "test", environment: .internalTest)
+        try projected.showCanonical(.init(state: CanonicalState(scope: scope, snapshot: solo.snapshot), versionToken: "1"))
+        XCTAssertTrue(projected.walletReady)
+        XCTAssertTrue(projected.leagueRankPending)
     }
 
     @MainActor

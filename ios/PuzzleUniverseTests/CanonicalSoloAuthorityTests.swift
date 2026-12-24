@@ -327,6 +327,63 @@ final class CanonicalSoloAuthorityTests: XCTestCase {
     }
 
     @MainActor
+    func testActualModelReopensFixedDailyWorldAndVoyageTilesForFree() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var initial = SaveData()
+        initial.playerSeed = 42
+        initial.canonicalTimeZoneID = "Etc/UTC"
+        initial.tokens = TokenBank(stored: 10, since: date)
+        let day = CanonicalCalendar.globalLeague.day(at: date)
+        let kind = try XCTUnwrap(DailyChallenge.kinds(on: day, tier: .beginner, player: 42).first)
+        let world = try XCTUnwrap(PackCatalog.bundled.packs.first?.levels.first)
+        let curated = ExpeditionCosmos(id: .curated)
+        let completed = Dictionary(uniqueKeysWithValues: curated.kinds.map {
+            (curated.packID(for: $0), Set(curated.siteDifficulties(for: $0).indices))
+        })
+        initial.packsSolved = completed
+        var history = ExpeditionCosmosHistory()
+        let voyage = try XCTUnwrap(history.advanceVoyageIfEligible(now: date, solved: { completed[$0] ?? [] }))
+        initial.expeditionCosmosHistory = history
+        let first = try XCTUnwrap(ExpeditionCosmos(id: voyage).systems.first?.kinds.first)
+        let siteRef = PackLevelRef(packID: voyage.packID(for: first), index: 0)
+        let site = try XCTUnwrap(Expedition.level(siteRef))
+        // The real admission gate still requires prior mastery for each tile.
+        for level in [world, site] {
+            if let index = Difficulty.allCases.firstIndex(of: level.difficulty), index > 0 {
+                let previous = Difficulty.allCases[index - 1]
+                initial.stats[level.kind] = KindStats(started: 1, solved: 1,
+                    byDifficulty: [previous: DifficultyStats(solved: 1)])
+            }
+        }
+        let cloud = SoloTestCAS(try CanonicalState(scope: scope, snapshot: JSONEncoder().encode(initial)))
+        let authority = CanonicalSoloAuthority(scope: scope, deviceID: UUID(), storage: cloud,
+            journal: FileCanonicalJournal(file: dir.appendingPathComponent("fixed")), trustedDate: { [date] in date })
+        let store = ProgressStore.canonicalProjection()
+        await authority.connect()
+        try store.showCanonical(try XCTUnwrap(authority.confirmed))
+        let routes: [GameRoute] = [.daily(kind, day, tier: .beginner), .pack(world.ref), .expedition(siteRef)]
+        for route in routes {
+            let model = GameModel(route: route, store: store, authority: authority)
+            await model.load()
+            let firstSession = try XCTUnwrap(model.session)
+            XCTAssertFalse(model.onlineFailure)
+            let read = try XCTUnwrap(authority.confirmed)
+            let costAfterStart = store.tokensNow.stored
+            model.stop()
+            await authority.connect()
+            let reopened = GameModel(route: route, store: store, authority: authority)
+            await reopened.load()
+            XCTAssertFalse(reopened.onlineFailure)
+            XCTAssertEqual(reopened.session, firstSession)
+            XCTAssertEqual(authority.confirmed, read)
+            XCTAssertEqual(store.tokensNow.stored, costAfterStart)
+            reopened.stop()
+            await authority.connect()
+        }
+    }
+
+    @MainActor
     func testGracefulReleasePermitsOrdinaryNextDeviceWithoutTakeover() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

@@ -324,7 +324,7 @@ struct GameStack<Content: View>: View {
                     GameView(route: route, store: store, authorizeNewAttempt: { session in
                         guard let ticket else { return false }
                         return authorize(route, ticket: ticket, session: session)
-                    }, authority: authority, isRouteCurrent: { owner != nil && routeOwners[route] == owner && path.last == route }) { next in
+                    }, authority: authority, canonicalPayment: ticket?.payment ?? .tokens, isRouteCurrent: { owner != nil && routeOwners[route] == owner && path.last == route }) { next in
                         // "Next puzzle" from the completion screen replaces the current game.
                         if !path.isEmpty { path.removeLast() }
                         if let next {
@@ -357,7 +357,7 @@ struct GameStack<Content: View>: View {
         }
         .sheet(item: $paymentRoute) { item in
             let generation = store.saveGeneration
-            AdUnlockView(difficulty: item.route.attemptDifficulty, tokenCost: cost(item.route), allowVoucher: authority == nil && canVoucher(item.route), allowKey: authority == nil && canKey(item.route)) { payment in
+            AdUnlockView(difficulty: item.route.attemptDifficulty, tokenCost: cost(item.route), allowVoucher: canVoucher(item.route), allowKey: canKey(item.route)) { payment in
                 guard generation == store.saveGeneration, paymentRoute?.id == item.id,
                       access(item.route).isPlayable, purchases.hasLoaded, store.walletReady, path.last != item.route else { return }
                 let affordable: Bool
@@ -369,9 +369,8 @@ struct GameStack<Content: View>: View {
                 guard affordable else { return }
                 paymentRoute = nil
                 if let authority {
-                    guard authority.mayMutate, case .tokens = payment else { return }
-                    routeOwners[item.route] = UUID()
-                    path.append(item.route)
+                    guard authority.mayMutate else { return }
+                    enqueue(item.route, payment: payment)
                 } else {
                     enqueue(item.route, payment: payment)
                     Haptics.shared.play(.confirm, soundTheme: item.route.soundTheme(in: store))
@@ -411,7 +410,7 @@ struct GameStack<Content: View>: View {
                 locked = LockedRoute(lock: lock, route: route)
                 return false
             }
-            if attempt(route) != nil, store.tokensNow.stored < cost(route) {
+            if attempt(route) != nil, (canVoucher(route) || canKey(route) || store.tokensNow.stored < cost(route)) {
                 paymentRoute = LockedRoute(lock: .difficulty, route: route)
                 return false
             }

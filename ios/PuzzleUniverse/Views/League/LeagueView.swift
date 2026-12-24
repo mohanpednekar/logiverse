@@ -79,7 +79,13 @@ struct LeagueView: View {
                 }
             }
             LeagueCard(league: state.league, version: version, joined: state.hasJoined, canonical: authority != nil)
-            RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
+            if store.leagueRankPending {
+                Text("Previous League result awaiting verification. Solo play remains available.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("canonical-league-rank-pending")
+            } else {
+                RoundCard(state: state, today: today, starting: starting, start: start, resume: { play(.league($0)) })
+            }
             if state.hasJoined, authority == nil {
                 StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league, version) ? field : nil)
             }

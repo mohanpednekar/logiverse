@@ -5,7 +5,7 @@ import PuzzleCore
 /// Commands are built from visible UI intent. No supplied balance, arbitrary session or
 /// chosen elapsed time can be accepted from a view. The coordinator generates the seed/ID.
 enum CanonicalSoloCommand {
-    case start(GameRoute, seed: UInt64)
+    case start(GameRoute, seed: UInt64, payment: AttemptPayment = .tokens)
     case restart(id: String, expectedAttempt: UUID)
     case board(id: String, expectedAttempt: UUID, action: CanonicalBoardAction)
     case checkpoint(id: String, expectedAttempt: UUID)
@@ -207,15 +207,44 @@ final class CanonicalSoloAuthority {
         activeSince = nil // reopening must still wait for Resume
     }
 
+    /// Fixed puzzle tiles are also resume entry points. Match only a saved, admitted
+    /// session in the acknowledged snapshot, never regenerate an already-paid board.
+    func resume(route: GameRoute) throws -> Bool {
+        guard mayMutate, let confirmed,
+              let save = try? JSONDecoder().decode(SaveData.self, from: confirmed.state.snapshot) else {
+            throw CanonicalSyncError.staleWriter
+        }
+        let matches: [GameSession]
+        switch route {
+        case .resume(let id):
+            guard let saved = save.inProgress[id] else { throw CanonicalSyncError.invalidIntent }
+            matches = [saved]
+        case let .daily(kind, day, tier):
+            matches = save.inProgress.values.filter {
+                $0.dailyDay == day && $0.puzzle.kind == kind && $0.puzzle.difficulty == tier
+            }
+        case .pack(let ref), .expedition(let ref):
+            matches = save.inProgress.values.filter { $0.packLevel == ref }
+        case .new, .league: return false
+        }
+        if matches.isEmpty { return false }
+        guard matches.count == 1, let match = matches.first, match.leagueAttempt == nil,
+              !match.completed, save.canonicalAttemptIDs?[match.puzzle.id] != nil,
+              save.inProgress[match.puzzle.id] == match else { throw CanonicalSyncError.invalidIntent }
+        resume(id: match.puzzle.id)
+        guard admittedSession == match else { throw CanonicalSyncError.invalidIntent }
+        return true
+    }
+
     /// UI explicitly resumes an already started game; new attempts wait for their first move.
     func resumeClock() {
         guard mayMutate, activeSince == nil, let admittedSession, ClockStart.isRunning(admittedSession) else { return }
         activeSince = clock.now
     }
 
-    func start(_ route: GameRoute) async throws {
+    func start(_ route: GameRoute, payment: AttemptPayment = .tokens) async throws {
         disconnectWatch()
-        try await execute(.start(route, seed: UInt64.random(in: 1...UInt64.max)), keepClock: false)
+        try await execute(.start(route, seed: UInt64.random(in: 1...UInt64.max), payment: payment), keepClock: false)
     }
 
     func restart() async throws {

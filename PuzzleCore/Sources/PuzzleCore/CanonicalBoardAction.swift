@@ -9,6 +9,7 @@ public enum CanonicalBoardAction: Equatable, Sendable {
     case move(PuzzleMove)
     case undo
     case hint
+    case deepenHint
     case check
 
     public var photonCost: Int {
@@ -34,7 +35,7 @@ public enum CanonicalBoardAction: Equatable, Sendable {
         if original.leagueAttempt != nil {
             // Never allow paid help in competition, even through a direct command.
             switch self {
-            case .hint, .check: throw CanonicalSyncError.invalidIntent
+            case .hint, .deepenHint, .check: throw CanonicalSyncError.invalidIntent
             default: break
             }
         }
@@ -75,6 +76,9 @@ public enum CanonicalBoardAction: Equatable, Sendable {
         case .hint:
             guard session.nextHint != nil else { throw CanonicalSyncError.invalidIntent }
             session.recordHint()
+        case .deepenHint:
+            guard session.nextHint != nil else { throw CanonicalSyncError.invalidIntent }
+            session.recordHint(deepening: true)
         case .check:
             _ = session.clearMistakes()
         }

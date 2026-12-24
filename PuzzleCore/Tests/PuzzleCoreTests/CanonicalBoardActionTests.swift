@@ -30,6 +30,7 @@ final class CanonicalBoardActionTests: XCTestCase {
         let puzzle = PuzzleGenerator.generate(kind: .sudoku, difficulty: .beginner, seed: 42)
         let original = GameSession(puzzle: puzzle)
         XCTAssertEqual(CanonicalBoardAction.hint.photonCost, TokenBank.perHint)
+        XCTAssertEqual(CanonicalBoardAction.deepenHint.photonCost, 0)
         XCTAssertEqual(CanonicalBoardAction.check.photonCost, TokenBank.perCheck)
         let checked = try CanonicalBoardAction.check.replay(on: original)
         XCTAssertEqual(checked.checksUsed, 1)

@@ -42,7 +42,7 @@ enum CanonicalLegacyImport {
             (saved.tokens?.purchased ?? 0) > 0 || saved.tokens?.plan == .infinity ||
             !(saved.dailyPrecleared ?? [:]).values.allSatisfy { $0.isEmpty }
         guard !hasMock, saved.canonicalConfirmedAt == nil, saved.canonicalAttemptIDs == nil,
-              saved.canonicalTimeZoneID == nil, saved.canonicalLeagueScores == nil, saved.canonicalLeagueSettlementProofs == nil, saved.canonicalTinyPractice == nil, saved.canonicalMockCommerce == nil else {
+              saved.canonicalHintOpenAttempts == nil, saved.canonicalTimeZoneID == nil, saved.canonicalLeagueScores == nil, saved.canonicalLeagueSettlementProofs == nil, saved.canonicalTinyPractice == nil, saved.canonicalMockCommerce == nil else {
             return .blocked("This save has test purchase or unsupported online provenance. It will stay on this device.")
         }
         // A seed/settings-only first launch is also verified empty. Any played or

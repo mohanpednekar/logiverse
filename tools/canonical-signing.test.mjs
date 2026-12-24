@@ -42,6 +42,8 @@ test('phone template grants only proposed private CloudKit container and Game Ce
     'com.apple.developer.icloud-container-environment': 'Production'
   });
   assert.doesNotMatch(watch, /CODE_SIGN_ENTITLEMENTS|LogiverseCanonicalContainer|LOGIVERSE_CANONICAL/);
+  assert.equal(setting(watch, 'LOGIVERSE_DEV_MODE_CONDITION_NO'), '');
+  assert.equal(setting(watch, 'LOGIVERSE_DEV_MODE_CONDITION_YES'), 'LOGIVERSE_DEV_MODE');
   assert.ok(cloud.includes('internalContainerIdentifier = "' + container + '"'));
   assert.match(read('ios/PuzzleUniverse/Views/Root/CanonicalOnlineHost.swift'), /identifier == CanonicalCloudRollout.internalContainerIdentifier/);
   assert.doesNotMatch(cloud, /CKContainer\.default\(\)|publicCloudDatabase|sharedCloudDatabase/);

@@ -717,3 +717,36 @@ CloudKit (even with perfect client CAS) does not provide server-authoritative
 puzzle validation against a modified client. Ledger growth/archival,
 service quotas, data-protection behavior and tested recovery remain activation
 criteria; this template is intentionally insufficient to enable rollout by itself.
+
+
+### Fixed-route resume and independent solo wallet during held rank
+
+The canonical GameModel now recognizes the original Daily, World and Voyage
+tile route as an admitted resume if exactly one unfinished acknowledged session
+matches its identity. It must have the existing operation UUID; invalid,
+ambiguous or completed route data is rejected, not charged again. Native model
+regressions open the same real fixed tile twice without a new receipt or debit.
+The legacy branch is unchanged.
+
+A closed played League week awaiting verified provider evidence remains held;
+no next League round, promotion, demotion, invented rank, payout or auto-skip
+is allowed. The solo wallet can continue independently in that interim even
+after Apple expires old ranking evidence: accrue the last verified League
+bonus only to its actual closing boundary, then use the ordinary plan's base
+capacity while preserving all already accumulated Core excess and Vault
+funds. The pending League page explains the hold. A subsequently verified
+settlement applies real reward exactly once and changes capacity prospectively;
+it must not recompute historical regeneration over intervening solo activity.
+Unrecoverable ranking evidence still needs an explicit competitive resolution
+policy before activation; solo progress is no longer held hostage by it.
+
+
+Canonical solo payment also restores the existing earned streak attempt and
+World key choices. The real payment sheet passes the explicit selected option,
+and the acknowledged reducer spends it atomically with the admitted attempt;
+League rejects these options. Hints again show the paid location before the
+free rule explanation. A persisted attempt-scoped capability for the first
+stage permits exactly one deepening while the board remains unchanged,
+including reconnect; it is revoked by board edits/restart/solve. The shared
+rollout remains false and native phone/Watch additionally require the internal
+Dev build condition; future flag changes alone cannot activate public archives.

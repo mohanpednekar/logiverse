@@ -59,6 +59,7 @@ final class GameModel: SaveWriter {
     let route: GameRoute
     private let store: ProgressStore
     @ObservationIgnored private let authority: CanonicalSoloAuthority?
+    @ObservationIgnored private let canonicalPayment: AttemptPayment
     private(set) var onlinePending = false
     private(set) var onlineFailure = false
     private(set) var onlineActionRejected = false
@@ -166,6 +167,11 @@ final class GameModel: SaveWriter {
     var hintCanOpenFurther: Bool { shownHint?.depth == .look }
     /// Whether the hint already names the rule, so another tap would add nothing.
     var hintFullyOpen: Bool { shownHint?.depth == .rule }
+    /// A previously acknowledged first-stage hint can be shown again or expanded
+    /// without another Photon, including after a lost response or reconnect.
+    var canonicalHintAlreadyPaid: Bool {
+        isCanonical && session.map { store.canonicalHintMayDeepen(id: $0.puzzle.id) } == true
+    }
     /// Competitive rounds and league games have no hints.
     var hintsAllowed: Bool { clockStart.allowsHints && league == nil }
     /// League games have no Check: the time is the score, and nobody gets help the others don't.
@@ -203,11 +209,12 @@ final class GameModel: SaveWriter {
     @ObservationIgnored private var celebration: HapticEvent?
 
     init(route: GameRoute, store: ProgressStore, haptics: Haptics? = nil, clockStart: ClockStart = .solo,
-         authorizeNewAttempt: ((GameSession) -> Bool)? = nil, authority: CanonicalSoloAuthority? = nil,
+         authorizeNewAttempt: ((GameSession) -> Bool)? = nil, authority: CanonicalSoloAuthority? = nil, canonicalPayment: AttemptPayment = .tokens,
          sleep: @escaping @MainActor (Duration) async -> Void = { duration in _ = try? await Task.sleep(for: duration) }) {
         self.route = route
         self.store = store
         self.authority = authority
+        self.canonicalPayment = canonicalPayment
         self.haptics = haptics ?? .shared
         saveGeneration = store.saveGeneration
         self.clockStart = clockStart
@@ -290,12 +297,12 @@ final class GameModel: SaveWriter {
                     clockRunning = false
                     return
                 }
-                if case .resume(let id) = route {
-                    authority.resume(id: id)
-                    isPaused = authority.admittedSession.map(ClockStart.isRunning) ?? false
-                } else { try await authority.start(route) }
+                let resumed = try authority.resume(route: route)
+                let firstMeeting = !resumed && (route.kind.map { store.isFirstMeeting($0) } ?? false)
+                if !resumed { try await authority.start(route, payment: canonicalPayment) }
                 try publishCanonical()
-                if case .resume = route, let session { isPaused = ClockStart.isRunning(session) }
+                if firstMeeting { rulesDue = true }
+                if resumed, let session { isPaused = ClockStart.isRunning(session) }
                 else { feedback(.confirm) }
             } catch { onlineFailure = true }
             return
@@ -550,8 +557,12 @@ final class GameModel: SaveWriter {
                 try await authority.play(action)
                 try self.publishCanonical()
                 if self.session?.completed == false, let event { self.feedback(event) }
-                if case .hint = action, let session = self.session, let hint = session.nextHint {
-                    self.shownHint = ShownHint(hint: hint, depth: .rule, entries: session.entries)
+                if let session = self.session, let hint = session.nextHint {
+                    switch action {
+                    case .hint: self.shownHint = ShownHint(hint: hint, depth: .look, entries: session.entries)
+                    case .deepenHint: self.shownHint = ShownHint(hint: hint, depth: .rule, entries: session.entries)
+                    default: break
+                    }
                 }
             } catch {
                 if !authority.mayMutate { self.onlineFailure = true }
@@ -808,7 +819,17 @@ final class GameModel: SaveWriter {
     /// Hints point the way without solving: the first tap shows where to look, the second names
     /// the rule that applies there. Neither fills a cell or makes a move. Each tap counts as a hint.
     func hint() {
-        if isCanonical { submitCanonical(.hint, feedback: .hint); return }
+        if isCanonical {
+            guard hintsAllowed, !isLocked, let session, !session.completed, !hintFullyOpen else { return }
+            if canonicalHintAlreadyPaid {
+                if hintCanOpenFurther { submitCanonical(.deepenHint, feedback: .hint) }
+                else if let hint = session.nextHint {
+                    // Re-show the already-paid view without a new mutation.
+                    shownHint = ShownHint(hint: hint, depth: .look, entries: session.entries)
+                }
+            } else { submitCanonical(.hint, feedback: .hint) }
+            return
+        }
         guard hintsAllowed, var s = session, !s.completed, !isLocked else { return }
         let next: ShownHint
         let deepening: Bool

@@ -10,9 +10,10 @@ const relay = read('ios/PuzzleUniverse/Store/CanonicalWatchPhoneRelay.swift');
 const client = read('ios/LogiverseWatch/CanonicalWatchClient.swift');
 
 test('shared rollout gate protects both Watch routes; no canonical local fallback', () => {
-  assert.match(phone, /static let isEnabled = CanonicalOnlineRollout\.isEnabled/);
-  assert.match(watch, /if WatchPracticeAccess\.isAllowed \{\s*TinyPuzzleView\(\)\s*\} else if CanonicalOnlineRollout\.isEnabled && !WatchPracticeAccess\.isForcedLocked \{\s*CanonicalTinyPuzzleView\(\)\s*\} else \{\s*WatchOnlineUnavailableView\(\)/);
-  assert.match(watch, /onlineEnabled: CanonicalOnlineRollout\.isEnabled, forceLock: isForcedLocked/);
+  assert.match(phone, /static let isEnabled = CanonicalOnlineRollout\.isEnabled && DevMode\.isCompiledIn/);
+  assert.match(watch, /if WatchPracticeAccess\.isAllowed \{\s*TinyPuzzleView\(\)\s*\} else if WatchPracticeAccess\.onlineEnabled && !WatchPracticeAccess\.isForcedLocked \{\s*CanonicalTinyPuzzleView\(\)\s*\} else \{\s*WatchOnlineUnavailableView\(\)/);
+  assert.match(watch, /onlineEnabled: onlineEnabled, forceLock: isForcedLocked/);
+  assert.match(watch, /#if LOGIVERSE_DEV_MODE\s*CanonicalOnlineRollout\.isEnabled\s*#else\s*false/);
   assert.match(watch, /private func recordSolve\([^)]*\) \{\s*guard WatchPracticeAccess\.isAllowed/);
   assert.match(watch, /private func persist\(\) \{\s*guard WatchPracticeAccess\.isAllowed/);
   assert.match(watch, /private func commitCell\([^)]*\) \{\s*guard WatchPracticeAccess\.isAllowed/);
