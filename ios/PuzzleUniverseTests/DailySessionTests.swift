@@ -593,9 +593,18 @@ final class FlightDeckTests: XCTestCase {
 
 final class ShoulderLayoutTests: XCTestCase {
     func testOnlySupportedPortraitSafeAreasUseShoulders() throws {
-        let notch = try XCTUnwrap(ShoulderLayout(width: 390, height: 780, top: 59, leading: 0, trailing: 0))
-        XCTAssertEqual(notch.width, 70)
-        XCTAssertEqual(notch.top, 59)
+        // Each shoulder ends at the cutout, so its centre stays clear of the screen's edge.
+        let island = try XCTUnwrap(ShoulderLayout(width: 393, height: 759, top: 59, leading: 0, trailing: 0))
+        XCTAssertEqual(island.width, 133.5)
+        XCTAssertEqual(island.centerY, 29)
+        let air = try XCTUnwrap(ShoulderLayout(width: 420, height: 810, top: 68, leading: 0, trailing: 0))
+        XCTAssertEqual(air.width, 147)
+        XCTAssertEqual(air.centerY, 38)
+        let notch = try XCTUnwrap(ShoulderLayout(width: 390, height: 763, top: 47, leading: 0, trailing: 0))
+        XCTAssertEqual(notch.width, 110)
+        XCTAssertEqual(notch.centerY, 23.5)
+        let mini = try XCTUnwrap(ShoulderLayout(width: 375, height: 728, top: 50, leading: 0, trailing: 0))
+        XCTAssertEqual(mini.width, 82.5)
         XCTAssertNil(ShoulderLayout(width: 375, height: 650, top: 20, leading: 0, trailing: 0))
         XCTAssertNil(ShoulderLayout(width: 780, height: 360, top: 50, leading: 44, trailing: 44))
         XCTAssertNil(ShoulderLayout(width: 768, height: 1024, top: 50, leading: 0, trailing: 0))

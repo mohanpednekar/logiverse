@@ -50,20 +50,20 @@ struct RootView: View {
         .overlay {
             if showsShoulders, deck.flight == nil, let layout = shoulderLayout {
                 GeometryReader { geometry in
-                    // Use the physical safe-area measurement, not a guessed device model.
-                    // Leave a conservative 240pt central corridor entirely empty.
+                    // Each sits midway between its screen edge and the cutout, as the system's
+                    // own clock and battery do, and never reaches into the cutout.
                     TokenStatus(compact: true)
-                        .frame(width: layout.width)
-                        .position(x: 5 + layout.width / 2, y: layout.top / 2)
+                        .frame(width: layout.itemWidth)
+                        .position(x: layout.width / 2, y: layout.centerY)
                     if let shoulderReadout, !shoulderReadout.text.isEmpty {
                         Label(shoulderReadout.text, systemImage: shoulderReadout.symbol)
                             .font(.caption2.monospacedDigit().weight(.semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                            .frame(width: layout.width)
+                            .frame(width: layout.itemWidth)
                             .accessibilityLabel(shoulderReadout.label)
                             .accessibilityIdentifier(shoulderReadout.identifier)
-                            .position(x: geometry.size.width - 5 - layout.width / 2, y: layout.top / 2)
+                            .position(x: geometry.size.width - layout.width / 2, y: layout.centerY)
                     }
                 }
                 .ignoresSafeArea(.container, edges: .top)
@@ -576,18 +576,27 @@ extension View {
 }
 
 /// A shoulder HUD is only attempted on a tall compact display with a genuine top
-/// safe area and enough space outside the central camera corridor. In uncertain
-/// geometries (including SE, landscape, iPad and accessibility text), use the old HUD.
+/// safe area and enough space beside the camera cutout. In uncertain geometries
+/// (including SE, landscape, iPad and accessibility text), use the old HUD.
 struct ShoulderLayout: Equatable, Sendable {
-    let top: CGFloat
+    /// The free space between a screen edge and the cutout.
     let width: CGFloat
+    /// Where the cutout's middle sits, from the top of the screen.
+    let centerY: CGFloat
+    /// The most an item may take of its shoulder, clear of the edge and the cutout.
+    var itemWidth: CGFloat { width - 10 }
+
     init?(width: CGFloat, height: CGFloat, top: CGFloat, leading: CGFloat, trailing: CGFloat) {
-        guard top >= 44, top <= 66, width >= 350, width <= 460, height > width,
+        guard top >= 44, top <= 70, width >= 350, width <= 460, height > width,
               leading < 1, trailing < 1 else { return nil }
-        let available = (width - 240) / 2 - 5
-        guard available >= 50 else { return nil }
-        self.top = top
-        self.width = available
+        // Only the safe area tells the cutouts apart: an island's is 51pt or more and it
+        // hangs below the top, a notch's is less. Narrow phones have the widest notches.
+        let island = top >= 51
+        let cutout: CGFloat = island ? 126 : (width < 380 ? 210 : 170)
+        let shoulder = (width - cutout) / 2
+        guard shoulder >= 60 else { return nil }
+        self.width = shoulder
+        self.centerY = island ? top - 30 : top / 2
     }
 }
 
