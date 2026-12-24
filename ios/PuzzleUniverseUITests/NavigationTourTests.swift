@@ -85,7 +85,12 @@ final class NavigationTourTests: XCTestCase {
         app.launch()
         let core = app.descendants(matching: .any)["token-bank"]
         XCTAssertTrue(core.waitForExistence(timeout: 10))
-        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "1 of 10"), object: core)], timeout: 5)
+        // Wait for purchase readiness, then require the precise fixture balance.
+        // A wrong balance does not pass merely because the HUD has loaded.
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", "Loading photons"), object: core)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, "Photon HUD readiness")
+        XCTAssertEqual(core.label, "1 of 10 photons", "expected the isolated one-Photon fixture")
+        app.assertOnScreen(core, "initial Photon balance")
         let daily = app.buttons["daily-sudoku"]
         XCTAssertTrue(daily.isHittable)
         daily.tap()
@@ -662,11 +667,13 @@ final class NavigationTourTests: XCTestCase {
         app.assertReachable(app.buttons["league-play"], "Cosmic league play is free")
         app.buttons["league-play"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["league-game-label"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["rules-got-it"].waitForExistence(timeout: 10), "fresh Cosmic try presents its rules")
         app.dismissFirstRules()
         XCTAssertFalse(app.buttons["game-tool-hint"].exists)
         XCTAssertFalse(app.buttons["game-tool-check"].exists)
         let start = app.buttons["league-start"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertTrue(start.isHittable, "Start is reachable after closing the rules")
         start.tap()
         XCTAssertTrue(start.waitForNonExistence(timeout: 5))
     }
