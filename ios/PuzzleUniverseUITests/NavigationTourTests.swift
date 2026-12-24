@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// Walks every tab and its main pages and attaches a screenshot of each. Games and sheets must
 /// fit the screen without scrolling at the default text size, and so must Today's five dailies. The pack list on
@@ -49,6 +50,152 @@ final class NavigationTourTests: XCTestCase {
         confirm.tap()
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "8 of 10"), object: bank)], timeout: 5)
         XCTAssertTrue(app.descendants(matching: .any)["number-grid-cell-0"].exists)
+    }
+
+    @MainActor
+    func testAdaptiveLayoutKeepsTheSameGameAndControlHierarchy() {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]
+        app.launch()
+        let sudoku = app.buttons["daily-sudoku"]
+        XCTAssertTrue(sudoku.waitForExistence(timeout: 10))
+        sudoku.tap()
+        let first = app.descendants(matching: .any)["number-grid-cell-0"]
+        let last = app.descendants(matching: .any)["number-grid-cell-80"]
+        XCTAssertTrue(first.waitForExistence(timeout: 30))
+        app.dismissFirstRules()
+        app.enterOneNumber()
+        let notes = app.buttons["game-tool-notes"], undo = app.buttons["game-tool-undo"]
+        XCTAssertTrue(notes.isHittable && undo.isEnabled)
+        notes.tap()
+        XCTAssertTrue(notes.isSelected)
+        let bank = app.descendants(matching: .any)["token-bank"]
+        let expected = bank.label
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let rotated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = app.windows.firstMatch.frame
+            return (UIDevice.current.userInterfaceIdiom != .pad || frame.width > frame.height) &&
+                first.isHittable && last.isHittable && notes.isHittable && undo.isHittable &&
+                app.buttons["number-pad-9"].isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 10), .completed)
+        XCTAssertTrue(notes.isSelected, "Resizing does not restart a puzzle or clear Notes mode")
+        XCTAssertTrue(undo.isEnabled, "Resizing does not erase the previous move")
+        // The same Photon balance; refill countdown copy may differ by a minute.
+        XCTAssertTrue(bank.label.contains("9 of 10"), expected)
+        let check = app.buttons["game-tool-check"]
+        XCTAssertTrue(check.isHittable)
+        XCTAssertTrue(app.buttons["number-pad-1"].isHittable)
+        XCTAssertLessThan(check.frame.midY, undo.frame.midY, "Help stays above play controls")
+        let frame = app.windows.firstMatch.frame
+        if frame.width >= 700 && frame.width >= frame.height * 1.12 {
+            XCTAssertLessThanOrEqual(last.frame.maxX, undo.frame.minX, "Wide board fits to the left of the controls")
+            XCTAssertGreaterThan(undo.frame.midY, frame.midY, "Play controls are anchored toward the bottom")
+            XCTAssertLessThan(check.frame.midY, frame.midY, "Help remains near the top")
+            attachScreenshot(app, "adaptive-wide-game")
+        } else {
+            XCTAssertLessThanOrEqual(last.frame.maxY, undo.frame.minY, "Compact board stays above bottom controls")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let portrait = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let frame = app.windows.firstMatch.frame
+                return frame.height > frame.width && notes.isHittable
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [portrait], timeout: 10), .completed)
+        }
+        XCTAssertTrue(notes.waitForExistence(timeout: 5))
+        XCTAssertTrue(notes.isSelected)
+        XCTAssertTrue(undo.isEnabled)
+        app.goBack()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(app.tabButton("Today").waitForExistence(timeout: 5))
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let frame = app.windows.firstMatch.frame
+                return frame.width > frame.height && app.hasVerticalTabRail
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 10), .completed)
+        }
+        let window = app.windows.firstMatch.frame
+        if window.width >= 700 && window.width >= window.height * 1.12 {
+            XCTAssertTrue(app.hasVerticalTabRail, "Wide navigation uses the side rail")
+            for tab in ["Today", "Worlds", "League", "Profile", "Expedition"] {
+                app.openTab(tab)
+                XCTAssertTrue(app.tabButton(tab).isSelected)
+                attachScreenshot(app, "adaptive-wide-\(tab.lowercased())")
+            }
+        } else {
+            XCTAssertFalse(app.hasVerticalTabRail, "Compact navigation keeps the bottom console")
+        }
+    }
+
+    @MainActor
+    func testTodayDifficultySwipeKeepsTierLocksAndPhotonBalance() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]
+        app.launch()
+        let lunar = app.buttons["daily-level-beginner"]
+        let solar = app.buttons["daily-level-easy"]
+        let sudoku = app.buttons["daily-sudoku"]
+        let bank = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(sudoku.waitForExistence(timeout: 10) && sudoku.isHittable)
+        XCTAssertTrue(lunar.isSelected)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10 of 10"), object: bank)], timeout: 10)
+
+        func drag(_ element: XCUIElement, dx: CGFloat, dy: CGFloat = 0) {
+            XCTAssertTrue(element.isHittable)
+            let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)))
+        }
+        drag(sudoku, dx: -100)
+        let locked = app.descendants(matching: .any)["daily-locked-easy"]
+        XCTAssertTrue(locked.waitForExistence(timeout: 5))
+        XCTAssertTrue(solar.isSelected)
+        XCTAssertFalse(sudoku.exists, "Swiping to a locked difficulty must not reveal playable puzzles")
+        XCTAssertTrue(bank.label.contains("10 of 10"), "Difficulty navigation never spends Photons")
+
+        drag(locked, dx: 100)
+        XCTAssertTrue(sudoku.waitForExistence(timeout: 5))
+        XCTAssertTrue(lunar.isSelected)
+        XCTAssertTrue(sudoku.isHittable)
+        drag(sudoku, dx: 100)
+        XCTAssertTrue(lunar.isSelected, "No wrap from Lunar to Cosmic")
+
+        // The selector remains available regardless of touch gesture or accessibility interaction.
+        solar.tap()
+        XCTAssertTrue(locked.waitForExistence(timeout: 5))
+        lunar.tap()
+        XCTAssertTrue(sudoku.waitForExistence(timeout: 5))
+        XCTAssertTrue(bank.label.contains("10 of 10"))
+    }
+
+    @MainActor
+    func testLeagueEmblemsInspectRulesWithoutChangingLeague() {
+        let app = launchLeague(["-sample-dailies", "0", "-sample-league", "planet"])
+        let current = app.buttons["league-ladder-4"], locked = app.buttons["league-ladder-8"]
+        XCTAssertTrue(current.waitForExistence(timeout: 10))
+        XCTAssertTrue(current.isHittable && current.isSelected)
+        XCTAssertTrue(locked.isHittable && locked.label.contains("not yet reached"))
+        let play = app.buttons["league-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(play.frame.minY, locked.frame.maxY, "The current puzzle is below the league emblems")
+        locked.tap()
+        let done = app.buttons["league-rules-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5) && done.isHittable)
+        let difficulty = app.descendants(matching: .any)["league-rule-difficulty"]
+        XCTAssertTrue(difficulty.waitForExistence(timeout: 5))
+        XCTAssertTrue(difficulty.label.contains("Cosmic"))
+        let attempts = app.descendants(matching: .any)["league-rule-attempts-per-day"]
+        XCTAssertTrue(attempts.label.contains("1"))
+        attachScreenshot(app, "league-rules-singularity")
+        done.tap()
+        XCTAssertTrue(current.waitForExistence(timeout: 5) && current.isSelected, "Inspecting rules did not join another league")
+        XCTAssertTrue(play.isEnabled)
+        XCTAssertFalse(app.descendants(matching: .any)["league-clock"].exists)
     }
 
     @MainActor
@@ -280,7 +427,12 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertFalse(worldsTab.exists && worldsTab.isHittable, "the tabs hide during a game")
         let pad = app.buttons["number-pad-9"], undo = app.buttons["game-tool-undo"]
         XCTAssertTrue(lastCell.isHittable && pad.isHittable && undo.isHittable)
-        XCTAssertLessThanOrEqual(lastCell.frame.maxY, undo.frame.minY, "the board ends above the tools")
+        let gameFrame = app.windows.firstMatch.frame
+        if gameFrame.width >= 700 && gameFrame.width >= gameFrame.height * 1.12 {
+            XCTAssertLessThanOrEqual(lastCell.frame.maxX, undo.frame.minX, "the board ends before the tools")
+        } else {
+            XCTAssertLessThanOrEqual(lastCell.frame.maxY, undo.frame.minY, "the board ends above the tools")
+        }
         attachScreenshot(app, "02-game-daily-sudoku")
         app.enterOneNumber()
         app.goBack()
@@ -289,8 +441,12 @@ final class NavigationTourTests: XCTestCase {
         // scrolling.
         let resume = app.buttons["today-continue"]
         app.assertOnScreen(resume, "continue bar")
-        XCTAssertLessThanOrEqual(resume.frame.maxY, app.tabButton("Today").frame.minY, "Continue is clear of the large Today tab")
-        XCTAssertLessThan(app.tabButton("Today").frame.minY - resume.frame.maxY, 20, "and sits right above it")
+        if !app.hasVerticalTabRail {
+            XCTAssertLessThanOrEqual(resume.frame.maxY, app.tabButton("Today").frame.minY, "Continue is clear of the large Today tab")
+            XCTAssertLessThan(app.tabButton("Today").frame.minY - resume.frame.maxY, 20, "and sits right above it")
+        } else {
+            XCTAssertGreaterThan(resume.frame.midY, app.windows.firstMatch.frame.midY, "Continue is docked at the bottom")
+        }
         for kind in testDayKinds { app.assertOnScreen(app.buttons["daily-\(kind)"], "daily \(kind) with a game to continue") }
         attachScreenshot(app, "01-today")
 
@@ -416,7 +572,11 @@ final class NavigationTourTests: XCTestCase {
             let today = app.tabButton("Today"), window = app.windows.firstMatch.frame
             XCTAssertTrue(today.waitForExistence(timeout: 10))
             XCTAssertTrue(today.isSelected, "the app opens on Today")
-            XCTAssertEqual(today.frame.midX, window.midX, accuracy: 1, "Today sits in the middle")
+            if app.hasVerticalTabRail {
+                XCTAssertEqual(today.frame.midY, window.midY, accuracy: 12, "Today sits in the middle of the rail")
+            } else {
+                XCTAssertEqual(today.frame.midX, window.midX, accuracy: 1, "Today sits in the middle")
+            }
             for name in ["Worlds", "Expedition", "League", "Profile"] {
                 let tab = app.tabButton(name)
                 XCTAssertLessThan(tab.frame.height, today.frame.height, "Today is larger than \(name)")
