@@ -760,6 +760,13 @@ extension LeagueState {
         if !rulesVersion.order.contains(league) { rulesVersion = .expanded }
     }
 
+    /// Dev mode only: plays the week under way by the ten-league ladder at once, before its
+    /// cutover (`LeagueRulesVersion.expansionMonday`), keeping the league, the days' times and the
+    /// results. A try opened under the eight-league rules is given up.
+    public mutating func devUseTenLeagues() {
+        rulesVersion = .expanded
+    }
+
     /// Dev mode only: sets a day's best time (nil clears it), as if it had been solved.
     public mutating func devSetBest(_ seconds: Double?, on day: DayKey) {
         var record = self.day(day)
