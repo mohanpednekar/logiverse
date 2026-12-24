@@ -284,7 +284,7 @@ final class DevModeController {
     func fillSky(days: Int) {
         guard isActive, days > 0 else { return }
         earn(.sample(days: days, endingOn: today.offset(by: -1)))
-        status = "The sky has \(days) days of rewards. See it in Profile, Day streak, Your sky."
+        status = "The sky has \(days) days of rewards. See it in Profile, Day streak: tap any reward."
     }
 
     /// Six perfect days ending yesterday, so clearing three of today's levels makes a Galaxy and

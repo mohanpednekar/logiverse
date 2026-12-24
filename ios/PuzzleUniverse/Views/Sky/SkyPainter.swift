@@ -34,11 +34,20 @@ struct SkyPainter {
 
     // MARK: Backdrop
 
-    /// The chosen sky's own glow, hung in one direction so it turns with the view.
+    /// The chosen sky's own glow, hung in six directions a quarter turn apart, so it turns with
+    /// the view and no way to look is left dark.
     private func paintGlow(in ctx: GraphicsContext) {
-        guard theme.glow != .clear, let spot = lens.spot(SkyPoint(8, 9, 8)), lens.shows(spot, radius: 11) else { return }
-        glow(ctx, spot, radius: 11 * spot.scale, [(theme.glow.opacity(0.32), 0), (theme.glow.opacity(0.12), 0.5), (theme.glow.opacity(0), 1)])
+        guard theme.glow != .clear else { return }
+        for center in Self.glows {
+            guard let spot = lens.spot(center), lens.shows(spot, radius: 11) else { continue }
+            glow(ctx, spot, radius: 11 * spot.scale, [(theme.glow.opacity(0.26), 0), (theme.glow.opacity(0.10), 0.5), (theme.glow.opacity(0), 1)])
+        }
     }
+
+    private static let glows: [SkyPoint] = [
+        SkyPoint(14.5, 0, 0), SkyPoint(-14.5, 0, 0), SkyPoint(0, 14.5, 0),
+        SkyPoint(0, -14.5, 0), SkyPoint(0, 0, 14.5), SkyPoint(0, 0, -14.5),
+    ]
 
     private struct Dust {
         let point: SkyPoint
@@ -46,22 +55,16 @@ struct SkyPainter {
         let brightness: Int
     }
 
-    /// Faint background stars at many depths, half of them along a band like the Milky Way.
-    /// They're smaller and dimmer than any earned star, and never glow.
+    /// Faint background stars at many depths, as many in every direction. They're smaller and dimmer than any earned star, and never glow.
     private static let dust: [[Dust]] = {
         var rng = SeededRandom(seed: 0x44_55_53_54)  // "DUST"
         var groups = [[Dust]](repeating: [], count: 8)
-        let tilt = 0.9
-        for i in 0..<1500 {
+        for i in 0..<2000 {
             let around: Double = rng.unit() * 2 * Double.pi
-            let anywhere: Double = rng.unit()
-            let bell: Double = anywhere + rng.unit() + rng.unit()
-            let height: Double = i < 700 ? (bell - 1.5) * 0.35 : anywhere * 2 - 1
-            let flat = (1 - height * height).squareRoot()
-            let x = cos(around) * flat, z = sin(around) * flat
-            let tiltedX: Double = x * cos(tilt) - height * sin(tilt)
-            let tiltedY: Double = x * sin(tilt) + height * cos(tilt)
-            let direction = SkyPoint(tiltedX, tiltedY, z)
+            // Even heights cover a sphere evenly.
+            let height: Double = rng.unit() * 2 - 1
+            let flat: Double = max(1 - height * height, 0).squareRoot()
+            let direction = SkyPoint(cos(around) * flat, height, sin(around) * flat)
             let brightness = rng.int(below: 4)
             let distance: Double = 10 + rng.unit() * 10
             groups[brightness * 2 + i % 2].append(Dust(point: direction * distance, brightness: brightness))
@@ -341,9 +344,9 @@ struct SkyPainter {
     /// Meteors fall side by side from all over the sky, so they seem to fan out from one spot.
     private static let meteors: [Meteor] = {
         var rng = SeededRandom(seed: 0x4D_45_54_45)  // "METE"
-        return (0..<110).map { _ in
+        return (0..<140).map { _ in
             let around: Double = rng.unit() * 2 * Double.pi
-            let height: Double = rng.unit() * 1.5 - 0.6
+            let height: Double = rng.unit() * 2 - 1
             let flat: Double = max(1 - height * height, 0).squareRoot()
             let direction = SkyPoint(cos(around) * flat, height, sin(around) * flat)
             let distance: Double = 7 + rng.unit() * 4
