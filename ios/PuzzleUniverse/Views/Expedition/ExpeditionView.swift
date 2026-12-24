@@ -20,7 +20,7 @@ struct ExpeditionView: View {
     @State private var selected: PuzzleKind?
     @State private var chosenCosmos: ExpeditionCosmos.ID?
     @State private var showOdyssey = false
-    @State private var zoom: CGFloat = 1
+    @State private var zoom: CGFloat = 0.85
     @GestureState private var pinch: CGFloat = 1
 
     private static let zoomRange: ClosedRange<CGFloat> = 0.5...1.6
@@ -41,14 +41,17 @@ struct ExpeditionView: View {
     var body: some View {
         let policy = purchases.policy(for: store)
         let location = store.expeditionLocation(policy: policy, in: cosmos)
+        let next = cosmos.suggestedPlanet(solved: { store.solvedLevels(in: $0) }, canEnter: { policy.access(to: $0).isPlayable })
+        let suggested: PuzzleKind? = store.solvedLevels(in: cosmos.packID(for: next)).count < cosmos.siteDifficulties(for: next).count ? next : nil
         ScrollViewReader { proxy in
             ScrollView([.horizontal, .vertical]) {
-                CosmosMap(cosmos: cosmos, scale: scale, ship: location, selected: selected,
+                CosmosMap(cosmos: cosmos, scale: scale, ship: location, selected: selected, suggested: suggested,
                           chartedSystems: store.expeditionOpenSystems(in: cosmos),
                           gates: cosmos.systems.map { gate($0, policy: policy) },
                           progress: { store.solvedLevels(in: cosmos.packID(for: $0)).count }) { kind in
                     choose(kind, proxy: proxy)
                 }
+                .padding(24)
             }
             .scrollIndicators(.hidden)
             .simultaneousGesture(
@@ -57,14 +60,14 @@ struct ExpeditionView: View {
                     .onEnded { value in zoom = Self.clamp(zoom * value.magnification) }
             )
             .onChange(of: cosmos.id) { _, _ in
-                selected = location
-                zoom = 1
-                DispatchQueue.main.async { proxy.scrollTo(location, anchor: .center) }
+                selected = nil
+                zoom = 0.85
+                DispatchQueue.main.async { proxy.scrollTo(suggested ?? location, anchor: .center) }
             }
             .onAppear {
-                if selected == nil { selected = location }
-                // Let the map lay out before scrolling to the ship.
-                DispatchQueue.main.async { proxy.scrollTo(location, anchor: .center) }
+                selected = nil
+                // Center the next destination without selecting it or opening a panel.
+                DispatchQueue.main.async { proxy.scrollTo(suggested ?? location, anchor: .center) }
             }
         }
         .background { CosmosBackdropColor() }
@@ -283,6 +286,7 @@ private struct CosmosMap: View {
     let scale: CGFloat
     let ship: PuzzleKind
     let selected: PuzzleKind?
+    let suggested: PuzzleKind?
     /// How many systems the route has reached.
     let chartedSystems: Int
     /// One per system, in route order.
@@ -312,7 +316,7 @@ private struct CosmosMap: View {
             }
             ForEach(cosmos.kinds) { kind in
                 PlanetMarker(kind: kind, solved: progress(kind), total: cosmos.siteDifficulties(for: kind).count, gate: gate(kind),
-                             isSelected: selected == kind, size: planetSize) { onTap(kind) }
+                             isSelected: selected == kind, isSuggested: suggested == kind, size: planetSize) { onTap(kind) }
                     .id(kind)
                     .position(point(cosmos.position(of: kind)))
             }
@@ -460,6 +464,7 @@ private struct PlanetMarker: View {
     let total: Int
     let gate: SystemGate
     let isSelected: Bool
+    let isSuggested: Bool
     let size: CGFloat
     let action: () -> Void
 
@@ -489,6 +494,11 @@ private struct PlanetMarker: View {
                     Circle()
                         .strokeBorder(.white.opacity(0.9), lineWidth: 2)
                         .frame(width: size + 22, height: size + 22)
+                } else if isSuggested {
+                    Circle()
+                        .strokeBorder(Theme.hint, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3, 4]))
+                        .frame(width: size + 22, height: size + 22)
+                        .shadow(color: Theme.hint.opacity(0.5), radius: 5)
                 }
                 PlanetDot(kind: kind, size: size)
                     .saturation(isOpen ? 1 : 0.25)
@@ -516,7 +526,7 @@ private struct PlanetMarker: View {
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel("\(kind.planetName), \(kind.displayName)")
-        .accessibilityValue(status)
+        .accessibilityValue(isSuggested ? "\(status), suggested destination" : status)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("expedition-planet-\(kind.rawValue)")
     }

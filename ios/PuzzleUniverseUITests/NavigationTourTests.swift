@@ -283,7 +283,13 @@ final class NavigationTourTests: XCTestCase {
 
         // Expedition: the ship's planet and its sites sit clear of the tab bar.
         app.openTab("Expedition")
-        app.assertOnScreen(app.buttons["expedition-land"], "landing on the ship's planet")
+        let suggested = app.buttons.containing(NSPredicate(format: "identifier BEGINSWITH %@ AND value CONTAINS %@", "expedition-planet-", "suggested destination")).firstMatch
+        XCTAssertTrue(suggested.waitForExistence(timeout: 10))
+        XCTAssertTrue(suggested.isHittable, "the suggested destination is visible")
+        XCTAssertFalse(app.buttons["expedition-panel-close"].exists, "nothing is preselected")
+        attachScreenshot(app, "15-expedition-map")
+        suggested.tap()
+        app.assertOnScreen(app.buttons["expedition-land"], "landing on the selected planet")
         attachScreenshot(app, "15-expedition")
 
         // League: today's league puzzle opens with no Hint and no Check.

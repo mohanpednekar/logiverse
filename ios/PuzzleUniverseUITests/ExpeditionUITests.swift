@@ -16,6 +16,9 @@ final class ExpeditionUITests: XCTestCase {
 
         let sudoku = app.buttons["expedition-planet-sudoku"]
         XCTAssertTrue(sudoku.waitForExistence(timeout: 10), "the first planet is on the map")
+        XCTAssertFalse(app.buttons["expedition-panel-close"].exists, "the map opens without auto-selecting a planet")
+        XCTAssertTrue((sudoku.value as? String ?? "").contains("suggested destination"))
+        XCTAssertTrue(sudoku.isHittable)
         sudoku.tap()
         XCTAssertTrue(app.buttons["expedition-site-1"].waitForExistence(timeout: 5), "the planet's sites show")
         XCTAssertFalse(app.buttons["expedition-site-2"].isEnabled, "sites open in order")
@@ -72,8 +75,8 @@ final class ExpeditionUITests: XCTestCase {
 
         // Zoomed right out with the panel closed, Vesper fits on the screen above Lumen.
         let panelClose = app.buttons["expedition-panel-close"]
-        XCTAssertTrue(panelClose.waitForExistence(timeout: 10))
-        panelClose.tap()
+        XCTAssertTrue(app.buttons["expedition-planet-sudoku"].waitForExistence(timeout: 10))
+        XCTAssertFalse(panelClose.exists, "no panel opens automatically")
         for _ in 0..<4 { app.buttons["Zoom out"].tap() }
         let takuzu = app.buttons["expedition-planet-takuzu"]
         XCTAssertTrue(takuzu.waitForExistence(timeout: 10), "locked systems stay on the map")
