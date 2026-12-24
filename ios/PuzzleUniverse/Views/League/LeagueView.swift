@@ -386,6 +386,7 @@ private struct LeagueCard: View {
 }
 
 private struct RoundCard: View {
+    @Environment(ProgressStore.self) private var store
     let state: LeagueState
     let today: DayKey
     /// A new try is being started: its buttons wait.
@@ -419,10 +420,14 @@ private struct RoundCard: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                Text(status(day: day, left: left, open: open))
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.7))
-                    .fixedSize(horizontal: false, vertical: true)
+                if let open, store.leagueTryStarted(open) {
+                    RunningClock(attempt: open, tries: tries(left))
+                } else {
+                    Text(status(day: day, left: left, open: open))
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let open {
                     primary("Continue try \(open.number)", color: kind.color, id: "league-continue") { resume(open) }
                         .disabled(starting)
@@ -439,9 +444,14 @@ private struct RoundCard: View {
         }
     }
 
+    private func tries(_ left: Int) -> String {
+        "\(left) of \(state.triesPerDay) \(state.triesPerDay == 1 ? "try" : "tries") left"
+    }
+
     private func status(day: LeagueDay, left: Int, open: LeagueAttempt?) -> String {
-        let tries = "\(left) of \(state.triesPerDay) \(state.triesPerDay == 1 ? "try" : "tries") left"
-        if open != nil { return "Clock running · \(tries)" }
+        let tries = tries(left)
+        // A board opened but not yet started: its clock waits for Start.
+        if open != nil { return "Not started yet · \(tries)" }
         if left == 0 {
             return "No tries left · Next puzzle at midnight"
         }
@@ -471,6 +481,37 @@ private struct RoundCard: View {
         }
         .buttonStyle(PressableStyle())
         .accessibilityIdentifier(id)
+    }
+}
+
+/// The try under way, ticking: a league try runs on the real clock from Start, so it keeps
+/// going while the player is away from the board.
+private struct RunningClock: View {
+    @Environment(ProgressStore.self) private var store
+    let attempt: LeagueAttempt
+    let tries: String
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let _ = store.clockRevision // dev mode's time skips
+            let seconds = store.leagueElapsed(attempt) ?? 0
+            HStack(spacing: 8) {
+                Image(systemName: "timer")
+                    .foregroundStyle(Theme.hint)
+                    .accessibilityHidden(true)
+                Text(seconds.clockString)
+                    .font(.title3.bold().monospacedDigit())
+                    .contentTransition(.numericText())
+                Text("Clock running · \(tries)")
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Clock running, \(seconds.clockString). \(tries)")
+            .accessibilityIdentifier("league-clock")
+        }
     }
 }
 
