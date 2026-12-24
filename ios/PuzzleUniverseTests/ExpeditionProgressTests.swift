@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class ExpeditionProgressTests: XCTestCase {
-    func testWeeklyCosmosPersistsAndKeepsHistoricalSessions() throws {
+    func testVoyagePersistsAndKeepsHistoricalSessions() throws {
         let suite = "ExpeditionProgress-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -15,14 +15,14 @@ final class ExpeditionProgressTests: XCTestCase {
         let original = store.expeditionCosmos
         XCTAssertEqual(original.id, .curated)
         let originalRef = PackLevelRef(packID: original.packID(for: .sudoku), index: 0)
-        let futureID = ExpeditionCosmos.ID.weekly(containing: monday)
+        let futureID = ExpeditionCosmos.ID.voyageV2(started: Int64(store.now().timeIntervalSince1970))
         let futureRef = PackLevelRef(packID: futureID.packID(for: .sudoku), index: 0)
         XCTAssertFalse(store.isExpeditionSiteOpen(futureRef))
         XCTAssertFalse(store.advanceExpedition())
 
         func complete(_ cosmos: ExpeditionCosmos, in store: ProgressStore) {
             for kind in cosmos.kinds {
-                for i in cosmos.siteDifficulties.indices {
+                for i in cosmos.siteDifficulties(for: kind).indices {
                     store.markPackLevelSolved(.init(packID: cosmos.packID(for: kind), index: i))
                 }
             }
@@ -52,8 +52,62 @@ final class ExpeditionProgressTests: XCTestCase {
         XCTAssertFalse(reload.advanceExpedition(), "an unfinished Cosmos survives missed weeks")
         complete(new, in: reload)
         XCTAssertTrue(reload.advanceExpedition())
-        XCTAssertEqual(reload.expeditionCosmos.id, .weekly(containing: monday.offset(by: 21)))
+        XCTAssertEqual(reload.expeditionCosmos.id, .voyageV2(started: Int64(reload.now().timeIntervalSince1970)))
         XCTAssertEqual(reload.expeditionCosmosIDs, [.curated, futureID, reload.expeditionCosmos.id])
         XCTAssertFalse(reload.isExpeditionSiteOpen(.init(packID: ExpeditionCosmos.ID.weekly(containing: monday.offset(by: 7)).packID(for: .sudoku), index: 0)))
     }
+    func testLastRealVoyageSolveCreditsVaultOnceAcrossReload() throws {
+        let suite = "VoyageReward-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = ProgressStore(defaults: defaults)
+        store.setClock { start }
+        for kind in store.expeditionCosmos.kinds {
+            for i in store.expeditionCosmos.siteDifficulties(for: kind).indices {
+                store.markPackLevelSolved(.init(packID: store.expeditionCosmos.packID(for: kind), index: i))
+            }
+        }
+        XCTAssertTrue(store.advanceExpedition())
+        let voyage = store.expeditionCosmos
+        let final = PackLevelRef(packID: voyage.packID(for: .sudoku), index: voyage.siteDifficulties(for: .sudoku).count - 1)
+        for kind in voyage.kinds {
+            for i in voyage.siteDifficulties(for: kind).indices {
+                let ref = PackLevelRef(packID: voyage.packID(for: kind), index: i)
+                if ref != final { store.markPackLevelSolved(ref) }
+            }
+        }
+        XCTAssertFalse(store.hasVoyageReward(voyage.id))
+        let puzzle = try XCTUnwrap(Expedition.level(final)).puzzle()
+        var session = GameSession(puzzle: puzzle, packLevel: final)
+        for i in 0..<puzzle.cellCount where puzzle.givens[i] == nil { session.set(i, to: puzzle.solution[i]) }
+        XCTAssertTrue(session.completed)
+        let previous = store.tokensNow
+        store.recordSolve(session)
+        store.flush()
+        XCTAssertTrue(store.hasVoyageReward(voyage.id))
+        XCTAssertEqual(store.tokensNow.reserve, previous.reserve + 50)
+        XCTAssertEqual(store.tokensNow.stored, previous.stored)
+        XCTAssertEqual(store.tokensNow.purchased, previous.purchased)
+        let restored = ProgressStore(defaults: defaults)
+        restored.setClock { start }
+        restored.recordSolve(session)
+        XCTAssertEqual(restored.tokensNow.reserve, previous.reserve + 50)
+        XCTAssertFalse(restored.advanceExpedition())
+        restored.setClock { start.addingTimeInterval(ExpeditionCosmos.cooldown) }
+        XCTAssertTrue(restored.advanceExpedition())
+        restored.recordSolve(session)
+        XCTAssertEqual(restored.tokensNow.reserve, previous.reserve + 50)
+        restored.resetAll()
+        XCTAssertTrue(restored.hasVoyageReward(voyage.id), "a progress reset preserves earned Vault reward identities")
+        XCTAssertEqual(restored.tokensNow.reserve, previous.reserve + 50)
+        for kind in restored.expeditionCosmos.kinds {
+            for i in restored.expeditionCosmos.siteDifficulties(for: kind).indices {
+                restored.markPackLevelSolved(.init(packID: restored.expeditionCosmos.packID(for: kind), index: i))
+            }
+        }
+        XCTAssertFalse(restored.advanceExpedition(), "reset must not bypass the start-anchored cooldown")
+        XCTAssertEqual(restored.expeditionNextVoyageAt, start.addingTimeInterval(2 * ExpeditionCosmos.cooldown))
+    }
+
 }

@@ -108,4 +108,65 @@ final class ExpeditionCosmosTests: XCTestCase {
         XCTAssertTrue(Expedition.isOpen(paid) { solved[$0] ?? [] })
         XCTAssertFalse(cosmos.isOpen(PackLevelRef(packID: original.packID(for: first), index: 0)) { solved[$0] ?? [] })
     }
+    func testVoyageBoundedWorkVariableTopologyAndDifficulty() throws {
+        var shapes = Set<String>()
+        for offset in 0..<32 {
+            let id = ExpeditionCosmos.ID.voyageV2(started: 1_800_000_000 + Int64(offset))
+            let cosmos = ExpeditionCosmos(id: id)
+            XCTAssertEqual(cosmos, ExpeditionCosmos(id: id))
+            XCTAssertTrue((14_400...21_600).contains(cosmos.estimatedWorkSeconds))
+            XCTAssertEqual(Set(cosmos.kinds.flatMap { cosmos.siteDifficulties(for: $0) }), Set(Difficulty.allCases))
+            XCTAssertEqual(Set(cosmos.systems[0].kinds), Set(Expedition.systems[0].kinds))
+            XCTAssertEqual(Set(cosmos.kinds).count, cosmos.kinds.count)
+            shapes.insert(cosmos.systems.map { "\($0.kinds.count):\($0.starCount)" }.joined(separator: ","))
+            for kind in cosmos.kinds {
+                let sites = cosmos.siteDifficulties(for: kind)
+                XCTAssertEqual(sites, sites.sorted())
+                XCTAssertEqual(Expedition.pack(id: cosmos.packID(for: kind)), cosmos.pack(for: kind))
+                XCTAssertEqual(cosmos.pack(for: kind)?.levels.count, sites.count)
+            }
+        }
+        XCTAssertGreaterThan(shapes.count, 3)
+    }
+
+    func testVoyageFullCompletionAndStartAnchoredCooldown() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var history = ExpeditionCosmosHistory()
+        var solved: [String: Set<Int>] = [:]
+        func complete(_ cosmos: ExpeditionCosmos) {
+            for kind in cosmos.kinds {
+                solved[cosmos.packID(for: kind)] = Set(cosmos.siteDifficulties(for: kind).indices)
+            }
+        }
+        complete(.init(id: .curated))
+        let id = try XCTUnwrap(history.advanceVoyageIfEligible(now: start) { solved[$0] ?? [] })
+        let cosmos = ExpeditionCosmos(id: id)
+        XCTAssertEqual(id.startedAt, start)
+        let next = start.addingTimeInterval(ExpeditionCosmos.cooldown)
+        XCTAssertEqual(history.nextVoyageAt, next)
+        XCTAssertNil(history.advanceVoyageIfEligible(now: next) { solved[$0] ?? [] })
+        complete(cosmos)
+        let last = try XCTUnwrap(cosmos.kinds.last)
+        solved[cosmos.packID(for: last)]?.remove(cosmos.siteDifficulties(for: last).count - 1)
+        XCTAssertNil(history.advanceVoyageIfEligible(now: next) { solved[$0] ?? [] })
+        complete(cosmos)
+        XCTAssertNil(history.advanceVoyageIfEligible(now: next.addingTimeInterval(-1)) { solved[$0] ?? [] })
+        XCTAssertNil(history.advanceVoyageIfEligible(now: start.addingTimeInterval(-1)) { solved[$0] ?? [] })
+        XCTAssertNotNil(history.advanceVoyageIfEligible(now: next) { solved[$0] ?? [] })
+        XCTAssertEqual(history.completed, [.curated, id])
+        XCTAssertEqual(try JSONDecoder().decode(ExpeditionCosmosHistory.self, from: JSONEncoder().encode(history)), history)
+    }
+
+    func testVoyageRouteRequiresEverySiteInPrecedingSystem() throws {
+        let cosmos = ExpeditionCosmos(id: .voyageV2(started: 1_800_000_000))
+        var progress: [String: Set<Int>] = [:]
+        let first = cosmos.systems[0]
+        for kind in first.kinds { progress[cosmos.packID(for: kind)] = Set(cosmos.siteDifficulties(for: kind).indices) }
+        let last = try XCTUnwrap(first.kinds.last)
+        progress[cosmos.packID(for: last)]?.remove(0)
+        XCTAssertEqual(cosmos.openSystems { progress[$0] ?? [] }, 1)
+        progress[cosmos.packID(for: last)]?.insert(0)
+        XCTAssertEqual(cosmos.openSystems { progress[$0] ?? [] }, 2)
+    }
+
 }

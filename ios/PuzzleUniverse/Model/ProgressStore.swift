@@ -93,6 +93,8 @@ struct SaveData: Codable {
     var expeditionLocation: PuzzleKind?
     /// Weekly identities and ship locations are separate from the original Expedition.
     var expeditionCosmosHistory: ExpeditionCosmosHistory?
+    var rewardedVoyages: Set<ExpeditionCosmos.ID>?
+    var latestVoyageStart: Date?
     var expeditionCosmosLocations: [String: PuzzleKind]?
     /// Puzzle types whose rules opened by themselves the first time the player met them.
     /// Optional so older saves still decode.
@@ -308,10 +310,14 @@ final class ProgressStore {
         let reserve = data.tokens?.purchased ?? 0
         let earned = data.tokens?.earned ?? 0
         let receipts = data.creditedPhotonReceipts
+        let voyageRewards = data.rewardedVoyages
+        let voyageStart = latestVoyageStart
         data = Self.load(key, from: defaults)
         let bank = data.tokens ?? TokenBank(since: now(), plan: tokenPlan)
         data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, leagueBonus: data.league?.leagueBonus ?? 0)
         data.creditedPhotonReceipts = receipts
+        data.rewardedVoyages = voyageRewards
+        data.latestVoyageStart = [voyageStart, latestVoyageStart].compactMap { $0 }.max()
         saveChanged()
         saveGeneration += 1
     }
@@ -324,12 +330,16 @@ final class ProgressStore {
         let reserve = data.tokens?.purchased ?? 0
         let earned = data.tokens?.earned ?? 0
         let receipts = data.creditedPhotonReceipts
+        let voyageRewards = data.rewardedVoyages
+        let voyageStart = latestVoyageStart
         data = save
         data.settings = settings
         data.playerSeed = save.playerSeed ?? seed
         let bank = data.tokens ?? TokenBank(since: now(), plan: tokenPlan)
         data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, leagueBonus: data.league?.leagueBonus ?? 0)
         data.creditedPhotonReceipts = receipts
+        data.rewardedVoyages = voyageRewards
+        data.latestVoyageStart = [voyageStart, latestVoyageStart].compactMap { $0 }.max()
         saveChanged()
         saveGeneration += 1
     }
@@ -494,7 +504,9 @@ final class ProgressStore {
             }
         }
         if let level = session.packLevel {
+            let firstSolve = !solvedLevels(in: level.packID).contains(level.index)
             markPackLevelSolved(level)
+            if firstSolve { awardVoyageIfComplete(level) }
         }
         clearSession(id: session.puzzle.id)
         let solvedAt = now()
@@ -577,17 +589,50 @@ final class ProgressStore {
     var expeditionCosmos: ExpeditionCosmos { .init(id: expeditionHistory.current) }
     var expeditionCosmosIDs: [ExpeditionCosmos.ID] { [.curated] + expeditionHistory.activated }
 
-    func expeditionCanAdvance(today: DayKey) -> Bool {
+    private var latestVoyageStart: Date? {
+        [data.latestVoyageStart, expeditionHistory.current.startedAt].compactMap { $0 }.max()
+    }
+
+    func expeditionCanAdvance(now: Date) -> Bool {
+        guard expeditionNextVoyageAt.map({ now >= $0 }) ?? true else { return false }
         var history = expeditionHistory
-        return history.advanceIfEligible(today: today, solved: expeditionSolved) != nil
+        return history.advanceVoyageIfEligible(now: now, solved: expeditionSolved) != nil
+    }
+
+    var expeditionNextVoyageAt: Date? {
+        [expeditionHistory.nextVoyageAt, latestVoyageStart?.addingTimeInterval(ExpeditionCosmos.cooldown)].compactMap { $0 }.max()
+    }
+
+    /// Only actual solves of the active generated Voyage qualify; its earned Vault
+    /// credit and completion ledger share the same save as the last solved landing.
+    func hasVoyageReward(_ id: ExpeditionCosmos.ID) -> Bool {
+        (data.rewardedVoyages ?? []).contains(id)
+    }
+
+    private func awardVoyageIfComplete(_ level: PackLevelRef) {
+        guard let parsed = ExpeditionCosmos.ID.parse(packID: level.packID),
+              parsed.id == expeditionHistory.current, parsed.id.startedAt != nil,
+              Expedition.level(level) != nil,
+              expeditionCosmos.isComplete(solved: expeditionSolved),
+              !(data.rewardedVoyages ?? []).contains(parsed.id) else { return }
+        let currentBank = tokensNow
+        // Preserve the old week's Core clock while league settlement is pending.
+        data.tokens = TokenBank(stored: currentBank.stored, since: currentBank.since,
+            plan: currentBank.plan, purchased: currentBank.purchased,
+            earned: currentBank.earned + min(ExpeditionCosmos.completionReward, Int.max - currentBank.reserve),
+            leagueBonus: currentBank.leagueBonus)
+        data.rewardedVoyages = (data.rewardedVoyages ?? []).union([parsed.id])
     }
 
     /// Advance is deliberate and atomic: older maps and sessions remain playable.
     @discardableResult
     func advanceExpedition() -> Bool {
+        let date = now()
+        guard expeditionNextVoyageAt.map({ date >= $0 }) ?? true else { return false }
         var history = expeditionHistory
-        guard history.advanceIfEligible(today: DayKey(date: now()), solved: expeditionSolved) != nil else { return false }
+        guard let next = history.advanceVoyageIfEligible(now: date, solved: expeditionSolved) else { return false }
         data.expeditionCosmosHistory = history
+        data.latestVoyageStart = next.startedAt
         flush()
         return true
     }
@@ -1332,6 +1377,8 @@ final class ProgressStore {
         let seed = data.playerSeed
         let wallet = walletReady ? tokensNow : data.tokens
         let receipts = data.creditedPhotonReceipts
+        let voyageRewards = data.rewardedVoyages
+        let voyageStart = latestVoyageStart
         let league = data.league
         let latestHeadStartDay = data.dailyHeadStartLatestDay
         data = SaveData()
@@ -1340,6 +1387,8 @@ final class ProgressStore {
         data.settings = settings
         data.playerSeed = seed
         data.creditedPhotonReceipts = receipts
+        data.rewardedVoyages = voyageRewards
+        data.latestVoyageStart = [voyageStart, latestVoyageStart].compactMap { $0 }.max()
         data.tokens = wallet // Core, Vault, rate and pending rollover survive a progress reset
         flush()
     }

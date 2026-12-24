@@ -43,7 +43,7 @@ public struct PackLevel: Hashable, Sendable, Identifiable {
         let version: Int
         if WorldCollectionID.parse(ref.packID) != nil {
             version = 1
-        } else if case .weeklyV1(_)? = ExpeditionCosmos.ID.parse(packID: ref.packID)?.id {
+        } else if let cosmos = ExpeditionCosmos.ID.parse(packID: ref.packID)?.id, cosmos != .curated {
             version = 1
         } else {
             version = PuzzleGenerator.currentVersion

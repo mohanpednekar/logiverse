@@ -6,6 +6,7 @@ public struct ExpeditionCosmos: Sendable, Hashable {
     public enum ID: Codable, Hashable, Sendable {
         case curated
         case weeklyV1(monday: DayKey)
+        case voyageV2(started: Int64)
 
         /// Shares the dailies' Gregorian civil day, not a locale-dependent week number.
         public static func weekly(containing day: DayKey) -> ID {
@@ -17,9 +18,16 @@ public struct ExpeditionCosmos: Sendable, Hashable {
             return nil
         }
 
+        public var startedAt: Date? {
+            if case .voyageV2(let seconds) = self { return Date(timeIntervalSince1970: Double(seconds)) }
+            return nil
+        }
+
         public func packID(for kind: PuzzleKind) -> String {
             switch self {
             case .curated: return Expedition.packPrefix + kind.rawValue
+            case .voyageV2(let started):
+                return Expedition.packPrefix + "v2.\(started).\(kind.rawValue)"
             case .weeklyV1(let monday):
                 return Expedition.packPrefix + "w1.\(monday.dayNumber).\(kind.rawValue)"
             }
@@ -32,6 +40,12 @@ public struct ExpeditionCosmos: Sendable, Hashable {
             let tail = String(packID.dropFirst(Expedition.packPrefix.count))
             if let kind = PuzzleKind(rawValue: tail) { return (.curated, kind) }
             let parts = tail.split(separator: ".", omittingEmptySubsequences: false)
+            if parts.count == 3, parts[0] == "v2", let started = Int64(parts[1]),
+               (0...253_402_300_799).contains(started), String(started) == parts[1],
+               let kind = PuzzleKind(rawValue: String(parts[2])),
+               ExpeditionCosmos.v1Kinds.contains(kind) {
+                return (.voyageV2(started: started), kind)
+            }
             guard parts.count == 3, parts[0] == "w1",
                   let number = Int(parts[1]), (0...3_000_000).contains(number),
                   String(number) == parts[1], let kind = PuzzleKind(rawValue: String(parts[2])),
@@ -60,6 +74,20 @@ public struct ExpeditionCosmos: Sendable, Hashable {
     public let id: ID
     public let systems: [Expedition.StarSystem]
     private let mirrored: Bool
+    private let generatedSites: [PuzzleKind: [Difficulty]]
+    public static let cooldown: TimeInterval = 7 * 24 * 60 * 60
+    public static let completionReward = 50
+    /// Frozen planning weights, in seconds; based on the achievement work model's
+    /// per-cell/per-move costs and increasing board sizes. Not a timed-play requirement.
+    public static func voyageWorkSeconds(_ difficulty: Difficulty) -> Int {
+        switch difficulty {
+        case .beginner: 45
+        case .easy: 75
+        case .medium: 120
+        case .hard: 180
+        case .expert: 240
+        }
+    }
 
     public init(id: ID) {
         self.id = id
@@ -67,6 +95,7 @@ public struct ExpeditionCosmos: Sendable, Hashable {
         case .curated:
             systems = Expedition.systems
             mirrored = false
+            generatedSites = [:]
         case .weeklyV1(let monday):
             // Keep the original free puzzle types free and paid puzzle types paid. V1 uses
             // exactly the original system capacities and safe map geometry.
@@ -76,6 +105,7 @@ public struct ExpeditionCosmos: Sendable, Hashable {
             let paid = rng.shuffled(Self.v1Systems.dropFirst().flatMap(\.kinds))
             let mirror = (monday.dayNumber / 7).isMultiple(of: 2)
             mirrored = mirror
+            generatedSites = [:]
             var offset = 0
             systems = Self.v1Systems.enumerated().map { index, template in
                 let n = template.kinds.count
@@ -86,6 +116,51 @@ public struct ExpeditionCosmos: Sendable, Hashable {
                 return .init(id: template.id, name: template.name, blurb: template.blurb,
                              kinds: kinds, center: center)
             }
+        case .voyageV2(let started):
+            var rng = SeededRandom(seed: Seeds.combine(0x434F_534D_4F53_0002, UInt64(bitPattern: started)))
+            let count = 4 + rng.int(below: 2)
+            let mirror = rng.int(below: 2) == 0
+            mirrored = mirror
+            let free = rng.shuffled(Self.v1Systems[0].kinds)
+            let paid = rng.shuffled(Self.v1Systems.dropFirst().flatMap(\.kinds))
+            var offset = 0
+            var route: [Expedition.StarSystem] = []
+            var sites: [PuzzleKind: [Difficulty]] = [:]
+            for index in 0..<count {
+                let template = Self.v1Systems[index]
+                let capacity = index == 0 ? free.count : 3 + rng.int(below: 2)
+                let kinds = index == 0 ? free : Array(paid[offset..<(offset + capacity)])
+                if index != 0 { offset += capacity }
+                let center = Expedition.MapPoint(x: mirror ? 1000 - template.center.x : template.center.x,
+                    y: 1680 - Double(index) * 1440 / Double(count - 1))
+                let stars = 1 + rng.int(below: 2)
+                route.append(.init(id: template.id, name: template.name, blurb: template.blurb,
+                                   kinds: kinds, center: center, starCount: stars))
+                let tier = index == count - 1 ? 4 : index * 4 / (count - 1)
+                for kind in kinds {
+                    let lower = max(0, tier - 1)
+                    var levels = [Difficulty.allCases[lower], Difficulty.allCases[tier]]
+                    // Include all tiers even when the number of systems varies.
+                    if index == count - 1 { levels.append(.expert) }
+                    sites[kind] = levels.sorted()
+                }
+            }
+            // The integer work budget is deterministic and bounded independent of solve speed.
+            // Add sites to different planets; sort each planet's difficulty curve afterwards.
+            let target = 14_400 + rng.int(below: 6_961)
+            let allKinds = route.flatMap(\.kinds)
+            var effort = sites.values.flatMap { $0 }.reduce(0) { $0 + Self.voyageWorkSeconds($1) }
+            while effort < target {
+                let kind = allKinds[rng.int(below: allKinds.count)]
+                let existing = sites[kind]!
+                let tier = existing.last!
+                let level = rng.int(below: 3) == 0 ? existing.first! : tier
+                sites[kind, default: []].append(level)
+                effort += Self.voyageWorkSeconds(level)
+            }
+            for kind in allKinds { sites[kind]?.sort() }
+            systems = route
+            generatedSites = sites
         }
     }
 
@@ -93,7 +168,18 @@ public struct ExpeditionCosmos: Sendable, Hashable {
     public var siteDifficulties: [Difficulty] {
         id == .curated ? Expedition.siteDifficulties : Self.v1Difficulties
     }
-    public var totalSites: Int { kinds.count * siteDifficulties.count }
+    public func siteDifficulties(for kind: PuzzleKind) -> [Difficulty] {
+        generatedSites[kind] ?? siteDifficulties
+    }
+    public var totalSites: Int { kinds.reduce(0) { $0 + siteDifficulties(for: $1).count } }
+    public var estimatedWorkSeconds: Int {
+        kinds.flatMap { siteDifficulties(for: $0) }.reduce(0) { $0 + Self.voyageWorkSeconds($1) }
+    }
+    public var isVoyage: Bool { id.startedAt != nil }
+    public func requiredSites(inSystem index: Int) -> Int {
+        guard systems.indices.contains(index) else { return 0 }
+        return isVoyage ? systems[index].kinds.reduce(0) { $0 + siteDifficulties(for: $1).count } : Expedition.sitesToChartNextSystem
+    }
 
     public func systemIndex(of kind: PuzzleKind) -> Int? {
         systems.firstIndex { $0.kinds.contains(kind) }
@@ -122,15 +208,18 @@ public struct ExpeditionCosmos: Sendable, Hashable {
         if id == .curated { return Expedition.pack(for: kind) }
         guard let system = system(of: kind), let index = systemIndex(of: kind) else { return nil }
         let packID = id.packID(for: kind)
-        let levels = siteDifficulties.enumerated().map { site, difficulty in
+        let levels = siteDifficulties(for: kind).enumerated().map { site, difficulty in
             PackLevel(ref: .init(packID: packID, index: site), kind: kind, difficulty: difficulty,
                       seed: Seeds.combine(Seeds.code(for: packID), UInt64(site)), size: nil)
         }
-        let stages: [PuzzlePack.Stage] = [
-            .init(kind: kind, difficulty: .easy, count: 2, size: nil),
-            .init(kind: kind, difficulty: .medium, count: 2, size: nil),
-            .init(kind: kind, difficulty: .hard, count: 1, size: nil),
-        ]
+        var stages: [PuzzlePack.Stage] = []
+        for difficulty in siteDifficulties(for: kind) {
+            if let last = stages.last, last.difficulty == difficulty {
+                stages[stages.count - 1] = .init(kind: kind, difficulty: difficulty, count: last.count + 1, size: nil)
+            } else {
+                stages.append(.init(kind: kind, difficulty: difficulty, count: 1, size: nil))
+            }
+        }
         return .init(id: packID, name: kind.displayName, regionID: "expedition-\(index)",
                      origin: "\(system.name) system", blurb: kind.tagline, stages: stages, levels: levels)
     }
@@ -138,7 +227,7 @@ public struct ExpeditionCosmos: Sendable, Hashable {
     public func sitesSolved(inSystem index: Int, solved: (String) -> Set<Int>) -> Int {
         guard systems.indices.contains(index) else { return 0 }
         return systems[index].kinds.reduce(0) { total, kind in
-            total + solved(packID(for: kind)).filter { siteDifficulties.indices.contains($0) }.count
+            total + solved(packID(for: kind)).filter { siteDifficulties(for: kind).indices.contains($0) }.count
         }
     }
 
@@ -152,8 +241,7 @@ public struct ExpeditionCosmos: Sendable, Hashable {
 
     public func openSystems(solved: (String) -> Set<Int>) -> Int {
         var open = 1
-        let threshold = id == .curated ? Expedition.sitesToChartNextSystem : 3
-        while open < systems.count, sitesSolved(inSystem: open - 1, solved: solved) >= threshold { open += 1 }
+        while open < systems.count, sitesSolved(inSystem: open - 1, solved: solved) >= requiredSites(inSystem: open - 1) { open += 1 }
         return open
     }
 
@@ -164,7 +252,7 @@ public struct ExpeditionCosmos: Sendable, Hashable {
 
     public func isOpen(_ ref: PackLevelRef, solved: (String) -> Set<Int>) -> Bool {
         guard let parsed = ID.parse(packID: ref.packID), parsed.id == id,
-              siteDifficulties.indices.contains(ref.index), isOpen(parsed.kind, solved: solved) else { return false }
+              siteDifficulties(for: parsed.kind).indices.contains(ref.index), isOpen(parsed.kind, solved: solved) else { return false }
         let done = solved(ref.packID)
         return ref.index == 0 || done.contains(ref.index) || done.contains(ref.index - 1)
     }
@@ -173,7 +261,7 @@ public struct ExpeditionCosmos: Sendable, Hashable {
                                 canEnter: (Expedition.StarSystem) -> Bool = { _ in true }) -> PuzzleKind {
         let reachable = systems.prefix(openSystems(solved: solved)).filter(canEnter).flatMap(\.kinds)
         return reachable.first { kind in
-            !Set(siteDifficulties.indices).isSubset(of: solved(packID(for: kind)))
+            !Set(siteDifficulties(for: kind).indices).isSubset(of: solved(packID(for: kind)))
         } ?? reachable.last ?? .sudoku
     }
 }
@@ -192,11 +280,29 @@ public struct ExpeditionCosmosHistory: Codable, Hashable, Sendable {
         return [.curated] + Array(activated.dropLast())
     }
 
+    public var nextVoyageAt: Date? {
+        if let start = current.startedAt { return start.addingTimeInterval(ExpeditionCosmos.cooldown) }
+        // Legacy weekly maps retain their old eligibility boundary.
+        return current.monday?.offset(by: 7).date()
+    }
+
+    @discardableResult
+    public mutating func advanceVoyageIfEligible(now: Date, solved: (String) -> Set<Int>) -> ExpeditionCosmos.ID? {
+        guard ExpeditionCosmos(id: current).isComplete(solved: solved),
+              nextVoyageAt.map({ now >= $0 }) ?? true else { return nil }
+        let seconds = now.timeIntervalSince1970.rounded(.down)
+        guard seconds >= 0, seconds <= 253_402_300_799 else { return nil }
+        let next = ExpeditionCosmos.ID.voyageV2(started: Int64(seconds))
+        guard !activated.contains(next) else { return nil }
+        activated.append(next)
+        return next
+    }
+
     /// A missed week doesn't create a backlog, and clock rollback can't unlock an older Cosmos.
     /// Returns the identity newly activated, or nil if completion/week eligibility is not met.
     @discardableResult
-    public mutating func advanceIfEligible(today: DayKey, solved: (String) -> Set<Int>) -> ExpeditionCosmos.ID? {
-        guard ExpeditionCosmos(id: current).isComplete(solved: solved) else { return nil }
+    mutating func advanceIfEligible(today: DayKey, solved: (String) -> Set<Int>) -> ExpeditionCosmos.ID? {
+        guard current.startedAt == nil, ExpeditionCosmos(id: current).isComplete(solved: solved) else { return nil }
         let next = ExpeditionCosmos.ID.weekly(containing: today)
         if let last = current.monday, let monday = next.monday, monday <= last { return nil }
         activated.append(next)
