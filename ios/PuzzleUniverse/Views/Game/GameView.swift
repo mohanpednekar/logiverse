@@ -117,6 +117,7 @@ struct GameView: View {
         .modifier(CheckOfferAlert(model: model))
         .onDisappear { model.stop() }
         .devTracksGame(model)
+        .background { KeyboardControls(model: model) }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 model.pause()

@@ -80,6 +80,7 @@ struct PuzzleUniverseApp: App {
                     }
                 }
                 .onAppear { dev.attach(store: store, purchases: purchases) }
+                .onAppear { MacWindow.keepUsable() }
             }
         }
         .onChange(of: scenePhase) { _, phase in
