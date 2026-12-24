@@ -9,7 +9,7 @@ import UIKit
 /// capabilities, internal CloudKit schema, authenticated migration, domain reducer and Watch
 /// handoff must be verified together before replacing the existing local store.
 enum CanonicalCloudRollout {
-    static let isEnabled = false
+    static let isEnabled = CanonicalOnlineRollout.isEnabled
 }
 
 @MainActor

@@ -447,6 +447,25 @@ public struct LeagueState: Codable, Hashable, Sendable {
         see(today)
     }
 
+    /// Canonical competition must not substitute generated opponents for a real
+    /// ranked occurrence. Until the provider verifies a rank, retain the actual
+    /// played week and its score. Unplayed/trial weeks can still expire under
+    /// the existing deterministic inactivity rules.
+    public func needsVerifiedRank(today: DayKey) -> Bool {
+        guard hasJoined, let week, week < LeagueWeek(containing: today) else { return false }
+        let boundary = LeagueWeek(containing: today).monday
+        return days.contains { key, record in
+            guard record.bestSeconds != nil, let day = DayKey(leagueKey: key) else { return false }
+            return day >= week.monday && day < boundary
+        }
+    }
+
+    @discardableResult
+    public mutating func settleWithoutSyntheticRanking(today: DayKey) -> [LeagueResult] {
+        guard !needsVerifiedRank(today: today) else { return [] }
+        return settle(today: today)
+    }
+
     /// Settles every finished week before `today`'s, in order, and returns the new results.
     /// `rivals` is replaceable in tests.
     @discardableResult

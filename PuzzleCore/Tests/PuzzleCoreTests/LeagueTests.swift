@@ -71,6 +71,27 @@ final class LeagueTests: XCTestCase {
         XCTAssertEqual(LeagueRules.countedSeconds(99_999), LeagueRules.dayCapSeconds)
     }
 
+    func testCanonicalRolloverNeverInventsRankOrPromotionForPlayedWeek() throws {
+        let today = day(2027, 1, 4)
+        var state = LeagueState()
+        state.join(today: today)
+        let attempt = try XCTUnwrap(state.startAttempt(today: today))
+        state.markOpened(attempt, at: 100)
+        XCTAssertTrue(state.recordSolve(attempt, at: 1100, played: 0, aided: false, today: today))
+        let before = state
+        let next = today.offset(by: 7)
+        XCTAssertTrue(state.needsVerifiedRank(today: next))
+        XCTAssertTrue(state.settleWithoutSyntheticRanking(today: next).isEmpty)
+        XCTAssertEqual(state, before)
+        XCTAssertNil(state.nextAttempt(today: next))
+        var trial = LeagueState()
+        trial.join(today: today)
+        XCTAssertFalse(trial.needsVerifiedRank(today: next))
+        XCTAssertTrue(trial.settleWithoutSyntheticRanking(today: next).isEmpty)
+        XCTAssertEqual(trial.week, LeagueWeek(containing: next))
+        XCTAssertFalse(trial.hasJoined)
+    }
+
     // MARK: Weeks and puzzles
 
     func testWeeksRunMondayToSundayWithIsoIds() {

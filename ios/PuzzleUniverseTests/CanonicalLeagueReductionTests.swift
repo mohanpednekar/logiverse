@@ -5,7 +5,7 @@ import XCTest
 
 final class CanonicalLeagueReductionTests: XCTestCase {
     @MainActor
-    func testFreeAdmissionContinuousCompetitiveTimeAndOneWeeklySettlement() throws {
+    func testFreeAdmissionContinuousCompetitiveTimeAndNoSyntheticWeeklySettlement() throws {
         let calendar = try XCTUnwrap(CanonicalCalendar(timeZoneID: "Etc/UTC"))
         let day = DayKey(year: 2027, month: 1, day: 4)
         let date = calendar.boundary(of: day).addingTimeInterval(3600)
@@ -47,8 +47,12 @@ final class CanonicalLeagueReductionTests: XCTestCase {
         XCTAssertEqual(solved.canonicalLeagueScores?.count, 1)
         let nextWeek = calendar.boundary(of: day.offset(by: 7))
         let settled = try ProgressStore.reduceCanonicalRefresh(snapshot: result.snapshot, trustedDate: nextWeek)
-        XCTAssertEqual(settled.events.filter({ $0.hasPrefix("league-settlement:") }).count, 1)
+        XCTAssertTrue(settled.events.filter({ $0.hasPrefix("league-settlement:") }).isEmpty)
         let after = try JSONDecoder().decode(SaveData.self, from: settled.snapshot)
+        XCTAssertEqual(after.league, solved.league)
+        XCTAssertEqual(after.tokens, solved.tokens)
+        XCTAssertEqual(after.canonicalLeagueScores, solved.canonicalLeagueScores)
+        XCTAssertTrue(after.league?.needsVerifiedRank(today: day.offset(by: 7)) == true)
         let repeated = try ProgressStore.reduceCanonicalRefresh(snapshot: settled.snapshot, trustedDate: nextWeek)
         let again = try JSONDecoder().decode(SaveData.self, from: repeated.snapshot)
         XCTAssertTrue(repeated.events.filter({ $0.hasPrefix("league-settlement:") }).isEmpty)

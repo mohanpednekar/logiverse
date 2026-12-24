@@ -320,6 +320,7 @@ final class ProgressStore {
             guard scratch.refillFromReserve() else { throw CanonicalSyncError.invalidIntent }
             events.insert("vault-refill:\(operationID.uuidString)")
         case let .mockPurchase(product, receipt):
+            guard scratch.walletReady else { throw CanonicalSyncError.invalidIntent }
             guard let mockScope else { throw CanonicalSyncError.wrongAccount }
             var commerce = try scratch.data.canonicalMockCommerce ?? CanonicalMockCommerce(scope: mockScope)
             try commerce.validate(scope: mockScope)
@@ -339,6 +340,7 @@ final class ProgressStore {
             scratch.data.canonicalMockCommerce = commerce
             events.insert("mock-refund:\(operationID.uuidString)")
         case let .mockAdStart(id, cost):
+            guard scratch.walletReady else { throw CanonicalSyncError.invalidIntent }
             guard let mockScope else { throw CanonicalSyncError.wrongAccount }
             var commerce = try scratch.data.canonicalMockCommerce ?? CanonicalMockCommerce(scope: mockScope)
             try commerce.validate(scope: mockScope)
@@ -346,6 +348,7 @@ final class ProgressStore {
             scratch.data.canonicalMockCommerce = commerce
             events.insert("mock-ad-start:\(id.uuidString)")
         case let .mockAdFinish(id):
+            guard scratch.walletReady else { throw CanonicalSyncError.invalidIntent }
             guard let mockScope, var commerce = scratch.data.canonicalMockCommerce else { throw CanonicalSyncError.wrongAccount }
             try commerce.validate(scope: mockScope)
             scratch.data.tokens = try commerce.finishAd(id: id, bank: scratch.tokensNow, at: trustedDate)
@@ -372,7 +375,7 @@ final class ProgressStore {
             try commerce.validate(scope: mockScope)
         }
         let scratch = ProgressStore(canonicalCandidate: prior, trustedDate: trustedDate)
-        if let commerce = prior.canonicalMockCommerce, scratch.tokenPlan == .infinity,
+        if let commerce = prior.canonicalMockCommerce, scratch.walletReady, scratch.tokenPlan == .infinity,
            !commerce.hasInfinity(at: trustedDate), let end = commerce.lastInfinityEnd, let bank = prior.tokens {
             scratch.data.tokens = bank.changingPlan(to: .standard, at: min(end, trustedDate))
             scratch.tokenPlan = .standard
@@ -396,14 +399,14 @@ final class ProgressStore {
             .map { "achievement:\($0.rawValue)" })
     }
 
-    /// Runs the same existing league transition and wallet-capping rules as the native
-    /// local flow, on a candidate. Rank remains the game's existing seeded-field rule;
-    /// external Game Center ranking policy is not silently substituted here.
+    /// Canonical rollover never generates rival scores. Unplayed/trial weeks
+    /// may expire normally; a played week awaits actual ranking evidence.
+    /// Until verified ranks are integrated, its wallet/rewards remain fenced.
     private func canonicalSettleLeague() -> Set<String> {
         var next = league
         next.join(today: currentGameDay)
-        let results = next.settle(today: currentGameDay)
-        applyLeagueSettlement(next, results: results)
+        let results = next.settleWithoutSyntheticRanking(today: currentGameDay)
+        if !next.needsVerifiedRank(today: currentGameDay) { applyLeagueSettlement(next, results: results) }
         // Retire expired/abandoned boards on day/week rollover. Old paid solo saves remain.
         let expired = data.inProgress.values.filter { session in
             guard let attempt = session.leagueAttempt else { return false }

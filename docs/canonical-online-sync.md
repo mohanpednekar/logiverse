@@ -352,3 +352,57 @@ the platform payment service. Full native UI, signed latency, live purchases and
 ad proof, exact financial reconciliation (including refunded consumable/expired plans),
 and production segregation are still blockers. No production account is authorized to
 interpret these records as payment evidence.
+
+### Standalone Watch isolation and remaining competitive mirror
+
+The shipped watchOS target declares `WKRunsIndependentlyOfCompanionApp=YES`. Its Tiny
+Latin Square, Binary, Magic Square and Five Queens use the Watch sandbox's
+`tiny-puzzle-v1`, `tiny-solved-v1` and local haptic preference. It has no
+WatchConnectivity session, app-group save, Game Center identity, CloudKit access,
+phone wallet, League score or entitlement. Those tiny puzzles and their local
+completion counts are intentionally independent practice, not regular player
+progress and not an import source.
+
+The source-level rollout switch is now shared through PuzzleCore by the phone and
+Watch targets. With rollout **off**, the existing small-board Watch UI, gestures,
+resume, timer and saves remain unchanged. With rollout **on**, the Watch instead
+shows a compact "Continue on iPhone" unavailable status; the legacy practice view
+does not mount, its timer cannot run and its move/undo/new puzzle/save/reward
+mutations are guarded. There is no connection or enrollment prompt, no pretend
+online save, no purchased entitlement, no copy-back, and no haptic for this status.
+The old Watch save stays untouched; switching back to a build with rollout disabled
+resumes that same isolated board. A prior Watch version that has not updated can still
+play isolated legacy practice, but has no API to import into or alter the canonical
+account. The Debug launch argument can only tighten this constraint; cannot unlock
+a Watch in an online build. A native visible-route test edits a tile, launches the
+locked screen, verifies no board/start/resume/undo surfaces, interacts with gestures
+and Crown, then restores the original local board. Core policy and Linux static
+boundary tests complement, but do not substitute for, native testing.
+
+A real canonical Watch path is still an **activation prerequisite**, not delivered
+by this lock. It needs a verified account-bound, online request/reply transport
+(e.g. active paired phone authority with a bounded reachable-session lease), tiny
+puzzle admission and move/undo/checkpoint receipts using the same fenced revision
+protocol, explicit handoff and signed-device interruption tests. Never acknowledge
+queued WatchConnectivity background messages as live play or merge the standalone
+legacy bytes into account progress. The raw Watch practice save remains separate.
+No capability, provisioning or signing changes are made here.
+
+Competitive mirror gap confirmed from source: `ProgressStore.reduceCanonicalSolo`
+stores a best absolute `CanonicalLeagueScore` per week and a ledger identity,
+but `LeagueGameCenter.submit` is still gated off, has only one recurring leaderboard
+ID (`logiverse.league.weekly`), context 0, no occurrence/rank/version validation,
+and its legacy completion ignores the response. `LeagueView` suppresses the legacy
+standings and explicitly says rankings are not connected. The legacy `LeagueState.settle` generates deterministic synthetic rivals when no
+field is provided. The canonical route now explicitly holds any prior played
+week with missing verified rankings (no synthetic promotion, reward, or wallet
+cap transition); unplayed/trial weeks keep their existing inactivity rules.
+Stored canonical scores are **not verified rankings or production-valid
+competitive settlement**. Before activating,
+bind the exact Apple leaderboard/occurrence to the pinned calendar, rank and rules
+version, mirror only committed absolute scores, recover ambiguous submissions,
+validate the final occurrence result before movement/reward, and handle absent
+results without minting simulated promotion rewards or silently changing league
+membership. A separate approved configured Game Center leaderboard and signed-device
+verification are required. No ranking thresholds or reward amounts have changed. The missing-ranking hold
+is deliberately a readiness blocker, not a live League implementation.

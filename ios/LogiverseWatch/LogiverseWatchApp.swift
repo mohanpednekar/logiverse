@@ -4,7 +4,49 @@ import PuzzleCore
 @main
 struct LogiverseWatchApp: App {
     var body: some Scene {
-        WindowGroup { TinyPuzzleView() }
+        WindowGroup {
+            if WatchPracticeAccess.isAllowed {
+                TinyPuzzleView()
+            } else {
+                WatchOnlineUnavailableView()
+            }
+        }
+    }
+}
+
+/// The current Watch is an independent tiny-puzzle practice app. It has no
+/// authenticated companion transport, wallet, ranking or account save.
+private enum WatchPracticeAccess {
+    static var isAllowed: Bool {
+        #if DEBUG
+        // Test may only tighten the gate, never bypass an enabled online rollout.
+        let forceLock = ProcessInfo.processInfo.arguments.contains("-canonical-watch-lock")
+        #else
+        let forceLock = false
+        #endif
+        return CanonicalOnlineRollout.allowsLocalWatchPractice(
+            onlineEnabled: CanonicalOnlineRollout.isEnabled, forceLock: forceLock)
+    }
+}
+
+private struct WatchOnlineUnavailableView: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "iphone.and.arrow.forward")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text("Continue on iPhone")
+                .font(.headline)
+                .accessibilityIdentifier("tiny-online-locked")
+            Text("Online Watch play isn't available yet. Your tiny puzzles are saved here.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 8)
+        // Read-only status. No login, purchase, haptic, or hidden offline action.
     }
 }
 
@@ -13,7 +55,8 @@ private struct TinySave: Codable {
     let session: GameSession
 }
 
-struct TinyPuzzleView: View {
+private struct TinyPuzzleView: View {
+    // Watch-only legacy practice data. No app group, import, account identity or shared ledger.
     @AppStorage("tiny-puzzle-v1") private var saved = Data()
     @AppStorage("tiny-haptics") private var hapticsEnabled = true
     /// Boards solved per type, kept on the Watch only (raw value -> count).
@@ -55,7 +98,7 @@ struct TinyPuzzleView: View {
             .toolbar { toolbarItems }
         }
         .onAppear {
-            guard !loaded else { return }
+            guard WatchPracticeAccess.isAllowed, !loaded else { return }
             loaded = true
             if let state = try? JSONDecoder().decode(TinySave.self, from: saved),
                state.session.puzzle.kind == state.type.kind,
@@ -66,10 +109,10 @@ struct TinyPuzzleView: View {
             }
         }
         .task(id: watchClockRunning) {
-            guard watchClockRunning else { return }
+            guard WatchPracticeAccess.isAllowed, watchClockRunning else { return }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                guard !Task.isCancelled, watchClockRunning, var current = game else { return }
+                guard !Task.isCancelled, WatchPracticeAccess.isAllowed, watchClockRunning, var current = game else { return }
                 current.elapsed += 1
                 game = current
                 persist()
@@ -188,7 +231,11 @@ struct TinyPuzzleView: View {
         ScrollView {
             VStack(spacing: 4) {
                 if let game, !game.completed {
-                    Button { onBoard = true; clockArmed = true } label: {
+                    Button {
+                    guard WatchPracticeAccess.isAllowed else { return }
+                    onBoard = true
+                    clockArmed = true
+                } label: {
                         Text("Resume").font(.caption.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 32)
                             .background(Color.accentColor.opacity(0.45), in: Capsule())
@@ -221,7 +268,11 @@ struct TinyPuzzleView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(option.title)
                 }
-                Button { hapticsEnabled.toggle(); if hapticsEnabled { play(.toggle) } } label: {
+                Button {
+                    guard WatchPracticeAccess.isAllowed else { return }
+                    hapticsEnabled.toggle()
+                    if hapticsEnabled { play(.toggle) }
+                } label: {
                     Label(hapticsEnabled ? "Haptics on" : "Haptics off",
                           systemImage: hapticsEnabled ? "waveform" : "waveform.slash")
                         .font(.caption2)
@@ -266,12 +317,14 @@ struct TinyPuzzleView: View {
     }
 
     private func recordSolve(_ solvedType: TinyPuzzle) {
+        guard WatchPracticeAccess.isAllowed else { return }
         var counts = solvedCounts
         counts[solvedType.rawValue, default: 0] += 1
         if let data = try? JSONEncoder().encode(counts) { solvedData = data }
     }
 
     private func start(_ next: TinyPuzzle, replacing: Bool = false) {
+        guard WatchPracticeAccess.isAllowed else { return }
         verdict?.cancel()
         stepping = nil
         type = next
@@ -290,7 +343,7 @@ struct TinyPuzzleView: View {
             guard let game, let selectedCell, game.entries.indices.contains(selectedCell) else { return 0 }
             return Double(symbols.firstIndex(of: game.entries[selectedCell]) ?? 0)
         } set: { value in
-            guard value.isFinite, let cell = selectedCell, var current = game,
+            guard WatchPracticeAccess.isAllowed, value.isFinite, let cell = selectedCell, var current = game,
                   current.entries.indices.contains(cell), !current.isGiven(cell) else { return }
             let index = Int(value.rounded())
             guard symbols.indices.contains(index) else { return }
@@ -301,7 +354,7 @@ struct TinyPuzzleView: View {
     }
 
     private func tap(_ cell: Int) {
-        guard var current = game else { return }
+        guard WatchPracticeAccess.isAllowed, var current = game else { return }
         let previousGroups = current.completedGroups
         guard type.tap(cell, session: &current) else { return }
         selectedCell = cell
@@ -313,6 +366,7 @@ struct TinyPuzzleView: View {
     /// to the one the player wants. The touch is felt at once (the crown has its own detents); a
     /// broken rule or a finished line is felt once the player stops there.
     private func commitCell(_ current: GameSession, cell: Int, previousGroups: Set<Int>, byCrown: Bool = false) {
+        guard WatchPracticeAccess.isAllowed else { return }
         verdict?.cancel()
         let justSolved = current.completed && game?.completed == false
         clockArmed = !current.completed
@@ -341,7 +395,7 @@ struct TinyPuzzleView: View {
     }
 
     private func undo() {
-        guard var current = game, let cell = current.undo() else { return }
+        guard WatchPracticeAccess.isAllowed, var current = game, let cell = current.undo() else { return }
         verdict?.cancel()
         stepping = nil
         selectedCell = cell
@@ -353,12 +407,12 @@ struct TinyPuzzleView: View {
     }
 
     private func persist() {
-        guard let game, let data = try? JSONEncoder().encode(TinySave(type: type, session: game)) else { return }
+        guard WatchPracticeAccess.isAllowed, let game, let data = try? JSONEncoder().encode(TinySave(type: type, session: game)) else { return }
         saved = data
     }
 
     private func play(_ event: HapticEvent) {
-        guard hapticsEnabled else { return }
+        guard WatchPracticeAccess.isAllowed, hapticsEnabled else { return }
         haptics.play(event)
     }
 }

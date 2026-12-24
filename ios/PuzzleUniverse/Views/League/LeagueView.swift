@@ -83,7 +83,7 @@ struct LeagueView: View {
                 StandingsCard(state: state, week: week, today: today, field: fieldKey == key(week, state.league, version) ? field : nil)
             }
             if authority != nil {
-                Text("Game Center rankings are not connected.")
+                Text(state.needsVerifiedRank(today: today) ? "Waiting for verified weekly rankings. Rewards are pending." : "Game Center rankings are not connected.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             LadderCard(current: state.hasJoined ? state.league : nil, version: version)
