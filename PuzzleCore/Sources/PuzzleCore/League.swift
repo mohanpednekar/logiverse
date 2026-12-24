@@ -764,7 +764,14 @@ extension LeagueState {
     /// cutover (`LeagueRulesVersion.expansionMonday`), keeping the league, the days' times and the
     /// results. A try opened under the eight-league rules is given up.
     public mutating func devUseTenLeagues() {
+        guard rulesVersion == .classic else { return }
         rulesVersion = .expanded
+        // Its board belonged to the old rules; the try stays spent.
+        for (key, var record) in days where record.openTry != nil {
+            record.openTry = nil
+            record.openedAt = nil
+            days[key] = record
+        }
     }
 
     /// Dev mode only: sets a day's best time (nil clears it), as if it had been solved.

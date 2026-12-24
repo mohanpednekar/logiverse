@@ -459,6 +459,7 @@ final class DevModeController {
         guard isActive, let store else { return }
         var state = store.league
         state.join(today: today)
+        state.devUseTenLeagues()
         guard let next = state.rulesVersion.neighbor(of: state.league, step: step) else { return }
         state.devSetLeague(next)
         store.editSave { $0.league = state }
@@ -470,6 +471,7 @@ final class DevModeController {
         guard isActive, let store else { return }
         var state = store.league
         state.join(today: today)
+        state.devUseTenLeagues()
         state.devSetBest(seconds, on: today)
         store.editSave { $0.league = state }
         status = seconds.map { "Today's league best is \($0.clockString)." } ?? "Today's league best is cleared."
