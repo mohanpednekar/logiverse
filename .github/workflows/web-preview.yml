@@ -40,8 +40,8 @@ jobs:
           test -s dist/engine/index.js
           # Generated package pins the WASI shim. Serve it from the preview rather than requiring bare npm imports.
           npm install --prefix dist/engine --ignore-scripts --omit=dev --no-audit --no-fund
-          mkdir -p dist/engine/vendor
-          cp -a dist/engine/node_modules/@bjorn3/browser_wasi_shim dist/engine/vendor/
+          mkdir -p dist/engine/vendor/browser_wasi_shim
+          cp -a dist/engine/node_modules/@bjorn3/browser_wasi_shim/dist dist/engine/vendor/browser_wasi_shim/
           rm -rf dist/engine/node_modules
           test -s dist/engine/vendor/browser_wasi_shim/dist/index.js
           node build-offline-shell.mjs

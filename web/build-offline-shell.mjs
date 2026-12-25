@@ -5,14 +5,19 @@ import {resolve,relative,sep} from 'node:path'
 import {createHash} from 'node:crypto'
 const root=resolve('dist')
 const shellFiles=new Set(['index.html','app.js','boards.js','style.css','rewarded.js','h5-test.js','icon.png','icon-180.png','icon-192.png','icon-512.png','manifest.webmanifest'])
+const runtimeDirectories=new Set(['engine','engine/platforms','engine/vendor','engine/vendor/browser_wasi_shim','engine/vendor/browser_wasi_shim/dist'])
+const runtimeDirectory=rel=>runtimeDirectories.has(rel)||rel.startsWith('engine/vendor/browser_wasi_shim/dist/')
+const runtimeFile=rel=>/^engine\/[^/]+\.(?:js|mjs|wasm)$/.test(rel)||
+  /^engine\/platforms\/[^/]+\.(?:js|mjs)$/.test(rel)||
+  (rel.startsWith('engine/vendor/browser_wasi_shim/dist/')&&/\.(?:js|mjs|wasm)$/.test(rel))
 async function walk(dir) {
   const out=[]
   for(const e of await readdir(dir,{withFileTypes:true})){
     if(e.name.startsWith('.'))continue
     const path=resolve(dir,e.name)
     const rel=relative(root,path).split(sep).join('/')
-    if(e.isDirectory() && rel.startsWith('engine'))out.push(...await walk(path))
-    else if(e.isFile()&&(shellFiles.has(rel)||(rel.startsWith('engine/')&&/\.(?:js|mjs|wasm)$/.test(rel))))out.push(path)
+    if(e.isDirectory() && runtimeDirectory(rel))out.push(...await walk(path))
+    else if(e.isFile()&&(shellFiles.has(rel)||runtimeFile(rel)))out.push(path)
   }
   return out
 }
@@ -93,10 +98,18 @@ self.addEventListener('fetch', e=>{
 // /web/ so it does not change the separate landing/portfolio. Hash the exact inline bootstrap
 // and import map; never widen script/connect for the inactive H5 test provider.
 const html=await readFile(resolve(root,'index.html'),'utf8')
-const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
-const inline=scripts.filter(([,attrs])=>!(/\bsrc\s*=/.test(attrs)))
-if(inline.length!==2||!inline.some(([,a])=>a.includes('type="importmap"'))||!inline.some(([,a])=>a.includes('type="module"')))throw Error('Unexpected inline runtime script inventory')
-const hashes=inline.map(([, ,body])=>"'sha256-"+createHash('sha256').update(body).digest('base64')+"'")
+// The checked-in document has exactly two known inline scripts. Read their literal
+// markers rather than applying an HTML tag-filter regex (this is not sanitization).
+const markers=['<script type="importmap">','<script type="module">']
+if(html.toLowerCase().split('<script').length!==3)throw Error('Unexpected inline runtime script inventory')
+const inline=markers.map(marker=>{
+  const parts=html.split(marker)
+  if(parts.length!==2)throw Error('Missing expected inline runtime script')
+  const end=parts[1].indexOf('</script>')
+  if(end<0)throw Error('Unclosed inline runtime script')
+  return parts[1].slice(0,end)
+})
+const hashes=inline.map(body=>"'sha256-"+createHash('sha256').update(body).digest('base64')+"'")
 const csp=[
   "default-src 'none'",
   "script-src 'self' 'wasm-unsafe-eval' "+hashes.join(' '),

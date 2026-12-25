@@ -4,7 +4,7 @@ test('exact nested /web/ runtime respects production CSP, installs and preserves
   const foreign=[],errors=[]
   page.on('request',request=>{const url=new URL(request.url());if(!['http://127.0.0.1:4173','null'].includes(url.origin))foreign.push(url.origin)})
   page.on('pageerror',error=>errors.push(error.message))
-  page.on('console',message=>{if(message.type()==='error'&&/content.security.policy|refused to (load|execute|connect)|violates.*directive/i.test(message.text()))errors.push(message.text())})
+  page.on('console',message=>{if(message.type()==='error'&&/content.security.policy|refused to (load|execute|connect)|violates.*directive/i.test(message.text()))errors.push({message:message.text(),location:message.location()})})
   const response=await page.goto('/web/?seed=42')
   expect(response.status()).toBe(200)
   const csp=response.headers()['content-security-policy']
@@ -34,6 +34,12 @@ test('exact nested /web/ runtime respects production CSP, installs and preserves
   const scope=await page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();return registration?.scope??null})
   if(scope)expect(new URL(scope).pathname).toBe('/web/')
   await expect.poll(()=>page.evaluate(()=>navigator.serviceWorker.controller?.scriptURL??''),{timeout:60000}).toContain('/web/service-worker.js')
+  const worker=await page.request.get('/web/service-worker.js')
+  expect(worker.ok()).toBe(true)
+  const workerSource=await worker.text()
+  for(const path of ['./engine/index.js','./engine/LogiverseWeb.wasm','./engine/vendor/browser_wasi_shim/dist/index.js','./icon-192.png','./icon-512.png'])expect(workerSource).toContain(path)
+  expect(workerSource).not.toContain('/test/adapters/')
+  expect(workerSource).not.toContain('package.json')
   await page.getByRole('button',{name:'New puzzle',exact:true}).click()
   await page.getByRole('button',{name:'Got it',exact:true}).click()
   const board=page.getByRole('group',{name:'Sudoku board',exact:true})
@@ -42,7 +48,11 @@ test('exact nested /web/ runtime respects production CSP, installs and preserves
   await first.click()
   await page.getByRole('button',{name:'Enter 1',exact:true}).click()
   await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
-  await page.screenshot({path:testInfo.outputPath('nested-'+testInfo.project.name+'-active.png'),fullPage:true})
+  // Playwright normally inserts a caret-hiding inline stylesheet for screenshots.
+  // Production CSP must remain strict: capture without altering page styles.
+  expect(errors).toEqual([])
+  await page.screenshot({path:testInfo.outputPath('nested-'+testInfo.project.name+'-active.png'),fullPage:true,caret:'initial',animations:'allow'})
+  expect(errors).toEqual([])
   await context.setOffline(true)
   await page.reload()
   await expect(page.getByRole('button',{name:'Resume',exact:true})).toBeEnabled({timeout:60000})
