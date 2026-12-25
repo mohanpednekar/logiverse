@@ -1,6 +1,8 @@
 import {test,expect} from '@playwright/test'
+import {createHash} from 'node:crypto'
+import {gunzipSync} from 'node:zlib'
 
-test('exact nested /web/ runtime respects production CSP, installs and preserves a real solve edit offline',async({page,context},testInfo)=>{
+test('exact nested /web/ runtime respects production CSP, installs and preserves a real solve edit offline',async({page,context})=>{
   const foreign=[],errors=[]
   page.on('request',request=>{const url=new URL(request.url());if(!['http://127.0.0.1:4173','null'].includes(url.origin))foreign.push(url.origin)})
   page.on('pageerror',error=>errors.push(error.message))
@@ -34,12 +36,34 @@ test('exact nested /web/ runtime respects production CSP, installs and preserves
   const scope=await page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();return registration?.scope??null})
   if(scope)expect(new URL(scope).pathname).toBe('/web/')
   await expect.poll(()=>page.evaluate(()=>navigator.serviceWorker.controller?.scriptURL??''),{timeout:60000}).toContain('/web/service-worker.js')
+  const payloadResponse=await page.request.get('/web/engine/wasm-payload.json')
+  expect(payloadResponse.ok()).toBe(true)
+  const payload=await payloadResponse.json(),parts=[]
+  expect(payload.encoding).toBe('gzip')
+  for(const part of payload.parts){
+    const response=await page.request.get(new URL(part.file,payloadResponse.url()).href)
+    expect(response.ok()).toBe(true)
+    const bytes=await response.body()
+    expect(bytes.length).toBe(part.bytes)
+    expect(bytes.length).toBeLessThan(25*1024*1024)
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(part.sha256)
+    parts.push(bytes)
+  }
+  const compressed=Buffer.concat(parts)
+  expect(compressed.length).toBe(payload.compressedBytes)
+  const raw=gunzipSync(compressed)
+  expect(raw.length).toBe(payload.sourceBytes)
+  expect(createHash('sha256').update(raw).digest('hex')).toBe(payload.sourceSha256)
+  expect(raw.subarray(0,4).toString('hex')).toBe('0061736d')
+  const rawResponse=await page.request.get('/web/engine/LogiverseWeb.wasm')
+  expect(rawResponse.status()).toBe(404)
   const worker=await page.request.get('/web/service-worker.js')
   expect(worker.ok()).toBe(true)
   const workerSource=await worker.text()
-  for(const path of ['./engine/index.js','./engine/LogiverseWeb.wasm','./engine/vendor/browser_wasi_shim/dist/index.js','./icon-192.png','./icon-512.png'])expect(workerSource).toContain(path)
+  for(const path of ['./engine/index.js','./engine/wasm-payload.json','./wasm-payload.js','./engine/vendor/browser_wasi_shim/dist/index.js','./icon-192.png','./icon-512.png',...payload.parts.map(p=>'./engine/'+p.file)])expect(workerSource).toContain(path)
   expect(workerSource).not.toContain('/test/adapters/')
   expect(workerSource).not.toContain('package.json')
+  expect(workerSource).not.toContain('LogiverseWeb.wasm')
   await page.getByRole('button',{name:'New puzzle',exact:true}).click()
   await page.getByRole('button',{name:'Got it',exact:true}).click()
   const board=page.getByRole('group',{name:'Sudoku board',exact:true})
@@ -48,10 +72,8 @@ test('exact nested /web/ runtime respects production CSP, installs and preserves
   await first.click()
   await page.getByRole('button',{name:'Enter 1',exact:true}).click()
   await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
-  // Playwright normally inserts a caret-hiding inline stylesheet for screenshots.
-  // Production CSP must remain strict: capture without altering page styles.
-  expect(errors).toEqual([])
-  await page.screenshot({path:testInfo.outputPath('nested-'+testInfo.project.name+'-active.png'),fullPage:true,caret:'initial',animations:'allow'})
+  // Do not screenshot under strict CSP: WebKit's screenshot instrumentation injects a
+  // stylesheet even with caret:'initial'. Keep the actual game free of all violations.
   expect(errors).toEqual([])
   await context.setOffline(true)
   await page.reload()
@@ -73,4 +95,20 @@ test('production CSP rejects an unlisted inline script instead of running it',as
   expect(response.headers()['content-security-policy']).toContain("script-src 'self'")
   await expect(page.locator('#probe')).toHaveText('Not executed')
   await expect(page.getByText('Unexpected execution',{exact:true})).toHaveCount(0)
+})
+
+test('corrupted same-size compressed engine bytes fail closed through the actual app',async({page})=>{
+  let intercepted=false
+  await page.route('**/engine/payload-000.bin',async route=>{
+    // Technical integrity fault only, not game state manipulation.
+    const original=await route.fetch()
+    const bytes=await original.body()
+    expect(bytes.length).toBeGreaterThan(0)
+    bytes[0]^=1;intercepted=true
+    await route.fulfill({response:original,body:bytes})
+  })
+  await page.goto('/web/')
+  await expect(page.locator('#status')).toContainText('Web preview unavailable',{timeout:60000})
+  await expect(page.getByRole('button',{name:'New puzzle',exact:true})).toBeDisabled()
+  expect(intercepted).toBe(true)
 })

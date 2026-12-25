@@ -33,7 +33,7 @@ jobs:
           node embed-resources.mjs
           swift package --swift-sdk swift-6.4.4-RELEASE_wasm js -c release
           mkdir -p dist/engine
-          cp index.html style.css app.js boards.js rewarded.js h5-test.js manifest.webmanifest dist/
+          cp index.html style.css app.js wasm-payload.js boards.js rewarded.js h5-test.js manifest.webmanifest dist/
           cp ../ios/PuzzleUniverse/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png dist/icon.png
           python3 build-icons.py
           cp -a .build/plugins/PackageToJS/outputs/Package/. dist/engine/
@@ -44,6 +44,8 @@ jobs:
           cp -a dist/engine/node_modules/@bjorn3/browser_wasi_shim/dist dist/engine/vendor/browser_wasi_shim/
           rm -rf dist/engine/node_modules
           test -s dist/engine/vendor/browser_wasi_shim/dist/index.js
+          gzip -n -9 -c dist/engine/LogiverseWeb.wasm > dist/engine/LogiverseWeb.wasm.gz
+          node pack-wasm.mjs
           node build-offline-shell.mjs
           test -s dist/service-worker.js
       - uses: actions/upload-artifact@v4
@@ -96,9 +98,3 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npx playwright install --with-deps chromium webkit
       - run: npx playwright test --config playwright-deploy.config.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: logiverse-deployment-screens
-          path: web/test-results/**/*.png
-          if-no-files-found: warn

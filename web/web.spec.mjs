@@ -5,7 +5,8 @@ test('shared WASM engine and resources', async ({ page })=>{
   await page.goto('/')
   const result=await page.evaluate(async()=>{
     const {init}=await import('/engine/index.js')
-    return JSON.parse((await init({getImports:()=>({})})).exports.webEngineSmoke())
+    const {loadWasm}=await import('/wasm-payload.js')
+    return JSON.parse((await init({module:loadWasm(),getImports:()=>({})})).exports.webEngineSmoke())
   })
   expect(result.valid).toBe('true')
   expect(result.size).toBe('9')

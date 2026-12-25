@@ -1,13 +1,13 @@
 // Generate a content-addressed, relative-scope offline shell after the real
 // WASM package and static UI are staged. Never cache third-party ads or requests.
-import {readdir,readFile,writeFile} from 'node:fs/promises'
+import {readdir,readFile,writeFile,stat} from 'node:fs/promises'
 import {resolve,relative,sep} from 'node:path'
 import {createHash} from 'node:crypto'
 const root=resolve('dist')
-const shellFiles=new Set(['index.html','app.js','boards.js','style.css','rewarded.js','h5-test.js','icon.png','icon-180.png','icon-192.png','icon-512.png','manifest.webmanifest'])
+const shellFiles=new Set(['index.html','app.js','wasm-payload.js','boards.js','style.css','rewarded.js','h5-test.js','icon.png','icon-180.png','icon-192.png','icon-512.png','manifest.webmanifest'])
 const runtimeDirectories=new Set(['engine','engine/platforms','engine/vendor','engine/vendor/browser_wasi_shim','engine/vendor/browser_wasi_shim/dist'])
 const runtimeDirectory=rel=>runtimeDirectories.has(rel)||rel.startsWith('engine/vendor/browser_wasi_shim/dist/')
-const runtimeFile=rel=>/^engine\/[^/]+\.(?:js|mjs|wasm)$/.test(rel)||
+const runtimeFile=rel=>rel==='engine/wasm-payload.json'||/^engine\/payload-\d{3}\.bin$/.test(rel)||/^engine\/[^/]+\.(?:js|mjs|wasm)$/.test(rel)||
   /^engine\/platforms\/[^/]+\.(?:js|mjs)$/.test(rel)||
   (rel.startsWith('engine/vendor/browser_wasi_shim/dist/')&&/\.(?:js|mjs|wasm)$/.test(rel))
 async function walk(dir) {
@@ -33,7 +33,9 @@ for(const p of paths){
 }
 const version=hash.digest('hex').slice(0,20)
 const files=paths.map(p=>'./'+relative(root,p).split(sep).join('/'))
-for(const file of [...shellFiles,'engine/index.js','engine/LogiverseWeb.wasm'])if(!files.includes('./'+file))throw Error('Missing offline runtime file '+file)
+const payload=JSON.parse(await readFile(resolve(root,'engine/wasm-payload.json'),'utf8'))
+for(const file of [...shellFiles,'engine/index.js','engine/wasm-payload.json',...payload.parts.map(p=>'engine/'+p.file)])if(!files.includes('./'+file))throw Error('Missing offline runtime file '+file)
+if(files.includes('./engine/LogiverseWeb.wasm'))throw Error('Raw WASM must not be deployed')
 await writeFile(resolve(root,'service-worker.js'), `// Generated from the exact staged static WebAssembly preview. Do not edit.
 const VERSION=${JSON.stringify(version)}, FILES=${JSON.stringify(files)}, CHECKS=${JSON.stringify(checks)}
 const scope=self.registration.scope
@@ -133,3 +135,16 @@ await writeFile(resolve(root,'_headers'),[
   '  Cache-Control: no-cache',
   ''
 ].join('\n'))
+
+// Cloudflare Pages/Workers static individual asset cap: fail closed before upload, even for
+// unexpected generated files. No runtime backend or bucket is required.
+async function checkAssetSizes(dir){
+  for(const entry of await readdir(dir,{withFileTypes:true})){
+    const path=resolve(dir,entry.name)
+    if(entry.isDirectory()){await checkAssetSizes(path);continue}
+    if(!entry.isFile())throw Error('Unexpected deployable non-file '+relative(root,path))
+    const size=(await stat(path)).size
+    if(size>=25*1024*1024)throw Error('Static asset exceeds 25 MiB host limit: '+relative(root,path)+' ('+size+' bytes)')
+  }
+}
+await checkAssetSizes(root)
