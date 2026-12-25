@@ -12,6 +12,7 @@ let brush=1,pieceTransforms={}
 let h5Test = null, hintText = '', hintCells = []
 const now = () => Date.now()/1000
 const playerSeed=(crypto.getRandomValues(new BigUint64Array(1))[0]||1n).toString()
+const localClock=()=>{const d=new Date();return {localHour:d.getHours(),localMinute:d.getMinutes()}}
 const localDay=()=>{const d=new Date();return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000}
 let dailyTier=null
 const dateNumber=s=>Math.floor(Date.parse(s+'T00:00:00Z')/86400000)
@@ -29,10 +30,13 @@ function command(type, extra={}, paint=true) {
     if ((localStorage.getItem(saveKey)??'') !== saved) {
       stale=true; stop(); render(); status('Another tab changed your save. Reload to continue.'); return false
     }
-    const result=JSON.parse(api.sudokuCommand(saved, JSON.stringify({type,...extra,region,today:localDay(),playerSeed,elapsed:seconds()}), now()))
+    const result=JSON.parse(api.sudokuCommand(saved, JSON.stringify({type,...extra,region,today:localDay(),playerSeed,...localClock(),elapsed:seconds()}), now()))
     if (!result.save || typeof result.core!=='number') throw Error('Saved game or engine is invalid. Existing save retained.')
     localStorage.setItem(saveKey,result.save)
     saved=result.save; model=result
+    if(!result.error&&model.haptics&&typeof navigator.vibrate==='function'&&['set','paint','move','undo'].includes(type)){
+      navigator.vibrate(result.completed?[12,30,24,45,45]:8)
+    }
     if (!result.error && type==='hint') { hintText=result.hint??''; hintCells=result.hintCells??[] }
     if (!result.error && ['start','startDaily','startPack','startPractice','abandonPractice','resume','leave','viewMode','set','note','paint','move','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
     if (['start','startDaily','startPack','startPractice','abandonPractice','resume','leave','viewMode'].includes(type)&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1; pieceTransforms={} }
@@ -45,6 +49,7 @@ function command(type, extra={}, paint=true) {
 }
 function renderHUD() {
   if (!model) return
+  $('streakButton').textContent=`♨ ${model.streak}`;$('streakButton').disabled=stale||busy
   $('core').textContent=`Core ${model.core}/${model.capacity}`; $('vault').textContent=`Vault ${model.vault}`
   $('record').textContent=`Solved ${model.solved} · Best ${model.best==null?'—':Math.round(model.best)+' s'}`
   $('refill').hidden=model.vault===0||model.core>=model.capacity
@@ -58,6 +63,7 @@ function render() {
   if (!model) return
   renderHUD()
   const root=document.documentElement
+  root.dataset.reduceMotion=String(model.reducedMotion)
   if(model.themeHue!=null){
     root.style.setProperty('--accent',`hsl(${model.themeHue*360} 85% 72%)`)
     root.style.setProperty('--selected',`hsl(${model.themeHue*360} 52% 40%)`)
@@ -65,7 +71,7 @@ function render() {
   }else{root.style.removeProperty('--accent');root.style.removeProperty('--selected');delete root.dataset.theme}
   if (!$('kind').options.length) for(const k of model.catalog) $('kind').add(new Option(k.name,k.id))
   $('kind').value=model.kind
-  $('title').textContent=model.size&&!model.completed?model.kindName:model.mode==='explore'?'Explore':model.mode==='today'?'Today':model.mode==='worlds'?'Worlds':model.mode==='journey'?model.chapter:'League practice'
+  $('title').textContent=model.size&&!model.completed?model.kindName:model.mode==='explore'?'Explore':model.mode==='today'?'Today':model.mode==='worlds'?'Worlds':model.mode==='journey'?model.chapter:model.mode==='profile'?'Profile':'League practice'
   $('credit').textContent=model.catalog.find(k=>k.id===model.kind)?.credit??''
   const has=!!model.size
   const active=has&&!model.completed
@@ -73,7 +79,7 @@ function render() {
   $('record').hidden=active;$('webAbout').hidden=active
   const dailyOpen=model.mode==='today'&&!active
   const worldOpen=model.mode==='worlds'&&!active,journeyOpen=model.mode==='journey'&&!active,practiceOpen=model.mode==='practice'&&!active
-  for(const [id,mode] of [['modeExplore','explore'],['modeToday','today'],['modeWorlds','worlds'],['modeJourney','journey'],['modePractice','practice']]){
+  for(const [id,mode] of [['modeExplore','explore'],['modeToday','today'],['modeWorlds','worlds'],['modeJourney','journey'],['modePractice','practice'],['modeProfile','profile']]){
     $(id).disabled=stale||busy||active;$(id).hidden=active;$(id).setAttribute('aria-pressed',String(model.mode===mode))
   }
   $('modeJourney').textContent=model.chapter
@@ -83,7 +89,7 @@ function render() {
   $('exploreRow').hidden=model.mode!=='explore'||active
   $('dailyPanel').hidden=!dailyOpen
   $('worldPanel').hidden=!worldOpen;$('journeyPanel').hidden=!journeyOpen;$('practicePanel').hidden=!practiceOpen
-  renderWorlds();renderJourney();renderPractice()
+  $('profilePanel').hidden=model.mode!=='profile'||active;renderWorlds();renderJourney();renderPractice();renderProfile()
   $('savedList').hidden=active||!model.resume.length
   renderDaily()
   $('savedList').replaceChildren(...model.resume.map(r=>{
@@ -194,6 +200,128 @@ function renderPractice(){
   $('practiceCards').replaceChildren(...p.challenges.map(c=>card(`${c.kind} · ${c.difficulty} · ${c.referenceSeconds==null?'':Math.round(c.referenceSeconds)+'s reference'}${c.solved?' · '+c.score.toFixed(2):''}`,`Practice ${c.kind}`,()=>command('startPractice',{league:p.league,slot:c.slot}),!c.available)))
   if(p.hiddenSlots>0)$('practiceCards').append(card('Singularity challenge locked','Singularity challenge locked',()=>{},true))
 }
+function metric(value,label){const item=document.createElement('div');item.className='metric';const strong=document.createElement('strong');strong.textContent=value;const text=document.createElement('small');text.textContent=label;item.append(strong,text);return item}
+function renderProfile(){
+  const p=model.profile;if($('profilePanel').hidden||!p)return
+  $('profileMetrics').replaceChildren(metric(p.solved,'Solved'),metric(p.kindsSolved,'Puzzle types'),metric(p.worldsCompleted,'World collections'))
+  const cards=$('recordCards'),open=new Set([...cards.querySelectorAll('details[open]')].map(x=>x.dataset.kind))
+  cards.replaceChildren(...p.records.map(record=>{
+    const d=document.createElement('details');d.className='recordCard';d.dataset.kind=record.kind;d.open=open.has(record.kind)
+    const title=document.createElement('summary');title.textContent=record.name+' · '+record.levels.filter(l=>l.solved).length+'/5'
+    d.append(title)
+    for(const level of record.levels){
+      const row=document.createElement('div');row.className='recordLevel'
+      const name=document.createElement('span');name.textContent=level.difficulty+(level.solved?' ✓':'')
+      const count=document.createElement('span');count.textContent=level.count?(p.legacyCounts?'≥':'')+level.count+(level.count===1?' solve':' solves'):level.solved?'Cleared':'—'
+      const time=document.createElement('span');time.textContent=level.best!=null?Math.round(level.best)+'s':'—'
+      row.append(name,count,time);d.append(row)
+    }
+    return d
+  }))
+  $('achievementSummary').textContent='Achievements · '+p.achievements.filter(a=>a.earned).length+'/'+p.achievements.filter(a=>a.available).length
+  const ach=$('achievementCards');ach.replaceChildren()
+  for(const category of [...new Set(p.achievements.map(a=>a.category))]){
+    const heading=document.createElement('h3');heading.textContent=category;ach.append(heading)
+    for(const a of p.achievements.filter(a=>a.category===category)){
+      const row=document.createElement('article');row.className='achievement '+(a.earned?'earned':'')
+      const badge=document.createElement('span');badge.className='badge';badge.textContent=a.earned?'✦':'◇';badge.setAttribute('aria-hidden','true')
+      const desc=document.createElement('div');const title=document.createElement('strong');title.textContent=a.title
+      const detail=document.createElement('small');detail.textContent=a.detail
+      const status=document.createElement('small');status.textContent=a.earned?'Earned '+new Date(a.earnedOn*1000).toLocaleDateString():a.available?'Not yet earned':'Native ranked League only'
+      desc.append(title,detail,status);row.append(badge,desc);row.setAttribute('aria-label',a.title+', '+(a.earned?'earned':a.available?'not yet earned':'native ranked League only'));ach.append(row)
+    }
+  }
+  $('profileHonorCards').replaceChildren(...p.honors.map(h=>{
+    const item=document.createElement('div');item.className='honor';item.style.borderColor='hsl('+h.hue*360+' 70% 60%)';item.textContent=h.name+' · '+h.origin
+    if(h.equippable){const b=card(h.equipped?'Equipped':'Equip','Equip '+h.name,()=>command('equipHonor',{honorID:h.id}));b.setAttribute('aria-pressed',String(h.equipped));item.append(b)}
+    return item
+  }))
+  if(!p.honors.length)$('profileHonorCards').textContent='Explore to earn honors.'
+  $('reduceMotion').checked=model.reducedMotion
+  $('hapticsSetting').hidden=typeof navigator.vibrate!=='function';$('hapticToggle').checked=model.haptics
+}
+let streakMonth=null,skyFocus=null,skyYaw=0,skyPitch=0,skyTravel=0,skyDrag=null
+function profileSnapshot(includeSky=false){
+  if(!command('profileSnapshot',{month:streakMonth,includeSky,skyFocus,skyYaw,skyPitch,skyTravel},false))return null
+  return model.profile
+}
+const skyRewards=[['star','Stars'],['constellation','Constellations'],['nebula','Nebulae'],['galaxy','Galaxies'],['supernova','Supernovae'],['superbubble','Superbubbles']]
+function renderStreak(){
+  const p=profileSnapshot();const d=p?.streak;if(!d)return
+  streakMonth=d.month
+  $('streakHero').replaceChildren(metric(d.current,'Current'),metric(d.best,'Best'))
+  const target=d.milestones.find(x=>!d.reached.includes(x))
+  $('streakProgress').hidden=!target
+  $('streakMilestone').textContent=target?'Next milestone '+Math.min(d.current,target)+'/'+target:'All milestones reached'
+  if(target){$('streakProgress').max=target;$('streakProgress').value=Math.min(target,d.current)}
+  $('streakExtras').replaceChildren(metric(d.freezes+'/'+d.freezeSlots,'Freezes'),metric(d.keysEarned,'Keys earned'),metric(d.freeAttempts,'Free attempts'))
+  $('skyCounters').replaceChildren(...skyRewards.map(([id,name])=>card(d[name.toLowerCase()]+' '+name,d[name.toLowerCase()]+' '+name,()=>showSky(id))))
+  $('streakMilestones').replaceChildren(...d.milestones.map(m=>{const el=document.createElement('span');el.className='milestone '+(d.reached.includes(m)?'earned':'');el.textContent=m+'d'+(d.reached.includes(m)?' ✓':'');return el}))
+  $('calendarMonth').textContent=new Intl.DateTimeFormat(undefined,{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(d.month*86400000))
+  $('prevMonth').disabled=d.previousMonth==null;$('nextMonth').disabled=d.nextMonth==null
+  $('prevMonth').onclick=()=>{streakMonth=d.previousMonth;renderStreak()}
+  $('nextMonth').onclick=()=>{streakMonth=d.nextMonth;renderStreak()}
+  const grid=$('calendarGrid');grid.replaceChildren(...['M','T','W','T','F','S','S'].map(x=>{const el=document.createElement('span');el.className='weekday';el.textContent=x;return el}))
+  for(let i=1;i<(d.days[0]?.weekday??1);i++)grid.append(document.createElement('span'))
+  for(const date of d.days){
+    const marks=(date.supernova?'✳':date.nebula?'◉':date.star?'●':date.frozen?'❄':date.repairable?'·':'')
+    const label=date.day+(date.today?' · today':'')+(date.stardust?' · '+date.stardust+' Stardust':'')+(date.supernova?' · Supernova':date.nebula?' · Nebula':date.star?' · Star':date.frozen?' · Freeze':date.repairable?' · Repairable':'')
+    const b=card(date.number+'\n'+marks,label,()=>{
+      if(model.size&&!model.completed&&!command('leave'))return
+      if(!command('viewMode',{mode:'today'}))return
+      dailyTier=null;command('viewDay',{day:dateNumber(date.day)})
+      $('streakDialog').close()
+    },!date.playable)
+    if(date.today)b.classList.add('today');if(date.star||date.nebula||date.supernova)b.classList.add('earned')
+    b.classList.add('calendarDay');grid.append(b)
+  }
+}
+function showStreak(){
+  if(!model||stale||busy)return
+  persistPaused();render()
+  streakMonth=null;$('streakTitle').textContent='Day streak';$('streakContent').hidden=false;$('skyContent').hidden=true
+  renderStreak();if(!$('streakDialog').open)$('streakDialog').showModal()
+}
+function showSky(focus=null){
+  if(!model||stale||busy)return
+  persistPaused();render()
+  skyFocus=focus;skyYaw=skyPitch=skyTravel=0
+  $('streakContent').hidden=true;$('skyContent').hidden=false;$('streakTitle').textContent='Your Sky'
+  renderSky();if(!$('streakDialog').open)$('streakDialog').showModal()
+}
+function renderSky(){
+  const p=profileSnapshot(true),scene=p?.sky;if(!scene)return
+  const el=$('skyScene');el.replaceChildren()
+  const lines=document.createElementNS('http://www.w3.org/2000/svg','svg');lines.setAttribute('viewBox','0 0 100 100');lines.setAttribute('preserveAspectRatio','none');lines.setAttribute('aria-hidden','true')
+  for(const l of scene.lines){const path=document.createElementNS('http://www.w3.org/2000/svg','line');for(const k of ['x1','y1','x2','y2'])path.setAttribute(k,l[k]);lines.append(path)}
+  el.append(lines)
+  for(const spot of scene.spots){
+    const node=document.createElement(spot.style==='upcoming'?'span':'button');node.className='skySpot '+spot.style
+    node.style.left=spot.x+'%';node.style.top=spot.y+'%';node.style.width=spot.size+'%';node.style.aspectRatio='1'
+    if(spot.style==='upcoming'){node.setAttribute('aria-hidden','true')}else{node.setAttribute('aria-label',spot.label);node.onclick=()=>$('skyCaption').textContent=spot.label}
+    el.append(node)
+  }
+  $('skyCaption').textContent=scene.spots.some(s=>s.style!=='upcoming')?'Choose a reward to visit.':'Clear five daily puzzles to form your first Star.'
+}
+const skyStep=(yaw,pitch,travel=0)=>{skyYaw+=yaw;skyPitch+=pitch;skyTravel=Math.max(-3,Math.min(3,skyTravel+travel));renderSky()}
+$('skyLeft').onclick=()=>skyStep(-.28,0)
+$('skyRight').onclick=()=>skyStep(.28,0)
+$('skyUp').onclick=()=>skyStep(0,.28)
+$('skyDown').onclick=()=>skyStep(0,-.28)
+$('skyIn').onclick=()=>skyStep(0,0,.55)
+$('skyOut').onclick=()=>skyStep(0,0,-.55)
+$('skyHome').onclick=()=>{skyYaw=skyPitch=skyTravel=0;skyFocus=null;renderSky()}
+$('skyScene').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;skyDrag={id:e.pointerId,x:e.clientX,y:e.clientY};$('skyScene').setPointerCapture(e.pointerId)})
+$('skyScene').addEventListener('pointerup',e=>{if(skyDrag?.id!==e.pointerId)return;const dx=e.clientX-skyDrag.x,dy=e.clientY-skyDrag.y;skyDrag=null;skyStep(-dx/180,dy/180)})
+$('skyScene').addEventListener('pointercancel',()=>{skyDrag=null})
+$('streakButton').onclick=showStreak
+$('profileStreak').onclick=showStreak
+$('profileSky').onclick=()=>showSky()
+$('openSky').onclick=()=>showSky()
+$('returnStreak').onclick=()=>{if(!$('streakDialog').open)return;showStreak()}
+$('streakClose').onclick=()=>$('streakDialog').close()
+$('reduceMotion').onchange=()=>command('settings',{reducedMotion:$('reduceMotion').checked})
+$('hapticToggle').onchange=()=>command('settings',{haptics:$('hapticToggle').checked})
 function renderDaily(){
   if($('dailyPanel').hidden||!model.daily)return
   const d=model.daily
@@ -289,6 +417,7 @@ $('modeToday').onclick=()=>command('viewMode',{mode:'today'})
 $('modeWorlds').onclick=()=>command('viewMode',{mode:'worlds'})
 $('modeJourney').onclick=()=>command('viewMode',{mode:'journey'})
 $('modePractice').onclick=()=>command('viewMode',{mode:'practice'})
+$('modeProfile').onclick=()=>command('viewMode',{mode:'profile'})
 $('worldCycle').onchange=()=>command('viewWorld',{packID:model.worlds.selected,cycle:Number($('worldCycle').value)})
 $('journeyMap').onchange=()=>command('viewJourney',{map:Number($('journeyMap').value)})
 $('advanceJourney').onclick=()=>command('advanceJourney')
@@ -340,7 +469,7 @@ $('check').onclick=()=>{
 $('refill').onclick=()=>command('refill')
 document.addEventListener('keydown',e=>{
   // How to play holds the game: no board edits behind it.
-  if($('rules').open || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.defaultPrevented) return
+  if($('rules').open || $('streakDialog').open || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.defaultPrevented) return
   if(!model?.usesNumberPad)return
   if(/^[1-9]$/.test(e.key)&&model.symbols.includes(Number(e.key))){e.preventDefault();move(Number(e.key))}
   else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();move(null)}

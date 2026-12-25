@@ -3,7 +3,7 @@ import PuzzleCore
 import JavaScriptKit
 
 struct WebSave: Codable {
-    var schema = 3
+    var schema = 4
     var bank: TokenBank
     var session: GameSession? = nil
     var started = false
@@ -26,6 +26,7 @@ struct WebSave: Codable {
     var selectedLeague: League? = nil
     var equippedHonor: String? = nil
     var bestByKind: [String: Double]? = nil
+    var profile: WebProfileProgress? = nil
     var solved = 0
     var attempted = Set<String>()
     var pendingAd: String? = nil
@@ -80,6 +81,10 @@ struct WebReply: Encodable {
     let referenceSeconds: Double?
     let themeHue: Double?
     let themeKind: String?
+    let profile: WebProfileSummary?
+    let streak: Int
+    let reducedMotion: Bool
+    let haptics: Bool
     let symbols: [Int]
     let usesNumberPad: Bool
     let moveBased: Bool
@@ -138,7 +143,7 @@ func unlocked(_ state: WebSave, _ kind: PuzzleKind, _ difficulty: Difficulty) ->
     Difficulty.allCases.filter { $0 < difficulty }.allSatisfy { cleared(state, kind).contains($0) }
 }
 func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil, depth: HintDepth = .look,
-           adCredit: Int? = nil, selectedKind: PuzzleKind? = nil) -> String {
+           adCredit: Int? = nil, selectedKind: PuzzleKind? = nil, profileRequest: WebCommand? = nil) -> String {
     let s = state.session, b = state.bank.settled(at: now)
     let kind = s?.puzzle.kind ?? selectedKind ?? state.selectedKind ?? .sudoku
     let p = s?.puzzle
@@ -147,6 +152,9 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
     let practice = state.practice ?? WebLeaguePractice()
     let utcToday = DayKey(dayNumber: Int(now.timeIntervalSince1970 / 86_400))
     let openMenu = s?.completed != false
+    let day = state.today ?? utcToday
+    let profile = mode == "profile" || profileRequest != nil ? WebProfileSummary(state: state, today: day, request: profileRequest) : nil
+    let streak = state.daily?.streak(day).current ?? 0
     let worlds: WebWorldSummary? = mode == "worlds" && openMenu ? WebWorldSummary(journey, selected: state.selectedWorld, cycle: state.selectedCollection, region: state.regionCode) {
         unlocked(state, $0.kind, $0.difficulty) || journey.finished($0.ref)
     } : nil
@@ -157,7 +165,7 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
     let localLeague: WebPracticeSummary? = mode == "practice" && openMenu ? state.daily.map {
         WebPracticeSummary(practice, today: utcToday, league: state.selectedLeague ?? .asteroid, player: $0.player, region: state.regionCode)
     } : nil
-    let referenceSeconds: Double? = s.flatMap { game in game.leagueAttempt != nil ? practiceReference(game.puzzle) : nil }
+    let referenceSeconds: Double? = s.flatMap { game in game.isTimed ? practiceReference(game.puzzle) : nil }
     let wallElapsed: Double
     if let attempt = s?.leagueAttempt?.scored {
         wallElapsed = practice.days[practice.key(attempt.day, attempt.league)]?.elapsed(attempt, at: now.timeIntervalSince1970) ?? 0
@@ -183,6 +191,7 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
         catalog: PuzzleKind.allCases.map { WebKind(id: $0.rawValue, name: $0.displayName(regionCode: state.regionCode), credit: $0.credit) },
         mode: mode, daily: daily, resume: suspended, activeDay: s?.dailyDay?.description,
         timed: s?.isTimed ?? true, chapter: journey.chapter, worlds: worlds, journey: exploration, practice: localLeague, referenceSeconds: referenceSeconds, themeHue: equipped?.cosmeticHue, themeKind: equipped?.kind.rawValue,
+        profile: profile, streak: streak, reducedMotion: state.profile?.reducedMotion ?? false, haptics: state.profile?.haptics ?? true,
         symbols: p?.symbols ?? [], usesNumberPad: kind.usesNumberPad, moveBased: kind.isMoveBased,
         layout: p?.layout ?? [], inequalities: p?.inequalities ?? [], cages: p?.cages ?? [],
         rowClues: p?.rowClues ?? [], columnClues: p?.columnClues ?? [],
@@ -219,6 +228,16 @@ struct WebCommand: Decodable {
     var league: Int? = nil
     var slot: Int? = nil
     var honorID: String? = nil
+    var month: Int? = nil
+    var localHour: Int? = nil
+    var localMinute: Int? = nil
+    var includeSky: Bool? = nil
+    var skyYaw: Double? = nil
+    var skyPitch: Double? = nil
+    var skyTravel: Double? = nil
+    var skyFocus: String? = nil
+    var reducedMotion: Bool? = nil
+    var haptics: Bool? = nil
     var kind: String? = nil
     var to: Int? = nil
     var seed: String? = nil
@@ -285,13 +304,14 @@ func validSoloSession(_ s: GameSession) -> Bool {
         // A malformed private pending edit index must never reach GameSession.
         let raw = (try? JSONSerialization.jsonObject(with: Data(saved.utf8))) as? [String: Any]
         guard let decoded = try? JSONDecoder().decode(WebSave.self, from: Data(saved.utf8)),
-              [1, 2, 3].contains(decoded.schema), decoded.bank.plan == .standard, decoded.bank.leagueBonus == 0,
+              [1, 2, 3, 4].contains(decoded.schema), decoded.bank.plan == .standard, decoded.bank.leagueBonus == 0,
               (0...TokenBank.capacity).contains(decoded.bank.stored), decoded.bank.purchased == 0, decoded.bank.earned == 0,
               decoded.bank.since.timeIntervalSince1970.isFinite, decoded.solved >= 0,
               decoded.daily.map({ $0.isValid }) ?? true,
               decoded.journey.map({ $0.isValid }) ?? true, decoded.practice.map({ $0.isValid }) ?? true,
+              decoded.profile.map({ $0.isValid }) ?? true,
               decoded.practice?.days.values.allSatisfy({ $0.playerKey == decoded.daily?.player }) ?? true,
-              decoded.mode.map({ ["explore","today","worlds","journey","practice"].contains($0) }) ?? true,
+              decoded.mode.map({ ["explore","today","worlds","journey","practice","profile"].contains($0) }) ?? true,
               (decoded.suspended?.count ?? 0) <= 100,
               decoded.session.map(validSoloSession) ?? true else { return "{}" }
         func safePrivateFields(_ rawSession: [String: Any]?, _ game: GameSession) -> Bool {
@@ -310,7 +330,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
             else { return "{}" }
         }
         state = decoded
-        state.schema = 3 // Older clients must reject rather than overwrite new progression.
+        state.schema = 4 // Older clients must reject rather than overwrite new progression.
     }
     guard let c = try? JSONDecoder().decode(WebCommand.self, from: Data(command.utf8)) else {
         return reply(state, now: now, error: "Invalid command")
@@ -324,6 +344,19 @@ func validSoloSession(_ s: GameSession) -> Bool {
        !AccessPolicy(entitlements: .none).access(toDaily: day, today: today).isPlayable { state.selectedDay = today }
     if state.daily == nil, let seed = c.playerSeed.flatMap({ UInt64($0) }), seed != 0 {
         state.daily = WebDailyProgress(player: seed)
+    }
+    if state.profile == nil {
+        var profile = WebProfileProgress()
+        profile.catchUp(state, today: today, at: now)
+        state.profile = profile
+    }
+    if c.type == "profileSnapshot" {
+        return reply(state, now: now, profileRequest: c)
+    }
+    if c.type == "settings" {
+        if let motion = c.reducedMotion { state.profile?.reducedMotion = motion }
+        if let haptics = c.haptics { state.profile?.haptics = haptics }
+        return reply(state, now: now)
     }
     if c.type == "abandonPractice" {
         guard let attempt = state.session?.leagueAttempt?.scored, state.session?.completed == false
@@ -366,7 +399,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
         return reply(state, now: now)
     }
     if c.type == "viewMode" {
-        guard state.session?.completed != false, let mode = c.mode, ["explore", "today", "worlds", "journey", "practice"].contains(mode)
+        guard state.session?.completed != false, let mode = c.mode, ["explore", "today", "worlds", "journey", "practice", "profile"].contains(mode)
         else { return reply(state, now: now, error: "Return to the puzzle list first") }
         state.session = nil; state.started = false
         state.mode = mode
@@ -440,6 +473,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
     // Authorize a single provider placement at the actual shortfall boundary.
     // A naturally refilled Photon while the video plays cannot invalidate it.
     if c.type == "adReset" {
+        state.profile?.achievements.record(.opened(day: today), at: now)
         state.pendingAd = nil
         return reply(state, now: now)
     }
@@ -621,6 +655,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
     default: return reply(state, now: now, error: "Unknown command")
     }
     if session.completed {
+        var clearedDaily = false
         if let attempt = session.leagueAttempt?.scored {
             var practice = state.practice ?? WebLeaguePractice()
             let result = practice.finish(attempt, session: session, at: timestamp)
@@ -636,8 +671,13 @@ func validSoloSession(_ s: GameSession) -> Bool {
                 state.session = session
                 return reply(state, now: now)
             }
+            let wasCleared = daily.cleared(day, session.puzzle.difficulty)
             state.daily?.finish(session, today: today)
+            clearedDaily = !wasCleared && (state.daily?.cleared(day, session.puzzle.difficulty) ?? false)
         }
+        var profile = state.profile ?? WebProfileProgress()
+        profile.finished(session, state: state, today: today, at: now, localHour: c.localHour, localMinute: c.localMinute, clearedDaily: clearedDaily)
+        state.profile = profile
         state.solved += 1
         let difficulty = session.puzzle.difficulty
         let kind = session.puzzle.kind
