@@ -99,3 +99,14 @@ html[data-reduce-motion=true] *,html[data-reduce-motion=true] *::before,html[dat
 .planet{min-width:36px;max-width:90px;border:1px solid #a5a4c1aa;background:#222641;padding:4px 7px}
 .planet.suggested,.planet.selected{max-width:none;white-space:nowrap;z-index:4}
 #dailyCards button,#worldCards button,.levelCards button{min-height:46px}
+
+#nextRefill{font-size:.7rem;color:#c5b9de;display:block}
+#restartPuzzle{font-size:1.1rem;min-width:38px}
+#board[data-completed=true]{--celebration:5px;animation:completedBoard 1.1s ease-out 1;box-shadow:0 0 12px #a5c7ea33}
+#board[data-completed=true][data-difficulty=easy]{--celebration:10px}
+#board[data-completed=true][data-difficulty=medium]{--celebration:18px}
+#board[data-completed=true][data-difficulty=hard]{--celebration:24px}
+#board[data-completed=true][data-difficulty=expert]{--celebration:34px}
+@keyframes completedBoard{0%,100%{box-shadow:0 0 12px #a5c7ea33}50%{box-shadow:0 0 var(--celebration) #d5b3ff,0 0 5px #fff8}}
+
+.achievementFilter{display:flex;justify-content:space-between;align-items:center;margin:10px 0;font-size:.86rem}

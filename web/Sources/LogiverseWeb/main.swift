@@ -121,6 +121,7 @@ struct WebReply: Encodable {
     let core: Int
     let capacity: Int
     let vault: Int
+    let nextRefill: Double?
     let hint: String?
     let hintCells: [Int]
     /// How far the hint paid for on this board is open ("look" or "rule"), or nil if none is.
@@ -206,7 +207,7 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
         elapsed: max(s?.elapsed ?? 0, wallElapsed), undoPenalty: s?.isTimed == false ? 0 : s?.undoPenaltySeconds ?? 0,
         nextUndoPenalty: s?.isTimed == false ? 0 : s?.nextUndoPenaltySeconds ?? 0,
         erasePenalties: s.map { s in s.entries.indices.map { s.isTimed ? s.editPenaltySeconds($0, to: nil) : 0 } } ?? [], checkCount: s?.checkFinding?.count ?? 0, checkSeconds: s?.checkFinding?.seconds ?? 0,
-        core: b.stored, capacity: b.capacity, vault: b.reserve,
+        core: b.stored, capacity: b.capacity, vault: b.reserve, nextRefill: b.nextRefill(at: now)?.timeIntervalSince1970,
         hint: hint?.text(at: depth), hintCells: hint?.cells(at: depth) ?? [], hintShown: hintShown,
         rules: kind.rules, solved: state.solved,
         best: s.flatMap { $0.puzzle.kind == .sudoku ? state.best[$0.puzzle.difficulty.rawValue] : state.bestByKind?["\($0.puzzle.kind.rawValue)-\($0.puzzle.difficulty.rawValue)"] },
@@ -356,6 +357,19 @@ func validSoloSession(_ s: GameSession) -> Bool {
     if c.type == "settings" {
         if let motion = c.reducedMotion { state.profile?.reducedMotion = motion }
         if let haptics = c.haptics { state.profile?.haptics = haptics }
+        return reply(state, now: now)
+    }
+    if c.type == "restart" {
+        guard let old = state.session, !old.completed, old.leagueAttempt == nil else {
+            return reply(state, now: now, error: "Restart unavailable")
+        }
+        let cost = AccessPolicy(entitlements: .none).attemptCost(old.puzzle.difficulty, retry: true)
+        guard let bank = state.bank.spending(cost, at: now) else {
+            return reply(state, now: now, error: "Not enough Core Photons")
+        }
+        state.bank = bank
+        state.session = GameSession(puzzle: old.puzzle, dailyDay: old.dailyDay, packLevel: old.packLevel)
+        state.started = false; state.hintEntries = nil; state.hintDepth = nil
         return reply(state, now: now)
     }
     if c.type == "abandonPractice" {
