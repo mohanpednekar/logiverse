@@ -114,7 +114,7 @@ struct PlusView: View {
 
     @ViewBuilder private var plans: some View {
         let options: [Plan] = [
-            purchases.plusYearly.map { Plan(item: $0, name: "Yearly", period: "per year", badge: purchases.isTestStore ? "Includes Eternity permanently" : "Best value") },
+            purchases.plusYearly.map { Plan(item: $0, name: "Yearly", period: "per year", badge: "Includes Eternity permanently") },
             purchases.plusMonthly.map { Plan(item: $0, name: "Monthly", period: "per month", badge: nil) },
         ].compactMap { $0 }
         if options.isEmpty {
