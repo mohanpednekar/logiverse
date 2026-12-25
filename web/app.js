@@ -34,8 +34,9 @@ function command(type, extra={}, paint=true) {
     localStorage.setItem(saveKey,result.save)
     saved=result.save; model=result
     if (!result.error && type==='hint') { hintText=result.hint??''; hintCells=result.hintCells??[] }
-    if (!result.error && ['start','startDaily','resume','leave','viewMode','set','note','paint','move','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
-    if (['start','startDaily','resume','leave','viewMode'].includes(type)&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1 }
+    if (!result.error && ['start','startDaily','startPack','startPractice','abandonPractice','resume','leave','viewMode','set','note','paint','move','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
+    if (['start','startDaily','startPack','startPractice','abandonPractice','resume','leave','viewMode'].includes(type)&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1 }
+    if(type==='startPractice'&&!result.error&&result.started&&!result.completed)resume()
     if (result.completed) { stop(); elapsed=result.elapsed }
     if (paint) { status(result.error??(result.completed?'Puzzle solved!':'')); render() }
     else renderHUD()
@@ -55,40 +56,52 @@ function renderHUD() {
 function render() {
   if (!model) return
   renderHUD()
+  const root=document.documentElement
+  if(model.themeHue!=null){
+    root.style.setProperty('--accent',`hsl(${model.themeHue*360} 85% 72%)`)
+    root.style.setProperty('--selected',`hsl(${model.themeHue*360} 52% 40%)`)
+    root.dataset.theme=model.themeKind
+  }else{root.style.removeProperty('--accent');root.style.removeProperty('--selected');delete root.dataset.theme}
   if (!$('kind').options.length) for(const k of model.catalog) $('kind').add(new Option(k.name,k.id))
   $('kind').value=model.kind
-  $('title').textContent=model.kindName
+  $('title').textContent=(model.size&&!model.completed)||model.mode==='explore'?model.kindName:model.mode==='today'?'Today':model.mode==='worlds'?'Worlds':model.mode==='journey'?model.chapter:'League practice'
   $('credit').textContent=model.catalog.find(k=>k.id===model.kind)?.credit??''
   const has=!!model.size
   const active=has&&!model.completed
   const dailyOpen=model.mode==='today'&&!active
-  $('modeExplore').disabled=stale||busy||active
-  $('modeToday').disabled=stale||busy||active
-  $('modeExplore').setAttribute('aria-pressed',String(model.mode==='explore'))
-  $('modeToday').setAttribute('aria-pressed',String(model.mode==='today'))
+  const worldOpen=model.mode==='worlds'&&!active,journeyOpen=model.mode==='journey'&&!active,practiceOpen=model.mode==='practice'&&!active
+  for(const [id,mode] of [['modeExplore','explore'],['modeToday','today'],['modeWorlds','worlds'],['modeJourney','journey'],['modePractice','practice']]){
+    $(id).disabled=stale||busy||active;$(id).setAttribute('aria-pressed',String(model.mode===mode))
+  }
+  $('modeJourney').textContent=model.chapter
   $('leave').hidden=!has
   $('leave').disabled=stale||busy
-  $('exploreRow').hidden=model.mode==='today'
+  $('abandonPractice').hidden=!(active&&model.mode==='practice');$('abandonPractice').disabled=stale||busy
+  $('exploreRow').hidden=model.mode!=='explore'
   $('dailyPanel').hidden=!dailyOpen
+  $('worldPanel').hidden=!worldOpen;$('journeyPanel').hidden=!journeyOpen;$('practicePanel').hidden=!practiceOpen
+  renderWorlds();renderJourney();renderPractice()
   $('savedList').hidden=active||!model.resume.length
   renderDaily()
   $('savedList').replaceChildren(...model.resume.map(r=>{
     const b=document.createElement('button');b.textContent=`Resume ${r.name} · ${r.difficulty}${r.day?' · '+r.day:''}`;b.disabled=stale||busy
     b.onclick=()=>command('resume',{resumeID:r.id});return b
   }))
-  for(const id of ['clock','help','actions','board','pad','boardInfo']) $(id).hidden=!has && model.mode==='today'
-  const paused=has&&model.started&&!running&&!model.completed
+  for(const id of ['help','actions','board','pad','boardInfo']) $(id).hidden=!has && model.mode!=='explore'
+  $('clock').hidden=!has||!model.timed
+  const paused=has&&model.timed&&model.started&&!running&&!model.completed
   for (const o of $('difficulty').options) o.disabled=!model.unlocked.includes(o.value)
   if (!model.unlocked.includes($('difficulty').value)) $('difficulty').value='beginner'
   $('start').disabled=stale||busy||(has&&!model.completed)
   $('kind').disabled=stale||busy||(has&&!model.completed)
   $('difficulty').disabled=stale||busy||(has&&!model.completed)
+  $('pause').hidden=!model.timed
   $('pause').disabled=stale||busy||!has||!model.started||model.completed
   $('pause').textContent=running?'Pause':'Resume'
   for (const id of ['undo','erase','notes','hint','check']) $(id).disabled=stale||busy||!has||model.completed||paused||(id==='undo'&&!model.canUndo)
   $('notes').hidden=!model.usesNumberPad
   $('erase').hidden=!model.usesNumberPad
-  $('check').hidden=false
+  $('check').hidden=model.mode==='practice';$('hint').hidden=model.mode==='practice'
   $('undo').textContent=model.nextUndoPenalty>0?`Undo +${model.nextUndoPenalty}s`:'Undo'
   $('erase').textContent=model.erasePenalties?.[selected]>0?`Erase +${model.erasePenalties[selected]}s`:'Erase'
   $('notes').setAttribute('aria-pressed',String(pencil))
@@ -100,8 +113,80 @@ function render() {
   const blocked=stale||busy||paused||model.completed
   renderBoard($('board'),model,{selected,hintCells,blocked,onCell:choose})
   renderPad($('pad'),model,{selected,brush,pencil,blocked,onValue:move,onBrush:v=>{brush=v;render()}})
-  $('boardInfo').textContent=model.movesLeft!=null?`Moves left ${model.movesLeft}`:model.magicConstant!=null?`Target sum ${model.magicConstant}`:''
+  $('boardInfo').textContent=[model.movesLeft!=null?`Moves left ${model.movesLeft}`:'',model.magicConstant!=null?`Target sum ${model.magicConstant}`:'',model.referenceSeconds!=null?`Reference ${Math.round(model.referenceSeconds)}s`:''].filter(Boolean).join(' · ')
   updateClock()
+}
+function card(text,label,action,disabled=false){
+  const b=document.createElement('button');b.type='button';b.textContent=text;b.setAttribute('aria-label',label)
+  b.disabled=disabled||stale||busy;b.onclick=action;return b
+}
+function renderLevel(level,container){
+  const saved=model.resume.find(r=>r.id===`pack|${level.packID}|${level.index}`)
+  const label=`Level ${level.index+1} · ${level.kind} · ${level.difficulty}`
+  const b=card((saved?'Resume ': '')+label+(level.completed?' ✓':level.premiumLocked?' · Eternity (not available on web)':level.open?'':' · Locked'),label,()=>{
+    if(saved){command('resume',{resumeID:saved.id});return}
+    if(command('startPack',{packID:level.packID,index:level.index})&&!localStorage.getItem(rulesSeenKey()))showRules()
+  },!level.open&&!saved)
+  container.append(b)
+}
+function renderWorlds(){
+  const w=model.worlds
+  if($('worldPanel').hidden||!w)return
+  $('worldCards').replaceChildren(...w.worlds.map(world=>card(`${world.name}\n${world.region} · ${world.solved}/${world.count}`,world.name,()=>{if(command('viewWorld',{packID:world.id}))$('worldDetail').scrollIntoView({block:'nearest'})})))
+  $('worldDetail').hidden=!w.selected
+  $('worldCycle').replaceChildren(...Array.from({length:w.cycles},(_,i)=>new Option(String(i+1),String(i))))
+  $('worldCycle').value=String(w.currentCycle)
+  $('worldLevels').replaceChildren()
+  for(const level of w.levels)renderLevel(level,$('worldLevels'))
+}
+function renderJourney(){
+  const j=model.journey
+  if($('journeyPanel').hidden||!j)return
+  $('journeyMap').replaceChildren(...j.maps.map(m=>new Option(m.name+(m.current?' · current':''),String(m.index))))
+  $('journeyMap').value=String(j.selectedMap)
+  const current=j.maps[j.selectedMap]
+  $('journeyProgress').textContent=`${current.solved}/${current.total} sites`
+  const map=$('starMap');map.replaceChildren()
+  for(const system of j.systems){
+    const star=document.createElement('span');star.className='star-system';star.textContent=system.name
+    star.style.left=100*system.x/1000+'%';star.style.top=100*system.y/1800+'%';map.append(star)
+    for(const planet of system.planets){
+      const label=planet.kind+` · ${planet.solved}/${planet.count}`+(planet.premiumLocked?' · premium unavailable':planet.open?'':' · locked')
+      const b=card(planet.kind,label,()=>{if(command('viewJourney',{kind:planet.id,map:j.selectedMap}))$('planetDetail').scrollIntoView({block:'nearest'})})
+      b.className='planet';b.style.left=100*planet.x/1000+'%';b.style.top=100*planet.y/1800+'%'
+      b.setAttribute('aria-pressed',String(planet.id===j.selectedPlanet));if(planet.id===j.selectedPlanet)b.classList.add('selected')
+      if(planet.id===j.suggestedPlanet&&!planet.premiumLocked&&planet.open)b.classList.add('suggested')
+      if(planet.premiumLocked||!planet.open)b.classList.add('locked')
+      map.append(b)
+    }
+  }
+  $('planetDetail').hidden=!j.selectedPlanet
+  $('planetTitle').textContent=j.systems.flatMap(s=>s.planets).find(p=>p.id===j.selectedPlanet)?.kind??''
+  $('journeyLevels').replaceChildren()
+  for(const level of j.levels)renderLevel(level,$('journeyLevels'))
+  $('advanceJourney').hidden=!j.canAdvance||!current.current
+  $('journeyNext').textContent=current.solved===current.total&&!j.canAdvance&&current.current&&j.nextAt!=null?`Next Cosmos ${new Date(j.nextAt*1000).toLocaleString()}`:''
+  $('anomalyPanel').hidden=!j.anomaly;$('anomalyLevel').replaceChildren()
+  if(j.anomaly)renderLevel(j.anomaly,$('anomalyLevel'))
+  $('honors').hidden=!j.honors.length
+  $('honorCards').replaceChildren(...j.honors.map(h=>{
+    const el=document.createElement('div');el.className='honor';el.style.borderColor=`hsl(${h.hue*360} 70% 60%)`;el.textContent=h.name+' · '+h.origin
+    if(h.equippable){const b=card(h.equipped?'Equipped':'Equip',`Equip ${h.name}`,()=>command('equipHonor',{honorID:h.id}));b.setAttribute('aria-pressed',String(h.equipped));el.append(b)}
+    return el
+  }))
+}
+function renderPractice(){
+  const p=model.practice
+  if($('practicePanel').hidden||!p)return
+  $('practiceLeague').replaceChildren(...p.leagues.map(l=>new Option(l.name,String(l.id))))
+  $('practiceLeague').value=String(p.league)
+  const l=p.leagues.find(l=>l.id===p.league)
+  $('practiceRules').replaceChildren(...[[l.slots,'Puzzles'],[l.counted,'Best scores'],['×'+l.undoMultiplier,'Undo penalty'],['—','Hints / checks']].map(([value,label])=>{
+    const item=document.createElement('div');item.className='metric';const strong=document.createElement('strong');strong.textContent=value;const text=document.createElement('small');text.textContent=label;item.append(strong,text);return item
+  }))
+  $('practiceScore').textContent=`Today ${p.dailyScore.toFixed(2)} · This week ${p.weekScore.toFixed(2)}`
+  $('practiceCards').replaceChildren(...p.challenges.map(c=>card(`${c.kind} · ${c.difficulty} · ${c.referenceSeconds==null?'':Math.round(c.referenceSeconds)+'s reference'}${c.solved?' · '+c.score.toFixed(2):''}`,`Practice ${c.kind}`,()=>command('startPractice',{league:p.league,slot:c.slot}),!c.available)))
+  if(p.hiddenSlots>0)$('practiceCards').append(card('Singularity challenge locked','Singularity challenge locked',()=>{},true))
 }
 function renderDaily(){
   if($('dailyPanel').hidden||!model.daily)return
@@ -160,7 +245,7 @@ function previewStroke(x,y){
   stroke.cells.add(cell.i);cell.b.classList.add('stroke-preview')
 }
 board.addEventListener('pointerdown',e=>{
-  if(!model||!paintKinds.includes(model.kind)||e.button!==0||stale||busy||model.completed||(model.started&&!running))return
+  if(!model||!paintKinds.includes(model.kind)||e.button!==0||stale||busy||model.completed||(model.timed&&model.started&&!running))return
   const cell=strokeCell(e.clientX,e.clientY)
   if(!cell)return
   e.preventDefault()
@@ -182,12 +267,12 @@ board.addEventListener('pointerup',e=>{
   suppressPointerClick=true;setTimeout(()=>{suppressPointerClick=false},0)
   const wasStarted=model.started
   const ok=command('paint',{cells:[...current.cells],value:current.value,gestureElapsed:(performance.now()-current.startedAt)/1000})
-  if(ok&&!wasStarted&&model.started&&!model.completed){elapsed=model.elapsed;resume();render()}
+  if(ok&&!wasStarted&&model.timed&&model.started&&!model.completed){elapsed=model.elapsed;resume();render()}
 })
 board.addEventListener('pointercancel',e=>{if(stroke?.id===e.pointerId){stroke=null;render()}})
 board.addEventListener('click',e=>{if(suppressPointerClick&&e.detail>0){e.preventDefault();e.stopImmediatePropagation();suppressPointerClick=false}},true)
 function move(value) {
-  if (selected===null||!model||stale||busy||model.completed||(model.started&&!running)) return
+  if (selected===null||!model||stale||busy||model.completed||(model.timed&&model.started&&!running)) return
   const wasStarted=model.started
   const ok=command(model.usesNumberPad&&pencil&&value!=null?'note':'set',{cell:selected,value})
   if(ok&&!wasStarted&&model.started&&!model.completed) {resume();render()}
@@ -195,9 +280,22 @@ function move(value) {
 }
 $('modeExplore').onclick=()=>command('viewMode',{mode:'explore'})
 $('modeToday').onclick=()=>command('viewMode',{mode:'today'})
+$('modeWorlds').onclick=()=>command('viewMode',{mode:'worlds'})
+$('modeJourney').onclick=()=>command('viewMode',{mode:'journey'})
+$('modePractice').onclick=()=>command('viewMode',{mode:'practice'})
+$('worldCycle').onchange=()=>command('viewWorld',{packID:model.worlds.selected,cycle:Number($('worldCycle').value)})
+$('journeyMap').onchange=()=>command('viewJourney',{map:Number($('journeyMap').value)})
+$('advanceJourney').onclick=()=>command('advanceJourney')
+$('practiceLeague').onchange=()=>command('viewPractice',{league:Number($('practiceLeague').value)})
+$('abandonPractice').onclick=()=>{if(confirm('Abandon this practice attempt for today?')){stop();command('abandonPractice')}}
 $('leave').onclick=()=>{stop();command('leave')}
 $('dailyDay').onchange=()=>{dailyTier=null;command('viewDay',{day:dateNumber($('dailyDay').value)})}
 $('dailyTier').onchange=()=>{dailyTier=$('dailyTier').value;renderDaily()}
+let dailySwipe=null,dailySwiped=false
+$('dailyCards').addEventListener('pointerdown',e=>{if(e.pointerType==='touch')dailySwipe={x:e.clientX,y:e.clientY}})
+$('dailyCards').addEventListener('pointercancel',()=>{dailySwipe=null})
+$('dailyCards').addEventListener('pointerup',e=>{if(!dailySwipe||!model.daily)return;const dx=e.clientX-dailySwipe.x,dy=e.clientY-dailySwipe.y;dailySwipe=null;if(Math.abs(dx)<50||Math.abs(dx)<Math.abs(dy))return;const tiers=model.daily.tiers.filter(t=>t.open);const next=tiers[tiers.findIndex(t=>t.id===dailyTier)+(dx<0?1:-1)];if(next){dailySwiped=true;setTimeout(()=>{dailySwiped=false},0);dailyTier=next.id;renderDaily()}})
+$('dailyCards').addEventListener('click',e=>{if(dailySwiped&&e.detail>0){e.preventDefault();e.stopImmediatePropagation();dailySwiped=false}},true)
 $('difficulty').onchange=render
 $('kind').onchange=()=>{selected=null;brush=1;pencil=false;command('view',{kind:$('kind').value})}
 $('start').onclick=()=>{
@@ -205,7 +303,7 @@ $('start').onclick=()=>{
   const seed=new URLSearchParams(location.search).get('seed')??random
   if(command('start',{seed,kind:$('kind').value,difficulty:$('difficulty').value})&&!localStorage.getItem(rulesSeenKey()))showRules()
 }
-$('pause').onclick=()=>{if(running){stop();command('tick')}else if(model.started){resume();render()}}
+$('pause').onclick=()=>{if(running){stop();command('tick')}else if(model.started){if(model.mode==='practice'){command('tick',{},false);elapsed=Math.max(elapsed,model.elapsed)}resume();render()}}
 $('undo').onclick=()=>command('undo')
 $('erase').onclick=()=>move(null)
 $('notes').onclick=()=>{pencil=!pencil;render()}

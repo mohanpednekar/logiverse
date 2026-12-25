@@ -3,7 +3,7 @@ import PuzzleCore
 import JavaScriptKit
 
 struct WebSave: Codable {
-    var schema = 2
+    var schema = 3
     var bank: TokenBank
     var session: GameSession? = nil
     var started = false
@@ -17,6 +17,14 @@ struct WebSave: Codable {
     var selectedDay: DayKey? = nil
     var today: DayKey? = nil
     var suspended: [String: WebSuspended]? = nil
+    var journey: WebJourneyProgress? = nil
+    var selectedWorld: String? = nil
+    var selectedCollection: Int? = nil
+    var selectedMap: Int? = nil
+    var selectedPlanet: PuzzleKind? = nil
+    var practice: WebLeaguePractice? = nil
+    var selectedLeague: League? = nil
+    var equippedHonor: String? = nil
     var bestByKind: [String: Double]? = nil
     var solved = 0
     var attempted = Set<String>()
@@ -39,7 +47,15 @@ struct WebResume: Encodable {
     let difficulty: String
     let day: String?
 }
+func sessionMode(_ s: GameSession) -> String {
+    if s.leagueAttempt != nil { return "practice" }
+    if s.dailyDay != nil { return "today" }
+    if let ref = s.packLevel { return Expedition.isExpedition(ref.packID) ? "journey" : "worlds" }
+    return "explore"
+}
 func resumeKey(_ s: GameSession) -> String {
+    if let attempt = s.leagueAttempt?.scored { return "practice|\(attempt.day.description)|\(attempt.league.rawValue)|\(attempt.challenge.slot)" }
+    if let ref = s.packLevel { return "pack|\(ref.packID)|\(ref.index)" }
     if let day = s.dailyDay { return "daily|\(day.description)|\(s.puzzle.kind.rawValue)|\(s.puzzle.difficulty.rawValue)" }
     return "explore|\(s.puzzle.id)"
 }
@@ -56,6 +72,14 @@ struct WebReply: Encodable {
     let daily: WebDailySummary?
     let resume: [WebResume]
     let activeDay: String?
+    let timed: Bool
+    let chapter: String
+    let worlds: WebWorldSummary?
+    let journey: WebJourneySummary?
+    let practice: WebPracticeSummary?
+    let referenceSeconds: Double?
+    let themeHue: Double?
+    let themeKind: String?
     let symbols: [Int]
     let usesNumberPad: Bool
     let moveBased: Bool
@@ -118,7 +142,26 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
     let s = state.session, b = state.bank.settled(at: now)
     let kind = s?.puzzle.kind ?? selectedKind ?? state.selectedKind ?? .sudoku
     let p = s?.puzzle
-    let mode = s.flatMap { $0.dailyDay != nil ? "today" : nil } ?? state.mode ?? "explore"
+    let mode = s.map(sessionMode) ?? state.mode ?? "explore"
+    let journey = state.journey ?? WebJourneyProgress()
+    let practice = state.practice ?? WebLeaguePractice()
+    let utcToday = DayKey(dayNumber: Int(now.timeIntervalSince1970 / 86_400))
+    let openMenu = s?.completed != false
+    let worlds: WebWorldSummary? = mode == "worlds" && openMenu ? WebWorldSummary(journey, selected: state.selectedWorld, cycle: state.selectedCollection, region: state.regionCode) {
+        unlocked(state, $0.kind, $0.difficulty) || journey.finished($0.ref)
+    } : nil
+    let exploration: WebJourneySummary? = mode == "journey" && openMenu ? WebJourneySummary(journey, mapIndex: state.selectedMap, planet: state.selectedPlanet, region: state.regionCode, now: now, equipped: state.equippedHonor) {
+        unlocked(state, $0.kind, $0.difficulty) || journey.finished($0.ref)
+    } : nil
+    let equipped = state.equippedHonor.flatMap { id in journey.honors.first { $0.id == id && equippableHonor($0) } }
+    let localLeague: WebPracticeSummary? = mode == "practice" && openMenu ? state.daily.map {
+        WebPracticeSummary(practice, today: utcToday, league: state.selectedLeague ?? .asteroid, player: $0.player, region: state.regionCode)
+    } : nil
+    let referenceSeconds: Double? = s.flatMap { game in game.leagueAttempt != nil ? practiceReference(game.puzzle) : nil }
+    let wallElapsed: Double
+    if let attempt = s?.leagueAttempt?.scored {
+        wallElapsed = practice.days[practice.key(attempt.day, attempt.league)]?.elapsed(attempt, at: now.timeIntervalSince1970) ?? 0
+    } else { wallElapsed = 0 }
     let daily: WebDailySummary? = mode == "today" && s?.completed != false ? state.daily.flatMap { progress in
         state.today.map { today in WebDailySummary(progress, day: state.selectedDay ?? today, today: today, region: state.regionCode) }
     } : nil
@@ -139,6 +182,7 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
     return (try? encode(WebReply(kind: kind.rawValue, kindName: kind.displayName(regionCode: state.regionCode),
         catalog: PuzzleKind.allCases.map { WebKind(id: $0.rawValue, name: $0.displayName(regionCode: state.regionCode), credit: $0.credit) },
         mode: mode, daily: daily, resume: suspended, activeDay: s?.dailyDay?.description,
+        timed: s?.isTimed ?? true, chapter: journey.chapter, worlds: worlds, journey: exploration, practice: localLeague, referenceSeconds: referenceSeconds, themeHue: equipped?.cosmeticHue, themeKind: equipped?.kind.rawValue,
         symbols: p?.symbols ?? [], usesNumberPad: kind.usesNumberPad, moveBased: kind.isMoveBased,
         layout: p?.layout ?? [], inequalities: p?.inequalities ?? [], cages: p?.cages ?? [],
         rowClues: p?.rowClues ?? [], columnClues: p?.columnClues ?? [],
@@ -150,9 +194,9 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
         notes: s?.notes.map { $0.sorted() } ?? [], conflicts: s?.conflicts.sorted() ?? [],
         completed: s?.completed ?? false, started: state.started, canUndo: s?.canUndo ?? false,
         puzzleID: s?.puzzle.id, difficulty: s?.puzzle.difficulty.rawValue,
-        elapsed: s?.elapsed ?? 0, undoPenalty: s?.undoPenaltySeconds ?? 0,
-        nextUndoPenalty: s?.nextUndoPenaltySeconds ?? 0,
-        erasePenalties: s.map { s in s.entries.indices.map { s.editPenaltySeconds($0, to: nil) } } ?? [], checkCount: s?.checkFinding?.count ?? 0, checkSeconds: s?.checkFinding?.seconds ?? 0,
+        elapsed: max(s?.elapsed ?? 0, wallElapsed), undoPenalty: s?.isTimed == false ? 0 : s?.undoPenaltySeconds ?? 0,
+        nextUndoPenalty: s?.isTimed == false ? 0 : s?.nextUndoPenaltySeconds ?? 0,
+        erasePenalties: s.map { s in s.entries.indices.map { s.isTimed ? s.editPenaltySeconds($0, to: nil) : 0 } } ?? [], checkCount: s?.checkFinding?.count ?? 0, checkSeconds: s?.checkFinding?.seconds ?? 0,
         core: b.stored, capacity: b.capacity, vault: b.reserve,
         hint: hint?.text(at: depth), hintCells: hint?.cells(at: depth) ?? [], hintShown: hintShown,
         rules: kind.rules, solved: state.solved,
@@ -168,6 +212,13 @@ struct WebCommand: Decodable {
     var mode: String? = nil
     var playerSeed: String? = nil
     var resumeID: String? = nil
+    var packID: String? = nil
+    var index: Int? = nil
+    var cycle: Int? = nil
+    var map: Int? = nil
+    var league: Int? = nil
+    var slot: Int? = nil
+    var honorID: String? = nil
     var kind: String? = nil
     var to: Int? = nil
     var seed: String? = nil
@@ -183,17 +234,35 @@ struct WebCommand: Decodable {
 
 // Cache only deterministic, regenerated puzzle metadata. Never trust a board from browser storage.
 nonisolated(unsafe) private var verifiedPuzzle: Puzzle?
+nonisolated(unsafe) private var cachedPracticeReference: (Puzzle, Double)?
+func practiceReference(_ puzzle: Puzzle) -> Double {
+    if let cache = cachedPracticeReference, cache.0 == puzzle { return cache.1 }
+    let result = LeagueScoring.reference(for: puzzle).seconds
+    cachedPracticeReference = (puzzle, result)
+    return result
+}
 func validSoloSession(_ s: GameSession) -> Bool {
     let p = s.puzzle
-    guard (1...20).contains(p.size), s.packLevel == nil, s.leagueAttempt == nil,
+    guard (1...20).contains(p.size),
+          [s.dailyDay != nil, s.packLevel != nil, s.leagueAttempt != nil].filter({ $0 }).count <= 1,
           s.entries.count == p.cellCount, s.notes.count == p.cellCount else { return false }
     if verifiedPuzzle != p {
         if let day = s.dailyDay {
             guard (1970...2100).contains(day.year), (1...12).contains(day.month),
                   (1...31).contains(day.day), DayKey(dayNumber: day.dayNumber) == day else { return false }
         }
-        let reference = s.dailyDay.map { DailyChallenge.puzzle(for: p.kind, day: $0, tier: p.difficulty) }
-            ?? PuzzleGenerator.generate(kind: p.kind, difficulty: p.difficulty, seed: p.seed)
+        let reference: Puzzle
+        if let ref = s.packLevel {
+            guard let level = PackCatalog.bundled.level(ref) ?? Expedition.level(ref) else { return false }
+            reference = level.puzzle()
+        } else if let attempt = s.leagueAttempt {
+            guard let scored = attempt.scored, (1970...2100).contains(scored.day.year),
+                  (1...12).contains(scored.day.month), (1...31).contains(scored.day.day),
+                  DayKey(dayNumber: scored.day.dayNumber) == scored.day else { return false }
+            reference = scored.puzzle()
+        } else if let day = s.dailyDay {
+            reference = DailyChallenge.puzzle(for: p.kind, day: day, tier: p.difficulty)
+        } else { reference = PuzzleGenerator.generate(kind: p.kind, difficulty: p.difficulty, seed: p.seed) }
         guard reference == p else { return false }
         verifiedPuzzle = p
     }
@@ -216,20 +285,32 @@ func validSoloSession(_ s: GameSession) -> Bool {
         // A malformed private pending edit index must never reach GameSession.
         let raw = (try? JSONSerialization.jsonObject(with: Data(saved.utf8))) as? [String: Any]
         guard let decoded = try? JSONDecoder().decode(WebSave.self, from: Data(saved.utf8)),
-              [1, 2].contains(decoded.schema), decoded.bank.plan == .standard, decoded.bank.leagueBonus == 0,
+              [1, 2, 3].contains(decoded.schema), decoded.bank.plan == .standard, decoded.bank.leagueBonus == 0,
               (0...TokenBank.capacity).contains(decoded.bank.stored), decoded.bank.purchased == 0, decoded.bank.earned == 0,
               decoded.bank.since.timeIntervalSince1970.isFinite, decoded.solved >= 0,
               decoded.daily.map({ $0.isValid }) ?? true,
+              decoded.journey.map({ $0.isValid }) ?? true, decoded.practice.map({ $0.isValid }) ?? true,
+              decoded.practice?.days.values.allSatisfy({ $0.playerKey == decoded.daily?.player }) ?? true,
+              decoded.mode.map({ ["explore","today","worlds","journey","practice"].contains($0) }) ?? true,
               (decoded.suspended?.count ?? 0) <= 100,
               decoded.session.map(validSoloSession) ?? true else { return "{}" }
-        if let pending = (raw?["session"] as? [String: Any])?["pendingCells"] as? [Int], !pending.allSatisfy({ (0..<(decoded.session?.puzzle.cellCount ?? 0)).contains($0) }) { return "{}" }
-        if let s = raw?["session"] as? [String: Any] {
+        func safePrivateFields(_ rawSession: [String: Any]?, _ game: GameSession) -> Bool {
+            guard (1...20).contains(game.puzzle.size), let fields = rawSession else { return false }
+            if let pending = fields["pendingCells"] as? [Int], !pending.allSatisfy(game.entries.indices.contains) { return false }
             for key in ["nextGroup", "lastEntryGroup", "penalisedGroup", "mistakesCount", "checksCount", "openedCount", "manualUndoCount", "takeBackCount", "scoringMoveCount"] {
-                if let value = s[key] as? Int, !(0...1_000_000).contains(value) { return "{}" }
+                if let value = fields[key] as? Int, !(0...1_000_000).contains(value) { return false }
             }
+            return true
+        }
+        if let game = decoded.session, !safePrivateFields(raw?["session"] as? [String: Any], game) { return "{}" }
+        let rawParked = raw?["suspended"] as? [String: Any]
+        for (key, parked) in decoded.suspended ?? [:] {
+            guard key.utf8.count <= 500, resumeKey(parked.session) == key,
+                  safePrivateFields((rawParked?[key] as? [String: Any])?["session"] as? [String: Any], parked.session)
+            else { return "{}" }
         }
         state = decoded
-        state.schema = 2 // Older clients must reject rather than overwrite new progression.
+        state.schema = 3 // Older clients must reject rather than overwrite new progression.
     }
     guard let c = try? JSONDecoder().decode(WebCommand.self, from: Data(command.utf8)) else {
         return reply(state, now: now, error: "Invalid command")
@@ -244,6 +325,15 @@ func validSoloSession(_ s: GameSession) -> Bool {
     if state.daily == nil, let seed = c.playerSeed.flatMap({ UInt64($0) }), seed != 0 {
         state.daily = WebDailyProgress(player: seed)
     }
+    if c.type == "abandonPractice" {
+        guard let attempt = state.session?.leagueAttempt?.scored, state.session?.completed == false
+        else { return reply(state, now: now, error: "No active practice attempt") }
+        var practice = state.practice ?? WebLeaguePractice()
+        guard practice.abandon(attempt) else { return reply(state, now: now, error: "Practice already closed") }
+        state.practice = practice; state.session = nil; state.started = false
+        state.hintEntries = nil; state.hintDepth = nil
+        return reply(state, now: now)
+    }
     if c.type == "leave" {
         if let s = state.session, !s.completed {
             var suspended = state.suspended ?? [:]
@@ -251,7 +341,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
                 return reply(state, now: now, error: "Finish a saved puzzle first")
             }
             var parked = s
-            if let elapsed = c.elapsed, elapsed.isFinite, state.started { parked.elapsed = max(s.elapsed, min(max(elapsed, 0), 31_536_000)) }
+            if let elapsed = c.elapsed, elapsed.isFinite, state.started, parked.isTimed { parked.elapsed = max(s.elapsed, min(max(elapsed, 0), 31_536_000)) }
             suspended[resumeKey(s)] = WebSuspended(session: parked, started: state.started,
                 hintEntries: state.hintEntries, hintDepth: state.hintDepth)
             state.suspended = suspended
@@ -266,16 +356,63 @@ func validSoloSession(_ s: GameSession) -> Bool {
         state.session = saved.session; state.started = saved.started
         state.hintEntries = saved.hintEntries; state.hintDepth = saved.hintDepth
         state.suspended?.removeValue(forKey: key)
-        state.mode = saved.session.dailyDay == nil ? "explore" : "today"
+        state.mode = sessionMode(saved.session)
+        if let attempt = saved.session.leagueAttempt?.scored { state.selectedLeague = attempt.league }
+        if let ref = saved.session.packLevel {
+            if let parsed = ExpeditionCosmos.ID.parse(packID: ref.packID) { state.selectedPlanet = parsed.kind; state.selectedMap = state.journey?.maps.firstIndex(of: parsed.id) }
+            else if let parsed = WorldCollectionID.parse(ref.packID) { state.selectedWorld = parsed.baseID; state.selectedCollection = parsed.cycle }
+        }
         state.selectedDay = saved.session.dailyDay ?? today
         return reply(state, now: now)
     }
     if c.type == "viewMode" {
-        guard state.session?.completed != false, let mode = c.mode, ["explore", "today"].contains(mode)
+        guard state.session?.completed != false, let mode = c.mode, ["explore", "today", "worlds", "journey", "practice"].contains(mode)
         else { return reply(state, now: now, error: "Return to the puzzle list first") }
         state.session = nil; state.started = false
         state.mode = mode
         state.selectedDay = today
+        if mode == "journey" { state.selectedPlanet = nil }
+        return reply(state, now: now)
+    }
+    if c.type == "viewWorld" {
+        guard state.session?.completed != false, let world = c.packID,
+              PackCatalog.bundled.packs.contains(where: { $0.id == world }) else {
+            return reply(state, now: now, error: "World unavailable")
+        }
+        state.session = nil; state.started = false; state.mode = "worlds"
+        state.selectedWorld = world; state.selectedCollection = c.cycle
+        return reply(state, now: now)
+    }
+    if c.type == "viewJourney" {
+        let progress = state.journey ?? WebJourneyProgress()
+        let index = c.map ?? state.selectedMap ?? progress.maps.count - 1
+        guard state.session?.completed != false, progress.maps.indices.contains(index)
+        else { return reply(state, now: now, error: "Map unavailable") }
+        let map = ExpeditionCosmos(id: progress.maps[index])
+        let kind = c.kind.flatMap(PuzzleKind.init(rawValue:))
+        guard kind.map({ map.kinds.contains($0) }) ?? true else { return reply(state, now: now, error: "Planet unavailable") }
+        state.session = nil; state.started = false; state.mode = "journey"
+        state.selectedMap = index; state.selectedPlanet = kind
+        return reply(state, now: now)
+    }
+    if c.type == "equipHonor" {
+        guard let id = c.honorID, (state.journey ?? WebJourneyProgress()).honors.contains(where: { $0.id == id && equippableHonor($0) })
+        else { return reply(state, now: now, error: "Theme not earned") }
+        state.equippedHonor = state.equippedHonor == id ? nil : id
+        return reply(state, now: now)
+    }
+    if c.type == "advanceJourney" {
+        var progress = state.journey ?? WebJourneyProgress()
+        guard state.session?.completed != false, progress.advance(now: now)
+        else { return reply(state, now: now, error: "Complete the current map first") }
+        state.journey = progress; state.mode = "journey"
+        state.session = nil; state.started = false; state.selectedMap = nil; state.selectedPlanet = nil
+        return reply(state, now: now)
+    }
+    if c.type == "viewPractice" {
+        guard state.session?.completed != false, let raw = c.league, let league = League(rawValue: raw)
+        else { return reply(state, now: now, error: "Practice league unavailable") }
+        state.session = nil; state.started = false; state.mode = "practice"; state.selectedLeague = league
         return reply(state, now: now)
     }
     if c.type == "viewDay" {
@@ -323,6 +460,50 @@ func validSoloSession(_ s: GameSession) -> Bool {
             state.bank = state.bank.addingAdTokens(at: now)
             return reply(state, now: now, adCredit: state.bank.stored - previous)
         }
+        return reply(state, now: now)
+    }
+    if c.type == "startPack" {
+        let progress = state.journey ?? WebJourneyProgress()
+        let policy = AccessPolicy(entitlements: .none)
+        guard state.session?.completed != false, let packID = c.packID, packID.utf8.count <= 300,
+              let index = c.index, (0..<5000).contains(index) else { return reply(state, now: now, error: "Level unavailable") }
+        let ref = PackLevelRef(packID: packID, index: index)
+        let journey = Expedition.isExpedition(packID)
+        guard let level = journey ? Expedition.level(ref) : PackCatalog.bundled.level(ref),
+              journey ? progress.journeyOpen(ref) : progress.worldOpen(ref),
+              (journey ? policy.access(toSite: level, started: progress.finished(ref)) : policy.access(to: ref)).isPlayable,
+              progress.finished(ref) || unlocked(state, level.kind, level.difficulty)
+        else { return reply(state, now: now, error: "Clear the previous difficulty or level first") }
+        let key = "pack|\(packID)|\(index)"
+        if state.suspended?[key] != nil { return reply(state, now: now, error: "Resume the saved level") }
+        let puzzle = level.puzzle()
+        guard PuzzleValidator.validate(puzzle).isValid else { return reply(state, now: now, error: "Invalid generated puzzle") }
+        let cost = policy.attemptCost(level.difficulty, retry: state.attempted.contains(key) || progress.finished(ref))
+        if [.hard, .expert].contains(level.difficulty), var daily = state.daily, daily.freeAttempts(today) > 0 {
+            daily.freeAttemptsUsed[today, default: 0] += 1; state.daily = daily
+        } else {
+            guard let bank = state.bank.spending(cost, at: now) else { return reply(state, now: now, error: "Not enough Core Photons") }
+            state.bank = bank
+        }
+        state.journey = progress; verifiedPuzzle = puzzle; state.attempted.insert(key)
+        state.session = GameSession(puzzle: puzzle, packLevel: ref)
+        state.mode = journey ? "journey" : "worlds"; state.started = false
+        state.selectedKind = level.kind; state.hintEntries = nil; state.hintDepth = nil
+        return reply(state, now: now)
+    }
+    if c.type == "startPractice" {
+        guard state.session?.completed != false, let daily = state.daily, let raw = c.league, let league = League(rawValue: raw),
+              let slot = c.slot else { return reply(state, now: now, error: "Practice challenge unavailable") }
+        var practice = state.practice ?? WebLeaguePractice()
+        let day = DayKey(dayNumber: utcDay)
+        guard let attempt = practice.start(day: day, league: league, slot: slot, player: daily.player, at: timestamp)
+        else { return reply(state, now: now, error: "Practice slot unavailable. Resume an open attempt instead.") }
+        let puzzle = attempt.puzzle()
+        guard PuzzleValidator.validate(puzzle).isValid else { return reply(state, now: now, error: "Invalid generated puzzle") }
+        state.practice = practice; verifiedPuzzle = puzzle
+        state.session = GameSession(puzzle: puzzle, leagueAttempt: LeagueAttempt(scored: attempt))
+        state.mode = "practice"; state.selectedLeague = league; state.started = true
+        state.selectedKind = puzzle.kind; state.hintEntries = nil; state.hintDepth = nil
         return reply(state, now: now)
     }
     if c.type == "startDaily" {
@@ -379,7 +560,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
         return reply(state, now: now)
     }
     guard var session = state.session, !session.completed else { return reply(state, now: now, error: "No active puzzle") }
-    if let elapsed = c.elapsed, elapsed.isFinite, state.started {
+    if let elapsed = c.elapsed, elapsed.isFinite, state.started, session.isTimed {
         session.elapsed = max(session.elapsed, min(max(elapsed, 0), 31_536_000))
     }
     var hint: Hint?
@@ -400,10 +581,10 @@ func validSoloSession(_ s: GameSession) -> Bool {
               !cells.isEmpty, cells.count <= session.puzzle.cellCount else {
             return reply(state, now: now, error: "Invalid stroke")
         }
-        if !state.started, let t = c.gestureElapsed, t.isFinite {
+        if session.isTimed, !state.started, let t = c.gestureElapsed, t.isFinite {
             session.elapsed = max(0, min(t, 31_536_000))
         }
-        do { session = try CanonicalBoardAction.paint(cells: cells, value: c.value).replay(on: session) }
+        do { session = try CanonicalBoardAction.paint(cells: cells, value: c.value).replay(on: session, admittedLeague: session.leagueAttempt != nil) }
         catch { return reply(state, now: now, error: "Invalid stroke") }
         state.started = true
     case "move":
@@ -430,6 +611,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
         }
         hint = next
     case "check":
+        guard session.leagueAttempt == nil else { return reply(state, now: now, error: "Checks are unavailable in League practice") }
         guard let bank = state.bank.spending(TokenBank.perCheck, at: now) else {
             return reply(state, now: now, error: "Not enough Core Photons")
         }
@@ -438,6 +620,16 @@ func validSoloSession(_ s: GameSession) -> Bool {
     default: return reply(state, now: now, error: "Unknown command")
     }
     if session.completed {
+        if let attempt = session.leagueAttempt?.scored {
+            var practice = state.practice ?? WebLeaguePractice()
+            let result = practice.finish(attempt, session: session, at: timestamp)
+            if result == nil { _ = practice.abandon(attempt) }
+            state.practice = practice; state.session = session
+            return reply(state, now: now, error: result == nil ? "Practice score expired" : nil)
+        }
+        if let ref = session.packLevel {
+            var journey = state.journey ?? WebJourneyProgress(); journey.finish(ref); state.journey = journey
+        }
         if let day = session.dailyDay, let daily = state.daily {
             if daily.clears(day, session.puzzle.difficulty).contains(session.puzzle.kind) {
                 state.session = session
@@ -451,7 +643,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
         let key = difficulty.rawValue
         if kind == .sudoku {
             state.cleared.insert(difficulty)
-            if session.hintsUsed == 0 && session.checksUsed == 0,
+            if session.isTimed && session.hintsUsed == 0 && session.checksUsed == 0,
                state.best[key].map({ session.effectiveElapsed < $0 }) ?? true { state.best[key] = session.effectiveElapsed }
         } else {
             var clears = state.clearedByKind ?? [:]
