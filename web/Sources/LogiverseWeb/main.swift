@@ -153,8 +153,9 @@ func validSoloSession(_ s: GameSession) -> Bool {
     let symbols = Set(p.symbols)
     let validValues: (Int?) -> Bool = { $0.map { p.kind.isMoveBased ? (0...32).contains($0) : symbols.contains($0) } ?? true }
     let validNotes: (Set<Int>) -> Bool = { $0.allSatisfy { p.symbols.contains($0) } && (p.kind.usesNumberPad || $0.isEmpty) }
-    return s.entries.allSatisfy(validValues) && s.notes.allSatisfy(validNotes)
-        && zip(p.givens, s.entries).allSatisfy { $0.0 == nil || $0.0 == $0.1 }
+    return zip(p.givens, s.entries).allSatisfy { pair in
+        pair.0.map { $0 == pair.1 } ?? validValues(pair.1)
+    } && s.notes.allSatisfy(validNotes)
         && s.history.count <= 100_000 && s.history.allSatisfy { (0...1_000_000).contains($0.group) && (0..<p.cellCount).contains($0.cell) && p.givens[$0.cell] == nil && validValues($0.oldValue) && validNotes($0.oldNotes) }
         && s.hintsUsed >= 0 && s.checksUsed >= 0 && s.elapsed.isFinite && s.elapsed >= 0
 }

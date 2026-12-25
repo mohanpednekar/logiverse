@@ -55,7 +55,8 @@ export function renderBoard(grid,m,{selected,hintCells,blocked,onCell}){
       label+=m.layout[i]!==-1?', wall '+value:''
     }
     if(k==='loneNumbers'){value=m.layout[i];if(v===1)b.classList.add('shaded');if(v===0)b.classList.add('marked');label+=', number '+value}
-    if(k==='shapeFit'||k==='mapColouring'){
+    if(k==='shapeFit'&&given){b.classList.add('offboard');value=''}
+    else if(k==='shapeFit'||k==='mapColouring'){
       if(v!=null)b.style.background=colour(v)
       value=v??''; if(k==='mapColouring')label+=', region '+(m.layout[i]+1)
     }
