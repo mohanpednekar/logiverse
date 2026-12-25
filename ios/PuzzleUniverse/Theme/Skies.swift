@@ -10,6 +10,7 @@ struct Sky: Identifiable, Hashable {
         case standard
         /// Earned for good by reaching this many days in a row.
         case milestone(Int)
+        case journey(animated: Bool)
     }
 
     let id: String
@@ -48,6 +49,7 @@ struct Sky: Identifiable, Hashable {
         switch source {
         case .milestone(let days): milestonesReached.contains(days)
         case .standard: policy.access(to: .sky(id)).isPlayable
+        case .journey: true // instances exist only for confirmed earned honors
         }
     }
 
@@ -60,15 +62,35 @@ struct Sky: Identifiable, Hashable {
         switch source {
         case .standard: "With Infinity"
         case .milestone(let days): "Reach a \(days)-day streak"
+        case .journey: "Earned through exploration"
         }
     }
 
     /// The chosen sky while the player still has it, otherwise Cosmos: a Plus sky ends with
     /// Plus; a streak sky, once earned, stays.
-    static func shown(_ id: String?, milestonesReached: [Int], policy: AccessPolicy) -> Sky {
+    static func shown(_ id: String?, milestonesReached: [Int], policy: AccessPolicy, journeyHonors: [JourneyHonor] = []) -> Sky {
+        if let earned = journeySkies(journeyHonors).first(where: { $0.id == id }) { return earned }
         let sky = named(id)
         return sky.isAvailable(milestonesReached: milestonesReached, policy: policy) ? sky : cosmos
     }
+
+    static func journeySkies(_ honors: [JourneyHonor]) -> [Sky] {
+        honors.filter { [.galaxyTheme, .animatedTheme, .exclusiveSet].contains($0.kind) }.map { honor in
+            let hue = honor.cosmeticHue
+            return Sky(id: honor.id, name: honor.name,
+                top: Color(hue: hue, saturation: 0.74, brightness: 0.24),
+                bottom: Color(hue: hue, saturation: 0.6, brightness: 0.045),
+                glow: Color(hue: hue, saturation: 0.62, brightness: 0.95),
+                star: Color(hue: (hue + 0.12).truncatingRemainder(dividingBy: 1), saturation: 0.2, brightness: 1),
+                source: .journey(animated: honor.kind != .galaxyTheme))
+        }
+    }
+
+    var isAnimatedJourney: Bool {
+        if case .journey(animated: true) = source { return true }
+        return false
+    }
+
 }
 
 private struct SkyKey: EnvironmentKey {
@@ -94,8 +116,9 @@ struct SkyPicker: View {
         let reached = store.streak(today: today).milestonesReached
         let policy = purchases.policy(for: store)
         // A chosen Plus sky falls back to Cosmos once Plus ends, so tick the sky actually shown.
-        let shown = Sky.shown(store.settings.sky, milestonesReached: reached, policy: policy)
-        ForEach(Sky.all) { sky in
+        let honors = store.journeyHonors
+        let shown = Sky.shown(store.settings.sky, milestonesReached: reached, policy: policy, journeyHonors: honors)
+        ForEach(Sky.all + Sky.journeySkies(honors)) { sky in
             let available = sky.isAvailable(milestonesReached: reached, policy: policy)
             let chosen = shown.id == sky.id
             Button {

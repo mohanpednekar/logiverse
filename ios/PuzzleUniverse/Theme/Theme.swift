@@ -178,6 +178,14 @@ struct StarfieldBackground: View {
             LinearGradient(colors: [sky.top, sky.bottom], startPoint: .top, endPoint: .bottom)
             RadialGradient(colors: [sky.glow.opacity(0.22), .clear], center: .topLeading, startRadius: 10, endRadius: 600)
             RadialGradient(colors: [accent.opacity(0.28), .clear], center: .topTrailing, startRadius: 10, endRadius: 520)
+            if sky.isAnimatedJourney {
+                TimelineView(.animation(minimumInterval: 1 / 15, paused: reduceMotion)) { context in
+                    let phase = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate / 8
+                    let center = UnitPoint(x: 0.5 + 0.32 * sin(phase), y: 0.38 + 0.22 * cos(phase))
+                    RadialGradient(colors: [sky.glow.opacity(0.24), .clear], center: center, startRadius: 0, endRadius: 520)
+                }
+                .accessibilityHidden(true)
+            }
             TimelineView(.animation(minimumInterval: 1 / 15, paused: reduceMotion)) { context in
                 let t = context.date.timeIntervalSinceReferenceDate
                 Canvas { ctx, size in

@@ -110,6 +110,8 @@ final class ExpeditionUITests: XCTestCase {
         app.launchArguments += ["-sample-expedition-complete", "-today", "2026-12-23"]
         app.launch()
         app.openTab("Expedition")
+        let anomaly = app.buttons["journey-anomaly"]
+        XCTAssertTrue(anomaly.waitForExistence(timeout: 10), "a completed original map reveals its optional destination")
         let next = app.buttons["expedition-next-cosmos"]
         XCTAssertTrue(next.waitForExistence(timeout: 10))
         next.tap()
@@ -117,7 +119,7 @@ final class ExpeditionUITests: XCTestCase {
         let progress = app.descendants(matching: .any)["expedition-progress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 5))
         XCTAssertNotNil(progress.label.range(of: "^0 of [1-9][0-9]+ sites explored$", options: .regularExpression))
-        XCTAssertTrue(app.staticTexts["Odyssey"].exists)
+        XCTAssertTrue(app.staticTexts["Expedition"].exists, "the chapter changes only through earned milestones")
         XCTAssertFalse(next.exists)
         let history = app.buttons["expedition-cosmos-history"]
         XCTAssertTrue(history.waitForExistence(timeout: 5))
@@ -127,5 +129,38 @@ final class ExpeditionUITests: XCTestCase {
         original.tap()
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "115 of 115 sites explored"), object: progress)], timeout: 5)
         XCTAssertFalse(next.exists, "a completed historic Cosmos cannot generate another")
+        XCTAssertTrue(anomaly.waitForExistence(timeout: 5))
+        app.openTab("Profile")
+        let hall = app.buttons["profile-hall-of-fame"]
+        for _ in 0..<5 where !hall.isHittable { app.swipeUp() }
+        XCTAssertTrue(hall.waitForExistence(timeout: 5))
+        XCTAssertTrue(hall.isHittable)
+        hall.tap()
+        XCTAssertTrue(app.navigationBars["Hall of Fame"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["hall-centerpiece"].waitForExistence(timeout: 5))
     }
+    @MainActor
+    func testHallOfFameIsAccessibleFromThePlayersSky() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-sample-expedition-complete", "-test-store", "-reset-test-store"]
+        app.launch()
+        app.openTab("Profile")
+        let streak = app.buttons["profile-streak"]
+        XCTAssertTrue(streak.waitForExistence(timeout: 10))
+        XCTAssertTrue(streak.isHittable)
+        streak.tap()
+        let star = app.buttons["streak-star"]
+        for _ in 0..<5 where !star.isHittable { app.swipeUp() }
+        XCTAssertTrue(star.waitForExistence(timeout: 5))
+        XCTAssertTrue(star.isHittable)
+        star.tap()
+        let hall = app.buttons["sky-hall-of-fame"]
+        XCTAssertTrue(hall.waitForExistence(timeout: 10))
+        XCTAssertTrue(hall.isHittable)
+        hall.tap()
+        XCTAssertTrue(app.navigationBars["Hall of Fame"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["hall-centerpiece"].waitForExistence(timeout: 5))
+    }
+
 }

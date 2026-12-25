@@ -53,6 +53,8 @@ struct Settings: Codable, Hashable {
     var highlightPeers = true
     /// The chosen sky's id (see `Sky`). Optional so older saves still decode.
     var sky: String?
+    var journeyBoardSkin: String?
+    var journeyTitle: String?
 }
 
 /// Everything the player has done, persisted as one small JSON blob.
@@ -129,6 +131,8 @@ struct SaveData: Codable {
     var rewardedVoyages: Set<ExpeditionCosmos.ID>?
     var latestVoyageStart: Date?
     var expeditionCosmosLocations: [String: PuzzleKind]?
+    /// Permanent collectibles; deterministic grant IDs survive progress reset and replay.
+    var journeyHonors: [String: JourneyHonor]?
     /// Puzzle types whose rules opened by themselves the first time the player met them.
     /// Optional so older saves still decode.
     var rulesSeen: Set<PuzzleKind>?
@@ -704,6 +708,9 @@ final class ProgressStore {
         for earned in (scratch.data.rewardedVoyages ?? []).subtracting(prior.rewardedVoyages ?? []) {
             events.insert("voyage:\(earned.packID(for: .sudoku))")
         }
+        for id in Set((scratch.data.journeyHonors ?? [:]).keys).subtracting((prior.journeyHonors ?? [:]).keys) {
+            events.insert(id)
+        }
         events.formUnion(scratch.newCanonicalAchievements(since: prior))
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
@@ -858,12 +865,14 @@ final class ProgressStore {
         let earned = data.tokens?.earned ?? 0
         let receipts = data.creditedPhotonReceipts
         let voyageRewards = data.rewardedVoyages
+        let honors = Dictionary(uniqueKeysWithValues: journeyHonors.map { ($0.id, $0) })
         let voyageStart = latestVoyageStart
         data = Self.load(key, from: defaults)
         let bank = data.tokens ?? TokenBank(since: now(), plan: tokenPlan)
         data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, leagueBonus: data.league?.leagueBonus ?? 0)
         data.creditedPhotonReceipts = receipts
         data.rewardedVoyages = voyageRewards
+        data.journeyHonors = honors
         data.latestVoyageStart = [voyageStart, latestVoyageStart].compactMap { $0 }.max()
         saveChanged()
         saveGeneration += 1
@@ -878,6 +887,7 @@ final class ProgressStore {
         let earned = data.tokens?.earned ?? 0
         let receipts = data.creditedPhotonReceipts
         let voyageRewards = data.rewardedVoyages
+        let honors = Dictionary(uniqueKeysWithValues: journeyHonors.map { ($0.id, $0) })
         let voyageStart = latestVoyageStart
         data = save
         data.settings = settings
@@ -886,6 +896,7 @@ final class ProgressStore {
         data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, leagueBonus: data.league?.leagueBonus ?? 0)
         data.creditedPhotonReceipts = receipts
         data.rewardedVoyages = voyageRewards
+        data.journeyHonors = honors
         data.latestVoyageStart = [voyageStart, latestVoyageStart].compactMap { $0 }.max()
         saveChanged()
         saveGeneration += 1
@@ -1062,7 +1073,10 @@ final class ProgressStore {
         if let level = session.packLevel {
             let firstSolve = !solvedLevels(in: level.packID).contains(level.index)
             markPackLevelSolved(level)
-            if firstSolve { awardVoyageIfComplete(level) }
+            if firstSolve {
+                awardVoyageIfComplete(level)
+                if ExpeditionCosmos.ID.parse(packID: level.packID) != nil { reconcileJourneyHonors() }
+            }
         }
         clearSession(id: session.puzzle.id)
         let solvedAt = now()
@@ -1147,6 +1161,23 @@ final class ProgressStore {
     }
 
     var expeditionHistory: ExpeditionCosmosHistory { data.expeditionCosmosHistory ?? .init() }
+    var journeyChapter: JourneyChapter { expeditionHistory.chapter(solved: expeditionSolved) }
+
+    /// Old saves earn the honors their genuine recorded landing sites already establish.
+    /// The derived union is pure until a real migration or solve is committed.
+    var journeyHonors: [JourneyHonor] {
+        let byID = data.journeyHonors ?? Dictionary(uniqueKeysWithValues:
+            JourneyHonors.earned(history: expeditionHistory, solved: expeditionSolved).map { ($0.id, $0) })
+        return byID.values.sorted { $0.id < $1.id }
+    }
+
+    private func reconcileJourneyHonors() {
+        var byID = data.journeyHonors ?? [:]
+        for honor in JourneyHonors.earned(history: expeditionHistory, solved: expeditionSolved) {
+            byID[honor.id] = honor
+        }
+        data.journeyHonors = byID
+    }
     var expeditionCosmos: ExpeditionCosmos { .init(id: expeditionHistory.current) }
     var expeditionCosmosIDs: [ExpeditionCosmos.ID] { [.curated] + expeditionHistory.activated }
 
@@ -1157,11 +1188,15 @@ final class ProgressStore {
     func expeditionCanAdvance(now: Date) -> Bool {
         guard expeditionNextVoyageAt.map({ now >= $0 }) ?? true else { return false }
         var history = expeditionHistory
-        return history.advanceVoyageIfEligible(now: now, solved: expeditionSolved) != nil
+        return history.advanceJourneyIfEligible(now: now, solved: expeditionSolved) != nil
     }
 
     var expeditionNextVoyageAt: Date? {
-        [expeditionHistory.nextVoyageAt, latestVoyageStart?.addingTimeInterval(ExpeditionCosmos.cooldown)].compactMap { $0 }.max()
+        if case .journeyV3(let started, let galaxy) = expeditionHistory.current,
+           (0..<6).contains(galaxy), JourneyTopology(started: started).mapID(galaxy + 1) != nil {
+            return nil // the next galaxy belongs to the same Cosmos
+        }
+        return [expeditionHistory.nextJourneyAt, latestVoyageStart?.addingTimeInterval(ExpeditionCosmos.cooldown)].compactMap { $0 }.max()
     }
 
     /// Only actual solves of the active generated Voyage qualify; its earned Vault
@@ -1176,6 +1211,9 @@ final class ProgressStore {
               Expedition.level(level) != nil,
               expeditionCosmos.isComplete(solved: expeditionSolved),
               !(data.rewardedVoyages ?? []).contains(parsed.id) else { return }
+        // Old voyage receipts and existing Vault balances remain valid, but V3
+        // exploration earns collectibles (not a fresh 50 Photons per galaxy).
+        if case .journeyV3 = parsed.id { return }
         let currentBank = tokensNow
         // Preserve the old week's Core clock while league settlement is pending.
         data.tokens = TokenBank(stored: currentBank.stored, since: currentBank.since,
@@ -1191,7 +1229,8 @@ final class ProgressStore {
         let date = now()
         guard expeditionNextVoyageAt.map({ date >= $0 }) ?? true else { return false }
         var history = expeditionHistory
-        guard let next = history.advanceVoyageIfEligible(now: date, solved: expeditionSolved) else { return false }
+        guard let next = history.advanceJourneyIfEligible(now: date, solved: expeditionSolved) else { return false }
+        reconcileJourneyHonors()
         data.expeditionCosmosHistory = history
         data.latestVoyageStart = next.startedAt
         flush()
@@ -1214,6 +1253,9 @@ final class ProgressStore {
     }
 
     func isExpeditionSiteOpen(_ ref: PackLevelRef) -> Bool {
+        if let id = JourneyAnomaly.mapID(of: ref.packID) {
+            return expeditionCosmosIDs.contains(id) && Expedition.isOpen(ref, solved: expeditionSolved)
+        }
         guard let parsed = ExpeditionCosmos.ID.parse(packID: ref.packID),
               expeditionCosmosIDs.contains(parsed.id) else { return false }
         return ExpeditionCosmos(id: parsed.id).isOpen(ref, solved: expeditionSolved)
@@ -2000,6 +2042,7 @@ final class ProgressStore {
         let wallet = walletReady ? tokensNow : data.tokens
         let receipts = data.creditedPhotonReceipts
         let voyageRewards = data.rewardedVoyages
+        let honors = Dictionary(uniqueKeysWithValues: journeyHonors.map { ($0.id, $0) })
         let voyageStart = latestVoyageStart
         let league = data.league
         let latestHeadStartDay = data.dailyHeadStartLatestDay
@@ -2010,6 +2053,7 @@ final class ProgressStore {
         data.playerSeed = seed
         data.creditedPhotonReceipts = receipts
         data.rewardedVoyages = voyageRewards
+        data.journeyHonors = honors
         data.latestVoyageStart = [voyageStart, latestVoyageStart].compactMap { $0 }.max()
         data.tokens = wallet // Core, Vault, rate and pending rollover survive a progress reset
         flush()

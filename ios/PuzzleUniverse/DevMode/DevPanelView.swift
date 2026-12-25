@@ -321,11 +321,16 @@ struct DevPanelView: View {
                            value: purchases.ownsOdyssey ? "Owned" : purchases.hasPlus ? "Through Infinity" : "Not owned")
             Button("Chart the next system") { dev.chartNextSystem() }
             Button("Explore every site") { dev.exploreEverySite() }
+            Menu("Preview chapter") {
+                ForEach(JourneyChapter.allCases, id: \.rawValue) { chapter in
+                    Button(chapter.title) { dev.previewJourney(chapter) }
+                }
+            }
             Button("Back to the start", role: .destructive) { dev.resetExpedition() }
         } header: {
-            Text("Expedition (\(store.expeditionOpenSystems)/\(store.expeditionCosmos.systems.count) systems charted)")
+            Text("\(store.journeyChapter.title) (\(store.expeditionOpenSystems)/\(store.expeditionCosmos.systems.count) systems charted)")
         } footer: {
-            Text("Explore every site, then use the real next-Cosmos button in Expedition. Use the clock controls to pass the Voyage cooldown. A real last solve awards the Vault; the Explore every site shortcut does not.")
+            Text("Explore each map or preview an earned chapter in the dev save. Only a new Cosmos uses the cooldown; no preview credits the Vault or Game Center.")
         }
     }
 
