@@ -13,6 +13,7 @@ struct WorldsView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.shoulderHUD) private var shoulderHUD
+    @Environment(\.adaptiveNavigation) private var navigation
     @State private var openPack: PuzzlePack?
     @State private var selectedLevel: PackLevelRef?
 
@@ -28,23 +29,25 @@ struct WorldsView: View {
                 }
             }
 
-            FreePlayShelf()
-
-            // Scrolling the list is navigation: no haptic (see HAPTICS.md).
-            LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize, spacing: 12),
-                      alignment: .leading, spacing: 12) {
-                ForEach(catalog.regions) { region in
-                    let packs = catalog.packs(in: region)
-                    if !packs.isEmpty {
-                        Section {
-                            ForEach(packs) { pack in
-                                let active = store.activeWorldCollection(pack, catalog: catalog)
-                                PackCard(pack: active, solved: store.solvedLevels(in: active.id).count) { openPack = pack }
+            AdaptivePair {
+                FreePlayShelf()
+            } trailing: {
+                // Scrolling the list is navigation: no haptic (see HAPTICS.md).
+                LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: navigation.isSide ? .compact : sizeClass, typeSize: typeSize, spacing: 12),
+                          alignment: .leading, spacing: 12) {
+                    ForEach(catalog.regions) { region in
+                        let packs = catalog.packs(in: region)
+                        if !packs.isEmpty {
+                            Section {
+                                ForEach(packs) { pack in
+                                    let active = store.activeWorldCollection(pack, catalog: catalog)
+                                    PackCard(pack: active, solved: store.solvedLevels(in: active.id).count) { openPack = pack }
+                                }
+                            } header: {
+                                RegionHeader(region: region,
+                                             done: packs.filter { store.activeWorldCollection($0, catalog: catalog).id != $0.id }.count,
+                                             total: packs.count)
                             }
-                        } header: {
-                            RegionHeader(region: region,
-                                         done: packs.filter { store.activeWorldCollection($0, catalog: catalog).id != $0.id }.count,
-                                         total: packs.count)
                         }
                     }
                 }
