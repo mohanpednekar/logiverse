@@ -92,7 +92,13 @@ final class Purchases {
     private(set) var rules: StoreRules
     private(set) var items: [String: StoreItem] = [:]
     private(set) var owned: Set<String> = []
+    /// What the player owns is known. Prices arrive separately (`hasLoadedItems`).
     private(set) var hasLoaded = false
+    /// The first price lookup has finished, with or without prices.
+    private(set) var hasLoadedItems = false
+    /// Counts transactions arriving outside a purchase here, such as an approved Ask to Buy.
+    private(set) var updateCount = 0
+    @ObservationIgnored private var requestingItems = false
     private var annualEternity = false
     private(set) var buyingPhotons = false
     @ObservationIgnored private var photonResetEpoch = 0
@@ -175,7 +181,30 @@ final class Purchases {
         AccessPolicy(rules: rules, entitlements: entitlements(keyedLevels: store.keyedLevels))
     }
 
-    func load(packs: [PuzzlePack] = PackCatalog.bundled.packs) async {
+    func load() async {
+        await loadOwnership()
+        await loadItems()
+        await StoreRulesSource.refresh()
+    }
+
+    /// Reads what's owned without waiting for the App Store's prices, so play never waits on them.
+    func loadOwnership() async {
+        await refreshOwned()
+        hasLoaded = true
+        backend.observeUpdates { [weak self] in
+            await self?.refreshOwned()
+            self?.updateCount += 1
+        }
+    }
+
+    /// Asks for prices until some arrive: an offline launch tries again from each store screen.
+    func loadItems() async {
+        guard items.isEmpty, !requestingItems else { return }
+        requestingItems = true
+        defer {
+            requestingItems = false
+            hasLoadedItems = true
+        }
         var kinds: [String: StoreItem.Kind] = [rules.products.plusMonthly: .plusMonthly,
                                                rules.products.plusYearly: .plusYearly,
                                                rules.odysseyProductID: .odyssey]
@@ -185,10 +214,6 @@ final class Purchases {
         }
         let loaded = await backend.loadItems(Array(kinds.keys).sorted(), kinds: kinds)
         items = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        await refreshOwned()
-        hasLoaded = true
-        backend.observeUpdates { [weak self] in await self?.refreshOwned() }
-        await StoreRulesSource.refresh()
     }
 
     func refreshOwned() async {
