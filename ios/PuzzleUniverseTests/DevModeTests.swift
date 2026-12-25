@@ -421,6 +421,60 @@ final class DevModeTests: XCTestCase {
         XCTAssertTrue(DevSection.allCases.contains { !$0.isShown(in: context, showAll: false) })
     }
     @MainActor
+    func testReadOnlyVisualPreviewsLeaveNormalSaveBytesAndClockUnchanged() throws {
+        let (dev, store, purchases) = makeDev()
+        XCTAssertFalse(dev.isActive)
+        store.flush()
+        let saved = try XCTUnwrap(defaults.data(forKey: ProgressStore.playerSaveKey))
+        let clock = store.clockRevision
+        let generation = store.saveGeneration
+        let wallet = store.tokensNow
+        let plus = purchases.hasPlus
+        let odyssey = purchases.ownsOdyssey
+        // These are the actual presentation factories used by the native preview,
+        // with inert completion callbacks and no store or network dependency.
+        for difficulty in DailyChallenge.tiers {
+            let flight = DevPreviewFlight.daily(difficulty, journey: true)
+            XCTAssertNil(flight.departure)
+            XCTAssertNil(flight.arrival)
+            XCTAssertEqual(flight.duration(reduceMotion: true), FlightPath.reducedDuration)
+            flight.onHidden()
+            flight.onFinish()
+        }
+        for league in League.allCases where league.up != nil {
+            let flight = try XCTUnwrap(DevPreviewFlight.promotion(from: league, journey: false))
+            XCTAssertNil(flight.departure)
+            XCTAssertNil(flight.arrival)
+            XCTAssertEqual(flight.duration(reduceMotion: true), FlightPath.reducedDuration)
+            flight.onHidden()
+            flight.onFinish()
+        }
+        XCTAssertEqual(defaults.data(forKey: ProgressStore.playerSaveKey), saved)
+        XCTAssertNil(defaults.data(forKey: ProgressStore.devSaveKey))
+        XCTAssertEqual(store.clockRevision, clock)
+        XCTAssertEqual(store.saveGeneration, generation)
+        XCTAssertEqual(store.tokensNow, wallet)
+        XCTAssertEqual(purchases.hasPlus, plus)
+        XCTAssertEqual(purchases.ownsOdyssey, odyssey)
+        XCTAssertEqual(store.saveKey, ProgressStore.playerSaveKey)
+        XCTAssertFalse(dev.isActive)
+    }
+
+    func testDevCategoriesFollowLiveContextButShowAllExposesEverySection() {
+        let league = DevCategory.available(in: [.league], showAll: false)
+        XCTAssertTrue(league.contains(.league))
+        XCTAssertTrue(league.contains(.save))
+        XCTAssertTrue(league.contains(.previews))
+        XCTAssertFalse(league.contains(.advanced))
+        XCTAssertFalse(league.contains(.daily))
+        XCTAssertEqual(DevCategory.preferred(in: [.today, .puzzle]), .puzzle)
+        XCTAssertEqual(DevCategory.preferred(in: [.league]), .league)
+        let all = DevCategory.available(in: [.league], showAll: true)
+        XCTAssertEqual(Set(all.flatMap(\.sections)), Set(DevSection.allCases))
+        XCTAssertTrue(all.contains(.advanced))
+    }
+
+    @MainActor
     func testJourneyChapterPreviewNeverTouchesPlayerSaveOrVault() {
         let (dev, store, _) = makeDev()
         let original = store.saveSnapshot

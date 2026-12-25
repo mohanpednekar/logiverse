@@ -7,14 +7,14 @@ import SwiftUI
 // goes through the real game (see HAPTICS.md). The one exception is the Haptics page, which is
 // there to feel them (`DevHapticsView`).
 
-/// The 🧪 Dev button, floating above the tabs. It reads DEV SAVE while the dev save is in use.
-struct DevButton: View {
+/// Launcher shown only while the extra internal test bench is closed.
+private struct DevButton: View {
     @Environment(DevModeController.self) private var dev
-    @State private var showPanel = false
+    let open: () -> Void
 
     var body: some View {
-        Button { showPanel = true } label: {
-            Text(dev.isActive ? "🧪 DEV SAVE" : "🧪 Dev")
+        Button(action: open) {
+            Text(dev.isActive ? "🧪 DEV SAVE" : "🧪 Dev Tools")
                 .font(.caption.weight(.bold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
@@ -22,12 +22,8 @@ struct DevButton: View {
                 .foregroundStyle(.white)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Dev mode")
+        .accessibilityLabel("Dev tools")
         .accessibilityIdentifier("dev-mode-button")
-        .sheet(isPresented: $showPanel) {
-            DevPanelView()
-                .presentationDragIndicator(.visible)
-        }
     }
 }
 
@@ -35,54 +31,70 @@ struct DevPanelView: View {
     @Environment(DevModeController.self) private var dev
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
-    @Environment(\.dismiss) private var dismiss
+    let minimize: () -> Void
     @State private var rawSave = ""
     @State private var showRaw = false
-    /// Off: only the controls for the screen in view (`DevSection.screens`). On: the whole panel.
-    @State private var showAll = false
-    /// The screens in view when the panel opened.
-    @State private var context: Set<DevScreen> = []
+    // Only bench preferences persist; previews themselves never do.
+    @AppStorage("logiverse.dev.tools.showAll") private var showAll = false
+    @AppStorage("logiverse.dev.tools.category") private var savedCategory = DevCategory.context.rawValue
     @State private var friendPreview: FriendPreview?
+    @State private var preview: Preview?
 
-    private func shows(_ section: DevSection) -> Bool { section.isShown(in: context, showAll: showAll) }
+    private var context: Set<DevScreen> { dev.context }
+    private var sandboxActive: Bool { dev.isActive && store.saveKey == ProgressStore.devSaveKey }
+    private var categories: [DevCategory] { DevCategory.available(in: context, showAll: showAll) }
+    private var category: DevCategory {
+        let chosen = DevCategory(rawValue: savedCategory) ?? .context
+        if categories.contains(chosen) { return chosen }
+        return sandboxActive ? DevCategory.preferred(in: context) : .previews
+    }
 
-    private var contextTitle: String {
-        DevScreen.allCases.filter(context.contains).map(\.title).joined(separator: " and ")
+    private func shows(_ section: DevSection) -> Bool {
+        category.sections.contains(section) && section.isShown(in: context, showAll: showAll)
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 4) {
+            Toggle("Use the dev save", isOn: Binding(get: { dev.isActive }, set: { dev.setActive($0) }))
+                .font(.subheadline)
+                .accessibilityIdentifier("dev-save-toggle")
+                .padding(.horizontal, 12)
+            HStack(spacing: 8) {
+                Picker("Controls", selection: $showAll) {
+                    Text("This screen").tag(false)
+                    Text("Show all").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("dev-show-all")
+                Menu {
+                    Button("Current screen") { savedCategory = DevCategory.context.rawValue }
+                    ForEach(categories) { item in
+                        Button(item.title) { savedCategory = item.rawValue }
+                    }
+                } label: {
+                    Label(category.title, systemImage: "chevron.up.chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .accessibilityLabel("Category: \(category.title)")
+                .accessibilityIdentifier("dev-category")
+            }
+            .padding(.horizontal, 8)
             Form {
-                saveSection
-                if dev.isActive {
-                    Section {
-                        Picker("Controls", selection: $showAll) {
-                            Text("This screen").tag(false)
-                            Text("Show all").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("dev-show-all")
-                    } footer: {
-                        Text(showAll
-                             ? "Every control, the raw save included."
-                             : "Controls for \(contextTitle.isEmpty ? "this screen" : contextTitle). Show all lists every control.")
-                    }
-                    if shows(.openPuzzle), dev.canSolveOpenPuzzle {
+                if category == .previews { previewSection }
+                else if category == .save {
+                    saveSection
+                    if sandboxActive { timeSection }
+                } else if sandboxActive {
+                    if shows(.openPuzzle) {
                         Section("Open puzzle") {
-                            Button("Solve it") {
-                                if dev.solveOpenPuzzle() { dismiss() }
-                            }
+                            Button("Solve it") { if dev.solveOpenPuzzle() { minimize() } }
+                                .disabled(!dev.canSolveOpenPuzzle)
                         }
                     }
-                    if shows(.time) { timeSection }
                     if shows(.ladder) { dailySection }
                     if shows(.streak) { streakSection }
                     if shows(.flights) { flightSection }
-                    if shows(.haptics) {
-                        Section {
-                            NavigationLink("Feel every haptic") { DevHapticsView() }
-                        }
-                    }
                     if shows(.sky) { skySection }
                     if shows(.photons) { tokenSection }
                     if shows(.infinity) { plusSection }
@@ -92,51 +104,68 @@ struct DevPanelView: View {
                     if shows(.league) { leagueSection }
                     if shows(.expedition) { expeditionSection }
                     if shows(.rawSave) { rawSection }
+                } else {
+                    Section { Text("Enable the isolated dev save to change game state.").foregroundStyle(.secondary) }
+                    Section { Button("Open previews") { savedCategory = DevCategory.previews.rawValue } }
                 }
-                if !dev.status.isEmpty {
+                if sandboxActive, !dev.status.isEmpty {
                     Section { Text(dev.status).font(.footnote).foregroundStyle(.secondary) }
                 }
             }
-            .navigationTitle("🧪 Dev mode")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            .id(category)
+            .scrollContentBackground(.hidden)
+            .accessibilityIdentifier("dev-controls")
+        }
+        .sheet(item: $friendPreview) { preview in
+            switch preview {
+            case .race:
+                TurnRaceScreen(puzzle: SharedPuzzle(kind: .sudoku, difficulty: .beginner, seed: 1), purpose: .practice)
+            case .hint:
+                HelpAnswerScreen(match: Self.sampleHelp, item: nil)
             }
-            .sheet(item: $friendPreview) { preview in
-                switch preview {
-                case .race:
-                    TurnRaceScreen(puzzle: SharedPuzzle(kind: .sudoku, difficulty: .beginner, seed: 1), purpose: .practice)
-                case .hint:
-                    HelpAnswerScreen(match: Self.sampleHelp, item: nil)
+        }
+        .fullScreenCover(item: $preview) { item in
+            switch item {
+            case .haptics:
+                NavigationStack {
+                    DevHapticsView()
+                        .toolbar { ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { preview = nil }
+                        } }
                 }
+            case .visuals:
+                DevVisualPreview(close: { preview = nil })
             }
         }
-        // A daily level cleared or replayed from here flies on once the panel is out of the way.
-        .onAppear {
-            store.holdFlights(true)
-            context = dev.context
-        }
-        .onDisappear {
-            store.holdFlights(false)
-            store.cueLevelClear()
-            store.cueLeagueFlight()
+    }
+
+    private enum Preview: String, Identifiable {
+        case haptics, visuals
+        var id: String { rawValue }
+    }
+
+    private var previewSection: some View {
+        Section {
+            Button("Feel every haptic") { preview = .haptics }
+            Button("Preview flights & skies") { preview = .visuals }
+                .accessibilityIdentifier("dev-visual-preview")
+        } header: { Text("Read-only previews") } footer: {
+            Text("Independent of the active save; nothing is earned or saved.")
         }
     }
 
     private var saveSection: some View {
         Section {
-            Toggle("Use the dev save", isOn: Binding(get: { dev.isActive }, set: { dev.setActive($0) }))
-                .accessibilityIdentifier("dev-save-toggle")
-            if dev.isActive {
+            if sandboxActive {
                 Button("Start from a copy of my progress") { dev.copyPlayerSave() }
                 Button("Empty the dev save", role: .destructive) { dev.resetDevSave() }
                     .buttonStyle(.borderless)
                     .accessibilityIdentifier("dev-save-reset")
+            } else {
+                Text("Normal save").foregroundStyle(.secondary)
             }
         } footer: {
-            Text(dev.isActive
-                 ? "Everything here changes the dev save only. Turn it off to go back to your own progress, date and purchases."
-                 : "Turn this on to test on a separate save. Your own progress stays as it is. Only internal TestFlight builds have dev mode.")
+            Text(sandboxActive ? "Changes stay in the dev save." : "Dev Tools previews work on the normal save.")
         }
     }
 
@@ -187,12 +216,15 @@ struct DevPanelView: View {
         Section {
             ForEach(DailyChallenge.tiers) { level in
                 Button("Clear of \(level.displayName)") {
+                    guard sandboxActive else { return }
+                    minimize()
                     store.replayLevelClear(level, day: dev.today)
-                    dismiss()
+                    store.cueLevelClear()
                 }
             }
-            Toggle("Replays fly as a first time", isOn: Binding(get: { store.replaysAsJourney }, set: { store.replaysAsJourney = $0 }))
+            Toggle("Replays fly as a first time", isOn: Binding(get: { store.replaysAsJourney }, set: { if sandboxActive { store.replaysAsJourney = $0 } }))
             Button("Forget first-time flights") {
+                guard sandboxActive else { return }
                 store.forgetJourneys()
                 dev.status = "Every daily level and league flies its first-time journey again."
             }
@@ -326,8 +358,11 @@ struct DevPanelView: View {
                 ForEach(League.allCases.filter { $0 < .singularity }, id: \.self) { league in
                     let next = league.up ?? league
                     Button("\(league.displayName) to \(next.displayName)") {
+                        guard sandboxActive else { return }
+                        minimize()
                         store.replayLeaguePromotion(from: league)
-                        dev.status = "It flies when you close this panel, on League."
+                        store.cueLeagueFlight()
+                        dev.status = "Promotion flight queued on League."
                     }
                 }
             }
@@ -396,25 +431,102 @@ extension View {
     @ViewBuilder
     func devModeButton(tab: AppTab) -> some View {
         if DevMode.isAvailable {
-            overlay(alignment: .bottomLeading) { DevButtonPlacement(tab: tab) }
+            modifier(DevBenchPlacement(tab: tab))
         } else {
             self
         }
     }
 }
 
-/// Above the tab bar on the tabs; in a game, down in the home indicator's strip, clear of the
-/// board and the number pad.
-private struct DevButtonPlacement: View {
+/// The dock is part of the root layout, not a modal or an overlay on the board.
+/// AnyLayout keeps both content and the panel alive when the window rotates.
+private struct DevBenchPlacement: ViewModifier {
+    enum Mode { case closed, minimized, expanded }
     let tab: AppTab
     @Environment(DevModeController.self) private var dev
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var mode: Mode = .closed
 
-    var body: some View {
-        DevButton()
-            .onChange(of: tab, initial: true) { dev.tab = tab }
-            .padding(.leading, 12)
-            .padding(.bottom, dev.gameOnScreen ? 2 : CosmicTabBar.height + 8)
-            .ignoresSafeArea(.container, edges: dev.gameOnScreen ? Edge.Set.bottom : Edge.Set())
+    func body(content: Content) -> some View {
+        GeometryReader { geometry in
+            let expanded = mode == .expanded
+            let wideViewport = geometry.size.width >= 580 && geometry.size.width > geometry.size.height * 1.2
+            let wide = expanded && wideViewport
+            let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            let panelHeight = max(140, min(320, geometry.size.height * (typeSize.isAccessibilitySize ? 0.55 : 0.46)))
+            let expandedWidth = wideViewport ? min(330, geometry.size.width * 0.36) : geometry.size.width
+            let panelWidth = wide ? expandedWidth : geometry.size.width
+            layout {
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .bottomLeading) {
+                        if mode == .closed {
+                            DevButton { mode = .expanded }
+                                .padding(.leading, 12)
+                                .padding(.bottom, dev.gameOnScreen ? 2 : CosmicTabBar.height + 8)
+                                .ignoresSafeArea(.container, edges: dev.gameOnScreen ? Edge.Set.bottom : Edge.Set())
+                        }
+                    }
+                if mode != .closed {
+                    VStack(spacing: 0) {
+                        dockHeader(expanded: expanded)
+                        // Keep the scroll view's full proposal stable while minimized;
+                        // clip it outside the layout and exclude it from accessibility.
+                        DevPanelView(minimize: { mode = .minimized })
+                            .frame(width: expandedWidth, height: wideViewport ? max(140, geometry.size.height - 48) : max(96, panelHeight - 44))
+                            .frame(height: expanded ? nil : 0, alignment: .top)
+                            .clipped()
+                            .allowsHitTesting(expanded)
+                            .accessibilityHidden(!expanded)
+                    }
+                    .frame(width: panelWidth)
+                    .background(.regularMaterial)
+                    .overlay(alignment: wide ? .leading : .top) {
+                        Rectangle().fill(Color.secondary.opacity(0.35))
+                            .frame(width: wide ? 1 : nil, height: wide ? nil : 1)
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
+        }
+        .onChange(of: tab, initial: true) { dev.tab = tab }
+    }
+
+    private func dockHeader(expanded: Bool) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                mode = expanded ? .minimized : .expanded
+            } label: {
+                Label("Dev Tools", systemImage: expanded ? "chevron.down" : "chevron.up")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .accessibilityLabel(expanded ? "Minimize Dev Tools" : "Restore Dev Tools")
+            .accessibilityIdentifier(expanded ? "dev-panel-minimize" : "dev-panel-restore")
+            .frame(minHeight: 44)
+            if dev.isActive {
+                Text("DEV SAVE").font(.caption2.weight(.bold)).foregroundStyle(.orange)
+                    .accessibilityLabel("Dev save active")
+                    .accessibilityIdentifier("dev-save-active")
+            } else {
+                Text("NORMAL SAVE").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    .accessibilityLabel("Normal save active")
+                    .accessibilityIdentifier("dev-save-normal")
+            }
+            Spacer(minLength: 0)
+            if !expanded, dev.canSolveOpenPuzzle {
+                Button("Solve it") { _ = dev.solveOpenPuzzle() }
+                    .font(.caption.weight(.semibold))
+                    .frame(minHeight: 44)
+            } else if !expanded, dev.isActive {
+                Button("+1 day") { dev.skip(days: 1) }
+                    .font(.caption.weight(.semibold))
+                    .frame(minHeight: 44)
+            }
+            Button("Done") { mode = .closed }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("dev-panel-close")
+        }
+        .padding(.horizontal, 10)
     }
 }
 

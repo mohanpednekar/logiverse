@@ -52,7 +52,7 @@ enum DevScreen: Hashable, CaseIterable {
 /// One section of the dev panel and the screens it belongs to. The panel opens on the sections
 /// for the screen in view, with Show all for the rest. A new section declares its screens here
 /// (see CLAUDE.md, "Dev mode").
-enum DevSection: CaseIterable {
+enum DevSection: CaseIterable, Hashable {
     case save, time
     case openPuzzle, ladder, streak, flights, haptics, sky, photons, infinity
     case collections, achievements, friends, league, expedition
@@ -83,5 +83,64 @@ enum DevSection: CaseIterable {
         if showAll { return true }
         guard let screens else { return true }
         return !screens.isDisjoint(with: context)
+    }
+}
+
+/// Navigation, not game state. Context mode offers only sections relevant to
+/// the current screen; Show all exposes the same small categories everywhere.
+enum DevCategory: String, CaseIterable, Identifiable {
+    case context, save, puzzle, daily, streak, flights, sky, wallet, collections, league, achievements, friends, advanced, previews
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .context: "Current screen"
+        case .save: "Save & date"
+        case .puzzle: "Open puzzle"
+        case .daily: "Daily ladder"
+        case .streak: "Streak"
+        case .flights: "Sandbox flights"
+        case .sky: "Sky rewards"
+        case .wallet: "Photons & Infinity"
+        case .collections: "Collections & Odyssey"
+        case .league: "League"
+        case .achievements: "Achievements"
+        case .friends: "Friends"
+        case .advanced: "Advanced"
+        case .previews: "Previews"
+        }
+    }
+
+    var sections: [DevSection] {
+        switch self {
+        case .context: []
+        case .save: [.save, .time]
+        case .puzzle: [.openPuzzle]
+        case .daily: [.ladder]
+        case .streak: [.streak]
+        case .flights: [.flights]
+        case .sky: [.sky]
+        case .wallet: [.photons, .infinity]
+        case .collections: [.collections, .expedition]
+        case .league: [.league]
+        case .achievements: [.achievements]
+        case .friends: [.friends]
+        case .advanced: [.rawSave]
+        case .previews: [.haptics]
+        }
+    }
+
+    static func available(in context: Set<DevScreen>, showAll: Bool) -> [Self] {
+        allCases.filter { category in
+            category == .save || category == .previews ||
+                category.sections.contains { $0.isShown(in: context, showAll: showAll) }
+        }
+    }
+
+    static func preferred(in context: Set<DevScreen>) -> Self {
+        if context.contains(.puzzle) { return .puzzle }
+        if context.contains(.league) { return .league }
+        if context.contains(.today) { return .daily }
+        if context.contains(.worlds) || context.contains(.expedition) { return .collections }
+        return .streak
     }
 }
