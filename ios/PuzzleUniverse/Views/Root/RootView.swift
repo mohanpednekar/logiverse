@@ -229,14 +229,14 @@ private struct AppTabs: View {
         .safeAreaInset(edge: navigation.edge, spacing: 0) {
             if navigation.isSide && !isPlaying {
                 CosmicTabBar(selection: tab, level: store.currentDailyTier(today),
-                             leagueNews: store.league.unseenResult != nil, vertical: true) { choose($0) }
+                             leagueNews: store.league.unseenResult != nil, vertical: true, journeyChapter: store.journeyChapter) { choose($0) }
             }
         }
         .overlay(alignment: .bottom) {
             ZStack(alignment: .bottom) {
                 if !navigation.isSide && !isPlaying {
                     CosmicTabBar(selection: tab, level: store.currentDailyTier(today),
-                                 leagueNews: store.league.unseenResult != nil) { choose($0) }
+                                 leagueNews: store.league.unseenResult != nil, journeyChapter: store.journeyChapter) { choose($0) }
                         .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: .bottom).combined(with: .opacity))
                 }
             }

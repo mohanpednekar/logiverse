@@ -61,7 +61,7 @@ enum CanonicalLegacyImport {
         (saved.paidSessionIDs ?? []).isEmpty && (saved.freeAttemptsUsed ?? [:]).isEmpty &&
         (saved.dailyAssisted ?? []).isEmpty && (saved.achievements == nil || saved.achievements == AchievementProgress()) &&
         saved.league == nil && saved.expeditionCosmosHistory == nil && saved.expeditionLocation == nil &&
-        (saved.rewardedVoyages ?? []).isEmpty && saved.latestVoyageStart == nil &&
+        (saved.rewardedVoyages ?? []).isEmpty && (saved.journeyHonors ?? [:]).isEmpty && saved.latestVoyageStart == nil &&
         (saved.expeditionCosmosLocations ?? [:]).isEmpty && (saved.rulesSeen ?? []).isEmpty &&
         (saved.tokens.map { $0.plan == .standard && $0.stored == $0.capacity && $0.reserve == 0 && $0.leagueBonus == 0 } ?? true)
     }
