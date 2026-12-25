@@ -39,6 +39,8 @@ struct RootView: View {
         // A new save (dev mode switching) starts every tab afresh, so no game from the old save
         // stays open.
         .id(store.saveGeneration)
+        // Widgets, and the way in from them.
+        .modifier(WidgetSync(tab: $tab))
         .onAppear { today = store.currentGameDay; deck.setActive(scenePhase == .active) }
         .modifier(CanonicalDevGate(tab: tab, canonical: authority != nil))
         // A journey carries the whole screen into space and back (`SpaceFlight.journey`).
