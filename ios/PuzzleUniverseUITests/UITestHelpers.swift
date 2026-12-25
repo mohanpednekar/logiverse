@@ -26,9 +26,15 @@ extension XCUIApplication {
 
     /// Where the tab bar starts, or nil while it's hidden. Today rises above this, so measure a
     /// tab beside it.
+    var hasVerticalTabRail: Bool {
+        let first = tabButton("Worlds"), last = tabButton("Profile")
+        return first.exists && last.exists && abs(first.frame.midX - last.frame.midX) < 8 &&
+            abs(first.frame.midY - last.frame.midY) > 40
+    }
+
     private var tabBarTop: CGFloat? {
         let side = tabButton("Worlds")
-        return side.exists ? side.frame.minY : nil
+        return side.exists && !hasVerticalTabRail ? side.frame.minY : nil
     }
 
     /// Where a page's own content must end: at the tab bar, or at Today's Continue bar when that
@@ -36,6 +42,7 @@ extension XCUIApplication {
     private func contentBottom(for element: XCUIElement) -> CGFloat? {
         let bar = buttons["today-continue"]
         guard bar.exists, bar.isHittable, element.identifier != bar.identifier else { return tabBarTop }
+        if hasVerticalTabRail && (element.frame.maxX <= bar.frame.minX || element.frame.minX >= bar.frame.maxX) { return nil }
         return bar.frame.minY
     }
 
@@ -172,6 +179,15 @@ extension XCUIApplication {
     func assertOnScreen(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(what) exists", file: file, line: line)
         XCTAssertTrue(element.isHittable, "\(what) is on screen", file: file, line: line)
+        if hasVerticalTabRail && !element.identifier.hasPrefix("tab-") {
+            let rail = tabButton("Worlds").frame
+            let window = windows.firstMatch.frame
+            if rail.midX < window.midX {
+                XCTAssertGreaterThanOrEqual(element.frame.minX + 1, rail.maxX, "\(what) clears leading rail", file: file, line: line)
+            } else {
+                XCTAssertLessThanOrEqual(element.frame.maxX, rail.minX + 1, "\(what) clears trailing rail", file: file, line: line)
+            }
+        }
         let top = contentBottom(for: element)
         if let top {
             XCTAssertLessThanOrEqual(element.frame.maxY, top + 1,

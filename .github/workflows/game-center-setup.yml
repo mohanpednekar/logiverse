@@ -1,0 +1,29 @@
+name: Game Center setup
+# Run by hand. Creates the Game Center items in gamecenter.json in App Store Connect; it only adds
+# what is missing and submits nothing for review. Leave "apply" off to see what it would create.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Create the items (off lists them only)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  setup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Create Game Center items
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUNDLE_ID: ${{ vars.BUNDLE_ID }}
+          APPLY: ${{ inputs.apply }}
+        run: node tools/game-center-setup.mjs $([[ "$APPLY" == true ]] && echo --apply)

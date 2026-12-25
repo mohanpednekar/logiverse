@@ -1,5 +1,6 @@
 import PuzzleCore
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @State private var tab: AppTab = .today
@@ -38,6 +39,8 @@ struct RootView: View {
         // A new save (dev mode switching) starts every tab afresh, so no game from the old save
         // stays open.
         .id(store.saveGeneration)
+        // Widgets, and the way in from them.
+        .modifier(WidgetSync(tab: $tab))
         .onAppear { today = store.currentGameDay; deck.setActive(scenePhase == .active) }
         .modifier(CanonicalDevGate(tab: tab, canonical: authority != nil))
         // A journey carries the whole screen into space and back (`SpaceFlight.journey`).
@@ -133,6 +136,16 @@ struct RootView: View {
                 store.applyDailyHeadStart(purchases.policy(for: store), on: store.currentGameDay)
             }
         }
+        .onChange(of: GameCenter.shared.destination, initial: true) { _, destination in
+            // Asked for from Apple's Games app or an invite. A game that is open stays open.
+            guard let destination else { return }
+            switch destination {
+            case .today: tab = .today
+            case .league: tab = .league
+            case .friends: tab = .profile
+            }
+            GameCenter.shared.destination = nil
+        }
         .onChange(of: store.unannouncedAchievements) { _, earned in
             if !earned.isEmpty { showToast() }
         }
@@ -184,11 +197,26 @@ private struct AppTabs: View {
     @State private var games: [AppTab: [GameRoute]] = [:]
     /// Bumped when the current tab is tapped again, which takes it back to its first page.
     @State private var visits: [AppTab: Int] = [:]
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private func navigation(in viewport: CGSize) -> AdaptiveNavigation {
+        guard AdaptiveDisplayLayout.usesSideBySide(width: Double(viewport.width), height: Double(viewport.height),
+                                                    accessibility: typeSize.isAccessibilitySize) else { return .bottom }
+        // This is a deliberate placement preference, not a device-width test:
+        // iPad puts its rail on the left; the inner iPhone display on the right.
+        return UIDevice.current.userInterfaceIdiom == .pad ? .leading : .trailing
+    }
 
     var body: some View {
+        GeometryReader { geometry in
+            tabContent(navigation: navigation(in: geometry.size))
+        }
+    }
+
+    private func tabContent(navigation: AdaptiveNavigation) -> some View {
         let isPlaying = !games[tab, default: []].isEmpty
         let musicRoute = games[tab]?.last
-        TabView(selection: $tab) {
+        return TabView(selection: $tab) {
             ForEach(AppTab.allCases, id: \.self) { place in
                 ZStack {
                     GameStack(path: path(in: place)) { screen(place) }
@@ -199,9 +227,16 @@ private struct AppTabs: View {
                 .tag(place)
             }
         }
+        .environment(\.adaptiveNavigation, navigation)
+        .safeAreaInset(edge: navigation.edge, spacing: 0) {
+            if navigation.isSide && !isPlaying {
+                CosmicTabBar(selection: tab, level: store.currentDailyTier(today),
+                             leagueNews: store.league.unseenResult != nil, vertical: true) { choose($0) }
+            }
+        }
         .overlay(alignment: .bottom) {
             ZStack(alignment: .bottom) {
-                if !isPlaying {
+                if !navigation.isSide && !isPlaying {
                     CosmicTabBar(selection: tab, level: store.currentDailyTier(today),
                                  leagueNews: store.league.unseenResult != nil) { choose($0) }
                         .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: .bottom).combined(with: .opacity))
@@ -515,6 +550,7 @@ private struct LockedRoute: Identifiable {
 /// A `bar` stays put just above the tab bar while the content scrolls behind it.
 struct TabScreen<Bar: View, Content: View>: View {
     @Environment(\.shoulderHUD) private var shoulderHUD
+    @Environment(\.adaptiveNavigation) private var navigation
     private let title: String?
     private let bar: Bar?
     private let content: Content
@@ -532,8 +568,8 @@ struct TabScreen<Bar: View, Content: View>: View {
             }
             .padding(.horizontal, 20)
             // The last row scrolls clear of Today, which rises out of the tab bar, or of the bar.
-            .padding(.bottom, bar == nil ? CosmicTabBar.rise + 4 : 8)
-            .frame(maxWidth: 720)
+            .padding(.bottom, navigation.isSide ? 12 : (bar == nil ? CosmicTabBar.rise + 4 : 8))
+            .frame(maxWidth: navigation.isSide && title == nil ? .infinity : 720)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
@@ -576,14 +612,15 @@ extension TabScreen where Bar == Never {
 /// scrolls behind it.
 private struct DockedBar<Bar: View>: View {
     let bar: Bar
+    @Environment(\.adaptiveNavigation) private var navigation
 
     var body: some View {
         bar
             .padding(.horizontal, 20)
             .padding(.top, 8)
-            .padding(.bottom, CosmicTabBar.rise + 6)
-            .frame(maxWidth: 720)
-            .frame(maxWidth: .infinity)
+            .padding(.bottom, navigation.isSide ? 8 : CosmicTabBar.rise + 6)
+            .frame(maxWidth: navigation.isSide ? 520 : 720)
+            .frame(maxWidth: .infinity, alignment: navigation.isSide ? .trailing : .center)
             .background {
                 LinearGradient(stops: [.init(color: Theme.space.opacity(0), location: 0),
                                        .init(color: Theme.space.opacity(0.85), location: 0.35)],
@@ -609,11 +646,12 @@ extension EnvironmentValues {
 
 private struct PageRoomReader: ViewModifier {
     @State private var room: CGFloat = 0
+    @Environment(\.adaptiveNavigation) private var navigation
 
     func body(content: Content) -> some View {
         content
             .environment(\.pageRoom, room)
-            .onGeometryChange(for: CGFloat.self) { max($0.size.height - CosmicTabBar.height, 0) } action: { room = $0 }
+            .onGeometryChange(for: CGFloat.self) { max($0.size.height - (navigation.isSide ? 0 : CosmicTabBar.height), 0) } action: { room = $0 }
     }
 }
 
@@ -624,7 +662,7 @@ extension View {
 
 /// A shoulder HUD is only attempted on a tall compact display with a genuine top
 /// safe area and enough space beside the camera cutout. In uncertain geometries
-/// (including SE, landscape, iPad and accessibility text), use the old HUD.
+/// (including SE, the short Duo cover, landscape, iPad and accessibility text), use the old HUD.
 struct ShoulderLayout: Equatable, Sendable {
     /// The free space between a screen edge and the cutout.
     let width: CGFloat
@@ -636,7 +674,7 @@ struct ShoulderLayout: Equatable, Sendable {
     var itemWidth: CGFloat { width - 10 }
 
     init?(width: CGFloat, height: CGFloat, top: CGFloat, leading: CGFloat, trailing: CGFloat) {
-        guard top >= 44, top <= 70, width >= 350, width <= 460, height > width,
+        guard top >= 44, top <= 70, width >= 350, width <= 460, height > width * 1.55,
               leading < 1, trailing < 1 else { return nil }
         // Only the safe area tells the cutouts apart: an island's is 51pt or more and it
         // hangs below the top, a notch's is less. Narrow phones have the widest notches.

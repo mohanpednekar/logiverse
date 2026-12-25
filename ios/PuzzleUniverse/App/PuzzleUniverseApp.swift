@@ -81,6 +81,10 @@ struct PuzzleUniverseApp: App {
                 }
                 .onAppear { dev.attach(store: store, purchases: purchases) }
                 .onAppear { MacWindow.keepUsable() }
+                .onAppear { [store] in
+                    GameCenter.shared.onSignIn = { store.reportToFriends() }
+                    GameCenter.shared.authenticate()
+                }
             }
         }
         .onChange(of: scenePhase) { _, phase in

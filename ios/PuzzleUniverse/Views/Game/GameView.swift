@@ -1,5 +1,6 @@
 import PuzzleCore
 import SwiftUI
+import UIKit
 
 struct GameView: View {
     @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
@@ -9,6 +10,7 @@ struct GameView: View {
     @State private var showRules = false
     @State private var confirmRestart = false
     @Environment(\.shoulderHUD) private var shoulderHUD
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var toast: String?
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
@@ -118,6 +120,7 @@ struct GameView: View {
         .onDisappear { model.stop() }
         .devTracksGame(model)
         .background { KeyboardControls(model: model) }
+        .tracksLiveToday(model)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 model.pause()
@@ -243,56 +246,43 @@ struct GameView: View {
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier("magic-total")
             }
-            ZStack {
-                // A locked board (behind Start, paused or counting down) is hidden from VoiceOver
-                // too, so it can't be read while no clock runs.
-                board(session)
-                    .blur(radius: model.isLocked ? 18 : 0)
-                    .allowsHitTesting(!model.isLocked)
-                    .accessibilityHidden(model.isLocked)
-                if model.isCanonical && model.onlinePending {
-                    VStack(spacing: 8) {
-                        ProgressView()
-                        Text("Saving…").font(.caption.weight(.semibold))
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let height = geometry.size.height
+                let wide = AdaptiveDisplayLayout.usesSideBySide(width: Double(width), height: Double(height),
+                                                                accessibility: typeSize.isAccessibilitySize)
+                let columns = AdaptiveDisplayLayout.numberColumns(symbols: session.puzzle.symbols.count,
+                                                                  wide: wide, height: Double(height))
+                if typeSize.isAccessibilitySize || (!wide && (height < 300 || (session.puzzle.symbols.count > 9 && height < 360))) {
+                    // Large text and exceptionally small windows must not make a
+                    // board or a tool inaccessible. Ordinary play needs no scroll.
+                    ScrollView {
+                        VStack(spacing: 16) {
+                            playableBoard(session)
+                                .frame(maxWidth: 640)
+                                .frame(height: min(width, 640))
+                            bottomTools(session, columns: columns)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
-                    .padding(12).background(.ultraThinMaterial, in: Capsule())
-                    .accessibilityIdentifier("canonical-pending")
-                } else if model.isCanonical && (model.onlineFailure || model.onlineLocked) {
-                    Button("Reconnect") { model.retryCanonical() }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("canonical-reconnect")
-                } else if model.leagueAwaitingStart {
-                    leagueStartCard(color: puzzle.kind.color)
-                } else if let left = model.countdown, !model.isPaused {
-                    countdownBadge(left, color: puzzle.kind.color)
-                } else if model.isPaused {
-                    Button {
-                        model.togglePause()
-                    } label: {
-                        Label("Resume", systemImage: "play.fill")
-                            .font(.title3.bold())
-                            .padding(.horizontal, 28)
-                            .padding(.vertical, 14)
-                            .background(puzzle.kind.color, in: Capsule())
+                    .scrollBounceBehavior(.basedOnSize)
+                } else {
+                    PlayPanels(wide: wide, tablet: UIDevice.current.userInterfaceIdiom == .pad) {
+                        playableBoard(session)
+                        if wide {
+                            ViewThatFits(in: .vertical) {
+                                bottomTools(session, columns: columns).fixedSize(horizontal: false, vertical: true)
+                                ScrollView {
+                                    bottomTools(session, columns: columns)
+                                }
+                                .scrollBounceBehavior(.basedOnSize)
+                            }
+                        } else {
+                            bottomTools(session, columns: columns)
+                        }
                     }
-                    .buttonStyle(PressableStyle())
                 }
             }
-            .frame(maxWidth: 640)
-            Spacer(minLength: 0)
-            if model.isCanonical && model.onlineActionRejected {
-                Text("Action not completed. Check your available Photons or try another move.")
-                    .font(.caption).multilineTextAlignment(.center)
-                    .accessibilityIdentifier("canonical-action-rejected")
-            }
-            if let text = model.hintText, !session.completed {
-                hintBanner(text, color: puzzle.kind.color)
-                    .frame(maxWidth: 560)
-                    .transition(.opacity)
-            }
-            controls(session)
-                .frame(maxWidth: 560)
-                .disabled(model.isLocked || session.completed)
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
@@ -300,6 +290,64 @@ struct GameView: View {
         .onChange(of: model.hintText) { _, text in
             if let text { AccessibilityNotification.Announcement(text).post() }
         }
+    }
+
+    /// The board and its lock/pause/competitive overlays keep one identity in
+    /// the adaptive layout. All actions still go through the existing model.
+    private func playableBoard(_ session: GameSession) -> some View {
+        let puzzle = session.puzzle
+        return ZStack {
+            // A locked board (behind Start, paused or counting down) is hidden from VoiceOver
+            // too, so it can't be read while no clock runs.
+            board(session)
+                .blur(radius: model.isLocked ? 18 : 0)
+                .allowsHitTesting(!model.isLocked)
+                .accessibilityHidden(model.isLocked)
+            if model.isCanonical && model.onlinePending {
+                VStack(spacing: 8) {
+                    ProgressView()
+                    Text("Saving…").font(.caption.weight(.semibold))
+                }
+                .padding(12).background(.ultraThinMaterial, in: Capsule())
+                .accessibilityIdentifier("canonical-pending")
+            } else if model.isCanonical && (model.onlineFailure || model.onlineLocked) {
+                Button("Reconnect") { model.retryCanonical() }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("canonical-reconnect")
+            } else if model.leagueAwaitingStart {
+                leagueStartCard(color: puzzle.kind.color)
+            } else if let left = model.countdown, !model.isPaused {
+                countdownBadge(left, color: puzzle.kind.color)
+            } else if model.isPaused {
+                Button {
+                    model.togglePause()
+                } label: {
+                    Label("Resume", systemImage: "play.fill")
+                        .font(.title3.bold())
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 14)
+                        .background(puzzle.kind.color, in: Capsule())
+                }
+                .buttonStyle(PressableStyle())
+            }
+        }
+    }
+
+    private func bottomTools(_ session: GameSession, columns: Int) -> some View {
+        VStack(spacing: 12) {
+            if model.isCanonical && model.onlineActionRejected {
+                Text("Action not completed. Check your available Photons or try another move.")
+                    .font(.caption).multilineTextAlignment(.center)
+                    .accessibilityIdentifier("canonical-action-rejected")
+            }
+            if let text = model.hintText, !session.completed {
+                hintBanner(text, color: session.puzzle.kind.color)
+                    .transition(.opacity)
+            }
+            controls(session, columns: columns)
+                .disabled(model.isLocked || session.completed)
+        }
+        .frame(maxWidth: 560)
     }
 
     private var hintNeedsAd: Bool { (!model.isCanonical || authority?.mayMockCommerce == true) && purchases.policy(for: store).hintNeedsAd }
@@ -364,7 +412,7 @@ struct GameView: View {
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("game-photon-watch")
                 }
-                if purchases.isTestStore {
+                if purchases.sellsPhotons {
                     Button("Get Photons") {
                         photonOptionDestination = .shop
                         showPhotonOptions = false
@@ -667,7 +715,7 @@ struct GameView: View {
     }
 
     @ViewBuilder
-    private func controls(_ session: GameSession) -> some View {
+    private func controls(_ session: GameSession, columns: Int) -> some View {
         let kind = session.puzzle.kind
         VStack(spacing: 14) {
             HStack(spacing: 10) {
@@ -683,7 +731,7 @@ struct GameView: View {
             }
             switch kind {
             case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
-                NumberPad(session: session, tint: kind.color, noteMode: model.noteMode) { model.enter($0) }
+                NumberPad(session: session, tint: kind.color, noteMode: model.noteMode, preferredColumns: columns) { model.enter($0) }
             case .takuzu:
                 HStack(spacing: 18) {
                     Label("Sun", systemImage: "sun.max.fill").foregroundStyle(TakuzuBoard.sunColor)

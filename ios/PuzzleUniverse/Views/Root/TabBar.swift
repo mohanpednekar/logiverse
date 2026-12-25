@@ -60,12 +60,14 @@ struct CosmicTabBar: View {
     let level: Difficulty
     /// Last week's league result is waiting to be seen.
     let leagueNews: Bool
+    var vertical = false
     let choose: (AppTab) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 0) {
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 0))
+        layout {
             ForEach(AppTab.allCases, id: \.self) { tab in
                 Button { choose(tab) } label: { label(tab) }
                     .buttonStyle(PressableStyle())
@@ -76,11 +78,20 @@ struct CosmicTabBar: View {
                     .accessibilityShowsLargeContentViewer { Label(tab.title, systemImage: tab.largeViewerSymbol) }
             }
         }
-        .frame(maxWidth: 560)
-        // Today is taller than the bar and rises out of its top.
-        .frame(height: Self.height, alignment: .bottom)
-        .frame(maxWidth: .infinity)
-        .background { ConsolePanel().ignoresSafeArea(edges: [.horizontal, .bottom]) }
+        .frame(maxWidth: vertical ? CGFloat(AdaptiveDisplayLayout.railWidth) : 560)
+        // On a wide window the same buttons occupy a side rail instead.
+        .frame(height: vertical ? nil : Self.height, alignment: .bottom)
+        .frame(maxWidth: vertical ? CGFloat(AdaptiveDisplayLayout.railWidth) : .infinity,
+               maxHeight: vertical ? .infinity : nil)
+        .background {
+            if vertical {
+                LinearGradient(colors: [Theme.spaceTop, Theme.space], startPoint: .top, endPoint: .bottom)
+                    .overlay(Rectangle().strokeBorder(Theme.panelStroke))
+                    .ignoresSafeArea(edges: [.top, .bottom])
+            } else {
+                ConsolePanel().ignoresSafeArea(edges: [.horizontal, .bottom])
+            }
+        }
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.62), value: selection)
         // Past this size, touching and holding a tab shows it large instead, as in the system bar.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -104,7 +115,7 @@ struct CosmicTabBar: View {
         .foregroundStyle(isSelected ? .white : .white.opacity(0.65))
         .padding(.bottom, 4)
         .frame(maxWidth: .infinity)
-        .frame(height: tab == .today ? Self.height + Self.rise : Self.height, alignment: .bottom)
+        .frame(height: vertical ? (tab == .today ? 76 : 64) : (tab == .today ? Self.height + Self.rise : Self.height), alignment: .bottom)
         .contentShape(Rectangle())
     }
 
@@ -217,13 +228,21 @@ private struct TodayBody: View {
     }
 }
 
-extension View {
-    /// Keeps a page's content clear of the tab bar, which floats over it, while its background
-    /// runs on underneath. Every page inside a tab needs it, pushed ones too; `TabScreen` has it
-    /// already, and games don't, because the bar hides for them.
-    func clearsTabBar() -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: CosmicTabBar.height).accessibilityHidden(true)
+private struct ClearTabBar: ViewModifier {
+    @Environment(\.adaptiveNavigation) private var navigation
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            // A side rail already reserves its own space at the root.
+            if !navigation.isSide {
+                Color.clear.frame(height: CosmicTabBar.height).accessibilityHidden(true)
+            }
         }
     }
+}
+
+extension View {
+    /// The compact console floats over the content; a wide rail reserves space
+    /// at the root. Games don't need either inset.
+    func clearsTabBar() -> some View { modifier(ClearTabBar()) }
 }
