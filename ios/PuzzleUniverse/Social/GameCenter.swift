@@ -28,6 +28,10 @@ final class GameCenter {
     @ObservationIgnored var onSignIn: (@MainActor () -> Void)?
     @ObservationIgnored private var started = false
     @ObservationIgnored private let listener = GameCenterListener()
+    @ObservationIgnored private let activityListener: (any GKLocalPlayerListener)? = {
+        if #available(iOS 26.0, *) { return GameCenterActivityListener() }
+        return nil
+    }()
 
     private init() {}
 
@@ -64,6 +68,7 @@ final class GameCenter {
             return
         }
         GKLocalPlayer.local.register(listener)
+        if let activityListener { GKLocalPlayer.local.register(activityListener) }
         onSignIn?()
         Task { await loadFriends(asking: false) }
     }
@@ -125,9 +130,10 @@ final class GameCenter {
 /// Apple's callbacks. They arrive off the main actor, so each hops over with plain values.
 final class GameCenterListener: NSObject, GKLocalPlayerListener {}
 
-/// Game activities (iOS 26): a tap on one in Apple's Games app opens its screen here.
+/// Game activities (iOS 26): a tap on one in Apple's Games app opens its screen here. A listener of
+/// its own, because the whole conformance has to be limited to iOS 26 with its method.
 @available(iOS 26.0, *)
-extension GameCenterListener {
+final class GameCenterActivityListener: NSObject, GKLocalPlayerListener {
     func player(_ player: GKPlayer, wantsToPlay activity: GKGameActivity,
                 completionHandler: @escaping @Sendable (Bool) -> Void) {
         let destination: GameCenterDestination
