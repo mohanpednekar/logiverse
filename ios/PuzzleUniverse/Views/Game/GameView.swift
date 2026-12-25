@@ -360,7 +360,14 @@ struct GameView: View {
                 .blur(radius: model.isLocked ? 18 : 0)
                 .allowsHitTesting(!model.isLocked)
                 .accessibilityHidden(model.isLocked)
-            if model.isCanonical && model.onlinePending {
+            if model.weeklyAttemptExpired {
+                VStack(spacing: 8) {
+                    Label("League week ended", systemImage: "clock.badge.xmark").font(.headline)
+                    Text("This attempt can no longer count.").font(.caption)
+                    Button("Back to League") { onFinish(nil) }.buttonStyle(.borderedProminent)
+                }.padding(16).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                 .accessibilityIdentifier("league-week-expired")
+            } else if model.isCanonical && model.onlinePending {
                 VStack(spacing: 8) {
                     ProgressView()
                     Text("Saving…").font(.caption.weight(.semibold))

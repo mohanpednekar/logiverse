@@ -97,7 +97,7 @@ final class WeeklyLeagueTests: XCTestCase {
 
     func testSingularCalibrationNeverUsesOrdinaryFallback() throws {
         for family in [PuzzleKind.towerOfHanoi, .waterJugs] {
-            for seed in 1...4 {
+            for seed in 1...12 {
                 let generated = try XCTUnwrap(WeeklySingularGenerator.generate(family: family, seed: UInt64(seed)))
                 let comparisonMoves = try XCTUnwrap(generated.cosmicReference.moves)
                 let moves = try XCTUnwrap(generated.reference.moves)
@@ -162,6 +162,26 @@ final class WeeklyLeagueTests: XCTestCase {
                                                                   scope: scope, configuredBoardID: "test-v4", trustedDate: boundary))
         XCTAssertEqual(settlement.wallet.earned, 200)
         XCTAssertThrowsError(try state.settleVerifiedWeekly(evidence, scope: scope, configuredBoardID: "test-v4", trustedDate: boundary))
+    }
+
+    func testInWeekSolveWithUndoCanExceedWallWeekWithoutDroppingScore() throws {
+        // Use an actual admitted board and one missed week worth of wall time.
+        let week = LeagueWeek(containing: DayKey(year: 2027, month: 2, day: 8))
+        let start = Double(week.monday.dayNumber * 86_400)
+        var ledger = WeeklyLeagueLedger(week: week, league: .asteroid, playerKey: 7, ranked: true)
+        var entry = WeeklyLeagueEntry(playerKey: 7)
+        let attempt = try XCTUnwrap(ledger.preview(ledger.announced[0], at: start, entry: entry))
+        XCTAssertTrue(ledger.start(attempt, at: start, entry: &entry))
+        var session = solve(attempt)
+        // The elapsed clock can already contain more time than the raw wall
+        // week through validated accumulated gameplay/penalty accounting.
+        session.elapsed = 604_801
+        XCTAssertNotNil(ledger.finish(attempt, session: session, at: start + 604_799))
+        XCTAssertNil(ledger.elapsed(attempt, at: start + 604_800))
+        XCTAssertNotNil(WeeklyLeaguePolicy.elapsedMilliseconds(604_801))
+        XCTAssertNotNil(WeeklyLeaguePolicy.score(reference: .init(milliseconds: 120_000),
+            elapsedMilliseconds: 604_801_000, meaningfulMoves: nil, tier: .cosmic))
+        XCTAssertNil(WeeklyLeaguePolicy.elapsedMilliseconds(.infinity))
     }
 
     func testHonorTiersAndCumulativeCounts() {

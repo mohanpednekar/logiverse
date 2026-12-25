@@ -14,6 +14,49 @@ final class ClockStartTests: XCTestCase {
     }
 
     @MainActor
+    func testWeeklyBoardLocksOnUTCExpiryEvenWithoutLeavingGame() async throws {
+        let suite = "ClockStart-weekly-expiry"
+        let store = try makeStore(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let week = LeagueWeek(containing: DayKey(year: 2027, month: 2, day: 8))
+        let end = CanonicalCalendar.globalLeague.boundary(of: week.next.monday)
+        var clock = end.addingTimeInterval(-2)
+        var state = LeagueState()
+        state.devUseWeeklyLeagues(today: week.monday, playerKey: 7)
+        var snapshot = SaveData()
+        snapshot.league = state
+        defaults.set(try JSONEncoder().encode(snapshot), forKey: ProgressStore.devSaveKey)
+        store.switchSave(to: ProgressStore.devSaveKey)
+        store.now = { clock }
+        let ledger = try XCTUnwrap(state.weeklyLedger)
+        let entry = try XCTUnwrap(state.weeklyEntry)
+        let attempt = try XCTUnwrap(ledger.preview(ledger.announced[0], at: clock.timeIntervalSince1970, entry: entry))
+        let model = GameModel(route: .league(.init(scored: .init(weekly: attempt))), store: store)
+        await model.load()
+        defer { model.stop() }
+        model.startLeagueTry()
+        XCTAssertFalse(model.leagueAwaitingStart)
+        let cell = try XCTUnwrap(attempt.puzzle.givens.firstIndex(where: { $0 == nil }))
+        let before = try XCTUnwrap(model.session)
+        let solvedBefore = store.stats(for: attempt.puzzle.kind).solved
+        let wallet = store.tokensNow.earned
+        clock = end
+        XCTAssertTrue(model.isLocked)
+        model.tap(cell)
+        model.enter(attempt.puzzle.solution[cell])
+        model.secondPassed()
+        XCTAssertTrue(model.weeklyAttemptExpired)
+        XCTAssertFalse(model.clockRunning)
+        XCTAssertEqual(model.session?.entries, before.entries)
+        XCTAssertFalse(model.solveForDev())
+        XCTAssertFalse(model.showCompletion)
+        XCTAssertEqual(store.stats(for: attempt.puzzle.kind).solved, solvedBefore)
+        XCTAssertEqual(store.tokensNow.earned, wallet)
+        XCTAssertNil(store.savedSession(id: attempt.puzzle.id))
+        XCTAssertFalse(store.league.weeklyLedger?.played ?? true)
+    }
+
+    @MainActor
     func testSoloClockWaitsForTheFirstMove() async throws {
         let store = try makeStore("ClockStart-solo")
         let recorder = RecordingHapticPlayer()

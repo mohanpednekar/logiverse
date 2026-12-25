@@ -1023,6 +1023,7 @@ final class ProgressStore {
     func recordSolve(_ session: GameSession) -> Bool {
         let kind = session.puzzle.kind
         guard session.completed else { return false }
+        if let weekly = session.leagueAttempt?.scored?.weekly, !weekly.week.contains(currentLeagueDay) { return false }
         let daily = session.dailyDay
         // A daily replay is allowed for practice, but it cannot inflate the stats or
         // best time, even if the app was relaunched or the date has rolled over.

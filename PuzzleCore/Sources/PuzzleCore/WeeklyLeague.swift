@@ -35,6 +35,11 @@ public enum WeeklyLeaguePolicy {
     /// A bounded number of fresh procedural candidates per retry. An unavailable
     /// valid, distinct board rejects admission without spending an attempt.
     static let candidateLimit = 32
+    // Wall clock admission still expires at the exact UTC week boundary.
+    // Undo penalties can make the scored effective time longer than that week.
+    // GameSession bounds undo counts/penalty separately; cap only malformed
+    // numeric input here, not a valid in-week solve's penalty.
+    static let maxEffectiveSeconds: Double = 2_000_002_604_800
 
     public static func tiers(in league: League) -> [WeeklyLeagueTier] {
         switch league {
@@ -91,13 +96,13 @@ public enum WeeklyLeaguePolicy {
     /// once to milliseconds, minimum one second as in the existing scored rule.
     /// Ratios use six decimal fixed-point digits, nearest/half-up, followed by
     /// a final nearest/half-up conversion. No reference-point cap or Float rank.
-    public static func score(reference: LeagueScoring.Reference, elapsedMilliseconds: Int,
+    public static func score(reference: LeagueScoring.Reference, elapsedMilliseconds: Int64,
                              meaningfulMoves: Int?, tier: WeeklyLeagueTier) -> Int64? {
-        guard elapsedMilliseconds > 0, elapsedMilliseconds <= 604_800_000,
+        guard elapsedMilliseconds > 0, elapsedMilliseconds <= Int64(maxEffectiveSeconds * 1_000),
               (1_000...86_400_000).contains(reference.milliseconds) else { return nil }
         let unit: Int64 = 1_000_000
         func roundRatio(_ n: Int64, _ d: Int64) -> Int64 { n / d + ((n % d) * 2 >= d ? 1 : 0) }
-        let time = roundRatio(Int64(reference.milliseconds) * unit, Int64(max(1_000, elapsedMilliseconds)))
+        let time = roundRatio(Int64(reference.milliseconds) * unit, max(1_000, elapsedMilliseconds))
         let weight = Int64(tier.benchmark * LeagueScoring.scale)
         if let ideal = reference.moves {
             guard (1...1_000_000).contains(ideal), let actual = meaningfulMoves, (1...1_000_000).contains(actual) else { return nil }
@@ -107,9 +112,9 @@ public enum WeeklyLeaguePolicy {
         return roundRatio(weight * time, unit)
     }
 
-    public static func elapsedMilliseconds(_ seconds: TimeInterval) -> Int? {
-        guard seconds.isFinite, seconds >= 0, seconds <= 604_800 else { return nil }
-        return max(1_000, Int((seconds * 1_000).rounded(.toNearestOrAwayFromZero)))
+    public static func elapsedMilliseconds(_ seconds: TimeInterval) -> Int64? {
+        guard seconds.isFinite, seconds >= 0, seconds <= maxEffectiveSeconds else { return nil }
+        return max(1_000, Int64((seconds * 1_000).rounded(.toNearestOrAwayFromZero)))
     }
 }
 
@@ -145,7 +150,7 @@ public struct WeeklyLeagueLedger: Codable, Hashable, Sendable {
         public let identity: String
         public let ordinal: Int
         public let score: Int64
-        public let elapsedMilliseconds: Int
+        public let elapsedMilliseconds: Int64
         public let reference: LeagueScoring.Reference
         public let meaningfulMoves: Int?
     }

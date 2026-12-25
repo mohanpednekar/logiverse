@@ -125,6 +125,7 @@ final class GameModel: SaveWriter {
     private(set) var leagueSolveCounted = false
     /// For a league try: the real time since Start, which keeps running while paused.
     private(set) var leagueWallSeconds: TimeInterval = 0
+    private(set) var weeklyAttemptClosed = false
     /// Presentation only. Acknowledged session.elapsed remains the only
     /// gameplay value; a pending write never persists this countdown preview.
     private(set) var canonicalClockPreview: TimeInterval = 0
@@ -221,7 +222,22 @@ final class GameModel: SaveWriter {
     }
 
     /// Input is ignored while paused or while the countdown runs.
-    var isLocked: Bool { isPaused || countdown != nil || leagueAwaitingStart || onlinePending || onlineLocked || onlineFailure }
+    var weeklyAttemptExpired: Bool {
+        guard let attempt = league?.scored?.weekly, session?.completed != true else { return false }
+        return weeklyAttemptClosed || !attempt.week.contains(store.currentLeagueDay)
+    }
+
+    /// A completed prior occurrence never accepts another board action, even
+    /// if the game remained open without another foreground event.
+    private func closeWeeklyAttempt() {
+        weeklyAttemptClosed = true
+        clockRunning = false
+        timerTask?.cancel()
+        settlingConflict?.cancel()
+        if ownsSave, let s = session { store.clearSession(id: s.puzzle.id) }
+    }
+
+    var isLocked: Bool { weeklyAttemptExpired || isPaused || countdown != nil || leagueAwaitingStart || onlinePending || onlineLocked || onlineFailure }
 
     var daily: DayKey? {
         if let day = session?.dailyDay { return day }
@@ -457,6 +473,7 @@ final class GameModel: SaveWriter {
     /// Solo play only feels the tick; a multiplayer round also hears it.
     func secondPassed() {
         guard !isCanonical else { return }
+        if weeklyAttemptExpired { closeWeeklyAttempt(); return }
         // A league try's real-time clock keeps running while paused.
         if let attempt = league, clockRunning { leagueWallSeconds = store.leagueElapsed(attempt) ?? leagueWallSeconds }
         guard clockRunning, !isPaused, var s = session, !s.completed else { return }
@@ -486,6 +503,7 @@ final class GameModel: SaveWriter {
         settlingConflict?.cancel()
         stepping = nil
         guard ownsSave else { return }
+        if weeklyAttemptExpired { closeWeeklyAttempt(); return }
         // A league board behind Start hasn't been played: nothing to keep.
         if !leagueAwaitingStart, let s = session, !s.completed { store.save(s) }
         store.flush()
@@ -1088,11 +1106,18 @@ final class GameModel: SaveWriter {
 
     private func commit(_ s: GameSession) {
         guard !isCanonical else { return }
+        if weeklyAttemptExpired { closeWeeklyAttempt(); return }
         settlingConflict?.cancel()
         var s = s
         if s.completed, let attempt = s.leagueAttempt {
-            // A league solve counts the longer of the real time and the time played.
+            // Compute the admitted wall time before settlement closes the attempt.
             s.elapsed = max(s.elapsed, (store.leagueElapsed(attempt) ?? 0).rounded(.down))
+        }
+        let weeklySolve = s.completed && s.leagueAttempt?.scored?.weekly != nil
+        // Admission and score must succeed before the ordinary stats/reward path.
+        if weeklySolve {
+            guard ownsSave, store.recordLeagueSolve(s) else { closeWeeklyAttempt(); return }
+            leagueSolveCounted = true
         }
         session = s
         conflicts = s.conflicts
@@ -1114,7 +1139,7 @@ final class GameModel: SaveWriter {
             isNewBest = store.recordSolve(s)
             if solvedCosmos != nil { newJourneyHonors = store.journeyHonors.filter { !previousHonors.contains($0.id) } }
             earnedVoyage = !voyageRewardBefore && (solvedCosmos.map { store.hasVoyageReward($0.id) } ?? false)
-            if s.leagueAttempt != nil { leagueSolveCounted = store.recordLeagueSolve(s) }
+            if s.leagueAttempt != nil && !weeklySolve { leagueSolveCounted = store.recordLeagueSolve(s) }
             // Landing on enough sites in a system charts the jump to the next one.
             let systemsAfter = solvedCosmos.map { store.expeditionOpenSystems(in: $0) } ?? 0
             chartedSystem = systemsAfter > systemsBefore ? solvedCosmos?.systems[systemsAfter - 1] : nil
@@ -1226,6 +1251,7 @@ final class GameModel: SaveWriter {
             }
             return
         }
+        if weeklyAttemptExpired { closeWeeklyAttempt(); return }
         guard leagueAwaitingStart, ownsSave, let attempt = session?.leagueAttempt else { return }
         guard store.startLeagueAttempt(attempt) else {
             leagueStartFailed = true
@@ -1247,7 +1273,7 @@ final class GameModel: SaveWriter {
     /// Returns false when the puzzle couldn't be finished.
     @discardableResult
     func solveForDev() -> Bool {
-        guard !isCanonical, var s = session, !s.completed, countdown == nil else { return false }
+        guard !isCanonical, var s = session, !s.completed, countdown == nil, !weeklyAttemptExpired else { return false }
         isPaused = false
         if leagueAwaitingStart { startLeagueTry() }
         guard !leagueAwaitingStart, s.solveForDev() else { return false }
