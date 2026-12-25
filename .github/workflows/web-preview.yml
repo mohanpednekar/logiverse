@@ -3,6 +3,11 @@ on:
   pull_request:
     paths: ['web/**', 'PuzzleCore/**', '.github/workflows/web-preview.yml']
   workflow_dispatch:
+    inputs:
+      internal_puzzles:
+        description: Isolated experimental puzzle preview (never a public artifact)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -31,7 +36,11 @@ jobs:
         run: |
           set -eu
           node embed-resources.mjs
-          swift package --swift-sdk swift-6.4.4-RELEASE_wasm js -c release
+          if [ "${{ inputs.internal_puzzles }}" = true ]; then
+            LOGIVERSE_INTERNAL_PUZZLES=true swift package --swift-sdk swift-6.4.4-RELEASE_wasm js -c release
+          else
+            swift package --swift-sdk swift-6.4.4-RELEASE_wasm js -c release
+          fi
           mkdir -p dist/engine
           cp index.html style.css app.js wasm-payload.js boards.js rewarded.js h5-test.js manifest.webmanifest dist/
           cp ../ios/PuzzleUniverse/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png dist/icon.png
@@ -48,9 +57,30 @@ jobs:
           node pack-wasm.mjs
           node build-offline-shell.mjs
           test -s dist/service-worker.js
+          # An internal preview cannot pass the existing public site assembly gate.
+          if [ "${{ inputs.internal_puzzles }}" = true ]; then rm -f dist/_headers; fi
       - uses: actions/upload-artifact@v4
         with:
-          name: logiverse-web-preview
+          name: ${{ inputs.internal_puzzles && 'logiverse-web-internal-puzzles' || 'logiverse-web-preview' }}
+          path: web/dist
+          if-no-files-found: error
+      # Exercise internal-only puzzles in PRs without changing the standard artifact.
+      - name: Build isolated internal puzzle engine
+        if: ${{ github.event_name == 'pull_request' }}
+        working-directory: web
+        run: |
+          set -eu
+          LOGIVERSE_INTERNAL_PUZZLES=true swift package --swift-sdk swift-6.4.4-RELEASE_wasm js -c release
+          rm -f dist/engine/payload-*.bin dist/engine/wasm-payload.json
+          cp -a .build/plugins/PackageToJS/outputs/Package/. dist/engine/
+          gzip -n -9 -c dist/engine/LogiverseWeb.wasm > dist/engine/LogiverseWeb.wasm.gz
+          node pack-wasm.mjs
+          node build-offline-shell.mjs
+          rm -f dist/_headers
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name == 'pull_request' }}
+        with:
+          name: logiverse-web-internal-puzzles
           path: web/dist
           if-no-files-found: error
   browser:
@@ -67,12 +97,33 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v4
         with:
-          name: logiverse-web-preview
+          name: ${{ inputs.internal_puzzles && 'logiverse-web-internal-puzzles' || 'logiverse-web-preview' }}
           path: web/dist
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser
+      - name: Visible standard or explicit internal preview tests
+        env:
+          LOGIVERSE_INTERNAL_PUZZLES: ${{ inputs.internal_puzzles }}
+        run: |
+          if [ "$LOGIVERSE_INTERNAL_PUZZLES" = true ]; then
+            npx playwright test --grep 'shared WASM engine and resources|internal Sliding Tiles'
+          else
+            npm run test:browser
+          fi
+      - uses: actions/download-artifact@v4
+        if: ${{ github.event_name == 'pull_request' }}
+        with:
+          name: logiverse-web-internal-puzzles
+          path: web/dist-internal
+      - name: Internal Sliding Tiles visible puzzle regression
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          LOGIVERSE_INTERNAL_PUZZLES: "true"
+        run: |
+          rm -rf dist
+          mv dist-internal dist
+          npx playwright test --grep 'internal Sliding Tiles'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -80,6 +131,7 @@ jobs:
           path: web/test-results/**/*.png
           if-no-files-found: warn
   deployment:
+    if: ${{ !inputs.internal_puzzles }}
     name: Nested deployment browser smoke
     needs: [wasm, browser]
     runs-on: ubuntu-latest
@@ -93,7 +145,7 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v4
         with:
-          name: logiverse-web-preview
+          name: ${{ inputs.internal_puzzles && 'logiverse-web-internal-puzzles' || 'logiverse-web-preview' }}
           path: web/dist
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npx playwright install --with-deps chromium webkit

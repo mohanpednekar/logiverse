@@ -53,6 +53,7 @@ export function renderBoard(grid,m,{selected,hintCells,blocked,onCell}){
       for(const [side,bit] of [['Top',1],['Right',2],['Bottom',4],['Left',8]])b.style['border'+side]=(m.layout[i]&bit)?'1px solid transparent':'2px solid #c0cce8'
       value=v===1?'•':'';if(v===1)b.classList.add('path')
     }
+    if(k==='slidingTiles'){value=v===0?'':v;label=(v===0?'Blank':'Tile '+v)+', row '+(Math.floor(i/n)+1)+', column '+(i%n+1);if(v===0)b.classList.add('sliding-blank')}
     if(k==='takuzu')value=v==null?'':v===1?'●':'○'
     if(k==='queens')value=v==null?'':v===1?'♛':'×'
     if(k==='nonogram'){value=v===0?'×':'';if(v===1)b.classList.add('filled')}

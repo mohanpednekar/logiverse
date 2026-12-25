@@ -93,7 +93,7 @@ struct ArchiveView: View {
 
     private func byPuzzle(policy: AccessPolicy) -> some View {
         LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: sizeClass, typeSize: typeSize), spacing: 10) {
-            ForEach(PuzzleKind.allCases) { kind in
+            ForEach(PuzzleKind.releasedKindsV1) { kind in
                 let progress = policy.archiveProgress(of: kind, today: today, player: store.playerSeed) { store.dailyCompleted($0, tier: $1) }
                 // Opening a puzzle's days is navigation; the haptic comes when a game starts.
                 NavigationLink {

@@ -180,6 +180,9 @@ final class ProgressStore {
     static let devSaveKey = "puzzle-universe.save.dev"
     /// The save in use: the player's, or dev mode's.
     private(set) var saveKey: String
+    var allowsInternalPuzzlePreview: Bool {
+        DevMode.isAvailable && saveKey == Self.devSaveKey && !isCanonicalCandidate
+    }
     /// The clock, replaceable in tests. Set it with `setClock` where the screens should follow.
     @ObservationIgnored var now: () -> Date = ProgressStore.launchClock()
     /// Changes whenever `setClock` moves the clock, so screens can refresh their idea of today.

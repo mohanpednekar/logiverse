@@ -119,7 +119,7 @@ public enum Hints {
         case .cageMath:
             return latinRuleHint(s, rule: CageMath.rule(n: s.puzzle.size, cages: s.puzzle.cages ?? []),
                                  words: "Work out which numbers can make the target of the highlighted cell's cage with its sign: only one of them fits the cell.")
-        case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: return nil
+        case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs, .slidingTiles: return nil
         }
     }
 
@@ -812,7 +812,7 @@ public enum Hints {
         let word: String
         switch p.kind {
         case .pegSolitaire: word = "jump"
-        case .towerOfHanoi: word = "move"
+        case .towerOfHanoi, .slidingTiles: word = "move"
         case .waterJugs: word = "pour"
         default: word = "sowing"
         }
@@ -835,6 +835,9 @@ public enum Hints {
                         rule: "Jump a peg over the highlighted one next, so it comes off the board.")
         }
 
+        if p.kind == .slidingTiles {
+            return Hint(step: .nextMove, area: [move.from, move.to], focus: [move.from], look: "Look at the tiles beside the blank.", rule: "Slide the highlighted tile into the blank. This reduces the shortest remaining route by one move.")
+        }
         if p.kind == .towerOfHanoi {
             // Board cells 0, 1, 2 stand for the pegs here.
             return Hint(step: .nextMove, area: [move.from, move.to], focus: [move.from],

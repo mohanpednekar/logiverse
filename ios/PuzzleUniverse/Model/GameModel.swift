@@ -708,6 +708,8 @@ final class GameModel: SaveWriter {
         case .sowing, .storehouseSowing:
             selected = nil
             makeMove(&s, PuzzleMove(from: cell, to: cell))
+        case .slidingTiles:
+            if let move = s.legalMoves.first(where: { $0.from == cell }) { selected = nil; makeMove(&s, move) }
         case .towerOfHanoi, .waterJugs:
             tapPair(cell, in: &s)
         }

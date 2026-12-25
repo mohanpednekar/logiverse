@@ -27,14 +27,14 @@ struct FreePlayShelf: View {
             }
             if navigation.isSide {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 86), spacing: 8)], spacing: 12) {
-                    ForEach(FreePlayView.plain) { kind in
+                    ForEach(FreePlayView.plain(internalPreview: store.allowsInternalPuzzlePreview)) { kind in
                         KindCard(kind: kind, solved: store.stats(for: kind).solved, id: "free-play-shelf") { choosing = kind }
                     }
                 }
             } else {
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 4) {
-                        ForEach(FreePlayView.plain) { kind in
+                        ForEach(FreePlayView.plain(internalPreview: store.allowsInternalPuzzlePreview)) { kind in
                             KindCard(kind: kind, solved: store.stats(for: kind).solved, id: "free-play-shelf") { choosing = kind }
                                 .frame(width: tile)
                         }
@@ -57,7 +57,7 @@ struct FreePlayShelf: View {
             FreePlayView()
         } label: {
             HStack(spacing: 4) {
-                Text("All \(PuzzleKind.allCases.count) puzzles").font(.subheadline.weight(.semibold))
+                Text("All \((store.allowsInternalPuzzlePreview ? PuzzleKind.internalSoloKindsV1 : PuzzleKind.releasedKindsV1).count) puzzles").font(.subheadline.weight(.semibold))
                 Image(systemName: "chevron.right").font(.caption.weight(.bold))
             }
             .lineLimit(1)
@@ -74,9 +74,9 @@ struct FreePlayShelf: View {
 /// a planet picks a difficulty for a fresh, generated puzzle, or carries on an unfinished one.
 struct FreePlayView: View {
     /// Types known by a generic name.
-    static let plain = PuzzleKind.allCases.filter { !$0.isBranded }
+    static func plain(internalPreview: Bool) -> [PuzzleKind] { (internalPreview ? PuzzleKind.internalSoloKindsV1 : PuzzleKind.releasedKindsV1).filter { !$0.isBranded } }
     /// Types sold under a brand name sit apart, each with a credit to its creator and brand.
-    static let branded = PuzzleKind.allCases.filter(\.isBranded)
+    static let branded = PuzzleKind.releasedKindsV1.filter(\.isBranded)
 
     @Environment(ProgressStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -85,7 +85,7 @@ struct FreePlayView: View {
 
     var body: some View {
         TabScreen(title: "Free Play") {
-            grid(Self.plain)
+            grid(Self.plain(internalPreview: store.allowsInternalPuzzlePreview))
             if !Self.branded.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Named puzzles").font(.headline)

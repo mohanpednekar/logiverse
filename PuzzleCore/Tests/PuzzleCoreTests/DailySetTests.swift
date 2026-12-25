@@ -104,11 +104,11 @@ final class DailySetTests: XCTestCase {
         XCTAssertEqual(mastered([0, 1]), [])
     }
 
-    /// A new puzzle type joins the dailies through a new pool entry, so this fails until one
-    /// is added (starting on a day nobody has played yet).
+    /// Released types join the dailies through a new pool entry. Internal solo previews
+    /// are intentionally excluded from the frozen published pool.
     func testNewestPoolHasEveryType() {
         let newest = DailyChallenge.poolHistory.last!.pool
-        XCTAssertEqual(Set(newest), Set(PuzzleKind.allCases),
+        XCTAssertEqual(Set(newest), Set(PuzzleKind.releasedKindsV1),
                        "Add a DailyChallenge.poolHistory entry for new puzzle types")
         XCTAssertEqual(Set(newest).count, newest.count)
         let starts = DailyChallenge.poolHistory.map(\.from)

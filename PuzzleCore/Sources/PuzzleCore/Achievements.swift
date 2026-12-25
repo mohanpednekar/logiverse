@@ -148,7 +148,7 @@ public struct AchievementContext: Sendable {
     }
 
     public static var standard: AchievementContext {
-        AchievementContext(kinds: Set(PuzzleKind.allCases), worldPackIDs: Set(PackCatalog.bundled.packs.map(\.id)))
+        AchievementContext(kinds: Set(PuzzleKind.releasedKindsV1), worldPackIDs: Set(PackCatalog.bundled.packs.map(\.id)))
     }
 }
 
@@ -265,7 +265,7 @@ public enum Achievements {
             return open * 3
         case .mapColouring:
             return Double(Set(puzzle.regions).count) * 6
-        case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs:
+        case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs, .slidingTiles:
             return Double(puzzle.moveLimit ?? puzzle.cellCount) * 4
         }
     }
