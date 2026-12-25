@@ -25,6 +25,7 @@ struct ExpeditionView: View {
     @State private var selected: PuzzleKind?
     @State private var chosenCosmos: ExpeditionCosmos.ID?
     @State private var showOdyssey = false
+    @State private var showJourneyAtlas = false
     @State private var zoom: CGFloat = 0.85
     @GestureState private var pinch: CGFloat = 1
 
@@ -108,6 +109,14 @@ struct ExpeditionView: View {
                                          identifier: "expedition-progress"))
         .animation(reduceMotion ? nil : .snappy, value: selected)
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showJourneyAtlas) {
+            JourneyAtlasView(history: store.expeditionHistory, selected: cosmos.id,
+                             solved: { store.solvedLevels(in: $0) }) { id in
+                chosenCosmos = id == store.expeditionCosmos.id ? nil : id
+                selected = nil
+                showJourneyAtlas = false
+            }
+        }
         .sheet(isPresented: $showOdyssey) {
             OdysseyView()
                 .presentationDragIndicator(.visible)
@@ -133,7 +142,7 @@ struct ExpeditionView: View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(cosmos.isVoyage ? "Odyssey" : "Expedition")
+                    Text(store.journeyChapter.title)
                         .font(.system(.title, design: .rounded, weight: .heavy))
                         .accessibilityAddTraits(.isHeader)
                     if !shoulderHUD {
@@ -147,21 +156,12 @@ struct ExpeditionView: View {
                 }
                 Spacer(minLength: 0)
                 if store.expeditionCosmosIDs.count > 1 {
-                    Menu {
-                        ForEach(store.expeditionCosmosIDs, id: \.self) { id in
-                            Button {
-                                chosenCosmos = id == store.expeditionCosmos.id ? nil : id
-                            } label: {
-                                if id == cosmos.id { Label(cosmosName(id), systemImage: "checkmark") }
-                                else { Text(cosmosName(id)) }
-                            }
-                        }
-                    } label: {
+                    Button { showJourneyAtlas = true } label: {
                         Image(systemName: "sparkles")
                             .font(.headline)
                             .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("Choose Cosmos")
+                    .accessibilityLabel("Journey atlas")
                     .accessibilityIdentifier("expedition-cosmos-history")
                 }
                 // Zooming is navigation: no haptic.
@@ -181,12 +181,32 @@ struct ExpeditionView: View {
                     .foregroundStyle(Theme.hint)
                     .accessibilityIdentifier("expedition-cosmos-name")
             }
+            if cosmos.isComplete(solved: { store.solvedLevels(in: $0) }),
+               let anomaly = JourneyAnomaly.pack(for: cosmos.id)?.levels.first {
+                Button { play(.expedition(anomaly.ref)) } label: {
+                    HStack {
+                        Label("Anomaly", systemImage: "sparkle.magnifyingglass")
+                        Spacer()
+                        if store.solvedLevels(in: anomaly.ref.packID).contains(anomaly.ref.index) {
+                            Image(systemName: "checkmark.seal.fill").foregroundStyle(.mint)
+                        } else {
+                            Text(anomaly.difficulty.displayName).font(.caption)
+                            Image(systemName: "chevron.right")
+                        }
+                    }
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(Theme.panel, in: Capsule())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("journey-anomaly")
+                .disabled(authority.map { !$0.mayMutate } ?? false)
+            }
             if cosmos.id == store.expeditionCosmos.id, store.expeditionSitesSolved(in: cosmos) == cosmos.totalSites {
                 TimelineView(.periodic(from: .now, by: 60)) { _ in
                     let _ = store.clockRevision
                     if store.expeditionCanAdvance(now: store.now()) {
                         Button(action: beginVoyage) {
-                            Label("Begin next Voyage", systemImage: "sparkles")
+                            Label(store.expeditionNextVoyageAt == nil && cosmos.id.startedAt != nil ? "Explore next galaxy" : "Begin next Cosmos", systemImage: "sparkles")
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
                                 .frame(minHeight: 44)
@@ -197,7 +217,7 @@ struct ExpeditionView: View {
                         .accessibilityIdentifier("expedition-next-cosmos")
                         .disabled(authority.map { !$0.mayMutate } ?? false)
                     } else {
-                        Label("Voyage complete · \(store.expeditionNextVoyageAt.map { remainingTime(until: $0) } ?? "")", systemImage: "checkmark.seal")
+                        Label("Complete · \(store.expeditionNextVoyageAt.map { remainingTime(until: $0) } ?? "Next destination locked")", systemImage: "checkmark.seal")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Theme.hint)
                             .accessibilityIdentifier("expedition-cosmos-complete")
@@ -231,7 +251,7 @@ struct ExpeditionView: View {
         let grandeur = FlightGrandeur.nextVoyage(completed: store.expeditionHistory.completed.count)
         deck.fly(SpaceFlight(route: .travel(from: FlightBody { PlanetDot(kind: before, size: $0) },
                                             to: FlightBody { PlanetDot(kind: destination, size: $0) }),
-                             title: "Voyage begins", subtitle: next.systems.first?.name,
+                             title: store.journeyChapter.title, subtitle: cosmosName(next.id),
                              grandeur: grandeur, journey: true, departure: .voyage,
                              arrival: grandeur.isGrand ? .arriveGrand : .arrive))
     }
@@ -242,6 +262,10 @@ struct ExpeditionView: View {
     }
 
     private func cosmosName(_ id: ExpeditionCosmos.ID) -> String {
+        if case .journeyV3(let started, let galaxy) = id,
+           let region = JourneyTopology(started: started).galaxy(galaxy) {
+            return region.name
+        }
         if let start = id.startedAt {
             return "Voyage · \(start.formatted(date: .abbreviated, time: .omitted))"
         }

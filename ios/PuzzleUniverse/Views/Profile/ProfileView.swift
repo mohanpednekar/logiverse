@@ -111,6 +111,23 @@ struct ProfileView: View {
                 .accessibilityIdentifier("profile-friends")
 
             } trailing: {
+                if let honor = store.journeyHonors.first(where: { $0.id == store.settings.journeyTitle && $0.kind == .cosmicTitle }) {
+                    Text(honor.name).font(.headline).foregroundStyle(.mint)
+                }
+                NavigationLink { HallOfFameView() } label: {
+                    HStack {
+                        Label("Hall of Fame", systemImage: "trophy.fill")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.yellow)
+                        Spacer()
+                        Text(store.journeyHonors.count.formatted()).font(.subheadline.monospacedDigit())
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .padding(12)
+                    .frame(minHeight: 44)
+                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile-hall-of-fame")
                 SectionTitle(text: "Achievements")
                 // Opening the achievements is navigation: no haptic.
                 NavigationLink {
@@ -461,6 +478,18 @@ struct StreakDetailView: View {
                         .accessibilityIdentifier("streak-\(String(describing: reward))")
                     }
                 }
+
+                NavigationLink { HallOfFameView() } label: {
+                    HStack {
+                        Label("Hall of Fame", systemImage: "trophy.fill").font(.headline).foregroundStyle(.yellow)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .padding(12).frame(minHeight: 44)
+                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("streak-hall-of-fame")
 
                 SectionTitle(text: "Milestones")
                 LazyVGrid(columns: columns, spacing: 8) {

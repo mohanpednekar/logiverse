@@ -8,7 +8,7 @@ Logiverse brings classic logic, number, spatial and strategy puzzles together in
 
 - **Worlds** — endless practice and themed collections inspired by the history and origins of puzzles around the world. Unlock higher difficulties by solving the previous one.
 - **Today** — a fresh daily ladder of five difficulty tiers: Lunar, Solar, Stellar, Galactic and Cosmic. Collect Stardust, build constellations and watch your personal sky grow.
-- **Expedition / Odyssey** — travel across systems and planets by solving landing-site puzzles. Complete a Cosmos to eventually begin a new, procedurally generated Voyage. Explore earlier voyages again whenever you like.
+- **Journey / Odyssey** — progress from Inception through nested planets, star systems, galaxies, clusters and Cosmoi. Earn relics, skins, badges and cosmic honors, discover optional anomalies, and revisit earlier maps in the Atlas.
 - **League** — weekly time-based rankings, with ten leagues from Asteroid to Singularity. All players follow the same competitive rules; paid perks cannot buy a ranking advantage.
 - **Profile** — streaks, achievements, puzzle records, the daily archive and your personal sky.
 
@@ -30,7 +30,7 @@ Play with pencil notes, contextual hints, checks and undo in solo modes. Higher 
 
 Photons power solo attempts and assistance. The rechargeable Photon Core is what you spend; the Vault holds reserve Photons that can be transferred manually. Eternity unlocks premium puzzle content permanently, while Infinity includes that content during the subscription and adds ongoing benefits. TestFlight purchases go through Apple's sandbox and charge nothing; the ad is still a placeholder.
 
-Logiverse is designed for iPhone and iPad, with adaptive layouts, VoiceOver labels, Reduce Motion support, sound and haptic feedback. Home and Lock Screen widgets show today's challenges and your streak, and a Live Activity follows a daily puzzle in progress. The Apple Watch companion offers quick, one-handed mini puzzles, using touch gestures and the Digital Crown.
+Logiverse is designed for iPhone and iPad, with adaptive layouts, VoiceOver labels, Reduce Motion support, sound and haptic feedback. Home and Lock Screen widgets show today's challenges and your streak, and a Live Activity follows a daily puzzle in progress. On a Mac with Apple silicon it runs in a resizable window, and number puzzles play from the keyboard, there and on an iPad with one. The Apple Watch companion offers quick, one-handed mini puzzles, using touch gestures and the Digital Crown.
 
 ## Availability
 

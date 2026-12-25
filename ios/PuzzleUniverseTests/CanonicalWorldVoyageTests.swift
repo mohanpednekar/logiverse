@@ -65,7 +65,7 @@ final class CanonicalWorldVoyageTests: XCTestCase {
             command: .beginVoyage(expected: .curated), operationID: UUID(), trustedDate: instant)
         let snapshot = try JSONDecoder().decode(SaveData.self, from: advanced.snapshot)
         let next = try XCTUnwrap(snapshot.expeditionCosmosHistory?.current)
-        XCTAssertEqual(next, .voyageV2(started: Int64(instant.timeIntervalSince1970)))
+        XCTAssertEqual(next, .journeyV3(started: Int64(instant.timeIntervalSince1970), galaxy: 0))
         XCTAssertEqual(snapshot.packsSolved, original.packsSolved)
         XCTAssertTrue(advanced.events.contains("voyage-start:\(next.packID(for: .sudoku))"))
         XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: advanced.snapshot,
@@ -73,10 +73,9 @@ final class CanonicalWorldVoyageTests: XCTestCase {
         var finished = snapshot
         let current = ExpeditionCosmos(id: next)
         for kind in current.kinds { finished.packsSolved?[current.packID(for: kind)] = Set(current.siteDifficulties(for: kind).indices) }
-        XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: JSONEncoder().encode(finished),
-            command: .beginVoyage(expected: next), operationID: UUID(), trustedDate: instant.addingTimeInterval(1)))
+        // A sibling galaxy is inside the same Cosmos, so it is available immediately.
         let later = try ProgressStore.reduceCanonicalProgress(snapshot: JSONEncoder().encode(finished),
-            command: .beginVoyage(expected: next), operationID: UUID(), trustedDate: instant.addingTimeInterval(ExpeditionCosmos.cooldown))
+            command: .beginVoyage(expected: next), operationID: UUID(), trustedDate: instant.addingTimeInterval(1))
         let history = try JSONDecoder().decode(SaveData.self, from: later.snapshot)
         XCTAssertTrue(history.expeditionCosmosHistory?.completed.contains(next) == true)
     }

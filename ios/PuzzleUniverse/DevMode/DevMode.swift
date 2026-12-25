@@ -536,6 +536,59 @@ final class DevModeController {
         status = "Every Expedition site is explored."
     }
 
+    /// Preview a months-long chapter with genuine deterministic solved-leaf fixtures,
+    /// exclusively in the isolated dev save. No ad, wallet, or Game Center reward.
+    func previewJourney(_ target: JourneyChapter) {
+        guard isActive, let store else { return }
+        resetExpedition()
+        let start = store.now().addingTimeInterval(-2 * ExpeditionCosmos.cooldown)
+        store.editSave { save in
+            var history = ExpeditionCosmosHistory()
+            var solved = save.packsSolved ?? [:]
+            func clearPlanet(_ map: ExpeditionCosmos, _ kind: PuzzleKind) {
+                solved[map.packID(for: kind)] = Set(map.siteDifficulties(for: kind).indices)
+            }
+            func clearMap(_ id: ExpeditionCosmos.ID) {
+                let map = ExpeditionCosmos(id: id)
+                for kind in map.kinds { clearPlanet(map, kind) }
+            }
+            let curated = ExpeditionCosmos(id: .curated)
+            if target >= .probe, let first = curated.kinds.first { clearPlanet(curated, first) }
+            if target >= .expedition {
+                for kind in curated.systems.prefix(2).flatMap(\.kinds) { clearPlanet(curated, kind) }
+            }
+            if target >= .traverse {
+                clearMap(.curated)
+                if let first = history.advanceJourneyIfEligible(now: start, solved: { solved[$0] ?? [] }) {
+                    clearMap(first)
+                    if target >= .voyage {
+                        let roots = target == .odyssey ? 2 : 1
+                        for root in 0..<roots {
+                            let rootStart = start.addingTimeInterval(Double(root) * ExpeditionCosmos.cooldown)
+                            while case .journeyV3(let started, let galaxy) = history.current,
+                                  JourneyTopology(started: started).mapID(galaxy + 1) != nil,
+                                  let next = history.advanceJourneyIfEligible(now: rootStart, solved: { solved[$0] ?? [] }) {
+                                clearMap(next)
+                            }
+                            if root + 1 < roots,
+                               let next = history.advanceJourneyIfEligible(now: rootStart.addingTimeInterval(ExpeditionCosmos.cooldown),
+                                                                           solved: { solved[$0] ?? [] }) {
+                                clearMap(next)
+                            }
+                        }
+                    }
+                }
+            }
+            save.packsSolved = solved
+            save.expeditionCosmosHistory = history
+            save.latestVoyageStart = history.current.startedAt
+            save.journeyHonors = Dictionary(uniqueKeysWithValues:
+                JourneyHonors.earned(history: history, solved: { solved[$0] ?? [] }).map { ($0.id, $0) })
+        }
+        store.flush()
+        status = "Preview: \(store.journeyChapter.title). Dev save only."
+    }
+
     func resetExpedition() {
         guard isActive, let store else { return }
         store.editSave { save in
@@ -543,6 +596,10 @@ final class DevModeController {
             save.expeditionLocation = nil
             save.expeditionCosmosLocations = nil
             save.expeditionCosmosHistory = nil
+            save.journeyHonors = nil
+            save.settings.journeyBoardSkin = nil
+            save.settings.journeyTitle = nil
+            if save.settings.sky?.hasPrefix("honor.v1.") == true { save.settings.sky = nil }
             let expeditionSessions = Set(save.inProgress.values.compactMap { session -> String? in
                 guard let ref = session.packLevel, Expedition.isExpedition(ref.packID) else { return nil }
                 return session.puzzle.id

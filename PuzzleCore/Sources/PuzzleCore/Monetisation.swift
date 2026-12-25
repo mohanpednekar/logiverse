@@ -245,9 +245,13 @@ public struct AccessPolicy: Sendable {
     /// (explored, or with a game under way) stays theirs, whatever they own now.
     public func access(toSite site: PackLevel, started: Bool) -> Access {
         if !started {
-            guard let parsed = ExpeditionCosmos.ID.parse(packID: site.ref.packID),
-                  parsed.kind == site.kind,
-                  let system = ExpeditionCosmos(id: parsed.id).system(of: parsed.kind) else { return .locked(.unavailable) }
+            let mapID: ExpeditionCosmos.ID?
+            if let parsed = ExpeditionCosmos.ID.parse(packID: site.ref.packID), parsed.kind == site.kind {
+                mapID = parsed.id
+            } else if let anomaly = JourneyAnomaly.pack(id: site.ref.packID), anomaly.levels.first == site {
+                mapID = JourneyAnomaly.mapID(of: site.ref.packID)
+            } else { mapID = nil }
+            guard let mapID, let system = ExpeditionCosmos(id: mapID).system(of: site.kind) else { return .locked(.unavailable) }
             let entry = access(to: system)
             guard entry.isPlayable else { return entry }
         }

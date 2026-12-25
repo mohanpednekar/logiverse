@@ -102,6 +102,7 @@ final class GameModel: SaveWriter {
     /// Expedition planet).
     private(set) var finishedPack = false
     private(set) var earnedVoyage = false
+    private(set) var newJourneyHonors: [JourneyHonor] = []
     private(set) var completionGrandeur = FlightGrandeur.quiet
     /// The daily tier this solve opened, by finishing every puzzle of the tier before it.
     private(set) var openedTier: Difficulty?
@@ -512,6 +513,8 @@ final class GameModel: SaveWriter {
               let confirmedSession = authority.admittedSession else { throw CanonicalSyncError.missingState }
         let previous = session
         let previousAchievements = store.achievements
+        let pendingJourneyCompletion = confirmedSession.completed && previous?.completed != true && confirmedSession.packLevel.map { Expedition.isExpedition($0.packID) } == true
+        let previousHonors = pendingJourneyCompletion ? Set(store.journeyHonors.map(\.id)) : []
         let completedCosmos = confirmedSession.packLevel.flatMap { ExpeditionCosmos.ID.parse(packID: $0.packID)?.id }.map { ExpeditionCosmos(id: $0) }
         let voyageBefore = completedCosmos.map { store.hasVoyageReward($0.id) } ?? false
         let systemsBefore = completedCosmos.map { store.expeditionOpenSystems(in: $0) } ?? 0
@@ -542,6 +545,7 @@ final class GameModel: SaveWriter {
             newAchievements = AchievementID.allCases.filter { !previousAchievements.isEarned($0) && store.achievements.isEarned($0) }
             finishedPack = !beforePackComplete && (pack.map { store.isComplete($0) } ?? false)
             earnedVoyage = !voyageBefore && (completedCosmos.map { store.hasVoyageReward($0.id) } ?? false)
+            if pendingJourneyCompletion { newJourneyHonors = store.journeyHonors.filter { !previousHonors.contains($0.id) } }
             if let cosmos = completedCosmos, store.expeditionOpenSystems(in: cosmos) > systemsBefore,
                cosmos.systems.indices.contains(systemsBefore) { chartedSystem = cosmos.systems[systemsBefore] }
             if let day = confirmedSession.dailyDay {
@@ -553,6 +557,9 @@ final class GameModel: SaveWriter {
             }
             completionGrandeur = earnedVoyage ? .voyageComplete : .difficulty(confirmedSession.puzzle.difficulty)
             celebration = earnedVoyage ? .fullClearGroup : .solved
+            if let honorEvent = journeyCelebration() {
+                celebration = HapticEvent.strongest([celebration, honorEvent].compactMap { $0 })
+            }
             if let celebration { haptics.play(celebration, soundTheme: soundTheme, grandeur: completionGrandeur) }
             showCompletion = true
             timerTask?.cancel()
@@ -1092,7 +1099,9 @@ final class GameModel: SaveWriter {
             let tiersBefore = s.dailyDay.map { store.openDailyTiers($0) } ?? []
             let clearedBefore = s.dailyDay.map { store.dailyTiersCleared($0) } ?? 0
             let voyageRewardBefore = solvedCosmos.map { store.hasVoyageReward($0.id) } ?? false
+            let previousHonors = solvedCosmos == nil ? Set<String>() : Set(store.journeyHonors.map(\.id))
             isNewBest = store.recordSolve(s)
+            if solvedCosmos != nil { newJourneyHonors = store.journeyHonors.filter { !previousHonors.contains($0.id) } }
             earnedVoyage = !voyageRewardBefore && (solvedCosmos.map { store.hasVoyageReward($0.id) } ?? false)
             if s.leagueAttempt != nil { leagueSolveCounted = store.recordLeagueSolve(s) }
             // Landing on enough sites in a system charts the jump to the next one.
@@ -1149,7 +1158,8 @@ final class GameModel: SaveWriter {
                 if earnedVoyage { completionGrandeur = .voyageComplete }
             }
             if earnedFullClear || earnedStarburst { completionGrandeur = .voyageComplete }
-            celebration = HapticEvent.strongest(earned.compactMap { $0 })
+            let journeyEvent = journeyCelebration()
+            celebration = HapticEvent.strongest((earned + [journeyEvent]).compactMap { $0 })
             if let celebration { haptics.play(celebration, soundTheme: soundTheme, grandeur: completionGrandeur) }
             if earnedStar || earnedTierReward || earnedFullClear || earnedMeteorShower {
                 let sky = store.publicSky(today: today)
@@ -1158,6 +1168,18 @@ final class GameModel: SaveWriter {
             }
             showCompletion = true
         }
+    }
+
+    /// The rarest genuinely earned collectible drives existing, bounded visual/haptic
+    /// and soundtrack intensity; no new audio is required and settings still apply.
+    private func journeyCelebration() -> HapticEvent? {
+        guard let rarity = newJourneyHonors.map({ $0.kind.rarity }).max(), rarity >= 1 else { return nil }
+        if rarity >= 5 {
+            completionGrandeur = .voyageComplete
+            return .fullClearGroup
+        }
+        completionGrandeur = completionGrandeur.stronger(than: FlightGrandeur(min(0.9, 0.36 + Double(rarity) * 0.12)))
+        return rarity >= 3 ? .milestone : .packFinished
     }
 
     func dismissCompletion() {

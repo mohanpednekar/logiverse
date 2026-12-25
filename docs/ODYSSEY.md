@@ -1,27 +1,40 @@
-# Odyssey
-A Voyage is a persistent generated Cosmos, not a daily ladder or a purchase.
-A Probe is one landing-site puzzle; an Expedition explores a planet,
-a Traverse completes a star system, and an Odyssey is the history of Voyages.
+# Journey and Odyssey
+One tab evolves with earned exploration: Inception → Probe → Expedition →
+Traverse → Voyage → Odyssey. Its route and accessibility identity never change.
+The Atlas opens previously discovered regions without preselecting a planet.
 
-The original map and historic weekly V1 maps, sessions and pack IDs remain
-unchanged. Once the legacy route is complete and eligible, the next map is
-V2, seeded by its persisted start time. It varies the system count, one or
-two stars per system, planet mix and landing-site counts. The V2 recipe
-freezes the existing puzzle generator v1 and planning weights (45/75/120/180/240
-seconds for Lunar through Cosmic). Those approximate effort, drawing on the
-achievement model's per-cell and per-move weights, not a guarantee of real
-solve time. Every Voyage targets 4–6 hours of weighted puzzles. Difficulty
-increases along the route and all five tiers occur. Finish every distinct
-site in a system to open the next. Every site in the map must be solved once
-for full completion. No waiting within a map or fixed daily segments.
+V3 nests landing sites in planets, planets in systems, systems in galaxies,
+galaxies in clusters, and clusters in a Cosmos. Discovering multiple Cosmoi
+reveals the Multiverse. Each generated Cosmos has four to six galaxies across
+two clusters. Each galaxy has a deterministic 4–6 hour weighted puzzle budget,
+variable systems/stars/planets/site counts and all five difficulties. The full
+Cosmos therefore targets roughly 16–36 active hours, or about two to three
+months at 20 minutes a day. These are calibration estimates, not time locks.
+The original map, historic weekly V1 and already-created V2 voyages retain
+their exact pack identifiers, seeds, completion, access, and save data.
 
-The next Voyage opens only after completion and seven elapsed days from
-the current V2 start. An early finish sees the remaining wait; a late finish
-can start again immediately. Older maps remain playable. Missed weeks do not
-create backlogs. The most recent Voyage start and reward ledger survive progress reset and save copying, without altering the destination wallet. Existing mastery, access policies, Photon charges, and
-paid/free system gates apply; no additional entry fee or competitive perk.
-The actual final solve of an active V2 Voyage earns 50 earned Vault Photons
-once, recorded with its solve and wallet balance. Vault refill remains manual.
-The original/historical weekly maps are unchanged and do not retroactively
-grant completion currency. Dev shortcuts only advance progress; play the
-actual final puzzle to test the reward.
+Complete each required site in a system to open the next. Complete the genuine
+prefix of galaxies to enter the next galaxy immediately; the next Cosmos
+requires all its galaxies and all required landing sites to be solved, plus
+seven elapsed days from the original Cosmos start. No calendar segments or
+backlog. Every reached map remains playable. The optional Anomaly is a separate
+seeded Cosmic puzzle revealed only after a full map; it uses ordinary mastery,
+entitlements and Photon attempt costs and is never required for progression.
+
+Each landing earns a unique relic fragment. Completing a planet earns its
+relic and board skin, a system its chart fragment and Badge of Honor, a galaxy
+its theme and hidden destination, a cluster its animated theme and title, and
+a Cosmos its trophy. Completing multiple V3 Cosmoi grants prestige honors and
+regalia. Deterministic grant IDs are persisted in the same save/acknowledged
+canonical transition as the solve, including old genuine discovery progress.
+No replay or repeated grant creates currency. The Hall of Fame shows earned
+discoveries, achievements and verified League podiums; cosmetic equipment and
+skies never change ranked play. All new cosmetics are earned, not sold.
+
+Existing earned Photon balances and V2 final-solve reward receipts are retained.
+A legacy active V2 final solve still grants its original 50 earned Vault Photons
+once; new V3 progression grants collectibles instead. Existing attempt,
+eligibility, manual Vault refill and payment rules do not change. Explicit
+progress reset preserves earned honor records and existing wallet receipts.
+The dev chapter preview writes only the isolated developer save; it never
+credits the Vault or reports to Game Center.

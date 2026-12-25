@@ -15,7 +15,7 @@ final class ExpeditionProgressTests: XCTestCase {
         let original = store.expeditionCosmos
         XCTAssertEqual(original.id, .curated)
         let originalRef = PackLevelRef(packID: original.packID(for: .sudoku), index: 0)
-        let futureID = ExpeditionCosmos.ID.voyageV2(started: Int64(store.now().timeIntervalSince1970))
+        let futureID = ExpeditionCosmos.ID.journeyV3(started: Int64(store.now().timeIntervalSince1970), galaxy: 0)
         let futureRef = PackLevelRef(packID: futureID.packID(for: .sudoku), index: 0)
         XCTAssertFalse(store.isExpeditionSiteOpen(futureRef))
         XCTAssertFalse(store.advanceExpedition())
@@ -52,7 +52,7 @@ final class ExpeditionProgressTests: XCTestCase {
         XCTAssertFalse(reload.advanceExpedition(), "an unfinished Cosmos survives missed weeks")
         complete(new, in: reload)
         XCTAssertTrue(reload.advanceExpedition())
-        XCTAssertEqual(reload.expeditionCosmos.id, .voyageV2(started: Int64(reload.now().timeIntervalSince1970)))
+        XCTAssertEqual(reload.expeditionCosmos.id, .journeyV3(started: Int64(store.now().timeIntervalSince1970), galaxy: 1))
         XCTAssertEqual(reload.expeditionCosmosIDs, [.curated, futureID, reload.expeditionCosmos.id])
         XCTAssertFalse(reload.isExpeditionSiteOpen(.init(packID: ExpeditionCosmos.ID.weekly(containing: monday.offset(by: 7)).packID(for: .sudoku), index: 0)))
     }
@@ -68,7 +68,12 @@ final class ExpeditionProgressTests: XCTestCase {
                 store.markPackLevelSolved(.init(packID: store.expeditionCosmos.packID(for: kind), index: i))
             }
         }
-        XCTAssertTrue(store.advanceExpedition())
+        var historic = store.saveSnapshot
+        var history = store.expeditionHistory
+        let oldID = try XCTUnwrap(history.advanceVoyageIfEligible(now: start, solved: { historic.packsSolved?[$0] ?? [] }))
+        historic.expeditionCosmosHistory = history
+        historic.latestVoyageStart = oldID.startedAt
+        store.replaceSave(with: historic)
         let voyage = store.expeditionCosmos
         let final = PackLevelRef(packID: voyage.packID(for: .sudoku), index: voyage.siteDifficulties(for: .sudoku).count - 1)
         for kind in voyage.kinds {
@@ -108,6 +113,49 @@ final class ExpeditionProgressTests: XCTestCase {
         }
         XCTAssertFalse(restored.advanceExpedition(), "reset must not bypass the start-anchored cooldown")
         XCTAssertEqual(restored.expeditionNextVoyageAt, start.addingTimeInterval(2 * ExpeditionCosmos.cooldown))
+    }
+
+    func testNewJourneyCollectiblesPersistWithoutPhotonCredit() throws {
+        let suite = "JourneyHonors-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProgressStore(defaults: defaults)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        store.setClock { start }
+        let old = store.expeditionCosmos
+        for kind in old.kinds {
+            for index in old.siteDifficulties(for: kind).indices {
+                store.markPackLevelSolved(.init(packID: old.packID(for: kind), index: index))
+            }
+        }
+        XCTAssertTrue(store.advanceExpedition())
+        let map = store.expeditionCosmos
+        let last = PackLevelRef(packID: map.packID(for: .sudoku), index: map.siteDifficulties(for: .sudoku).count - 1)
+        for kind in map.kinds {
+            for index in map.siteDifficulties(for: kind).indices {
+                let ref = PackLevelRef(packID: map.packID(for: kind), index: index)
+                if ref != last { store.markPackLevelSolved(ref) }
+            }
+        }
+        let puzzle = try XCTUnwrap(Expedition.level(last)).puzzle()
+        var session = GameSession(puzzle: puzzle, packLevel: last)
+        for index in 0..<puzzle.cellCount where puzzle.givens[index] == nil { session.set(index, to: puzzle.solution[index]) }
+        XCTAssertTrue(session.completed)
+        let reserve = store.tokensNow.reserve
+        store.recordSolve(session)
+        store.flush()
+        let honors = Set(store.journeyHonors.map(\.id))
+        XCTAssertTrue(store.journeyHonors.contains { $0.kind == .galaxyTheme && $0.id.contains(map.packID(for: .sudoku)) })
+        XCTAssertFalse(store.hasVoyageReward(map.id))
+        XCTAssertEqual(store.tokensNow.reserve, reserve)
+        let restored = ProgressStore(defaults: defaults)
+        restored.setClock { start }
+        restored.recordSolve(session)
+        XCTAssertEqual(Set(restored.journeyHonors.map(\.id)), honors)
+        XCTAssertEqual(restored.tokensNow.reserve, reserve)
+        XCTAssertTrue(restored.advanceExpedition(), "a sibling galaxy needs no new timer")
+        restored.resetAll()
+        XCTAssertTrue(honors.isSubset(of: Set(restored.journeyHonors.map(\.id))))
     }
 
 }

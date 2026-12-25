@@ -50,9 +50,23 @@ struct GameView: View {
                                priority: 10, clock: clock)
     }
 
+    private var competitiveAppearance: Bool {
+        if case .league = model.route { return true }
+        return model.clockStart.isCompetitive || model.league != nil
+    }
+
+    private var equippedBoardSkin: JourneyHonor? {
+        guard !competitiveAppearance, let id = store.settings.journeyBoardSkin else { return nil }
+        return store.journeyHonors.first { $0.id == id && ($0.kind == .boardSkin || $0.kind == .exclusiveSet) }
+    }
+
     var body: some View {
         ZStack {
-            StarfieldBackground(accent: accent)
+            if competitiveAppearance {
+                StarfieldBackground(accent: accent).environment(\.sky, .cosmos)
+            } else {
+                StarfieldBackground(accent: accent)
+            }
             if let session = model.session {
                 content(session)
             } else if model.isCanonical && model.onlineFailure {
@@ -80,7 +94,7 @@ struct GameView: View {
             }
             if model.showCompletion, let session = model.session {
                 CompletionView(session: session, isNewBest: model.isNewBest, isDaily: model.daily != nil,
-                               pack: model.pack, finishedPack: model.finishedPack, earnedVoyage: model.earnedVoyage, grandeur: model.completionGrandeur, openedTier: model.openedTier,
+                               pack: model.pack, finishedPack: model.finishedPack, earnedVoyage: model.earnedVoyage, journeyHonors: model.newJourneyHonors, grandeur: model.completionGrandeur, openedTier: model.openedTier,
                                earnedStar: model.earnedStar, earnedTierReward: model.earnedTierReward,
                                earnedFullClear: model.earnedFullClear, earnedGalaxy: model.earnedGalaxy,
                                earnedStarburst: model.earnedStarburst, earnedMeteorShower: model.earnedMeteorShower,
@@ -120,6 +134,7 @@ struct GameView: View {
         .modifier(CheckOfferAlert(model: model))
         .onDisappear { model.stop() }
         .devTracksGame(model)
+        .background { KeyboardControls(model: model) }
         .tracksLiveToday(model)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
@@ -312,6 +327,15 @@ struct GameView: View {
             // A locked board (behind Start, paused or counting down) is hidden from VoiceOver
             // too, so it can't be read while no clock runs.
             board(session)
+                .overlay {
+                    if let skin = equippedBoardSkin {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(Color(hue: skin.cosmeticHue, saturation: 0.72, brightness: 0.94).opacity(0.85), lineWidth: 2)
+                            .padding(-4)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .blur(radius: model.isLocked ? 18 : 0)
                 .allowsHitTesting(!model.isLocked)
                 .accessibilityHidden(model.isLocked)
