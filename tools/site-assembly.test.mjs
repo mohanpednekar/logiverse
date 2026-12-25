@@ -175,3 +175,12 @@ test('rejects unexpected landing collisions and stale beta markers; preserves al
   await assert.rejects(assembleSite({...f.options,site:clone}),/Landing web status markers changed/)
   await absent(f.out)
 })
+
+test('output ancestor aliases cannot redirect staging into the checked artifact',async t=>{
+  const f=await fixture(t),alias=join(f.out,'..','web-alias')
+  await symlink(f.web,alias)
+  // Parent alias/engine is a real directory after following the ancestor, but belongs
+  // to the input. Lexical checks alone would incorrectly allow the staged output.
+  await assert.rejects(assembleSite({...f.options,out:join(alias,'engine','deployment')}),/outside both/)
+  await absent(join(f.web,'engine','deployment'))
+})

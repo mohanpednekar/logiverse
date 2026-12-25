@@ -15,7 +15,7 @@ node tools/assemble-site.mjs --ready --site site --web web/dist \
   --headers-sha256 VERIFIED_HEADERS_SHA256
 ```
 
-Choose a fresh output directory. This command does **not** upload, deploy or change the source landing. It verifies the trusted worker/headers, every runtime SHA-256, the compressed WASM round-trip digest, and the 25 MiB per-asset limit; rejects missing, stale or unsafe files; and atomically stages the landing and exact runtime under `/web/`. Only the staged landing copy changes to Play web beta. It keeps the global landing CSP, detaches overlapping rules for `/web/*` before applying the exact generated narrower policy, inherits global nosniff, and excludes unused package metadata and the nested generated `_headers`. No new service, backend, account, live ads or purchases.
+Choose a fresh output directory with an existing parent, outside both input trees. This command does **not** upload, deploy or change the source landing. It verifies the trusted worker/headers, every runtime SHA-256, the compressed WASM round-trip digest, and the 25 MiB per-asset limit; rejects missing, stale or unsafe files; and atomically stages the landing and exact runtime under `/web/`. Only the staged landing copy changes to Play web beta. It keeps the global landing CSP, detaches overlapping rules for `/web/*` before applying the exact generated narrower policy, inherits global nosniff, and excludes unused package metadata and the nested generated `_headers`. No new service, backend, account, live ads or purchases.
 
 For the verified 25 Dec artifact 17829981910 (run 51737487266, head 8eabdd68f3e76400ecd711ede421dd69096365c2), the trusted values are:
 

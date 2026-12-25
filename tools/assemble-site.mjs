@@ -1,8 +1,8 @@
 // Assemble a checked browser artifact and the existing standalone landing into one static site.
 // Only explicit --ready inputs create live web-beta copy in the staged output. Never deploy here.
 import {createHash} from 'node:crypto'
-import {readFile,writeFile,readdir,lstat,mkdir,mkdtemp,copyFile,rename,rm} from 'node:fs/promises'
-import {resolve,relative,dirname,join,sep} from 'node:path'
+import {readFile,writeFile,readdir,lstat,realpath,mkdir,mkdtemp,copyFile,rename,rm} from 'node:fs/promises'
+import {resolve,relative,dirname,basename,join,sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {gunzipSync} from 'node:zlib'
 
@@ -68,8 +68,9 @@ function mergeHeaders(landing,artifact){
   const required=['content-security-policy','x-content-type-options','referrer-policy','permissions-policy','cache-control']
   if(headers.size!==required.length||!required.every(k=>headers.has(k))||headers.get('x-content-type-options')!=='  X-Content-Type-Options: nosniff'||
     headers.get('cache-control')!=='  Cache-Control: no-cache')fail('Unexpected artifact header inventory')
-  if(!source.split('\n').includes('/*')||source.split('\n').includes('/web/*')||
-    source.split('\n').filter(l=>l.trim().toLowerCase()==='x-content-type-options: nosniff').length!==1||
+  const landingLines=source.split('\n').map(l=>l.trim())
+  const nosniff=landingLines.filter(l=>l.toLowerCase().startsWith('x-content-type-options:'))
+  if(!landingLines.includes('/*')||landingLines.includes('/web/*')||nosniff.length!==1||nosniff[0].toLowerCase()!=='x-content-type-options: nosniff'||
     source.toLowerCase().includes('permissions-policy:'))fail('Unexpected landing headers: review wider policy before assembly')
   // Cloudflare applies matching rules in order. Detach overlapping broad values before
   // setting the artifact's narrower exact policy; inherit the one global nosniff value.
@@ -123,6 +124,14 @@ export async function assembleSite({site,web,out,workerSha256,headersSha256,read
   site=resolve(site);web=resolve(web);out=resolve(out)
   if(within(site,out)||within(web,out)||within(out,site)||within(out,web)||within(site,web)||within(web,site))
     fail('Use separate source directories and a fresh output outside both')
+  // Check actual filesystem paths too, before writing anything. An ancestor alias must
+  // never redirect an apparently separate staging directory into either input.
+  const siteReal=await realpath(site),webReal=await realpath(web)
+  if(!await exists(dirname(out))||!(await lstat(dirname(out))).isDirectory())fail('Output parent must be an existing regular directory')
+  const realOut=join(await realpath(dirname(out)),basename(out))
+  if(within(siteReal,realOut)||within(webReal,realOut)||within(realOut,siteReal)||within(realOut,webReal)||
+    within(siteReal,webReal)||within(webReal,siteReal))fail('Use separate source directories and a fresh output outside both')
+  out=realOut
   if(await exists(out))fail('Output already exists; choose a fresh directory')
   const siteFiles=await regularFiles(site),webFiles=await regularFiles(web)
   for(const rel of ['index.html','_headers','web/index.html','privacy/index.html','support/index.html','ios/index.html','watch/index.html','style.css','404.html'])
@@ -143,7 +152,6 @@ export async function assembleSite({site,web,out,workerSha256,headersSha256,read
   const payload=await checkPayload(web,inventory)
   const stagedHeaders=mergeHeaders(await readFile(join(site,'_headers'),'utf8'),artifactHeaders.toString('utf8'))
   const stagedLanding=readyLanding(await readFile(join(site,'index.html'),'utf8'))
-  await mkdir(dirname(out),{recursive:true})
   const staging=await mkdtemp(join(dirname(out),'.logiverse-stage-'))
   try{
     for(const rel of siteFiles){
