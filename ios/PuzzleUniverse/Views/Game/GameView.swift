@@ -874,7 +874,8 @@ struct GameView: View {
     }
 
     /// Check costs a free player one token from the hourly bank, like a hint; with none left, a
-    /// short ad brings five more first. Plus players check freely.
+    /// short ad brings five more first. Plus players check freely. On an unchanged board the
+    /// last result shows again for free.
     private func check() {
         if model.isCanonical {
             guard model.checkAllowed else { return }
@@ -883,6 +884,10 @@ struct GameView: View {
             return
         }
         guard purchases.hasLoaded, store.walletReady, model.checkAllowed, model.session?.completed == false, !model.isLocked else { return }
+        if model.reshowCheck() {
+            if model.checkOffer == nil { toastClean() }
+            return
+        }
         store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
         if store.spendTokens(TokenBank.perCheck) { return runCheck() }
         shortOfTokens(.check)
@@ -890,7 +895,10 @@ struct GameView: View {
 
     /// A Check that finds something asks before changing anything (`CheckOfferAlert`).
     private func runCheck() {
-        guard model.check() == nil else { return }
+        if model.check() == nil { toastClean() }
+    }
+
+    private func toastClean() {
         toast = model.puzzle?.kind.isMoveBased == true ? "This can still be finished ✨" : "No mistakes so far ✨"
         Task {
             try? await Task.sleep(for: .seconds(2))
