@@ -1,4 +1,5 @@
 import { init } from './engine/index.js'
+import { loadWasm } from './wasm-payload.js'
 import { createRewardedFlow } from './rewarded.js'
 import { renderBoard, renderPad } from './boards.js'
 import { loadPrivateH5Test } from './h5-test.js'
@@ -521,7 +522,7 @@ $('ad').onclick=()=>{
 }
 try {
   saved=localStorage.getItem(saveKey)??''
-  api=(await init({getImports:()=>({})})).exports
+  api=(await init({module:loadWasm(),getImports:()=>({})})).exports
   if(!command('adReset'))throw Error('Could not restore the local game')
   elapsed=model.elapsed
   render()
