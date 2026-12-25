@@ -414,6 +414,43 @@ final class LeagueTests: XCTestCase {
         { _, _ in Array(repeating: LeagueRival(name: "Test", days: Array(repeating: seconds, count: 7)), count: 99) }
     }
 
+    func testRealPlayersTakePlacesAndRivalsOnlyFillTheRest() {
+        let rivals = self.rivals(at: 300)(LeagueWeek(containing: day(2026, 12, 21)), .asteroid)
+        XCTAssertEqual(LeagueField.group(players: [], rivals: rivals), rivals)
+        let real = [LeagueRival(name: "Real", days: Array(repeating: 10, count: 7))]
+        let group = LeagueField.group(players: real, rivals: rivals)
+        XCTAssertEqual(group.count, LeagueRules.groupSize - 1)
+        XCTAssertEqual(group.first?.name, "Real")
+        let many = Array(repeating: real[0], count: 200)
+        XCTAssertEqual(LeagueField.group(players: many, rivals: rivals), Array(many.prefix(99)))
+    }
+
+    func testARealPlayersBoardScoreBecomesTheirDays() throws {
+        let cap = LeagueRules.dayCapSeconds
+        let midweek = try XCTUnwrap(LeagueRival(player: "A", weekSeconds: 200 + 5 * cap, playedThrough: 2))
+        XCTAssertEqual(midweek.seconds(throughDay: 2), 200, accuracy: 0.001)
+        XCTAssertEqual(midweek.seconds(throughDay: 7), 200 + 5 * cap, accuracy: 0.001)
+        XCTAssertNil(LeagueRival(player: "B", weekSeconds: 0, playedThrough: 1))
+        XCTAssertNil(LeagueRival(player: "C", weekSeconds: 8 * cap, playedThrough: 7))
+        XCTAssertNil(LeagueRival(player: "D", weekSeconds: 100, playedThrough: 1))
+    }
+
+    func testRealPlayersCountWhenTheWeekSettles() throws {
+        let monday = day(2026, 12, 21)
+        var state = LeagueState()
+        state.join(today: monday)
+        for offset in 0..<7 {
+            let date = monday.offset(by: offset)
+            let attempt = try XCTUnwrap(state.open(today: date))
+            XCTAssertTrue(state.recordSolve(attempt, seconds: 100, aided: false, today: date))
+        }
+        XCTAssertEqual(state.playedThrough(LeagueWeek(containing: monday)), 7)
+        let faster = LeagueRival(name: "Real", days: Array(repeating: 1, count: 7))
+        let result = try XCTUnwrap(state.settle(today: monday.offset(by: 7), rivals: rivals(at: 300),
+                                                players: { _, _ in [faster] }).first)
+        XCTAssertEqual(result.rank, 2)
+    }
+
     func testAFastWeekClimbsAndAMissedOneDrops() {
         let monday = day(2026, 12, 21)
         var state = LeagueState()
