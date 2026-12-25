@@ -42,6 +42,8 @@ targets:
     dependencies:
       - package: PuzzleCore
       - package: GoogleMobileAds
+      # Google's OMID JS executor references JSContext in simulator builds.
+      - sdk: JavaScriptCore.framework
       - target: LogiverseWatch
         embed: true
       - target: LogiverseWidgets
