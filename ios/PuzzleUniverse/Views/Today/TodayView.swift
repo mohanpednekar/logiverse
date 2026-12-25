@@ -71,6 +71,8 @@ struct TodayView: View {
                         Label("\(store.dailyStardustCount(today)) Stardust", systemImage: "sparkle")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Theme.hint)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(store.dailyStardustCount(today)) Stardust")
                             .accessibilityIdentifier("daily-stardust")
                     }
                 }

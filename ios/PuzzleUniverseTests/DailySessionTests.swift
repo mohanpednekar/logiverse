@@ -383,8 +383,22 @@ final class DailySessionTests: XCTestCase {
         // Solar with a check on one puzzle: cleared, but not unaided.
         let solar = store.dailyKinds(day, tier: .easy)
         for (i, kind) in solar.enumerated() {
-            var session = GameSession.finished(DailyChallenge.puzzle(for: kind, day: day, tier: .easy), dailyDay: day)
-            if i == 0 { _ = session.clearMistakes() }
+            let puzzle = DailyChallenge.puzzle(for: kind, day: day, tier: .easy)
+            var session = GameSession(puzzle: puzzle, dailyDay: day)
+            if i == 0 {
+                _ = session.clearMistakes()
+                XCTAssertEqual(session.checksUsed, 1, "The actual unfinished board received Check")
+            }
+            if puzzle.kind.isMoveBased {
+                while !session.completed, let move = MoveRules.nextMove(in: puzzle, entries: session.entries, movesMade: session.movesMade) {
+                    session.make(move)
+                }
+            } else {
+                for cell in puzzle.givens.indices where puzzle.givens[cell] == nil {
+                    session.set(cell, to: puzzle.solution[cell])
+                }
+            }
+            XCTAssertTrue(session.completed)
             store.recordSolve(session)
         }
         XCTAssertTrue(store.dailyCleared(day, tier: .easy))

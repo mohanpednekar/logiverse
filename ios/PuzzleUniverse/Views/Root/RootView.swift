@@ -90,6 +90,7 @@ struct RootView: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                                 .frame(width: layout.itemWidth)
+                                .accessibilityElement(children: .ignore)
                                 .accessibilityLabel(shoulderReadout.label)
                                 .accessibilityIdentifier(shoulderReadout.identifier)
                                 .position(x: layout.width / 2, y: layout.centerY)

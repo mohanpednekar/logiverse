@@ -18,8 +18,23 @@ final class NavigationTourTests: XCTestCase {
         dev.tap()
         let useDev = app.switches["dev-save-toggle"]
         XCTAssertTrue(useDev.waitForExistence(timeout: 5) && useDev.isHittable)
-        if useDev.value as? String == "0" { useDev.tap() }
-        let reset = app.buttons["Empty the dev save"]
+        if useDev.value as? String == "0" {
+            useDev.tap()
+            // Switching saves rebuilds the tabs. Reopen the visible panel after
+            // that transition rather than interrogating stale Form rows.
+            let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: useDev)
+            wait(for: [enabled], timeout: 10)
+            app.buttons["Done"].tap()
+            XCTAssertTrue(dev.waitForExistence(timeout: 10) && dev.isHittable)
+            dev.tap()
+        }
+        XCTAssertTrue(useDev.waitForExistence(timeout: 5))
+        XCTAssertEqual(useDev.value as? String, "1")
+        let reset = app.buttons["dev-save-reset"]
+        for _ in 0..<4 {
+            if reset.exists && reset.isHittable { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(reset.waitForExistence(timeout: 5) && reset.isHittable)
         reset.tap()
         app.buttons["Done"].tap()
@@ -91,13 +106,16 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "token-bank").count, 1)
         attachScreenshot(app, "ui-compact-game")
         restart.tap()
-        let cancel = app.buttons["Cancel"]
+        let alert = app.alerts["Restart puzzle?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        let cancel = alert.buttons["Cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         XCTAssertTrue(cancel.isHittable)
         cancel.tap()
         XCTAssertTrue(bank.label.contains("9 of 10"), "Cancellation is free")
         restart.tap()
-        let confirm = app.buttons["Restart · 1 Photon"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        let confirm = alert.buttons["Restart · 1 Photon"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         XCTAssertTrue(confirm.isHittable)
         confirm.tap()
@@ -204,6 +222,10 @@ final class NavigationTourTests: XCTestCase {
             let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)))
         }
+        // A vertical drag over a planet is not a purchase or a tier change.
+        drag(sudoku, dx: 0, dy: -90)
+        XCTAssertTrue(lunar.isSelected)
+        XCTAssertTrue(bank.label.contains("10 of 10"))
         drag(sudoku, dx: -100)
         let locked = app.descendants(matching: .any)["daily-locked-easy"]
         XCTAssertTrue(locked.waitForExistence(timeout: 5))
@@ -370,6 +392,7 @@ final class NavigationTourTests: XCTestCase {
             wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: level)], timeout: 15)
             let stardust = app.descendants(matching: .any)["daily-stardust"]
             XCTAssertTrue(stardust.waitForExistence(timeout: 5))
+            XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "daily-stardust").count, 1)
             XCTAssertTrue(stardust.label.contains("0 Stardust"))
             let lunar = app.buttons["daily-level-beginner"]
             XCTAssertTrue(lunar.isHittable)
@@ -557,6 +580,7 @@ final class NavigationTourTests: XCTestCase {
         app.openTab("Expedition")
         let suggested = app.buttons.containing(NSPredicate(format: "identifier BEGINSWITH %@ AND value CONTAINS %@", "expedition-planet-", "suggested destination")).firstMatch
         XCTAssertTrue(suggested.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: suggested)], timeout: 5)
         XCTAssertTrue(suggested.isHittable, "the suggested destination is visible")
         XCTAssertFalse(app.buttons["expedition-panel-close"].exists, "nothing is preselected")
         attachScreenshot(app, "15-expedition-map")

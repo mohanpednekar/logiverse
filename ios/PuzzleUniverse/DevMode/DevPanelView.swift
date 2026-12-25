@@ -130,6 +130,8 @@ struct DevPanelView: View {
             if dev.isActive {
                 Button("Start from a copy of my progress") { dev.copyPlayerSave() }
                 Button("Empty the dev save", role: .destructive) { dev.resetDevSave() }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("dev-save-reset")
             }
         } footer: {
             Text(dev.isActive

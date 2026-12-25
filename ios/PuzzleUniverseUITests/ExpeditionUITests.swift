@@ -18,6 +18,7 @@ final class ExpeditionUITests: XCTestCase {
         XCTAssertTrue(sudoku.waitForExistence(timeout: 10), "the first planet is on the map")
         XCTAssertFalse(app.buttons["expedition-panel-close"].exists, "the map opens without auto-selecting a planet")
         XCTAssertTrue((sudoku.value as? String ?? "").contains("suggested destination"))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: sudoku)], timeout: 5)
         XCTAssertTrue(sudoku.isHittable)
         sudoku.tap()
         XCTAssertTrue(app.buttons["expedition-site-1"].waitForExistence(timeout: 5), "the planet's sites show")
@@ -118,6 +119,7 @@ final class ExpeditionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["expedition-cosmos-name"].waitForExistence(timeout: 10))
         let progress = app.descendants(matching: .any)["expedition-progress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "expedition-progress").count, 1)
         XCTAssertNotNil(progress.label.range(of: "^0 of [1-9][0-9]+ sites explored$", options: .regularExpression))
         XCTAssertTrue(app.staticTexts["Expedition"].exists, "the chapter changes only through earned milestones")
         XCTAssertFalse(next.exists)
