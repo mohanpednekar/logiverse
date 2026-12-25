@@ -63,6 +63,14 @@ struct LeagueView: View {
     private var day: DayKey { authority != nil ? store.currentLeagueDay : max(today, store.currentGameDay) }
 
     var body: some View {
+        if store.league.rulesVersion == .scored, store.saveKey == ProgressStore.devSaveKey {
+            ScoredLeagueScreen()
+        } else {
+            legacyBody
+        }
+    }
+
+    private var legacyBody: some View {
         let state = { var snapshot = store.league; snapshot.join(today: day); return snapshot }()
         let _ = midnightTick
         let _ = store.clockRevision // dev mode's time skips move the day
@@ -611,7 +619,7 @@ private struct RunningClock: View {
                 Text(seconds.clockString)
                     .font(.title3.bold().monospacedDigit())
                     .contentTransition(.numericText())
-                Text("Clock running · \(tries)")
+                Text(tries.isEmpty ? "Clock running" : "Clock running · \(tries)")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)
@@ -806,6 +814,168 @@ private struct LadderStrip: View {
     }
 }
 
+/// Isolated score-only gameplay preview. The real provider is not activated by this view.
+private struct ScoredLeagueScreen: View {
+    @Environment(ProgressStore.self) private var store
+    @Environment(\.playGame) private var play
+    @State private var inspected: League?
+    @State private var abandoning: LeagueAttempt?
+    @State private var references: [String: LeagueScoring.Reference] = [:]
+    @State private var tick = 0
+
+    private func points(_ value: Int) -> String {
+        (Double(value) / Double(LeagueScoring.scale)).formatted(.number.precision(.fractionLength(2)))
+    }
+
+    var body: some View {
+        let _ = tick
+        let _ = store.clockRevision
+        let state = store.league
+        let today = store.currentLeagueDay
+        TabScreen {
+            TabHeader(title: "League", subtitle: "Score-only · Internal preview")
+            LadderStrip(state: state) { inspected = $0 }
+            if let ledger = state.scoredWeek {
+                let day = ledger.day(today)
+                let eligible = ledger.week.contains(today)
+                Panel(tint: state.league.color) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text("Weekly score").font(.caption).foregroundStyle(.secondary)
+                                Text(points(ledger.total)).font(.title.bold().monospacedDigit())
+                                    .accessibilityIdentifier("league-week-points")
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing) {
+                                Text("Today · Best \(LeagueScoring.countedSlots(in: state.league))").font(.caption).foregroundStyle(.secondary)
+                                Text(points(day.total)).font(.title3.bold().monospacedDigit())
+                            }
+                        }
+                        if let result = state.unseenResult, let score = result.scorePoints {
+                            HStack {
+                                Text("Last week · #\(result.rank) · \(points(score)) pts")
+                                Spacer()
+                                Button("Done") { store.acknowledgeLeagueResult() }
+                            }.font(.caption)
+                        }
+                    }
+                }
+                if eligible {
+                    AdaptivePair {
+                        ForEach(day.descriptors) { challenge in
+                            if let attempt = LeagueScoring.Attempt(day: today, league: state.league, challenge: challenge,
+                                                                  playerKey: ledger.playerKey, completedSlots: day.completedSlots) {
+                                challengeCard(attempt, day: day, available: ledger.available(challenge, day: today))
+                            }
+                        }
+                        if state.league == .singularity && day.descriptors.count < 6 {
+                            Panel(tint: state.league.color) {
+                                Label("Singularity Challenge · complete all five", systemImage: "lock.fill")
+                                    .font(.subheadline.weight(.medium))
+                                    .accessibilityIdentifier("league-wildcard-locked")
+                            }
+                        }
+                    } trailing: {
+                        if state.hasJoined {
+                            let rivals = ledger.previewRivalScores(throughDay: today.isoWeekday)
+                            Panel(tint: state.league.color) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    SectionTitle(text: "Preview standings")
+                                    Text("Simulated rivals · not Game Center").font(.caption).foregroundStyle(.secondary)
+                                    let rank = LeagueScoring.rank(score: ledger.total, among: rivals)
+                                    HStack {
+                                        Text("#\(rank)").font(.title2.bold())
+                                        Text("You")
+                                        Spacer()
+                                        Text(points(ledger.total)).monospacedDigit()
+                                    }
+                                    ForEach(Array(rivals.sorted(by: >).prefix(5).enumerated()), id: \.offset) { _, score in
+                                        HStack {
+                                            Text("#\(LeagueScoring.rank(score: score, among: rivals + [ledger.total]))")
+                                            Text("Preview rival").foregroundStyle(.secondary)
+                                            Spacer()
+                                            Text(points(score)).monospacedDigit()
+                                        }.font(.caption)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .sheet(item: $inspected) { league in
+            LeagueRulesSheet(league: league, version: .scored, canonical: false, current: state.league == league, reached: state.hasReached(league))
+                .presentationDragIndicator(.visible)
+        }
+        .confirmationDialog("Abandon this puzzle?", isPresented: Binding(get: { abandoning != nil }, set: { if !$0 { abandoning = nil } }), titleVisibility: .visible) {
+            Button("Abandon · 0 points", role: .destructive) {
+                if let attempt = abandoning { store.abandonScoredLeagueAttempt(attempt) }
+                abandoning = nil
+            }
+            Button("Cancel", role: .cancel) { abandoning = nil }
+        }
+        .task(id: today) {
+            await store.settleLeague(today: today)
+            let boundary = CanonicalCalendar.globalLeague.boundary(of: today.offset(by: 1))
+            try? await Task.sleep(for: .seconds(max(1, boundary.timeIntervalSince(store.now()) + 0.1)))
+            if !Task.isCancelled { tick += 1 }
+        }
+    }
+
+    private func challengeCard(_ attempt: LeagueScoring.Attempt, day: ScoredLeagueDay, available: Bool) -> some View {
+        let slot = attempt.challenge.slot
+        let solved = day.solved[slot]
+        let open = day.openAttempt == attempt
+        let reference = solved?.reference ?? references[attempt.puzzleID]
+        return Panel(tint: attempt.challenge.kind.color) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    PlanetBadge(kind: attempt.challenge.kind, size: 40)
+                    VStack(alignment: .leading) {
+                        Text(attempt.challenge.kind.displayName).font(.headline)
+                        DifficultyBadge(difficulty: attempt.challenge.difficulty, color: attempt.challenge.kind.color)
+                    }
+                    Spacer()
+                    if let solved {
+                        Text("\(points(solved.score)) pts").font(.headline.monospacedDigit()).foregroundStyle(Theme.lineDone)
+                    } else if day.startedSlots.contains(slot) && !open {
+                        Text("0 pts").foregroundStyle(.secondary)
+                    } else {
+                        Text("#\(slot)").foregroundStyle(.secondary)
+                    }
+                }
+                if let reference {
+                    Label("Reference \(reference.seconds.clockString)", systemImage: "timer")
+                        .font(.caption).accessibilityIdentifier("league-reference-\(slot)")
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+                if open {
+                    RunningClock(attempt: LeagueAttempt(scored: attempt), tries: "")
+                    HStack {
+                        Button("Resume") { play(.league(LeagueAttempt(scored: attempt))) }.buttonStyle(.borderedProminent)
+                        Spacer()
+                        Button("Abandon", role: .destructive) { abandoning = LeagueAttempt(scored: attempt) }
+                    }
+                } else if solved == nil && !day.startedSlots.contains(slot) {
+                    Button("Open") { play(.league(LeagueAttempt(scored: attempt))) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!available || reference == nil)
+                        .accessibilityIdentifier("league-score-open-\(slot)")
+                }
+            }
+        }
+        .task(id: attempt.puzzleID) {
+            guard references[attempt.puzzleID] == nil else { return }
+            let value = await Task.detached(priority: .userInitiated) { LeagueScoring.reference(for: attempt.puzzle()) }.value
+            guard !Task.isCancelled else { return }
+            references[attempt.puzzleID] = value
+        }
+    }
+}
+
 /// Describes the selected league using the game's own emblem, colour, rule
 /// tiles and movement bar. Inspecting a locked league never starts a try.
 private struct LeagueRulesSheet: View {
@@ -835,7 +1005,7 @@ private struct LeagueRulesSheet: View {
                         .font(.subheadline.weight(.semibold)).foregroundStyle(league.color)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
                         ruleTile("Difficulty", value: version.difficulty(in: league).displayName, symbol: "chart.bar.xaxis", tint: league.color)
-                        ruleTile("Attempts per day", value: "\(version.tries(in: league))", symbol: "repeat", tint: league.color)
+                        ruleTile(version == .scored ? "Puzzles per day" : "Attempts per day", value: "\(version.tries(in: league))", symbol: "repeat", tint: league.color)
                         ruleTile("Undo penalty", value: "×\(LeagueRules.undoPenaltyMultiplier(in: league))", symbol: "arrow.uturn.backward", tint: .orange)
                         ruleTile("Core capacity", value: "+\(LeagueState.basePhotonReward(in: league))", symbol: "sun.max.fill", tint: Theme.hint)
                     }
@@ -864,11 +1034,17 @@ private struct LeagueRulesSheet: View {
                     Panel(tint: league.color) {
                         VStack(alignment: .leading, spacing: 10) {
                             SectionTitle(text: "How scoring works")
-                            movementRow("Daily best time", value: "Lower wins", symbol: "timer", tint: league.color)
-                            movementRow("Missed day", value: LeagueRules.dayCapSeconds.clockString, symbol: "calendar.badge.exclamationmark", tint: .orange)
+                            if version == .scored {
+                                movementRow("Best scores per day", value: "\(LeagueScoring.countedSlots(in: league))", symbol: "star.fill", tint: league.color)
+                                movementRow("Weekly score", value: "Higher wins", symbol: "chart.bar.fill", tint: league.color)
+                                movementRow("Unsolved", value: "0 points", symbol: "calendar.badge.exclamationmark", tint: .orange)
+                            } else {
+                                movementRow("Daily best time", value: "Lower wins", symbol: "timer", tint: league.color)
+                                movementRow("Missed day", value: LeagueRules.dayCapSeconds.clockString, symbol: "calendar.badge.exclamationmark", tint: .orange)
+                            }
                             movementRow("Puzzle entry", value: "Free", symbol: "checkmark.circle.fill", tint: Theme.lineDone)
                             movementRow("Hint and Check", value: "Unavailable", symbol: "lock.fill", tint: .white.opacity(0.65))
-                            Text(canonical ? "One new board per try. Real time continues until you finish; the week ends Sunday at midnight UTC." : "One new board per try. Real time continues until you finish; the week ends Sunday at midnight.")
+                            Text(version == .scored ? "One ranked attempt per puzzle. Equal totals share rank. The week ends at midnight UTC." : canonical ? "One new board per try. Real time continues until you finish; the week ends Sunday at midnight UTC." : "One new board per try. Real time continues until you finish; the week ends Sunday at midnight.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }

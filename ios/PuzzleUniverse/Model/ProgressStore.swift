@@ -280,7 +280,7 @@ final class ProgressStore {
 
     var currentGameDay: DayKey { gameDay(at: now()) }
     var currentLeagueDay: DayKey {
-        isCanonicalCandidate ? CanonicalCalendar.globalLeague.day(at: now()) : currentGameDay
+        isCanonicalCandidate || league.rulesVersion == .scored ? CanonicalCalendar.globalLeague.day(at: now()) : currentGameDay
     }
 
     private func gameDay(at date: Date) -> DayKey {
@@ -290,7 +290,7 @@ final class ProgressStore {
     }
 
     private func leagueBoundary(_ day: DayKey) -> Date {
-        if isCanonicalCandidate { return CanonicalCalendar.globalLeague.boundary(of: day) }
+        if isCanonicalCandidate || league.rulesVersion == .scored { return CanonicalCalendar.globalLeague.boundary(of: day) }
         return day.date()
     }
 
@@ -530,6 +530,7 @@ final class ProgressStore {
     /// Full Monday-through-Sunday absolute score, including caps for every missed
     /// day. A late join must not gain a smaller weekly total against real players.
     private func recordCanonicalLeagueScore(for league: LeagueState, week: LeagueWeek) -> Set<String> {
+        guard league.rulesVersion != .scored else { return [] }
         let statement = CanonicalLeagueScore(week: week, league: league.league, version: league.rulesVersion,
                                              seconds: Int(league.weekSeconds(week, from: 0).rounded()))
         let key = week.monday.description
@@ -560,6 +561,7 @@ final class ProgressStore {
         switch command {
         case let .start(route, seed, payment):
             if case .league(let attempt) = route {
+                guard attempt.scored == nil else { throw CanonicalSyncError.invalidIntent }
                 guard case .tokens = payment else { throw CanonicalSyncError.invalidIntent }
                 guard attempt.day == scratch.currentLeagueDay,
                       scratch.league.nextAttempt(today: scratch.currentLeagueDay) == attempt else {
@@ -1800,7 +1802,7 @@ final class ProgressStore {
                 // Dev mode's skipped weeks have no real players.
                 let results = state.settle(today: requestedDay, players: { week, league in
                     tenLeaguesNow ? [] : LeagueGameCenter.cachedPlayers(week: week, league: league)
-                })
+                }, scoredPreview: tenLeaguesNow)
                 if tenLeaguesNow { state.devUseTenLeagues() }
                 return (state, results)
             }.value
@@ -1867,6 +1869,13 @@ final class ProgressStore {
         guard attempt.day == today else { return false }
         var state = league
         state.join(today: today)
+        if attempt.scored != nil {
+            guard saveKey == Self.devSaveKey, state.startScoredAttempt(attempt, today: today, at: now().timeIntervalSince1970) else { return false }
+            data.league = state
+            flush()
+            return true
+        }
+        guard state.rulesVersion != .scored else { return false }
         // A try spent by an older version before its board showed has no clock yet: Start starts
         // it without spending another.
         if state.openAttempt(today: today) == attempt, state.elapsed(attempt, at: 0) == nil {
@@ -1900,9 +1909,15 @@ final class ProgressStore {
     func recordLeagueSolve(_ session: GameSession) -> Bool {
         guard session.completed, let attempt = session.leagueAttempt else { return false }
         var state = league
-        let counted = state.recordSolve(attempt, at: now().timeIntervalSince1970, played: session.elapsed,
+        let counted: Bool
+        if attempt.scored != nil {
+            guard saveKey == Self.devSaveKey else { return false }
+            counted = state.recordScoredSolve(session, today: currentLeagueDay, at: now().timeIntervalSince1970)
+        } else {
+            counted = state.recordSolve(attempt, at: now().timeIntervalSince1970, played: session.elapsed,
                                         aided: session.hintsUsed > 0, today: currentLeagueDay,
                                         undoPenalty: session.undoPenaltySeconds)
+        }
         guard counted else { return false }
         let date = now()
         let wallet = bank(at: date).changingLeagueBonus(to: state.leagueBonus, at: date)
@@ -1912,11 +1927,20 @@ final class ProgressStore {
         data = updated
         flush() // membership, score and Core eligibility persist together
         // The dev save never reaches the real leaderboard.
-        if reportsToFriends, let week = state.week {
+        if attempt.scored == nil, reportsToFriends, let week = state.week {
             LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week),
                                     playedThrough: state.playedThrough(week), league: state.league)
         }
         return true
+    }
+
+    func abandonScoredLeagueAttempt(_ attempt: LeagueAttempt) {
+        guard saveKey == Self.devSaveKey else { return }
+        var state = league
+        guard state.abandonScoredAttempt(attempt) else { return }
+        data.league = state
+        clearSession(id: LeagueRound.puzzleID(for: attempt))
+        flush()
     }
 
     func acknowledgeLeagueResult() {

@@ -41,6 +41,9 @@ public struct GameSession: Codable, Hashable, Sendable {
     private var batchTouched: Bool?
     /// Optional for older saves: successful manual Undo actions, not reverted cells.
     private var manualUndoCount: Int?
+    /// Successful piece moves ever made, including moves later undone. New scored games
+    /// use this counter; older sessions retain their history-based fallback.
+    private var scoringMoveCount: Int?
     /// Times the player has gone back to an earlier entry or move: each adds a second more
     /// than the one before, for the whole game. Optional for older saves.
     private var takeBackCount: Int?
@@ -69,6 +72,7 @@ public struct GameSession: Codable, Hashable, Sendable {
         self.leagueAttempt = leagueAttempt
         entries = puzzle.startEntries
         notes = Array(repeating: [], count: puzzle.cellCount)
+        scoringMoveCount = 0
     }
 
     /// Reassociate an old saved daily puzzle when opened through its dated daily card.
@@ -162,6 +166,13 @@ public struct GameSession: Codable, Hashable, Sendable {
         return Set(history.map(\.group)).count
     }
 
+    /// Actual meaningfully executed piece moves, not selections, notes or Undo presses.
+    /// Undo removes an active move but never rewrites the number already performed.
+    public var meaningfulMovesMade: Int {
+        guard puzzle.kind.isMoveBased else { return 0 }
+        return min(1_000_000, max(0, scoringMoveCount ?? (movesMade + undoCount)))
+    }
+
     /// Moves still allowed, for kinds with a limit.
     public var movesLeft: Int? { puzzle.moveLimit.map { max(0, $0 - movesMade) } }
 
@@ -178,6 +189,7 @@ public struct GameSession: Codable, Hashable, Sendable {
     public mutating func make(_ move: PuzzleMove) -> Bool {
         guard !completed, movesLeft != 0,
               let next = MoveRules.result(of: move, in: puzzle, entries: entries) else { return false }
+        scoringMoveCount = min(1_000_000, meaningfulMovesMade + 1)
         nextGroup += 1
         for cell in 0..<puzzle.cellCount where next[cell] != entries[cell] {
             history.append(Move(cell: cell, oldValue: entries[cell], oldNotes: notes[cell], group: nextGroup))

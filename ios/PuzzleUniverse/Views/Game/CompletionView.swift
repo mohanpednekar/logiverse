@@ -30,6 +30,7 @@ struct CompletionView: View {
     var league: LeagueAttempt? = nil
     /// Whether a league solve counted toward the week.
     var leagueCounted = false
+    var reference: LeagueScoring.Reference? = nil
     let onNext: () -> Void
     let onHome: () -> Void
 
@@ -78,13 +79,28 @@ struct CompletionView: View {
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("completion-journey-honor")
                 }
-                if league != nil {
+                if let attempt = league?.scored {
+                    if leagueCounted, let result = store.league.scoredWeek?.day(attempt.day).solved[attempt.challenge.slot] {
+                        Text("\((Double(result.score) / Double(LeagueScoring.scale)).formatted(.number.precision(.fractionLength(2)))) points")
+                            .font(.title.bold().monospacedDigit()).foregroundStyle(Theme.lineDone)
+                            .accessibilityIdentifier("league-score-result")
+                        if let ideal = result.reference.moves, let actual = result.meaningfulMoves {
+                            Text("Moves \(actual) · Reference \(ideal)").font(.caption)
+                        }
+                    } else {
+                        Text("0 ranked points").font(.subheadline)
+                    }
+                } else if league != nil {
                     Text(leagueCounted ? "Your time counts for this week's league."
                          : "League tries count only on their own day, so this one is practice.")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.white.opacity(0.8))
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("league-solve-note")
+                }
+                if let reference, league == nil || league?.scored != nil {
+                    Text("Reference \(reference.seconds.clockString)" + (league == nil && (session.hintsUsed > 0 || session.checksUsed > 0) ? " · Assisted" : ""))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 if let chartedSystem {
                     Label("Route charted to the \(chartedSystem.name) system\(chartedSystemNeedsOdyssey ? ", part of Eternity" : "")",

@@ -25,7 +25,8 @@ public struct CanonicalCalendar: Sendable {
 /// rank are part of the attempt, not inferred from the player's later league.
 public extension LeagueAttempt {
     var canonicalIdentity: String {
-        "\(day.description):\(version.rawValue):\(league?.rawValue ?? 0):\(number)"
+        let key = "\(day.description):\(version.rawValue):\(league?.rawValue ?? 0):\(number)"
+        return scored.map { key + ":\($0.playerKey)" } ?? key
     }
 }
 
