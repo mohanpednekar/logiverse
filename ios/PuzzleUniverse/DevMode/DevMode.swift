@@ -45,12 +45,20 @@ final class DevModeController {
     /// Pretend Odyssey: nil follows what's owned.
     private(set) var odyssey: Bool?
     private(set) var allPacks = false
-    /// The game on screen, for Solve.
-    @ObservationIgnored weak var activeGame: GameModel? {
-        didSet { gameOnScreen = activeGame != nil }
+    /// Weak ownership avoids extending the lifetime of a game after navigation,
+    /// but registration must be observable even when the dock first sees no game.
+    @ObservationIgnored private weak var trackedGame: GameModel?
+    var activeGame: GameModel? {
+        get {
+            access(keyPath: \.activeGame)
+            return trackedGame
+        }
+        set {
+            withMutation(keyPath: \.activeGame) { trackedGame = newValue }
+        }
     }
     /// Whether a game is on screen (the Dev button moves out of the board's way).
-    private(set) var gameOnScreen = false
+    var gameOnScreen: Bool { activeGame != nil }
     /// The tab in view, so the panel opens on that screen's controls.
     var tab: AppTab = .today
     /// The screens in view now: the tab, or the game on screen and where it belongs.

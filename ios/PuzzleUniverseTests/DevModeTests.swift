@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import PuzzleCore
 import XCTest
 @testable import PuzzleUniverse
@@ -374,6 +375,40 @@ final class DevModeTests: XCTestCase {
         XCTAssertTrue(game.showCompletion)
         XCTAssertFalse(game.isNewBest, "A dev solve never sets a best time")
         XCTAssertEqual(store.dailyCompleted(realToday), [.sudoku])
+    }
+
+    @MainActor
+    func testOpenGameRegistrationInvalidatesQuickSolve() async throws {
+        let (dev, store, _) = makeDev()
+        dev.setActive(true)
+        let game = GameModel(route: .daily(.sudoku, realToday), store: store)
+        await game.load()
+        defer { game.stop() }
+        XCTAssertNotNil(game.session)
+        let registered = expectation(description: "The minimized dock sees a newly registered game")
+        withObservationTracking {
+            XCTAssertFalse(dev.canSolveOpenPuzzle)
+        } onChange: {
+            registered.fulfill()
+        }
+        dev.activeGame = game
+        await fulfillment(of: [registered], timeout: 1)
+        XCTAssertTrue(dev.gameOnScreen)
+        XCTAssertTrue(dev.canSolveOpenPuzzle)
+
+        let removed = expectation(description: "The minimized dock sees the game leave")
+        withObservationTracking {
+            XCTAssertTrue(dev.canSolveOpenPuzzle)
+        } onChange: {
+            removed.fulfill()
+        }
+        dev.activeGame = nil
+        await fulfillment(of: [removed], timeout: 1)
+        XCTAssertFalse(dev.gameOnScreen)
+        XCTAssertFalse(dev.canSolveOpenPuzzle)
+        dev.setActive(false)
+        dev.activeGame = game
+        XCTAssertFalse(dev.canSolveOpenPuzzle, "Normal play never exposes a mutable shortcut")
     }
 
     // MARK: Contextual panel
