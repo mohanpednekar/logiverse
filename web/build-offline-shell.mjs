@@ -4,7 +4,7 @@ import {readdir,readFile,writeFile} from 'node:fs/promises'
 import {resolve,relative,sep} from 'node:path'
 import {createHash} from 'node:crypto'
 const root=resolve('dist')
-const shellFiles=new Set(['index.html','app.js','boards.js','style.css','rewarded.js','h5-test.js','icon.png','manifest.webmanifest'])
+const shellFiles=new Set(['index.html','app.js','boards.js','style.css','rewarded.js','h5-test.js','icon.png','icon-180.png','icon-192.png','icon-512.png','manifest.webmanifest'])
 async function walk(dir) {
   const out=[]
   for(const e of await readdir(dir,{withFileTypes:true})){
@@ -88,3 +88,35 @@ self.addEventListener('fetch', e=>{
   if(path)e.respondWith(verifiedAsset(path))
 })
 `)
+
+// Cloudflare Pages applies this file at the site's deployment root. Keep the policy scoped to
+// /web/ so it does not change the separate landing/portfolio. Hash the exact inline bootstrap
+// and import map; never widen script/connect for the inactive H5 test provider.
+const html=await readFile(resolve(root,'index.html'),'utf8')
+const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+const inline=scripts.filter(([,attrs])=>!(/\bsrc\s*=/.test(attrs)))
+if(inline.length!==2||!inline.some(([,a])=>a.includes('type="importmap"'))||!inline.some(([,a])=>a.includes('type="module"')))throw Error('Unexpected inline runtime script inventory')
+const hashes=inline.map(([, ,body])=>"'sha256-"+createHash('sha256').update(body).digest('base64')+"'")
+const csp=[
+  "default-src 'none'",
+  "script-src 'self' 'wasm-unsafe-eval' "+hashes.join(' '),
+  "style-src 'self'",
+  "connect-src 'self'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "object-src 'none'",
+  "form-action 'none'"
+].join('; ')
+await writeFile(resolve(root,'_headers'),[
+  '/web/*',
+  '  Content-Security-Policy: '+csp,
+  '  X-Content-Type-Options: nosniff',
+  '  Referrer-Policy: no-referrer',
+  '  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()',
+  '  Cache-Control: no-cache',
+  ''
+].join('\n'))
