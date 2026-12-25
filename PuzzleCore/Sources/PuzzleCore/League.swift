@@ -265,8 +265,8 @@ public enum LeagueRound {
     }
 }
 
-/// A seeded rival in a group.
-public struct LeagueRival: Hashable, Sendable {
+/// Someone else in a group: a real player from Game Center, or a seeded rival filling a place.
+public struct LeagueRival: Codable, Hashable, Sendable {
     public let name: String
     /// Each day's counted seconds, Monday first.
     public let days: [Double]
@@ -275,6 +275,18 @@ public struct LeagueRival: Hashable, Sendable {
     public init(name: String, days: [Double]) {
         self.name = name
         self.days = days
+    }
+
+    /// A real player, from their board score: the whole week's total, with unsolved days at the
+    /// cap, and how many days in their last solve was (0 if unknown). The time before that is
+    /// spread evenly, since the board holds only the total. Nil for a score no week can have.
+    public init?(player name: String, weekSeconds total: Double, playedThrough: Int) {
+        let cap = LeagueRules.dayCapSeconds
+        guard total.isFinite, total > 0, total <= cap * 7 else { return nil }
+        let played = (1...7).contains(playedThrough) ? playedThrough : 7
+        let solving = total - Double(7 - played) * cap
+        guard solving > 0 else { return nil }
+        self.init(name: name, days: (0..<7).map { $0 < played ? solving / Double(played) : cap })
     }
 
     /// The total over days `from` (0 = Monday) up to, not including, `count`.
@@ -315,6 +327,16 @@ public enum LeagueField {
             let name = "\(names[rng.int(below: names.count)]) \(10 + rng.int(below: 90))"
             return LeagueRival(name: name, days: days)
         }
+    }
+
+    /// The others in the player's group: real players first, and seeded rivals, spread across
+    /// the league's skill band, only in the places still empty.
+    public static func group(players: [LeagueRival], rivals: [LeagueRival]) -> [LeagueRival] {
+        let size = LeagueRules.groupSize - 1
+        let real = Array(players.prefix(size))
+        let empty = min(size - real.count, rivals.count)
+        guard empty > 0 else { return real }
+        return real + (0..<empty).map { rivals[$0 * rivals.count / empty] }
     }
 
     /// 1-based rank among the rivals by total seconds (lower is better); the player wins ties.
@@ -565,10 +587,11 @@ public struct LeagueState: Codable, Hashable, Sendable {
     }
 
     /// Settles every finished week before `today`'s, in order, and returns the new results.
-    /// `rivals` is replaceable in tests.
+    /// `players` gives the real players known for a week; `rivals` is replaceable in tests.
     @discardableResult
     public mutating func settle(today: DayKey,
-                                rivals: ((LeagueWeek, League) -> [LeagueRival])? = nil) -> [LeagueResult] {
+                                rivals: ((LeagueWeek, League) -> [LeagueRival])? = nil,
+                                players: ((LeagueWeek, League) -> [LeagueRival])? = nil) -> [LeagueResult] {
         guard var playing = week else { return [] }
         let current = LeagueWeek(containing: today)
         guard playing < current else {
@@ -594,7 +617,10 @@ public struct LeagueState: Codable, Hashable, Sendable {
             let seconds = weekSeconds(playing, from: first)
             // A week without a solve finishes last, without building the rivals.
             let rank = played
-                ? LeagueField.rank(seconds: seconds, among: (rivals?(playing, league) ?? LeagueField.rivals(week: playing, league: league, version: rulesVersion)).map { $0.seconds(from: first, throughDay: 7) })
+                ? LeagueField.rank(seconds: seconds, among: LeagueField.group(
+                    players: players?(playing, league) ?? [],
+                    rivals: rivals?(playing, league) ?? LeagueField.rivals(week: playing, league: league, version: rulesVersion))
+                    .map { $0.seconds(from: first, throughDay: 7) })
                 : LeagueRules.groupSize
             let next = LeagueRules.league(after: rank, in: league, version: rulesVersion)
             let leaves = !played && league == .asteroid
@@ -723,6 +749,11 @@ public struct LeagueState: Codable, Hashable, Sendable {
         let upper = min(max(0, count), 7)
         let lower = min(max(0, first), upper)
         return week.days[lower..<upper].reduce(0) { $0 + LeagueRules.countedSeconds(day($1).bestSeconds) }
+    }
+
+    /// How many days into the week the last solve was (1 = Monday), or 0 without one.
+    public func playedThrough(_ week: LeagueWeek) -> Int {
+        (week.days.lastIndex { day($0).bestSeconds != nil } ?? -1) + 1
     }
 
     /// How many of this week's days count in the standings today: the days before today, plus

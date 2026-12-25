@@ -49,7 +49,7 @@ struct LeagueView: View {
     @State private var isOnScreen = false
     /// Whether a promotion flight from this screen is in the air.
     @State private var isFlying = false
-    /// This week's rivals, built off the main thread (each day's reference needs its puzzle).
+    /// The others in this week's group; rivals are built off the main thread (each day's reference needs its puzzle).
     @State private var field: [LeagueRival] = []
     @State private var fieldKey = ""
     /// Bumped at local midnight so an open League screen moves on to the new day by itself.
@@ -136,6 +136,10 @@ struct LeagueView: View {
         .task(id: day) {
             guard authority == nil else { return }
             LeagueGameCenter.authenticate()
+            // A finished week settles against the players who were on its board.
+            if let week = store.league.week, week < LeagueWeek(containing: day), store.saveKey != ProgressStore.devSaveKey {
+                _ = await LeagueGameCenter.players(week: week, league: store.league.league)
+            }
             await store.settleLeague(today: day)
             // Redraw at midnight: `day` then changes, and this task runs again for the new day.
             let wait = day.offset(by: 1).date().timeIntervalSince(store.now())
@@ -149,8 +153,13 @@ struct LeagueView: View {
                 LeagueField.rivals(week: week, league: league, version: version)
             }.value
             guard !Task.isCancelled else { return }
-            field = built
+            let real = store.saveKey != ProgressStore.devSaveKey
+            field = LeagueField.group(players: real ? LeagueGameCenter.cachedPlayers(week: week, league: league) : [],
+                                      rivals: built)
             fieldKey = key(week, league, version)
+            guard real, let players = await LeagueGameCenter.players(week: week, league: league),
+                  !Task.isCancelled else { return }
+            field = LeagueField.group(players: players, rivals: built)
         }
     }
 
