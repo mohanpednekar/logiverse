@@ -14,5 +14,9 @@
     </array>
     <key>com.apple.developer.icloud-container-environment</key>
     <string>Production</string>
+    <key>keychain-access-groups</key>
+    <array>
+        <string>$(DEVELOPMENT_TEAM).com.mohanpednekar.logiverse.shared</string>
+    </array>
 </dict>
 </plist>

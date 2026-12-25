@@ -133,6 +133,7 @@ struct GameView: View {
         .modifier(CheckOfferAlert(model: model))
         .onDisappear { model.stop() }
         .devTracksGame(model)
+        .tracksLiveToday(model)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 model.pause()
