@@ -242,6 +242,10 @@ struct GameView: View {
         .onChange(of: GameCenter.shared.friendsScreens) { old, count in
             if count > old { model.holdClock() }
         }
+        // A group solve can open over the game from a call.
+        .onChange(of: GroupPlay.shared.isShowing) { _, showing in
+            if showing { model.holdClock() }
+        }
         // A clock that How to play paused stays paused until the player taps Resume.
         .sheet(isPresented: $showRules) {
             if let kind = model.puzzle?.kind ?? model.route.kind {
@@ -933,6 +937,10 @@ struct GameView: View {
                         Button("Ask a friend for a hint") { openFriends(.ask) }
                     }
                     Button("Send this puzzle to a friend") { openFriends(.send) }
+                    Button("Solve together with SharePlay") {
+                        model.holdClock()
+                        if let shared = SharedPuzzle(sharing: session.puzzle) { GroupPlay.shared.start(shared) }
+                    }
                 } label: {
                     Image(systemName: "person.2")
                 }

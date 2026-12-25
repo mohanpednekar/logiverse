@@ -275,6 +275,9 @@ struct DevPanelView: View {
             .disabled(!GameCenter.shared.isSignedIn)
             // Friend screens on one device, with nothing sent.
             Button("Try a friend race") { friendPreview = .race }
+            Button("Try a group solve") {
+                GroupPlay.shared.practice(SharedPuzzle(kind: .sudoku, difficulty: .beginner, seed: 1))
+            }
             Button("Try giving a hint") { friendPreview = .hint }
         } header: {
             Text("Friends")

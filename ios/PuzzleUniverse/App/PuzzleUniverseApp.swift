@@ -45,6 +45,8 @@ struct PuzzleUniverseApp: App {
                     }
                 }
                 .preferredColorScheme(.dark)
+                // SharePlay can start a group solve from a call or a chat at any time.
+                .task { GroupPlay.shared.listen() }
                 .tint(Color(red: 0.69, green: 0.58, blue: 1.0))
                 .onAppear { [store] in Haptics.shared.isEnabled = { store.settings.haptics } }
                 .onAppear { [store] in GameSounds.shared.isEnabled = { store.settings.sounds } }

@@ -58,7 +58,7 @@ Achievements live in `PuzzleCore/Sources/PuzzleCore/Achievements.swift` (`Achiev
 
 Every Game Center item (leaderboard, achievement, activity, challenge) lives in `PuzzleCore/Sources/PuzzleCore/Resources/gamecenter.json`; `tools/game-center-setup.mjs` (workflow *Game Center setup*, run by hand) creates what is missing in App Store Connect. Sign-in and listeners go through `GameCenter` alone, so there is only one authentication handler. Only the player's own save reports (never dev mode's), friend scores never count aided solves, and competitive modes offer no Hint or Check.
 
-Friend play (turn-based races, hint requests, live races) uses `SharedPuzzle`, `FriendMatch`, `LiveRace` and `FriendBoard`: free levels only, no Hint, Check or Restart, no progress or rewards, and everything received from another device is validated in PuzzleCore. Hints between friends are a picked direction (`FriendHint`), never free text.
+Friend play (turn-based races, hint requests, live races, SharePlay group solve) uses `SharedPuzzle`, `FriendMatch`, `LiveRace`, `GroupSolve` and `FriendBoard`: free levels only, no Hint, Check or Restart, no progress or rewards, and everything received from another device is validated in PuzzleCore. Hints between friends are a picked direction (`FriendHint`), never free text.
 
 ### The app never says "dailies"
 
