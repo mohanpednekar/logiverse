@@ -155,3 +155,42 @@ extension LeagueScoringTests {
         XCTAssertEqual(preview.triesPerDay, 6)
     }
 }
+
+extension LeagueScoringTests {
+    func testNoLegacyBoardOrUnplayedWeekMayPublishV3() {
+        let day = DayKey(year: 2026, month: 12, day: 28)
+        let ledger = ScoredLeagueWeek(week: LeagueWeek(containing: day), league: .asteroid, playerKey: 42)
+        XCTAssertNil(ScoredLeaguePublication(ledger: ledger, verifiedBoardID: "old-time-board"))
+        XCTAssertNil(ScoredLeaguePublication(ledger: ledger, verifiedBoardID: "logiverse.internal.league.score.v3.1"))
+        XCTAssertEqual(ScoredLeaguePublication.maximumScore(in: .singularity), 4_200_000)
+    }
+}
+
+extension LeagueScoringTests {
+    func testV3PublicationUsesOnlyHigherScoresAndVerifiedFullPopulation() throws {
+        let day = DayKey(year: 2026, month: 12, day: 28)
+        var ledger = ScoredLeagueWeek(week: LeagueWeek(containing: day), league: .asteroid, playerKey: 42)
+        let challenge = try XCTUnwrap(ledger.day(day).descriptors.first)
+        let start = Double(day.dayNumber) * 86_400 + 100
+        let attempt = try XCTUnwrap(ledger.start(challenge, day: day, at: start))
+        var session = GameSession.finished(attempt.puzzle())
+        let reference = LeagueScoring.reference(for: session.puzzle)
+        session.elapsed = reference.seconds
+        XCTAssertNotNil(ledger.finish(attempt, session: session, at: start + reference.seconds))
+        let pub = try XCTUnwrap(ScoredLeaguePublication(ledger: ledger, verifiedBoardID: "logiverse.internal.league.score.v3.1"))
+        let occurrence = pub.occurrence
+        let during = occurrence.start.addingTimeInterval(300)
+        func entry(_ player: UInt64, _ score: Int) -> ScoredLeaguePublication.Entry {
+            .init(playerKey: player, score: score, occurrence: occurrence)
+        }
+        XCTAssertEqual(pub.decision(observed: occurrence, date: during, entry: entry(42, pub.score - 1)), .submit)
+        XCTAssertEqual(pub.decision(observed: occurrence, date: during, entry: entry(42, pub.score)), .confirmed)
+        XCTAssertEqual(pub.decision(observed: occurrence, date: during, entry: entry(42, pub.score + 1)), .refuse)
+        XCTAssertEqual(pub.decision(observed: occurrence, date: during, entry: entry(43, pub.score)), .refuse)
+        let scores = [entry(42, pub.score), entry(43, pub.score), entry(44, pub.score + 1), entry(45, pub.score - 1)]
+        XCTAssertNil(pub.closedRank(observed: occurrence, date: during, population: 4, entries: scores))
+        XCTAssertNil(pub.closedRank(observed: occurrence, date: occurrence.end, population: 5, entries: scores))
+        XCTAssertNil(pub.closedRank(observed: occurrence, date: occurrence.end, population: 4, entries: scores + [scores[0]]))
+        XCTAssertEqual(pub.closedRank(observed: occurrence, date: occurrence.end, population: 4, entries: scores), 2)
+    }
+}

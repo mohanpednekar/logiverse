@@ -359,3 +359,68 @@ public struct ScoredLeagueWeek: Codable, Hashable, Sendable {
         }
     }
 }
+
+/// V3 publication has its own high-is-better type and board namespace. Legacy
+/// CanonicalLeagueScore (seconds, lower wins) can neither encode nor publish it.
+public struct ScoredLeaguePublication: Sendable {
+    public enum Decision: Equatable, Sendable { case submit, confirmed, refuse }
+    public struct Entry: Equatable, Sendable {
+        public let playerKey: UInt64
+        public let score: Int
+        public let occurrence: CanonicalLeagueOccurrence
+        public init(playerKey: UInt64, score: Int, occurrence: CanonicalLeagueOccurrence) {
+            self.playerKey = playerKey
+            self.score = score
+            self.occurrence = occurrence
+        }
+    }
+
+    public let week: LeagueWeek
+    public let league: League
+    public let playerKey: UInt64
+    public let score: Int
+    public let occurrence: CanonicalLeagueOccurrence
+
+    /// A configuration may only name a dedicated V3 internal board. Publishing
+    /// remains unconnected until the actual provider configuration is verified.
+    public init?(ledger: ScoredLeagueWeek, verifiedBoardID: String) {
+        let expectedID = "logiverse.internal.league.score.v3.\(ledger.league.rawValue)"
+        guard verifiedBoardID == expectedID, ledger.playerKey != 0, ledger.played,
+              ledger.week.monday.isoWeekday == 1, ledger.total >= 0,
+              ledger.total <= Self.maximumScore(in: ledger.league) else { return nil }
+        week = ledger.week
+        league = ledger.league
+        playerKey = ledger.playerKey
+        score = ledger.total
+        occurrence = .init(boardID: expectedID,
+                           start: CanonicalCalendar.globalLeague.boundary(of: ledger.week.monday),
+                           end: CanonicalCalendar.globalLeague.boundary(of: ledger.week.next.monday))
+    }
+
+    public static func maximumScore(in league: League) -> Int {
+        7 * LeagueScoring.countedSlots(in: league) * LeagueScoring.maximumPuzzleScore
+    }
+
+    /// Absolute cumulative scores may only increase during the exact occurrence.
+    public func decision(observed: CanonicalLeagueOccurrence, date: Date, entry: Entry?) -> Decision {
+        guard observed == occurrence, date >= occurrence.start, date < occurrence.end else { return .refuse }
+        guard let entry else { return .submit }
+        guard entry.occurrence == occurrence, entry.playerKey == playerKey,
+              (0...Self.maximumScore(in: league)).contains(entry.score) else { return .refuse }
+        if entry.score == score { return .confirmed }
+        return entry.score < score ? .submit : .refuse
+    }
+
+    /// For settlement, supply every actual entry from the closed occurrence,
+    /// including the local player. No synthetic population, provider tie order,
+    /// or partial page is accepted. The caller must verify the provider count
+    /// and occurrence independently. Equal scores receive the same rank.
+    public func closedRank(observed: CanonicalLeagueOccurrence, date: Date, population: Int, entries: [Entry]) -> Int? {
+        guard observed == occurrence, date >= occurrence.end, population > 0,
+              entries.count == population, Set(entries.map(\.playerKey)).count == population,
+              entries.allSatisfy({ $0.occurrence == occurrence && $0.playerKey != 0 &&
+                                   (0...Self.maximumScore(in: league)).contains($0.score) }),
+              entries.first(where: { $0.playerKey == playerKey })?.score == score else { return nil }
+        return 1 + entries.filter { $0.score > score }.count
+    }
+}

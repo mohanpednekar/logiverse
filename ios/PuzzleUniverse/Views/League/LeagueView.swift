@@ -619,7 +619,7 @@ private struct RunningClock: View {
                 Text(seconds.clockString)
                     .font(.title3.bold().monospacedDigit())
                     .contentTransition(.numericText())
-                Text("Clock running · \(tries)")
+                Text(tries.isEmpty ? "Clock running" : "Clock running · \(tries)")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)
