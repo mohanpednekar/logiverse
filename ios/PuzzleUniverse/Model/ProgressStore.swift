@@ -1096,6 +1096,7 @@ final class ProgressStore {
         if let daily, reportsToFriends, daily == gameDay(at: solvedAt) {
             FriendScoreReporter.dailySolved(session, day: daily, set: dailyKinds(daily, tier: session.puzzle.difficulty),
                                             bestStreak: streak(today: daily).best, defaults: defaults, saveKey: saveKey)
+            shareSky()
         }
         return isBest
     }
@@ -1703,6 +1704,13 @@ final class ProgressStore {
     /// Only the player's own save reaches Game Center: never dev mode's, never a scratch copy.
     var reportsToFriends: Bool { !isCanonicalCandidate && saveKey == Self.playerSaveKey }
 
+    /// Brings a shared sky up to date. Only the player's own save is ever shared.
+    private func shareSky() {
+        guard reportsToFriends else { return }
+        let sky = publicSky(today: currentGameDay)
+        Task { await SkySharing.publish(sky) }
+    }
+
     /// Remembers that a friend gave a hint on this puzzle. The game counts it, whether it is
     /// open now or opened later.
     func noteFriendHint(puzzleID: String) {
@@ -1726,6 +1734,7 @@ final class ProgressStore {
     /// Sends what Game Center may have missed while signed out.
     func reportToFriends() {
         guard reportsToFriends else { return }
+        shareSky()
         AchievementGameCenter.reportAll(achievements)
         FriendScoreReporter.sendMissed(today: currentGameDay, bestStreak: streak(today: currentGameDay).best,
                                        defaults: defaults, saveKey: saveKey)

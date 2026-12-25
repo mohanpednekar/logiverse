@@ -285,3 +285,22 @@ final class SkyCameraTests: XCTestCase {
         XCTAssertEqual(SkyMotion.rest(to).camera(at: 7), to)
     }
 }
+
+final class SharedSkyTests: XCTestCase {
+    func testASharedSkyComesBackAsItWas() throws {
+        let sky = PublicSky.sample(days: 40, endingOn: DayKey(year: 2027, month: 3, day: 1))
+        XCTAssertEqual(PublicSky(shared: try JSONEncoder().encode(sky)), sky)
+    }
+
+    func testAnythingImplausibleIsRefused() throws {
+        func data(_ days: [DayKey]) throws -> Data {
+            try JSONEncoder().encode(PublicSky(stars: days, nebulae: [], supernovae: []))
+        }
+        let day = DayKey(year: 2027, month: 3, day: 1)
+        XCTAssertNil(PublicSky(shared: Data("junk".utf8)))
+        XCTAssertEqual(PublicSky(shared: try data([day, day]))?.stars, [day])
+        XCTAssertNil(PublicSky(shared: try data([DayKey(year: 2027, month: 13, day: 1)])))
+        XCTAssertNil(PublicSky(shared: try data([DayKey(year: 1, month: 1, day: 1)])))
+        XCTAssertNil(PublicSky(shared: try data((0..<3661).map { day.offset(by: $0) })))
+    }
+}

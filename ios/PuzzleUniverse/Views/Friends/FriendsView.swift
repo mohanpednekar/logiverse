@@ -14,6 +14,16 @@ struct FriendsView: View {
     @State private var visible = false
     /// Friend hints the player has looked at, so their text can stay on show.
     @State private var seenHints: Set<String> = []
+    @State private var sharing = SkySharing.isOn
+    @State private var sharingNote: String?
+    @State private var visiting: FriendSky?
+    @State private var loading: String?
+    @State private var skyNote: String?
+
+    private struct FriendSky: Identifiable {
+        let id: String
+        let sky: PublicSky
+    }
 
     var body: some View {
         List {
@@ -32,6 +42,7 @@ struct FriendsView: View {
                     Button("Achievements in Game Center") { center.showAchievements() }
                         .accessibilityIdentifier("friends-achievements")
                 }
+                if SkySharing.isAvailable { skySection }
             } else {
                 Section {
                     Text("Sign in to Game Center in the Settings app to play with friends.")
@@ -50,6 +61,8 @@ struct FriendsView: View {
             await games.refresh()
         }
         .refreshable { await games.refresh() }
+        .task(id: center.isSignedIn) { sharing = SkySharing.isOn }
+        .fullScreenCover(item: $visiting) { SkyView(sky: $0.sky) }
         // Only the Friends screen on show takes an invitation.
         .onAppear {
             visible = true
@@ -192,6 +205,50 @@ struct FriendsView: View {
         }
     }
 
+    private var skySection: some View {
+        Section {
+            Toggle("Share my sky", isOn: Binding(get: { sharing }, set: { setSharing($0) }))
+                .disabled(!store.reportsToFriends)
+                .accessibilityIdentifier("friends-share-sky")
+        } header: {
+            Text("Sky")
+        } footer: {
+            Text(sharingNote ?? "Anyone playing Logiverse can see your reward days. Turning this off removes them.")
+        }
+    }
+
+    private func setSharing(_ on: Bool) {
+        sharing = on
+        sharingNote = nil
+        let sky = store.publicSky(today: store.currentGameDay)
+        Task {
+            let done = on ? await SkySharing.turnOn(sky) : await SkySharing.turnOff()
+            // Turning on needs a signed-in player with a lasting ID.
+            if on, !SkySharing.isOn { sharing = false }
+            if !done {
+                sharingNote = on ? "Couldn't share just now. Check that iCloud is signed in."
+                    : "Couldn't remove it just now. It will try again."
+            }
+        }
+    }
+
+    private func visit(_ friend: GKPlayer) {
+        loading = friend.gamePlayerID
+        skyNote = nil
+        Task {
+            do {
+                if let sky = try await SkySharing.sky(of: friend) {
+                    visiting = FriendSky(id: friend.gamePlayerID, sky: sky)
+                } else {
+                    skyNote = "\(friend.displayName) hasn't shared a sky yet."
+                }
+            } catch {
+                skyNote = "Couldn't load that sky. Try again."
+            }
+            loading = nil
+        }
+    }
+
     @ViewBuilder
     private var friendsSection: some View {
         Section("Send a friend a puzzle") {
@@ -211,11 +268,30 @@ struct FriendsView: View {
                     .foregroundStyle(.secondary)
             case .allowed:
                 ForEach(center.friends, id: \.gamePlayerID) { friend in
-                    Button {
-                        sheet = .newGame(friend)
-                    } label: {
-                        Label(friend.displayName, systemImage: "person.circle.fill")
+                    HStack {
+                        Button { sheet = .newGame(friend) } label: {
+                            HStack {
+                                Label(friend.displayName, systemImage: "person.circle.fill")
+                                Spacer()
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityHint("Sends them a puzzle")
+                        if SkySharing.isAvailable {
+                            // Looking at a sky is navigation, so no haptic.
+                            Button { visit(friend) } label: {
+                                if loading == friend.gamePlayerID { ProgressView() } else {
+                                    Image(systemName: "sparkles").frame(width: 44, height: 44)
+                                }
+                            }
+                            .disabled(loading != nil)
+                            .accessibilityLabel("\(friend.displayName)'s sky")
+                        }
                     }
+                    .buttonStyle(.borderless)
+                }
+                if let skyNote {
+                    Text(skyNote).font(.footnote).foregroundStyle(.secondary)
                 }
             case .failed:
                 Button("Couldn't load friends. Try again") {
