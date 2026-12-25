@@ -13,6 +13,18 @@ for line in (ROOT / "_headers").read_text(encoding="utf-8").splitlines():
 
 
 class NestedPreview(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        # Test-only document with a script not in the exact deployment CSP hashes.
+        if urlsplit(self.path).path == "/web/csp-probe":
+            data = b'<!doctype html><p id="probe">Not executed</p><script>document.getElementById("probe").textContent="Unexpected execution"</script>'
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        super().do_GET()
+
     def translate_path(self, path):
         if path == "/web" or path.startswith("/web/"):
             path = path[4:] or "/"

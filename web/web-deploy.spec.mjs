@@ -56,3 +56,11 @@ test('exact nested /web/ runtime respects production CSP, installs and preserves
   expect(foreign).toEqual([])
   expect(errors).toEqual([])
 })
+
+test('production CSP rejects an unlisted inline script instead of running it',async({page})=>{
+  const response=await page.goto('/web/csp-probe')
+  expect(response.status()).toBe(200)
+  expect(response.headers()['content-security-policy']).toContain("script-src 'self'")
+  await expect(page.locator('#probe')).toHaveText('Not executed')
+  await expect(page.getByText('Unexpected execution',{exact:true})).toHaveCount(0)
+})
