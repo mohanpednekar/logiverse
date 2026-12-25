@@ -31,6 +31,63 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
+    func testVerifiedWeeklyFixtureSelectsCrownSkyOnlyInIsolatedSave() throws {
+        let week = LeagueWeek(containing: DayKey(year: 2027, month: 2, day: 8))
+        let scope = CanonicalScope(cloudUser: "test-cloud", gamePlayer: "test-player", environment: .internalTest)
+        let key = try XCTUnwrap(LeagueScoring.playerKey(for: scope.gamePlayer))
+        var state = LeagueState()
+        state.devUseWeeklyLeagues(today: week.monday, playerKey: key)
+        state.devSetLeague(.singularity)
+        let friday = week.monday.offset(by: 4)
+        let start = CanonicalCalendar.globalLeague.boundary(of: week.monday)
+        let end = CanonicalCalendar.globalLeague.boundary(of: week.next.monday)
+        let slots = try XCTUnwrap(state.weeklyLedger).announced
+        for slot in slots {
+            let ledger = try XCTUnwrap(state.weeklyLedger)
+            let entry = try XCTUnwrap(state.weeklyEntry)
+            let now = start.addingTimeInterval(4 * 86_400 + Double(slot.number * 600))
+            let attempt = try XCTUnwrap(ledger.preview(slot, at: now.timeIntervalSince1970, entry: entry))
+            let wrapper = LeagueAttempt(scored: .init(weekly: attempt))
+            XCTAssertTrue(state.startScoredAttempt(wrapper, today: friday, at: now.timeIntervalSince1970))
+            var session = GameSession(puzzle: attempt.puzzle, leagueAttempt: wrapper)
+            for cell in 0..<attempt.puzzle.cellCount where attempt.puzzle.givens[cell] == nil {
+                session.set(cell, to: attempt.puzzle.solution[cell])
+            }
+            XCTAssertTrue(session.completed)
+            XCTAssertTrue(state.recordScoredSolve(session, today: friday, at: now.addingTimeInterval(120).timeIntervalSince1970))
+        }
+        let ledger = try XCTUnwrap(state.weeklyLedger)
+        let proof = WeeklyLeagueStanding(scope: scope, boardID: "fixture-v4", week: week, league: .singularity,
+            start: start, end: end, observedAt: end, population: 1,
+            entries: [.init(player: scope.gamePlayer, points: ledger.total,
+                context: WeeklyLeagueStanding.context(week: week, league: .singularity), submittedAt: end.addingTimeInterval(-60))])
+        let settled = try WeeklyLeagueSettlement.applying(evidence: proof, to: state, wallet: TokenBank(since: end),
+                                                          scope: scope, configuredBoardID: "fixture-v4", trustedDate: end)
+        var fixture = SaveData()
+        fixture.league = settled.state
+        fixture.tokens = settled.wallet
+        defaults.set(try JSONEncoder().encode(fixture), forKey: ProgressStore.devSaveKey)
+        let store = ProgressStore(defaults: defaults)
+        store.now = { end }
+        let championID = WeeklyLeagueHonors.championSkyID
+        let policy = AccessPolicy(entitlements: .none)
+        XCTAssertEqual(Sky.shown(championID, milestonesReached: [], policy: policy, journeyHonors: store.journeyHonors), .cosmos)
+        store.switchSave(to: ProgressStore.devSaveKey)
+        XCTAssertEqual(store.tokensNow.earned, 200)
+        XCTAssertEqual(store.journeyHonors.filter { $0.kind == .cosmosTrophy }.count, 1)
+        let earned = try XCTUnwrap(store.journeyHonors.first { $0.id == championID })
+        XCTAssertEqual(earned.kind, .animatedTheme)
+        store.settings.sky = earned.id
+        let shown = Sky.shown(store.settings.sky, milestonesReached: [], policy: policy, journeyHonors: store.journeyHonors)
+        XCTAssertEqual(shown.id, championID)
+        XCTAssertTrue(shown.isAnimatedJourney)
+        store.switchSave(to: ProgressStore.playerSaveKey)
+        XCTAssertFalse(store.journeyHonors.contains { $0.id == championID })
+        XCTAssertEqual(store.tokensNow.earned, 0)
+        XCTAssertEqual(Sky.shown(championID, milestonesReached: [], policy: policy, journeyHonors: store.journeyHonors), .cosmos)
+    }
+
+    @MainActor
     func testLeagueEnrollmentRequiresCompletedRankedPuzzle() async throws {
         let store = ProgressStore(defaults: defaults)
         let monday = LeagueRulesVersion.expansionMonday
@@ -363,6 +420,60 @@ final class DevModeTests: XCTestCase {
         }
         XCTAssertTrue(DevSection.allCases.contains { !$0.isShown(in: context, showAll: false) })
     }
+    @MainActor
+    func testReadOnlyVisualPreviewsLeaveNormalSaveBytesAndClockUnchanged() throws {
+        let (dev, store, purchases) = makeDev()
+        XCTAssertFalse(dev.isActive)
+        store.flush()
+        let saved = try XCTUnwrap(defaults.data(forKey: ProgressStore.playerSaveKey))
+        let clock = store.clockRevision
+        let generation = store.saveGeneration
+        let wallet = store.tokensNow
+        let plus = purchases.hasPlus
+        let odyssey = purchases.ownsOdyssey
+        // These are the actual presentation factories used by the native preview,
+        // with inert completion callbacks and no store or network dependency.
+        for difficulty in DailyChallenge.tiers {
+            let flight = DevPreviewFlight.daily(difficulty, journey: true)
+            XCTAssertNil(flight.departure)
+            XCTAssertNil(flight.arrival)
+            XCTAssertEqual(flight.duration(reduceMotion: true), FlightPath.reducedDuration)
+            flight.onHidden()
+            flight.onFinish()
+        }
+        for league in League.allCases where league.up != nil {
+            let flight = try XCTUnwrap(DevPreviewFlight.promotion(from: league, journey: false))
+            XCTAssertNil(flight.departure)
+            XCTAssertNil(flight.arrival)
+            XCTAssertEqual(flight.duration(reduceMotion: true), FlightPath.reducedDuration)
+            flight.onHidden()
+            flight.onFinish()
+        }
+        XCTAssertEqual(defaults.data(forKey: ProgressStore.playerSaveKey), saved)
+        XCTAssertNil(defaults.data(forKey: ProgressStore.devSaveKey))
+        XCTAssertEqual(store.clockRevision, clock)
+        XCTAssertEqual(store.saveGeneration, generation)
+        XCTAssertEqual(store.tokensNow, wallet)
+        XCTAssertEqual(purchases.hasPlus, plus)
+        XCTAssertEqual(purchases.ownsOdyssey, odyssey)
+        XCTAssertEqual(store.saveKey, ProgressStore.playerSaveKey)
+        XCTAssertFalse(dev.isActive)
+    }
+
+    func testDevCategoriesFollowLiveContextButShowAllExposesEverySection() {
+        let league = DevCategory.available(in: [.league], showAll: false)
+        XCTAssertTrue(league.contains(.league))
+        XCTAssertTrue(league.contains(.save))
+        XCTAssertTrue(league.contains(.previews))
+        XCTAssertFalse(league.contains(.advanced))
+        XCTAssertFalse(league.contains(.daily))
+        XCTAssertEqual(DevCategory.preferred(in: [.today, .puzzle]), .puzzle)
+        XCTAssertEqual(DevCategory.preferred(in: [.league]), .league)
+        let all = DevCategory.available(in: [.league], showAll: true)
+        XCTAssertEqual(Set(all.flatMap(\.sections)), Set(DevSection.allCases))
+        XCTAssertTrue(all.contains(.advanced))
+    }
+
     @MainActor
     func testJourneyChapterPreviewNeverTouchesPlayerSaveOrVault() {
         let (dev, store, _) = makeDev()

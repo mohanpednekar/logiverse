@@ -63,8 +63,26 @@ struct LeagueView: View {
     private var day: DayKey { authority != nil ? store.currentLeagueDay : max(today, store.currentGameDay) }
 
     var body: some View {
-        if store.league.rulesVersion == .scored, store.saveKey == ProgressStore.devSaveKey {
+        if store.league.rulesVersion.isScoreBased,
+           store.saveKey == ProgressStore.devSaveKey || authority?.weeklyLeagueConfigured == true {
             ScoredLeagueScreen()
+                // The persistent Dev dock queues a deliberate visual replay
+                // while minimizing. Weekly preview must consume that cue too.
+                .onAppear { isOnScreen = true; flyIfPromoted() }
+                .onDisappear { isOnScreen = false }
+                .onChange(of: deck.isActive) { _, active in if active { flyIfPromoted() } }
+                .onChange(of: store.leagueFlightCue) { flyIfPromoted() }
+        } else if let authority, authority.weeklyLeagueConfigured {
+            legacyBody.task {
+                // Cut over only from a fresh occurrence, using the authenticated
+                // player identity. No local Dev state or UI toggle is involved.
+                _ = await authority.perform(.prepareWeeklyLeague, in: store)
+            }
+        } else if store.league.rulesVersion == .weeklyScored {
+            TabScreen {
+                TabHeader(title: "League", subtitle: "Ranked play unavailable")
+                Text("Weekly ranking configuration is not connected. Your saved progress is safe.").font(.caption)
+            }
         } else {
             legacyBody
         }
@@ -217,12 +235,16 @@ struct LeagueView: View {
     /// promotion to a league is a journey. Reduce Motion gets a cross-fade inside `SpaceFlightView`.
     private func flyIfPromoted() {
         guard authority == nil, deck.isActive, isOnScreen, !isFlying, !store.flightsHeld else { return }
+        let weeklyPreview = store.league.rulesVersion.isScoreBased
+        // A weekly score screen has no provider-settled promotion to simulate.
+        // Only the explicit isolated sandbox replay may run here.
+        if weeklyPreview && store.saveKey != ProgressStore.devSaveKey { return }
         if let from = store.takeLeagueFlightReplay(), let to = from.up {
             fly(from: from, to: to, subtitle: "A replay from dev mode", landing: nil,
                 journey: store.isFirstJourney(to: ProgressStore.journeyKey(league: to), replay: true), onHidden: {})
             return
         }
-        guard let result = store.league.promotionToFly else { return }
+        guard !weeklyPreview, let result = store.league.promotionToFly else { return }
         let generation = store.saveGeneration
         Task {
             // Let the screen settle first, so the flight lifts off from the result as it shows.
@@ -816,14 +838,14 @@ private struct LadderStrip: View {
 
 /// Isolated score-only gameplay preview. The real provider is not activated by this view.
 private struct ScoredLeagueScreen: View {
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
     @Environment(ProgressStore.self) private var store
     @Environment(\.playGame) private var play
     @State private var inspected: League?
     @State private var abandoning: LeagueAttempt?
-    @State private var references: [String: LeagueScoring.Reference] = [:]
     @State private var tick = 0
 
-    private func points(_ value: Int) -> String {
+    private func points(_ value: Int64) -> String {
         (Double(value) / Double(LeagueScoring.scale)).formatted(.number.precision(.fractionLength(2)))
     }
 
@@ -833,145 +855,175 @@ private struct ScoredLeagueScreen: View {
         let state = store.league
         let today = store.currentLeagueDay
         TabScreen {
-            TabHeader(title: "League", subtitle: "Score-only · Internal preview")
+            TabHeader(title: "League", subtitle: authority == nil ? "Weekly score · Internal preview" : "Weekly score")
             LadderStrip(state: state) { inspected = $0 }
-            if let ledger = state.scoredWeek {
-                let day = ledger.day(today)
-                let eligible = ledger.week.contains(today)
+            if let authority {
+                Text(authority.leaguePublicationStatus).font(.caption).foregroundStyle(.secondary)
+                if let expired = store.latestLeagueNoContest {
+                    Text("Week of \(expired.monday.description): No contest · ranking expired. No rank or reward.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let ledger = state.weeklyLedger, let entry = state.weeklyEntry {
                 Panel(tint: state.league.color) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text("Weekly score").font(.caption).foregroundStyle(.secondary)
+                            Text(points(ledger.total)).font(.title.bold().monospacedDigit())
+                                .accessibilityIdentifier("league-week-points")
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing) {
+                            Text("Benchmark").font(.caption).foregroundStyle(.secondary)
+                            Text("\(WeeklyLeaguePolicy.benchmark(in: ledger.league)) pts").font(.headline)
+                        }
+                    }
+                }
+                if let honors = state.weeklyHonors, !honors.trophies.isEmpty {
+                    Panel(tint: state.league.color) {
                         HStack {
-                            VStack(alignment: .leading) {
-                                Text("Weekly score").font(.caption).foregroundStyle(.secondary)
-                                Text(points(ledger.total)).font(.title.bold().monospacedDigit())
-                                    .accessibilityIdentifier("league-week-points")
-                            }
+                            Label("\(honors.crowns)", systemImage: "crown.fill").accessibilityLabel("\(honors.crowns) Crowns")
                             Spacer()
-                            VStack(alignment: .trailing) {
-                                Text("Today · Best \(LeagueScoring.countedSlots(in: state.league))").font(.caption).foregroundStyle(.secondary)
-                                Text(points(day.total)).font(.title3.bold().monospacedDigit())
-                            }
-                        }
-                        if let result = state.unseenResult, let score = result.scorePoints {
+                            Label("\(honors.halos)", systemImage: "circle.dotted").accessibilityLabel("\(honors.halos) Halos")
+                            Spacer()
+                            Label("\(honors.orbits)", systemImage: "orbit").accessibilityLabel("\(honors.orbits) Orbits")
+                        }.font(.subheadline.monospacedDigit())
+                    }
+                }
+                if ledger.week.contains(today) {
+                    ForEach(ledger.announced) { slot in
+                        WeeklySlotCard(ledger: ledger, entry: entry, slot: slot, today: today,
+                            play: { play(.league($0)) }, abandon: { abandoning = $0 })
+                    }
+                    if ledger.league == .singularity && !ledger.crossedEventHorizon {
+                        Panel(tint: .indigo) {
                             HStack {
-                                Text("Last week · #\(result.rank) · \(points(score)) pts")
-                                Spacer()
-                                Button("Done") { store.acknowledgeLeagueResult() }
-                            }.font(.caption)
-                        }
-                    }
-                }
-                if eligible {
-                    AdaptivePair {
-                        ForEach(day.descriptors) { challenge in
-                            if let attempt = LeagueScoring.Attempt(day: today, league: state.league, challenge: challenge,
-                                                                  playerKey: ledger.playerKey, completedSlots: day.completedSlots) {
-                                challengeCard(attempt, day: day, available: ledger.available(challenge, day: today))
-                            }
-                        }
-                        if state.league == .singularity && day.descriptors.count < 6 {
-                            Panel(tint: state.league.color) {
-                                Label("Singularity Challenge · complete all five", systemImage: "lock.fill")
-                                    .font(.subheadline.weight(.medium))
-                                    .accessibilityIdentifier("league-wildcard-locked")
-                            }
-                        }
-                    } trailing: {
-                        if state.hasJoined {
-                            let rivals = ledger.previewRivalScores(throughDay: today.isoWeekday)
-                            Panel(tint: state.league.color) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    SectionTitle(text: "Preview standings")
-                                    Text("Simulated rivals · not Game Center").font(.caption).foregroundStyle(.secondary)
-                                    let rank = LeagueScoring.rank(score: ledger.total, among: rivals)
-                                    HStack {
-                                        Text("#\(rank)").font(.title2.bold())
-                                        Text("You")
-                                        Spacer()
-                                        Text(points(ledger.total)).monospacedDigit()
-                                    }
-                                    ForEach(Array(rivals.sorted(by: >).prefix(5).enumerated()), id: \.offset) { _, score in
-                                        HStack {
-                                            Text("#\(LeagueScoring.rank(score: score, among: rivals + [ledger.total]))")
-                                            Text("Preview rival").foregroundStyle(.secondary)
-                                            Spacer()
-                                            Text(points(score)).monospacedDigit()
-                                        }.font(.caption)
-                                    }
+                                ZStack {
+                                    Ellipse().stroke(.indigo.opacity(0.5), lineWidth: 2).frame(width: 54, height: 26)
+                                    Circle().fill(.black).frame(width: 32, height: 32)
+                                }.accessibilityHidden(true)
+                                VStack(alignment: .leading) {
+                                    Label("Event Horizon", systemImage: "lock.fill").font(.headline)
+                                    Text("\(ledger.completedSlots.count) / 5 Cosmic solved").font(.caption)
+                                    HStack(spacing: 5) {
+                                        ForEach(1...5, id: \.self) { i in
+                                            Circle().fill(ledger.completedSlots.contains(i) ? Theme.lineDone : Color.secondary.opacity(0.3)).frame(width: 8, height: 8)
+                                        }
+                                    }.accessibilityHidden(true)
                                 }
-                            }
+                                Spacer()
+                            }.accessibilityElement(children: .combine)
+                             .accessibilityIdentifier("league-wildcard-locked")
                         }
                     }
+                } else {
+                    Text("Awaiting verified weekly ranking. No rank or reward claimed.").font(.caption).foregroundStyle(.secondary)
                 }
+            } else {
+                Text("Weekly preview unavailable.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .sheet(item: $inspected) { league in
-            LeagueRulesSheet(league: league, version: .scored, canonical: false, current: state.league == league, reached: state.hasReached(league))
+            LeagueRulesSheet(league: league, version: .weeklyScored, canonical: true, current: state.league == league, reached: state.hasReached(league))
                 .presentationDragIndicator(.visible)
         }
         .confirmationDialog("Abandon this puzzle?", isPresented: Binding(get: { abandoning != nil }, set: { if !$0 { abandoning = nil } }), titleVisibility: .visible) {
-            Button("Abandon · 0 points", role: .destructive) {
-                if let attempt = abandoning { store.abandonScoredLeagueAttempt(attempt) }
+            Button("Abandon attempt", role: .destructive) {
+                if let attempt = abandoning {
+                    if let authority, let weekly = attempt.scored?.weekly {
+                        Task { _ = await authority.perform(.abandonWeeklyLeague(weekly), in: store) }
+                    } else { store.abandonScoredLeagueAttempt(attempt) }
+                }
                 abandoning = nil
             }
             Button("Cancel", role: .cancel) { abandoning = nil }
         }
         .task(id: today) {
-            await store.settleLeague(today: today)
+            if let authority { _ = await authority.perform(.refresh, in: store) }
+            else { await store.settleLeague(today: today) }
             let boundary = CanonicalCalendar.globalLeague.boundary(of: today.offset(by: 1))
             try? await Task.sleep(for: .seconds(max(1, boundary.timeIntervalSince(store.now()) + 0.1)))
             if !Task.isCancelled { tick += 1 }
         }
     }
+}
 
-    private func challengeCard(_ attempt: LeagueScoring.Attempt, day: ScoredLeagueDay, available: Bool) -> some View {
-        let slot = attempt.challenge.slot
-        let solved = day.solved[slot]
-        let open = day.openAttempt == attempt
-        let reference = solved?.reference ?? references[attempt.puzzleID]
-        return Panel(tint: attempt.challenge.kind.color) {
-            VStack(alignment: .leading, spacing: 10) {
+private struct WeeklySlotCard: View {
+    @Environment(ProgressStore.self) private var store
+    let ledger: WeeklyLeagueLedger
+    let entry: WeeklyLeagueEntry
+    let slot: WeeklyLeaguePolicy.Slot
+    let today: DayKey
+    let play: (LeagueAttempt) -> Void
+    let abandon: (LeagueAttempt) -> Void
+    @State private var reference: LeagueScoring.Reference?
+    @State private var candidate: WeeklyLeagueAttempt?
+
+    var body: some View {
+        let remaining = ledger.remaining(for: slot, entry: entry)
+        let open = ledger.openAttempt.flatMap { $0.slot == slot ? $0 : nil }
+        let released = today >= slot.releasedOn
+        let solved = ledger.best[slot.number]
+        Panel(tint: slot.family.color) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    PlanetBadge(kind: attempt.challenge.kind, size: 40)
+                    PlanetBadge(kind: slot.family, size: 40)
                     VStack(alignment: .leading) {
-                        Text(attempt.challenge.kind.displayName).font(.headline)
-                        DifficultyBadge(difficulty: attempt.challenge.difficulty, color: attempt.challenge.kind.color)
+                        Text(slot.family.displayName).font(.headline)
+                        Text("\(slot.tier.title) · \(slot.tier.benchmark) pts").font(.caption)
                     }
                     Spacer()
                     if let solved {
-                        Text("\(points(solved.score)) pts").font(.headline.monospacedDigit()).foregroundStyle(Theme.lineDone)
-                    } else if day.startedSlots.contains(slot) && !open {
-                        Text("0 pts").foregroundStyle(.secondary)
+                        Text((Double(solved.score) / Double(LeagueScoring.scale)).formatted(.number.precision(.fractionLength(2))) + " pts")
+                            .font(.headline.monospacedDigit()).foregroundStyle(Theme.lineDone)
                     } else {
-                        Text("#\(slot)").foregroundStyle(.secondary)
+                        Text("#\(slot.number)").foregroundStyle(.secondary)
                     }
                 }
-                if let reference {
-                    Label("Reference \(reference.seconds.clockString)", systemImage: "timer")
-                        .font(.caption).accessibilityIdentifier("league-reference-\(slot)")
-                } else {
-                    ProgressView().controlSize(.small)
+                if let value = open?.reference ?? reference ?? solved?.reference {
+                    Label("Reference \(value.seconds.clockString)", systemImage: "timer")
+                        .font(.caption).accessibilityIdentifier("league-reference-\(slot.number)")
                 }
-                if open {
-                    RunningClock(attempt: LeagueAttempt(scored: attempt), tries: "")
+                if let open {
+                    let wrapped = LeagueAttempt(scored: .init(weekly: open))
+                    RunningClock(attempt: wrapped, tries: "\(remaining) left")
                     HStack {
-                        Button("Resume") { play(.league(LeagueAttempt(scored: attempt))) }.buttonStyle(.borderedProminent)
+                        Button("Resume") { play(wrapped) }.buttonStyle(.borderedProminent)
                         Spacer()
-                        Button("Abandon", role: .destructive) { abandoning = LeagueAttempt(scored: attempt) }
+                        Button("Abandon", role: .destructive) { abandon(wrapped) }
                     }
-                } else if solved == nil && !day.startedSlots.contains(slot) {
-                    Button("Open") { play(.league(LeagueAttempt(scored: attempt))) }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!available || reference == nil)
-                        .accessibilityIdentifier("league-score-open-\(slot)")
+                } else if !released {
+                    Label("Opens \(slot.releasedOn.date().formatted(.dateTime.weekday(.wide))) UTC", systemImage: "lock.fill")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if remaining > 0 {
+                    HStack {
+                        Button(solved == nil && ledger.attempts[slot.number] == nil ? "Open" : "Retry") {
+                            if let candidate { play(.init(scored: .init(weekly: candidate))) }
+                        }.buttonStyle(.borderedProminent)
+                         .disabled(candidate == nil || ledger.openAttempt != nil)
+                         .accessibilityIdentifier("league-score-open-\(slot.number)")
+                        Spacer()
+                        Text("\(remaining) attempts left").font(.caption).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("league-slot-remaining-\(slot.number)")
+                    }
+                    if candidate == nil && reference == nil && ledger.openAttempt == nil {
+                        Text("Preparing a valid board…").font(.caption).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("No attempts left").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
-        .task(id: attempt.puzzleID) {
-            guard references[attempt.puzzleID] == nil else { return }
-            let value = await Task.detached(priority: .userInitiated) { LeagueScoring.reference(for: attempt.puzzle()) }.value
+        .task(id: "\(ledger.week.monday)|\(ledger.league.rawValue)|\(today)|\(remaining)|\(ledger.openAttempt?.identity ?? "")") {
+            candidate = nil; reference = nil
+            let now = store.now().timeIntervalSince1970
+            let snapshot = ledger, admission = entry, descriptor = slot
+            let values = await Task.detached(priority: .userInitiated) {
+                let board = snapshot.preview(descriptor, at: now, entry: admission)
+                return (board, board?.reference ?? snapshot.reference(for: descriptor, entry: admission))
+            }.value
             guard !Task.isCancelled else { return }
-            references[attempt.puzzleID] = value
+            candidate = values.0; reference = values.1
         }
     }
 }
@@ -1004,8 +1056,8 @@ private struct LeagueRulesSheet: View {
                     Text(current ? "Your league" : reached ? "Unlocked" : league == .asteroid ? "Entry league" : "Not yet reached")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(league.color)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
-                        ruleTile("Difficulty", value: version.difficulty(in: league).displayName, symbol: "chart.bar.xaxis", tint: league.color)
-                        ruleTile(version == .scored ? "Puzzles per day" : "Attempts per day", value: "\(version.tries(in: league))", symbol: "repeat", tint: league.color)
+                        ruleTile("Difficulty", value: version == .weeklyScored ? Set(WeeklyLeaguePolicy.tiers(in: league).map(\.title)).count == 1 ? WeeklyLeaguePolicy.tiers(in: league)[0].title : "Mixed" : version.difficulty(in: league).displayName, symbol: "chart.bar.xaxis", tint: league.color)
+                        ruleTile(version == .weeklyScored ? "Attempts per puzzle" : version == .scored ? "Puzzles per day" : "Attempts per day", value: "\(version.tries(in: league))", symbol: "repeat", tint: league.color)
                         ruleTile("Undo penalty", value: "×\(LeagueRules.undoPenaltyMultiplier(in: league))", symbol: "arrow.uturn.backward", tint: .orange)
                         ruleTile("Core capacity", value: "+\(LeagueState.basePhotonReward(in: league))", symbol: "sun.max.fill", tint: Theme.hint)
                     }
@@ -1034,7 +1086,11 @@ private struct LeagueRulesSheet: View {
                     Panel(tint: league.color) {
                         VStack(alignment: .leading, spacing: 10) {
                             SectionTitle(text: "How scoring works")
-                            if version == .scored {
+                            if version == .weeklyScored {
+                                movementRow("Weekly slots", value: "\(WeeklyLeaguePolicy.tiers(in: league).count)", symbol: "calendar", tint: league.color)
+                                movementRow("Benchmark", value: "\(WeeklyLeaguePolicy.benchmark(in: league)) pts", symbol: "star.fill", tint: league.color)
+                                movementRow("All-slot score", value: "Higher wins", symbol: "chart.bar.fill", tint: league.color)
+                            } else if version == .scored {
                                 movementRow("Best scores per day", value: "\(LeagueScoring.countedSlots(in: league))", symbol: "star.fill", tint: league.color)
                                 movementRow("Weekly score", value: "Higher wins", symbol: "chart.bar.fill", tint: league.color)
                                 movementRow("Unsolved", value: "0 points", symbol: "calendar.badge.exclamationmark", tint: .orange)
@@ -1044,7 +1100,7 @@ private struct LeagueRulesSheet: View {
                             }
                             movementRow("Puzzle entry", value: "Free", symbol: "checkmark.circle.fill", tint: Theme.lineDone)
                             movementRow("Hint and Check", value: "Unavailable", symbol: "lock.fill", tint: .white.opacity(0.65))
-                            Text(version == .scored ? "One ranked attempt per puzzle. Equal totals share rank. The week ends at midnight UTC." : canonical ? "One new board per try. Real time continues until you finish; the week ends Sunday at midnight UTC." : "One new board per try. Real time continues until you finish; the week ends Sunday at midnight.")
+                            Text(version == .weeklyScored ? "One slot opens each day Monday–Friday UTC. All stay open through Sunday. Best solve per slot counts; unsolved scores zero. Equal totals share rank." : version == .scored ? "One ranked attempt per puzzle. Equal totals share rank. The week ends at midnight UTC." : canonical ? "One new board per try. Real time continues until you finish; the week ends Sunday at midnight UTC." : "One new board per try. Real time continues until you finish; the week ends Sunday at midnight.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }

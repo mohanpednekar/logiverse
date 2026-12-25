@@ -65,6 +65,13 @@ struct GameView: View {
         ZStack {
             if competitiveAppearance {
                 StarfieldBackground(accent: accent).environment(\.sky, .cosmos)
+                    .overlay(alignment: .topTrailing) {
+                        if model.league?.isSingular == true {
+                            Ellipse().strokeBorder(Color.indigo.opacity(0.13), lineWidth: 1)
+                                .frame(width: 160, height: 64).rotationEffect(.degrees(-18))
+                                .offset(x: 42, y: -20).allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
             } else {
                 StarfieldBackground(accent: accent)
             }
@@ -135,6 +142,7 @@ struct GameView: View {
         }
         .task(id: model.puzzle?.id) {
             reference = nil
+            if let weekly = model.league?.scored?.weekly { reference = weekly.reference; return }
             guard let puzzle = model.puzzle, model.isTimed, !model.clockStart.isCompetitive || model.league?.scored != nil else { return }
             let value = await Task.detached(priority: .userInitiated) { LeagueScoring.reference(for: puzzle) }.value
             guard !Task.isCancelled else { return }
@@ -352,7 +360,14 @@ struct GameView: View {
                 .blur(radius: model.isLocked ? 18 : 0)
                 .allowsHitTesting(!model.isLocked)
                 .accessibilityHidden(model.isLocked)
-            if model.isCanonical && model.onlinePending {
+            if model.weeklyAttemptExpired {
+                VStack(spacing: 8) {
+                    Label("League week ended", systemImage: "clock.badge.xmark").font(.headline)
+                    Text("This attempt can no longer count.").font(.caption)
+                    Button("Back to League") { onFinish(nil) }.buttonStyle(.borderedProminent)
+                }.padding(16).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                 .accessibilityIdentifier("league-week-expired")
+            } else if model.isCanonical && model.onlinePending {
                 VStack(spacing: 8) {
                     ProgressView()
                     Text("Saving…").font(.caption.weight(.semibold))
@@ -602,7 +617,9 @@ struct GameView: View {
                     .font(.headline)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                DifficultyBadge(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color)
+                if model.league?.isSingular == true {
+                    Text("Singular").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                } else { DifficultyBadge(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color) }
                 if let attempt = model.league {
                     // Said on the board itself, so nobody wonders where Hint and Check went.
                     Label(attempt.scored == nil ? "League try \(attempt.number) · no Hint or Check" : "League puzzle \(attempt.number)", systemImage: "flag.checkered")
@@ -611,7 +628,7 @@ struct GameView: View {
                         .accessibilityIdentifier("league-game-label")
                 }
                 if let reference, model.league?.scored != nil || (model.league == nil && !model.clockStart.isCompetitive) {
-                    Text("Reference \(reference.seconds.clockString)")
+                    Text("Reference \(reference.seconds.clockString)" + (model.league?.scored?.weekly.map { " · \($0.slot.tier.benchmark) pts" } ?? ""))
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         .accessibilityIdentifier("game-reference-time")
                 }
@@ -684,7 +701,7 @@ struct GameView: View {
 
     private var leagueStartText: String {
         let base = "Start begins a continuous timer, even if you pause or leave."
-        guard let attempt = model.league, let open = store.league.openAttempt(today: attempt.day),
+        guard let attempt = model.league, let open = store.league.openAttempt(today: store.currentLeagueDay),
               open != attempt else { return base }
         return base + " Starting gives up try \(open.number)."
     }

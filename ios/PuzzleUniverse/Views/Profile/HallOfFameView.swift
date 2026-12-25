@@ -21,7 +21,7 @@ struct HallOfFameView: View {
         }
         let earnedAchievements = Achievements.all.filter { store.achievements.isEarned($0.id) }
         let trophies = store.league.results.filter {
-            $0.rank > 0 && $0.rank <= 3 && ($0.rankedPopulation ?? 0) >= $0.rank && $0.leftLeague != true
+            $0.version != .weeklyScored && $0.rank > 0 && $0.rank <= 3 && ($0.rankedPopulation ?? 0) >= $0.rank && $0.leftLeague != true
         }
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -49,6 +49,16 @@ struct HallOfFameView: View {
                     .frame(maxWidth: .infinity).padding(30)
                     .background(Theme.panel, in: RoundedRectangle(cornerRadius: 24))
                 }
+                if let weekly = store.league.weeklyHonors, !weekly.trophies.isEmpty {
+                    SectionTitle(text: "Singularity")
+                    HStack {
+                        Label("\(weekly.crowns) Crowns", systemImage: "crown.fill")
+                        Spacer()
+                        Label("\(weekly.halos) Halos", systemImage: "circle.dotted")
+                        Spacer()
+                        Label("\(weekly.orbits) Orbits", systemImage: "orbit")
+                    }.font(.caption.weight(.medium)).accessibilityIdentifier("hall-singularity-counts")
+                }
                 ForEach(orders, id: \.self) { kind in
                     let items = honors.filter { $0.kind == kind }
                     if !items.isEmpty {
@@ -60,6 +70,9 @@ struct HallOfFameView: View {
                                         HonorEmblem(honor: honor, size: 54)
                                         Text(honor.name).font(.caption.weight(.semibold))
                                             .multilineTextAlignment(.center).lineLimit(2)
+                                        if honor.id.hasPrefix("honor.v1.league.trophy.") {
+                                            Text(honor.origin).font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                                        }
                                         if isEquipped(honor) {
                                             Image(systemName: "checkmark.circle.fill").foregroundStyle(.mint)
                                                 .accessibilityLabel("Equipped")

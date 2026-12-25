@@ -1,47 +1,57 @@
 import Foundation
 import PuzzleCore
 
-// This is explicitly practice, never a ranking or league reward source. It uses
-// the native score-only challenges, admission clock, undo multipliers and reference
-// math; identity is a local, independent random seed, not Game Center.
+// Independent local practice; never a ranking, trophy or Photon reward source.
 struct WebLeaguePractice: Codable {
-    var days: [String: ScoredLeagueDay] = [:]
-    var isValid: Bool { days.count <= 20_000 && days.values.allSatisfy { $0.playerKey != 0 && (1970...2100).contains($0.day.year) && (1...12).contains($0.day.month) && (1...31).contains($0.day.day) && DayKey(dayNumber: $0.day.dayNumber) == $0.day } }
-    func key(_ day: DayKey, _ league: League) -> String { "\(day.description)|\(league.rawValue)" }
-    func day(_ day: DayKey, league: League, player: UInt64) -> ScoredLeagueDay {
-        days[key(day, league)] ?? ScoredLeagueDay(day: day, league: league, playerKey: player)
+    var weeks: [String: WeeklyLeagueLedger]? = nil
+    var isValid: Bool {
+        let saved = weeks ?? [:]
+        return saved.count <= 20_000 && saved.allSatisfy { key, value in
+            !value.isRanked && value.isValid && key == self.key(value.week.monday, value.league)
+        }
+    }
+    func key(_ day: DayKey, _ league: League) -> String { "\(LeagueWeek(containing: day).monday.description)|\(league.rawValue)" }
+    func week(_ day: DayKey, league: League, player: UInt64) -> WeeklyLeagueLedger {
+        weeks?[key(day, league)] ?? .init(week: LeagueWeek(containing: day), league: league, playerKey: player, ranked: false)
+    }
+    mutating func store(_ ledger: WeeklyLeagueLedger) {
+        var values = weeks ?? [:]; values[key(ledger.week.monday, ledger.league)] = ledger; weeks = values
     }
     mutating func start(day today: DayKey, league: League, slot: Int, player: UInt64,
                         at timestamp: Double) -> LeagueScoring.Attempt? {
-        var value = day(today, league: league, player: player)
-        guard let challenge = value.descriptors.first(where: { $0.slot == slot }),
-              let attempt = value.start(challenge, at: timestamp) else { return nil }
-        days[key(today, league)] = value
-        return attempt
+        var value = week(today, league: league, player: player)
+        var entry = WeeklyLeagueEntry(playerKey: player)
+        guard !(weeks ?? [:]).values.contains(where: { $0.week == value.week && $0.openAttempt != nil }),
+              value.playerKey == player, let challenge = value.announced.first(where: { $0.number == slot }),
+              let attempt = value.preview(challenge, at: timestamp, entry: entry),
+              value.start(attempt, at: timestamp, entry: &entry) else { return nil }
+        store(value)
+        return .init(weekly: attempt)
     }
     mutating func finish(_ attempt: LeagueScoring.Attempt, session: GameSession,
-                         at timestamp: Double) -> ScoredLeagueDay.Solve? {
-        let id = key(attempt.day, attempt.league)
-        guard var day = days[id], let result = day.finish(attempt, session: session, at: timestamp) else { return nil }
-        days[id] = day
+                         at timestamp: Double) -> WeeklyLeagueLedger.Result? {
+        guard let weekly = attempt.weekly, var ledger = weeks?[key(attempt.day, attempt.league)],
+              let result = ledger.finish(weekly, session: session, at: timestamp) else { return nil }
+        store(ledger)
         return result
     }
-    mutating func abandon(_ attempt: LeagueScoring.Attempt) -> Bool {
-        let id = key(attempt.day, attempt.league)
-        guard var day = days[id], day.abandon(attempt) else { return false }
-        days[id] = day
+    mutating func abandon(_ attempt: LeagueScoring.Attempt, at timestamp: Double) -> Bool {
+        guard let weekly = attempt.weekly, var ledger = weeks?[key(attempt.day, attempt.league)] else { return false }
+        // A closed occurrence can no longer resume or submit. Release only the
+        // local menu's stale session; the expired ledger is not rewritten.
+        if let today = WeeklyLeaguePolicy.utcDay(at: timestamp), !ledger.week.contains(today), today > ledger.week.sunday {
+            return ledger.openAttempt == weekly
+        }
+        guard ledger.abandon(weekly, at: timestamp) else { return false }
+        store(ledger)
         return true
-    }
-    func weekScore(today: DayKey, league: League, player: UInt64) -> Int {
-        let monday = today.offset(by: 1-today.isoWeekday)
-        return (0..<7).reduce(0) { $0 + day(monday.offset(by: $1), league: league, player: player).total }
     }
 }
 struct WebPracticeLeague: Encodable {
     let id: Int
     let name: String
     let slots: Int
-    let counted: Int
+    let attempts: Int
     let undoMultiplier: Int
 }
 struct WebPracticeChallenge: Encodable {
@@ -52,34 +62,38 @@ struct WebPracticeChallenge: Encodable {
     let solved: Bool
     let score: Double?
     let referenceSeconds: Double?
+    let remaining: Int
+    let released: Bool
+    let releaseDay: Int
+    let benchmark: Int
 }
 struct WebPracticeSummary: Encodable {
     let league: Int
     let name: String
     let leagues: [WebPracticeLeague]
     let challenges: [WebPracticeChallenge]
-    let dailyScore: Double
     let weekScore: Double
-    let hiddenSlots: Int
-    init(_ practice: WebLeaguePractice, today: DayKey, league: League, player: UInt64, region: String?) {
+    let benchmark: Int
+    init(_ practice: WebLeaguePractice, today: DayKey, league: League, player: UInt64, region: String?, timestamp: Double) {
         self.league = league.rawValue
         self.name = league.displayName
         leagues = League.allCases.map {
-            WebPracticeLeague(id: $0.rawValue, name: $0.displayName,
-                slots: LeagueScoring.dailySlots(in: $0), counted: LeagueScoring.countedSlots(in: $0),
+            WebPracticeLeague(id: $0.rawValue, name: $0.displayName, slots: 5,
+                attempts: WeeklyLeaguePolicy.maxAttempts(in: $0, firstEntry: false),
                 undoMultiplier: LeagueRules.undoPenaltyMultiplier(in: $0))
         }
-        let day = practice.day(today, league: league, player: player)
-        let cards = day.descriptors.map { c in
-            let reference = LeagueScoring.Attempt(day: today, league: league, challenge: c,
-                playerKey: player, completedSlots: day.completedSlots).map { LeagueScoring.reference(for: $0.puzzle()).seconds }
-            return WebPracticeChallenge(slot: c.slot, kind: c.kind.displayName(regionCode: region),
-                difficulty: c.difficulty.displayName, available: day.available(c), solved: day.completedSlots.contains(c.slot),
-                score: day.solved[c.slot].map { Double($0.score)/Double(LeagueScoring.scale) }, referenceSeconds: reference)
+        let ledger = practice.week(today, league: league, player: player)
+        let entry = WeeklyLeagueEntry(playerKey: player)
+        let open = (practice.weeks ?? [:]).values.contains { $0.week == ledger.week && $0.openAttempt != nil }
+        challenges = ledger.announced.map { slot in
+            let reference = ledger.reference(for: slot, entry: entry)?.seconds ?? ledger.best[slot.number]?.reference.seconds
+            return WebPracticeChallenge(slot: slot.number, kind: slot.family.displayName(regionCode: region),
+                difficulty: slot.tier.title, available: !open && ledger.available(slot, at: timestamp, entry: entry) && reference != nil,
+                solved: ledger.completedSlots.contains(slot.number), score: ledger.best[slot.number].map { Double($0.score)/Double(LeagueScoring.scale) },
+                referenceSeconds: reference, remaining: ledger.remaining(for: slot, entry: entry),
+                released: today >= slot.releasedOn, releaseDay: slot.releasedOn.isoWeekday, benchmark: slot.tier.benchmark)
         }
-        challenges = cards
-        hiddenSlots = LeagueScoring.dailySlots(in: league)-cards.count
-        dailyScore = Double(day.total)/Double(LeagueScoring.scale)
-        weekScore = Double(practice.weekScore(today: today, league: league, player: player))/Double(LeagueScoring.scale)
+        weekScore = Double(ledger.total)/Double(LeagueScoring.scale)
+        benchmark = ledger.announced.reduce(0) { $0 + $1.tier.benchmark }
     }
 }

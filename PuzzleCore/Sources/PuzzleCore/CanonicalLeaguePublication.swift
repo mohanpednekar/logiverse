@@ -13,6 +13,7 @@ public struct CanonicalLeagueBoardMap: Sendable {
               Set(boards.values).count == boards.count else { return nil }
         self.boards = boards
     }
+    public var ids: Set<String> { Set(boards.values) }
     public static func key(version: LeagueRulesVersion, league: League) -> String {
         "\(version.rawValue):\(league.rawValue)"
     }

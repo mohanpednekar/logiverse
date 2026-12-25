@@ -62,7 +62,7 @@ struct Sky: Identifiable, Hashable {
         switch source {
         case .standard: "With Infinity"
         case .milestone(let days): "Reach a \(days)-day streak"
-        case .journey: "Earned through exploration"
+        case .journey: id == WeeklyLeagueHonors.championSkyID ? "First Singularity Championship" : "Earned through exploration"
         }
     }
 
@@ -76,6 +76,12 @@ struct Sky: Identifiable, Hashable {
 
     static func journeySkies(_ honors: [JourneyHonor]) -> [Sky] {
         honors.filter { [.galaxyTheme, .animatedTheme, .exclusiveSet].contains($0.kind) }.map { honor in
+            if honor.id == WeeklyLeagueHonors.championSkyID {
+                return Sky(id: honor.id, name: honor.name,
+                    top: Color(red: 0.12, green: 0.08, blue: 0.27), bottom: .black,
+                    glow: Color(red: 0.85, green: 0.59, blue: 0.30),
+                    star: Color(red: 0.93, green: 0.91, blue: 1), source: .journey(animated: true))
+            }
             let hue = honor.cosmeticHue
             return Sky(id: honor.id, name: honor.name,
                 top: Color(hue: hue, saturation: 0.74, brightness: 0.24),
