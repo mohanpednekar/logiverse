@@ -85,7 +85,8 @@ export async function setUp({ catalog, bundleId, request, apply, log = console.l
       if (!found) {
         const recurring = board.recurrence && {
           recurrenceStartDate: recurrenceStart(board.recurrence, now),
-          recurrenceDuration: board.recurrence === 'daily' ? 'P1D' : 'P7D',
+          // Apple only takes a duration written in time components.
+          recurrenceDuration: board.recurrence === 'daily' ? 'PT24H' : 'PT168H',
           recurrenceRule: `FREQ=${board.recurrence.toUpperCase()};INTERVAL=1`,
         };
         found = await create('gameCenterLeaderboards', {
