@@ -340,15 +340,27 @@ public struct ExpeditionCosmosHistory: Codable, Hashable, Sendable {
     public mutating func advanceJourneyIfEligible(now: Date, solved: (String) -> Set<Int>) -> ExpeditionCosmos.ID? {
         guard ExpeditionCosmos(id: current).isComplete(solved: solved) else { return nil }
         let next: ExpeditionCosmos.ID
-        if case .journeyV3(let started, let galaxy) = current,
-           (0..<6).contains(galaxy),
-           let sibling = JourneyTopology(started: started).mapID(galaxy + 1) {
-            guard now >= Date(timeIntervalSince1970: Double(started)) else { return nil }
-            next = sibling
+        if case .journeyV3(let started, let galaxy) = current {
+            let root = JourneyTopology(started: started)
+            let admitted = Set(activated)
+            // Require a contiguous, genuinely completed prefix. Even a damaged imported
+            // history must not skip or re-create a prior region.
+            guard let currentMap = root.mapID(galaxy), currentMap == current,
+                  now >= Date(timeIntervalSince1970: Double(started)),
+                  root.galaxies.prefix(galaxy + 1).allSatisfy({ region in
+                      guard let id = root.mapID(region.index), admitted.contains(id) else { return false }
+                      return ExpeditionCosmos(id: id).isComplete(solved: solved)
+                  }) else { return nil }
+            if let sibling = root.mapID(galaxy + 1) {
+                next = sibling
+            } else {
+                guard root.isComplete(solved: solved),
+                      nextJourneyAt.map({ now >= $0 }) ?? true else { return nil }
+                let seconds = now.timeIntervalSince1970.rounded(.down)
+                guard seconds >= 0, seconds <= 253_402_300_799 else { return nil }
+                next = .journeyV3(started: Int64(seconds), galaxy: 0)
+            }
         } else {
-            // Recheck every ancestor, not merely the active map, on the boundary.
-            if case .journeyV3(let started, _) = current,
-               !JourneyTopology(started: started).isComplete(solved: solved) { return nil }
             guard nextJourneyAt.map({ now >= $0 }) ?? true else { return nil }
             let seconds = now.timeIntervalSince1970.rounded(.down)
             guard seconds >= 0, seconds <= 253_402_300_799 else { return nil }
@@ -380,7 +392,13 @@ public struct ExpeditionCosmosHistory: Codable, Hashable, Sendable {
             if map.isComplete(solved: solved) { completeGalaxies += 1 }
             if case .journeyV3(let started, _) = id { rootStarts.insert(started) }
         }
-        let completedRoots = rootStarts.filter { JourneyTopology(started: $0).isComplete(solved: solved) }.count
+        let admitted = Set(maps)
+        let completedRoots = rootStarts.filter { started in
+            let root = JourneyTopology(started: started)
+            return root.galaxies.allSatisfy { region in
+                root.mapID(region.index).map { admitted.contains($0) } ?? false
+            } && root.isComplete(solved: solved)
+        }.count
         if completedRoots >= 2 { return .odyssey }
         if completedRoots >= 1 { return .voyage }
         if completeGalaxies >= 2 { return .traverse }

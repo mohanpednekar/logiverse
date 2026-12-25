@@ -8,7 +8,7 @@ Logiverse brings classic logic, number, spatial and strategy puzzles together in
 
 - **Worlds** — endless practice and themed collections inspired by the history and origins of puzzles around the world. Unlock higher difficulties by solving the previous one.
 - **Today** — a fresh daily ladder of five difficulty tiers: Lunar, Solar, Stellar, Galactic and Cosmic. Collect Stardust, build constellations and watch your personal sky grow.
-- **Expedition / Odyssey** — travel across systems and planets by solving landing-site puzzles. Complete a Cosmos to eventually begin a new, procedurally generated Voyage. Explore earlier voyages again whenever you like.
+- **Journey / Odyssey** — progress from Inception through nested planets, star systems, galaxies, clusters and Cosmoi. Earn relics, skins, badges and cosmic honors, discover optional anomalies, and revisit earlier maps in the Atlas.
 - **League** — weekly time-based rankings, with ten leagues from Asteroid to Singularity. All players follow the same competitive rules; paid perks cannot buy a ranking advantage.
 - **Profile** — streaks, achievements, puzzle records, the daily archive and your personal sky.
 

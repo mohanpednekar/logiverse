@@ -363,4 +363,24 @@ final class DevModeTests: XCTestCase {
         }
         XCTAssertTrue(DevSection.allCases.contains { !$0.isShown(in: context, showAll: false) })
     }
+    @MainActor
+    func testJourneyChapterPreviewNeverTouchesPlayerSaveOrVault() {
+        let (dev, store, _) = makeDev()
+        let original = store.saveSnapshot
+        dev.previewJourney(.odyssey)
+        XCTAssertEqual(store.journeyChapter, .inception)
+        dev.setActive(true)
+        let beforeReserve = store.tokensNow.reserve
+        for chapter in JourneyChapter.allCases {
+            dev.previewJourney(chapter)
+            XCTAssertEqual(store.journeyChapter, chapter)
+            XCTAssertEqual(store.tokensNow.reserve, beforeReserve)
+        }
+        XCTAssertTrue(store.journeyHonors.contains { $0.kind == .prestigeHonor })
+        dev.setActive(false)
+        XCTAssertEqual(store.journeyChapter, .inception)
+        XCTAssertEqual(store.saveSnapshot.packsSolved, original.packsSolved)
+        XCTAssertEqual(store.saveSnapshot.journeyHonors, original.journeyHonors)
+    }
+
 }

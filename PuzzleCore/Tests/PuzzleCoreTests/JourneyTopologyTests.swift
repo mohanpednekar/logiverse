@@ -57,6 +57,15 @@ final class JourneyTopologyTests: XCTestCase {
             XCTAssertEqual(id, root.mapID(galaxy.index))
             XCTAssertNil(history.advanceJourneyIfEligible(now: start) { solved[$0] ?? [] })
             complete(id)
+            if galaxy.index == 1 {
+                let first = ExpeditionCosmos(id: root.mapID(0)!)
+                let pack = first.packID(for: .sudoku)
+                let before = solved[pack]
+                solved[pack] = []
+                XCTAssertNil(history.advanceJourneyIfEligible(now: start) { solved[$0] ?? [] },
+                             "a damaged prior sibling cannot be skipped")
+                solved[pack] = before
+            }
         }
         XCTAssertEqual(history.chapter { solved[$0] ?? [] }, .voyage)
         XCTAssertTrue(root.isComplete { solved[$0] ?? [] })
