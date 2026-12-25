@@ -360,6 +360,8 @@ final class GameModel: SaveWriter {
     private func begin(_ original: GameSession, isNew: Bool) {
         var s = original
         s.identifyLegacyUndoLeague(store.league.league)
+        // Asked before a friend's hint is counted, which alone never starts a clock.
+        let wasRunning = ClockStart.isRunning(s)
         if s.hintsUsed == 0, store.isFriendHinted(s.puzzle.id) { s.recordHint() }
         if isNew, s.leagueAttempt == nil, let authorizeNewAttempt {
             guard ownsSave, !Task.isCancelled else { return }
@@ -396,11 +398,11 @@ final class GameModel: SaveWriter {
                 leagueAwaitingStart = true
             }
         } else if clockStart.countdownSeconds > 0 {
-            if ClockStart.isRunning(s) { startClock() } else { startCountdown(clockStart.countdownSeconds) }
+            if wasRunning { startClock() } else { startCountdown(clockStart.countdownSeconds) }
         } else {
             // A reopened game opens paused, its board hidden, and its clock carries on only when
             // the player taps Resume. A new one waits for the first move (see `commit`).
-            isPaused = isTimed && ClockStart.isRunning(s)
+            isPaused = isTimed && wasRunning
             if isPaused { startClock() }
         }
     }
@@ -902,8 +904,6 @@ final class GameModel: SaveWriter {
 
     func keepMistakes() { checkOffer = nil }
 
-    /// Pauses a running clock or countdown, as opening a panel over the game does. It plays no
-    /// haptic, and only Resume starts it again.
     /// A friend's hint counts on the open game as the Hint button does, without a Photon.
     func noteFriendHint(puzzleID: String) {
         guard !isCanonical, var s = session, s.puzzle.id == puzzleID, !s.completed else { return }
@@ -912,6 +912,8 @@ final class GameModel: SaveWriter {
         if ownsSave, !leagueAwaitingStart { store.save(s) }
     }
 
+    /// Pauses a running clock or countdown, as opening a panel over the game does. It plays no
+    /// haptic, and only Resume starts it again.
     func holdClock() {
         if isCanonical {
             // The new shoulder clock, Rules and Photon sheet all use the

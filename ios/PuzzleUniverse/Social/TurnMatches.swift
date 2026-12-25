@@ -16,8 +16,14 @@ final class TurnMatches {
         var id: String { game.matchID }
 
         @MainActor var sentByMe: Bool { match.creator == GKLocalPlayer.local.gamePlayerID }
+        /// The sender took it back: Game Center forfeits only their side.
+        var withdrawn: Bool {
+            !match.isFinished && game.participants.contains {
+                $0.player?.gamePlayerID == match.creator && $0.matchOutcome == GKTurnBasedMatch.Outcome.quit
+            }
+        }
         @MainActor var needsMe: Bool {
-            game.status != .ended && game.currentParticipant?.player?.gamePlayerID == GKLocalPlayer.local.gamePlayerID
+            !withdrawn && game.status != .ended && game.currentParticipant?.player?.gamePlayerID == GKLocalPlayer.local.gamePlayerID
         }
         @MainActor var opponentName: String {
             game.participants.compactMap(\.player)
@@ -114,10 +120,17 @@ final class TurnMatches {
     }
 
     private func quit(_ game: GKTurnBasedMatch, data: Data) async {
-        if game.status != .ended {
+        let invited = game.participants.contains {
+            $0.player?.gamePlayerID == GKLocalPlayer.local.gamePlayerID && $0.status == .invited
+        }
+        if invited {
+            try? await game.declineInvite()
+        } else if game.status != .ended {
             if game.currentParticipant?.player?.gamePlayerID == GKLocalPlayer.local.gamePlayerID {
+                // Only my side quit, so a friend declining never reads as the sender withdrawing.
                 for participant in game.participants where participant.matchOutcome == GKTurnBasedMatch.Outcome.none {
-                    participant.matchOutcome = .quit
+                    participant.matchOutcome = participant.player?.gamePlayerID == GKLocalPlayer.local.gamePlayerID
+                        ? .quit : .tied
                 }
                 try? await game.endMatchInTurn(withMatch: data)
             } else {

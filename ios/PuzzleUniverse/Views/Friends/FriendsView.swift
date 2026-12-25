@@ -129,7 +129,7 @@ struct FriendsView: View {
                         }
                     }
                     .swipeActions {
-                        if item.game.status == .ended {
+                        if item.game.status == .ended || item.withdrawn {
                             Button("Remove", role: .destructive) { Task { await games.discard(item) } }
                         } else if item.sentByMe {
                             Button("Withdraw", role: .destructive) { Task { await games.discard(item) } }
@@ -144,6 +144,7 @@ struct FriendsView: View {
 
     private func status(_ item: TurnMatches.Item) -> String {
         let match = item.match
+        if item.withdrawn { return "Withdrawn" }
         if item.needsMe && item.sentByMe && !match.isFinished { return "They didn't play it. Tap to remove" }
         if item.game.status == .ended && !match.isFinished { return "Ended without an answer" }
         if match.mode == .help {

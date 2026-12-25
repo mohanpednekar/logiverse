@@ -11,6 +11,8 @@ struct NonogramBoard: View {
     let onEnd: () -> Void
 
     @State private var lastCell: Int?
+    /// Falls back to false when a drag ends or the system cancels it.
+    @GestureState private var dragging = false
 
     private var puzzle: Puzzle { session.puzzle }
     private var n: Int { puzzle.size }
@@ -129,6 +131,7 @@ struct NonogramBoard: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 0)
+                .updating($dragging) { _, state, _ in state = true }
                 .onChanged { value in
                     let col = Int(value.location.x / cell), row = Int(value.location.y / cell)
                     guard (0..<n).contains(col), (0..<n).contains(row) else { return }
@@ -145,6 +148,11 @@ struct NonogramBoard: View {
                     onEnd()
                 }
         )
+        .onChange(of: dragging) { _, active in
+            guard !active, lastCell != nil else { return }
+            lastCell = nil
+            onEnd()
+        }
     }
 
     @ViewBuilder

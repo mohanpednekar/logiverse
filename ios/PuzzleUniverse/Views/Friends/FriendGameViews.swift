@@ -199,21 +199,25 @@ struct TurnRaceScreen: View {
     private func send(_ outcome: FriendMatch.Result) {
         guard !sending, !sent else { return }
         sending = true
+        // Held here: the screen may be closed before the send finishes.
+        let key = saveKey
         Task {
             let me = GKLocalPlayer.local.gamePlayerID
+            var delivered = false
             switch purpose {
             case .challenge(let friend):
-                sent = await TurnMatches.shared.send(.race(puzzle, from: me, result: outcome), to: friend)
+                delivered = await TurnMatches.shared.send(.race(puzzle, from: me, result: outcome), to: friend)
             case .reply(let item):
                 var match = item.match
                 if (try? match.record(outcome, by: me)) != nil {
-                    sent = await TurnMatches.shared.finish(item.game, with: match)
+                    delivered = await TurnMatches.shared.finish(item.game, with: match)
                 }
             case .practice:
                 break
             }
+            if delivered, let key { UserDefaults.standard.removeObject(forKey: key) }
+            sent = delivered
             sending = false
-            if sent, let saveKey { UserDefaults.standard.removeObject(forKey: saveKey) }
         }
     }
 }
