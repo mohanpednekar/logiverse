@@ -16,6 +16,7 @@ struct RootView: View {
     @State private var shoulderLayout: ShoulderLayout?
     @State private var shoulderReadout: ShoulderReadout?
     @State private var showPhotons = false
+    @State private var showFriends = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -103,6 +104,15 @@ struct RootView: View {
             if let flight = deck.flight { SpaceFlightView(flight: flight).id(flight.id) }
         }
         .sheet(isPresented: $showPhotons) { PhotonShopView() }
+        // An invitation or a friend's turn opens Friends over whatever is on screen.
+        .fullScreenCover(isPresented: $showFriends) {
+            NavigationStack {
+                FriendsView()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Close") { showFriends = false } }
+                    }
+            }
+        }
         .environment(deck)
         .environment(\.sky, currentSky)
         .overlay(alignment: .top) {
@@ -143,7 +153,7 @@ struct RootView: View {
             switch destination {
             case .today: tab = .today
             case .league: tab = .league
-            case .friends: tab = .profile
+            case .friends: if GameCenter.shared.friendsScreens == 0 { showFriends = true }
             }
             GameCenter.shared.destination = nil
         }

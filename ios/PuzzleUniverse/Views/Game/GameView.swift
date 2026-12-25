@@ -23,6 +23,7 @@ struct GameView: View {
     @State private var showPhotonOptions = false
     @State private var photonOptionDestination: PhotonOptionDestination?
     @State private var showPhotonShop = false
+    @State private var friendAction: ShareWithFriendSheet.Action?
     @State private var adGeneration: Int?
     @State private var adPuzzle: String?
     private let isRouteCurrent: () -> Bool
@@ -229,6 +230,18 @@ struct GameView: View {
                 .presentationBackground(.ultraThinMaterial)
         }
         .sheet(isPresented: $showPhotonShop) { PhotonShopView() }
+        .sheet(isPresented: Binding(get: { friendAction != nil }, set: { if !$0 { friendAction = nil } })) {
+            if let action = friendAction, let session = model.session, let shared = SharedPuzzle(sharing: session.puzzle) {
+                ShareWithFriendSheet(action: action, puzzle: shared, board: session.entries)
+            }
+        }
+        .onChange(of: store.friendHintedPuzzle) { _, id in
+            if let id { model.noteFriendHint(puzzleID: id) }
+        }
+        // Friends opening over the game holds its clock.
+        .onChange(of: GameCenter.shared.friendsScreens) { old, count in
+            if count > old { model.holdClock() }
+        }
         // A clock that How to play paused stays paused until the player taps Resume.
         .sheet(isPresented: $showRules) {
             if let kind = model.puzzle?.kind ?? model.route.kind {
@@ -379,6 +392,12 @@ struct GameView: View {
                 .disabled(model.isLocked || session.completed)
         }
         .frame(maxWidth: 560)
+    }
+
+    /// Choosing a friend holds the clock, as How to play does.
+    private func openFriends(_ action: ShareWithFriendSheet.Action) {
+        model.holdClock()
+        friendAction = action
     }
 
     private var hintNeedsAd: Bool { (!model.isCanonical || authority?.mayMockCommerce == true) && purchases.policy(for: store).hintNeedsAd }
@@ -701,54 +720,11 @@ struct GameView: View {
         return session.puzzle.kind.displayName
     }
 
-    @ViewBuilder
     private func board(_ session: GameSession) -> some View {
-        let conflicts = store.settings.highlightConflicts ? model.conflicts : []
-        let hinted = model.hintCells
-        switch session.puzzle.kind {
-        case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath:
-            NumberGridBoard(session: session, selected: model.selected, conflicts: conflicts,
-                            highlightPeers: store.settings.highlightPeers,
-                            showRuleColors: store.settings.highlightConflicts, hintCells: hinted) { model.tap($0) }
-        case .takuzu:
-            TakuzuBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
-        case .queens:
-            QueensBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
-        case .lightUp:
-            LightUpBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
-        case .loneNumbers:
-            LoneNumbersBoard(session: session, conflicts: conflicts, hintCells: hinted, tint: session.puzzle.kind.color) { model.tap($0) }
-        case .mapColouring:
-            MapBoard(session: session, conflicts: conflicts, hintCells: hinted) { model.tap($0) }
-        case .nonogram:
-            NonogramBoard(session: session, conflicts: conflicts, selected: model.selected, hintCells: hinted) { cell, isFirst in
-                model.paint(cell, isFirst: isFirst)
-            } onEnd: {
-                model.endPaint()
-            }
-        case .maze:
-            MazeBoard(session: session, conflicts: conflicts, hintCells: hinted) { cell, isFirst in
-                model.paint(cell, isFirst: isFirst)
-            } onEnd: {
-                model.endPaint()
-            }
-        case .shapeFit:
-            ShapeFitBoard(session: session, conflicts: conflicts, hintCells: hinted) { cell, isFirst in
-                model.paint(cell, isFirst: isFirst)
-            } onEnd: {
-                model.endPaint()
-            }
-        case .pegSolitaire:
-            PegBoard(session: session, selected: model.selected, hintCells: hinted) { model.tap($0) }
-        case .sowing:
-            SowingBoard(session: session, hintCells: hinted) { model.tap($0) }
-        case .storehouseSowing:
-            StorehouseBoard(session: session, hintCells: hinted) { model.tap($0) }
-        case .towerOfHanoi:
-            HanoiBoard(session: session, selected: model.selected, hintCells: hinted) { model.tap($0) }
-        case .waterJugs:
-            JugsBoard(session: session, selected: model.selected, hintCells: hinted) { model.tap($0) }
-        }
+        PuzzleBoard(session: session, selected: model.selected,
+                    conflicts: store.settings.highlightConflicts ? model.conflicts : [], hintCells: model.hintCells,
+                    highlightPeers: store.settings.highlightPeers, showRuleColors: store.settings.highlightConflicts,
+                    onTap: { model.tap($0) }, onPaint: { model.paint($0, isFirst: $1) }, onPaintEnd: { model.endPaint() })
     }
 
     @ViewBuilder
@@ -947,6 +923,22 @@ struct GameView: View {
             }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
+            // Help from a friend sits with the other helps, at the top. Never in competition.
+            if let session = model.session, model.hintsAllowed, !session.completed, !model.isCanonical,
+               // A daily sent on could be practised before it is played for a leaderboard.
+               model.daily == nil, GameCenter.shared.isSignedIn, SharedPuzzle.levels.contains(session.puzzle.difficulty) {
+                Menu {
+                    // A move puzzle's position doesn't travel, so there is nothing to ask about.
+                    if !session.puzzle.kind.isMoveBased {
+                        Button("Ask a friend for a hint") { openFriends(.ask) }
+                    }
+                    Button("Send this puzzle to a friend") { openFriends(.send) }
+                } label: {
+                    Image(systemName: "person.2")
+                }
+                .accessibilityLabel("Friends")
+                .accessibilityIdentifier("game-tool-friends")
+            }
             if let session = model.session {
                 let kind = session.puzzle.kind
                 let idle = model.isLocked || session.completed || (!model.isCanonical && !purchases.hasLoaded)
