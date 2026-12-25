@@ -7,6 +7,7 @@ public struct ExpeditionCosmos: Sendable, Hashable {
         case curated
         case weeklyV1(monday: DayKey)
         case voyageV2(started: Int64)
+        case journeyV3(started: Int64, galaxy: Int)
 
         /// Shares the dailies' Gregorian civil day, not a locale-dependent week number.
         public static func weekly(containing day: DayKey) -> ID {
@@ -19,8 +20,11 @@ public struct ExpeditionCosmos: Sendable, Hashable {
         }
 
         public var startedAt: Date? {
-            if case .voyageV2(let seconds) = self { return Date(timeIntervalSince1970: Double(seconds)) }
-            return nil
+            switch self {
+            case .voyageV2(let seconds), .journeyV3(let seconds, _):
+                return Date(timeIntervalSince1970: Double(seconds))
+            default: return nil
+            }
         }
 
         public func packID(for kind: PuzzleKind) -> String {
@@ -28,6 +32,8 @@ public struct ExpeditionCosmos: Sendable, Hashable {
             case .curated: return Expedition.packPrefix + kind.rawValue
             case .voyageV2(let started):
                 return Expedition.packPrefix + "v2.\(started).\(kind.rawValue)"
+            case .journeyV3(let started, let galaxy):
+                return Expedition.packPrefix + "v3.\(started).\(galaxy).\(kind.rawValue)"
             case .weeklyV1(let monday):
                 return Expedition.packPrefix + "w1.\(monday.dayNumber).\(kind.rawValue)"
             }
@@ -45,6 +51,15 @@ public struct ExpeditionCosmos: Sendable, Hashable {
                let kind = PuzzleKind(rawValue: String(parts[2])),
                ExpeditionCosmos.v1Kinds.contains(kind) {
                 return (.voyageV2(started: started), kind)
+            }
+            if parts.count == 4, parts[0] == "v3", let started = Int64(parts[1]),
+               (0...253_402_300_799).contains(started), String(started) == parts[1],
+               let galaxy = Int(parts[2]), String(galaxy) == parts[2],
+               let kind = PuzzleKind(rawValue: String(parts[3])),
+               ExpeditionCosmos.v1Kinds.contains(kind),
+               let id = JourneyTopology(started: started).mapID(galaxy),
+               ExpeditionCosmos(id: id).kinds.contains(kind) {
+                return (id, kind)
             }
             guard parts.count == 3, parts[0] == "w1",
                   let number = Int(parts[1]), (0...3_000_000).contains(number),
@@ -116,8 +131,20 @@ public struct ExpeditionCosmos: Sendable, Hashable {
                 return .init(id: template.id, name: template.name, blurb: template.blurb,
                              kinds: kinds, center: center)
             }
-        case .voyageV2(let started):
-            var rng = SeededRandom(seed: Seeds.combine(0x434F_534D_4F53_0002, UInt64(bitPattern: started)))
+        case .voyageV2(let started), .journeyV3(let started, _):
+            let seed: UInt64
+            if case .journeyV3(_, let galaxy) = id {
+                guard (0...253_402_300_799).contains(started), JourneyTopology(started: started).galaxy(galaxy) != nil else {
+                    systems = []
+                    mirrored = false
+                    generatedSites = [:]
+                    return
+                }
+                seed = Seeds.combine(0x434F_534D_4F53_0003, UInt64(bitPattern: started), UInt64(galaxy))
+            } else {
+                seed = Seeds.combine(0x434F_534D_4F53_0002, UInt64(bitPattern: started))
+            }
+            var rng = SeededRandom(seed: seed)
             let count = 4 + rng.int(below: 2)
             let mirror = rng.int(below: 2) == 0
             mirrored = mirror
@@ -236,7 +263,7 @@ public struct ExpeditionCosmos: Sendable, Hashable {
     }
 
     public func isComplete(solved: (String) -> Set<Int>) -> Bool {
-        sitesSolved(solved: solved) == totalSites
+        totalSites > 0 && sitesSolved(solved: solved) == totalSites
     }
 
     public func openSystems(solved: (String) -> Set<Int>) -> Int {
@@ -288,6 +315,7 @@ public struct ExpeditionCosmosHistory: Codable, Hashable, Sendable {
 
     @discardableResult
     public mutating func advanceVoyageIfEligible(now: Date, solved: (String) -> Set<Int>) -> ExpeditionCosmos.ID? {
+        if case .journeyV3 = current { return nil }
         guard ExpeditionCosmos(id: current).isComplete(solved: solved),
               nextVoyageAt.map({ now >= $0 }) ?? true else { return nil }
         let seconds = now.timeIntervalSince1970.rounded(.down)
@@ -296,6 +324,69 @@ public struct ExpeditionCosmosHistory: Codable, Hashable, Sendable {
         guard !activated.contains(next) else { return nil }
         activated.append(next)
         return next
+    }
+
+    /// The next map in a nested journey opens immediately after a genuine full galaxy.
+    /// A *new Cosmos* still requires the current Cosmos to be fully solved and the
+    /// original start-anchored weekly cooldown; never require a timer between galaxies.
+    public var nextJourneyAt: Date? {
+        if case .journeyV3(let started, let galaxy) = current,
+           (0..<6).contains(galaxy),
+           JourneyTopology(started: started).mapID(galaxy + 1) != nil { return nil }
+        return nextVoyageAt
+    }
+
+    @discardableResult
+    public mutating func advanceJourneyIfEligible(now: Date, solved: (String) -> Set<Int>) -> ExpeditionCosmos.ID? {
+        guard ExpeditionCosmos(id: current).isComplete(solved: solved) else { return nil }
+        let next: ExpeditionCosmos.ID
+        if case .journeyV3(let started, let galaxy) = current,
+           (0..<6).contains(galaxy),
+           let sibling = JourneyTopology(started: started).mapID(galaxy + 1) {
+            guard now >= Date(timeIntervalSince1970: Double(started)) else { return nil }
+            next = sibling
+        } else {
+            // Recheck every ancestor, not merely the active map, on the boundary.
+            if case .journeyV3(let started, _) = current,
+               !JourneyTopology(started: started).isComplete(solved: solved) { return nil }
+            guard nextJourneyAt.map({ now >= $0 }) ?? true else { return nil }
+            let seconds = now.timeIntervalSince1970.rounded(.down)
+            guard seconds >= 0, seconds <= 253_402_300_799 else { return nil }
+            next = .journeyV3(started: Int64(seconds), galaxy: 0)
+        }
+        guard !activated.contains(next) else { return nil }
+        activated.append(next)
+        return next
+    }
+
+    /// The complete hierarchy is based on genuinely solved leaves, not claimed history or
+    /// a cached display label. Looking back at an archived map cannot downgrade it.
+    public func chapter(solved: (String) -> Set<Int>) -> JourneyChapter {
+        let maps = [.curated] + activated
+        var completePlanets = 0
+        var completeSystems = 0
+        var completeGalaxies = 0
+        var rootStarts = Set<Int64>()
+        for id in maps {
+            let map = ExpeditionCosmos(id: id)
+            completePlanets += map.kinds.filter { kind in
+                Set(map.siteDifficulties(for: kind).indices).isSubset(of: solved(map.packID(for: kind)))
+            }.count
+            completeSystems += map.systems.filter { system in
+                system.kinds.allSatisfy { kind in
+                    Set(map.siteDifficulties(for: kind).indices).isSubset(of: solved(map.packID(for: kind)))
+                }
+            }.count
+            if map.isComplete(solved: solved) { completeGalaxies += 1 }
+            if case .journeyV3(let started, _) = id { rootStarts.insert(started) }
+        }
+        let completedRoots = rootStarts.filter { JourneyTopology(started: $0).isComplete(solved: solved) }.count
+        if completedRoots >= 2 { return .odyssey }
+        if completedRoots >= 1 { return .voyage }
+        if completeGalaxies >= 2 { return .traverse }
+        if completeSystems >= 2 { return .expedition }
+        if completePlanets >= 1 { return .probe }
+        return .inception
     }
 
     /// A missed week doesn't create a backlog, and clock rollback can't unlock an older Cosmos.
