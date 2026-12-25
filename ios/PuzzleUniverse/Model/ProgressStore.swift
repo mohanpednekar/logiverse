@@ -165,6 +165,8 @@ final class ProgressStore {
     }
 
     private let defaults: UserDefaults
+    /// The latest puzzle a friend hinted on, for a game that is open.
+    private(set) var friendHintedPuzzle: String?
     /// A scratch reducer never writes defaults, announces externally or runs a debounced save.
     private let isCanonicalCandidate: Bool
     private let isCanonicalProjection: Bool
@@ -1708,6 +1710,20 @@ final class ProgressStore {
         let sky = publicSky(today: currentGameDay)
         Task { await SkySharing.publish(sky) }
     }
+
+    /// Remembers that a friend gave a hint on this puzzle. The game counts it, whether it is
+    /// open now or opened later.
+    func noteFriendHint(puzzleID: String) {
+        let ids = (defaults.stringArray(forKey: friendHintKey) ?? []).filter { $0 != puzzleID }
+        defaults.set(Array((ids + [puzzleID]).suffix(200)), forKey: friendHintKey)
+        friendHintedPuzzle = puzzleID
+    }
+
+    func isFriendHinted(_ puzzleID: String) -> Bool {
+        defaults.stringArray(forKey: friendHintKey)?.contains(puzzleID) == true
+    }
+
+    private var friendHintKey: String { "\(saveKey).friend-hinted" }
 
     /// A restarted daily has lost its hint count and time, so it can't score for friends.
     func friendScoreRestarted(_ puzzle: Puzzle, day: DayKey) {

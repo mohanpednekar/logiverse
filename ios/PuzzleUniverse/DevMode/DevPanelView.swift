@@ -42,6 +42,7 @@ struct DevPanelView: View {
     @State private var showAll = false
     /// The screens in view when the panel opened.
     @State private var context: Set<DevScreen> = []
+    @State private var friendPreview: FriendPreview?
 
     private func shows(_ section: DevSection) -> Bool { section.isShown(in: context, showAll: showAll) }
 
@@ -100,6 +101,14 @@ struct DevPanelView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .sheet(item: $friendPreview) { preview in
+                switch preview {
+                case .race:
+                    TurnRaceScreen(puzzle: SharedPuzzle(kind: .sudoku, difficulty: .beginner, seed: 1), purpose: .practice)
+                case .hint:
+                    HelpAnswerScreen(match: Self.sampleHelp, item: nil)
+                }
             }
         }
         // A daily level cleared or replayed from here flies on once the panel is out of the way.
@@ -264,11 +273,24 @@ struct DevPanelView: View {
                 GKAchievement.resetAchievements { _ in }
             }
             .disabled(!GameCenter.shared.isSignedIn)
+            // Friend screens on one device, with nothing sent.
+            Button("Try a friend race") { friendPreview = .race }
+            Button("Try giving a hint") { friendPreview = .hint }
         } header: {
             Text("Friends")
         } footer: {
             Text("Reporting and resetting change your real Game Center account, not the dev save.")
         }
+    }
+
+    private enum FriendPreview: String, Identifiable {
+        case race, hint
+        var id: String { rawValue }
+    }
+
+    private static var sampleHelp: FriendMatch {
+        let puzzle = SharedPuzzle(kind: .sudoku, difficulty: .beginner, seed: 1)
+        return .help(puzzle, from: "sample", board: puzzle.puzzle()?.startEntries ?? [])
     }
 
     private var leagueSection: some View {
