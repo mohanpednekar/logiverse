@@ -108,19 +108,24 @@ struct FriendsView: View {
     }
 
     private var playSection: some View {
-        Section("Live race") {
+        Section("Play live") {
             Picker("Puzzle", selection: Binding(get: { offer.kind }, set: { offer = .random(kind: $0, difficulty: offer.difficulty) })) {
                 ForEach(PuzzleKind.allCases) { Text($0.displayName).tag($0) }
             }
             Picker("Level", selection: Binding(get: { offer.difficulty }, set: { offer = .random(kind: offer.kind, difficulty: $0) })) {
                 ForEach(SharedPuzzle.levels) { Text($0.displayName).tag($0) }
             }
-            Button("Invite or find a player") {
+            Button("Race: invite or find a player") {
                 offer = .random(kind: offer.kind, difficulty: offer.difficulty)
                 invite = nil
                 sheet = .matchmaker
             }
             .accessibilityIdentifier("friends-race")
+            Button("Solve together with SharePlay") {
+                offer = .random(kind: offer.kind, difficulty: offer.difficulty)
+                GroupPlay.shared.start(offer)
+            }
+            .accessibilityIdentifier("friends-group-solve")
         }
     }
 
