@@ -186,3 +186,33 @@ test('Only earlier entries cost time to undo, and the level carries over a new m
   await expect(page.getByRole('button',{name:'Undo +2s',exact:true})).toBeEnabled()
   await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
 })
+
+const families=['sudoku','futoshiki','takuzu','nonogram','latinSquare','magicSquare','maze','pegSolitaire','shapeFit','sowing','queens','mapColouring','knightsTour','storehouseSowing','towerOfHanoi','waterJugs','skyscrapers','kropki','jigsawSudoku','sumCages','cageMath','lightUp','loneNumbers']
+for(const kind of families) test('playable family: '+kind,async({page})=>{
+  test.setTimeout(90000)
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByLabel('Puzzle',{exact:true}).selectOption(kind)
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  const board=page.locator('#board')
+  await expect(board).toHaveAttribute('data-kind',kind)
+  const cells=board.getByRole('button')
+  const before=await cells.allTextContents()
+  const enabled=board.locator('button:enabled')
+  await expect(enabled.first()).toBeVisible()
+  await enabled.first().click()
+  if(['pegSolitaire','towerOfHanoi','waterJugs'].includes(kind)){
+    await board.locator('button:enabled:not(.selected)').first().click()
+  } else if(['sudoku','futoshiki','latinSquare','magicSquare','knightsTour','skyscrapers','kropki','jigsawSudoku','sumCages','cageMath'].includes(kind)) {
+    await page.getByRole('button',{name:'Enter 1',exact:true}).click()
+  }
+  await expect(page.getByRole('button',{name:/^Undo/})).toBeEnabled()
+  await page.getByRole('button',{name:/^Undo/}).click()
+  expect(await cells.allTextContents()).toEqual(before)
+  await page.reload()
+  await expect(board).toHaveAttribute('data-kind',kind,{timeout:30000})
+  await expect(page.getByRole('button',{name:'Resume'})).toBeEnabled()
+  await page.getByRole('button',{name:'Resume'}).click()
+  expect(await cells.allTextContents()).toEqual(before)
+})
