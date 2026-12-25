@@ -1689,8 +1689,8 @@ final class ProgressStore {
                                        defaults: defaults, saveKey: saveKey)
         let state = league
         if state.hasJoined, let week = state.week {
-            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week, from: state.firstDay(of: week)),
-                                    league: state.league)
+            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week),
+                                    playedThrough: state.playedThrough(week), league: state.league)
         }
     }
 
@@ -1746,7 +1746,10 @@ final class ProgressStore {
             let (after, newResults) = await Task.detached(priority: .userInitiated) { () -> (LeagueState, [LeagueResult]) in
                 var state = before
                 state.join(today: requestedDay)
-                let results = state.settle(today: requestedDay)
+                // Dev mode's skipped weeks have no real players.
+                let results = state.settle(today: requestedDay, players: { week, league in
+                    tenLeaguesNow ? [] : LeagueGameCenter.cachedPlayers(week: week, league: league)
+                })
                 if tenLeaguesNow { state.devUseTenLeagues() }
                 return (state, results)
             }.value
@@ -1859,8 +1862,8 @@ final class ProgressStore {
         flush() // membership, score and Core eligibility persist together
         // The dev save never reaches the real leaderboard.
         if reportsToFriends, let week = state.week {
-            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week, from: state.firstDay(of: week)),
-                                    league: state.league)
+            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week),
+                                    playedThrough: state.playedThrough(week), league: state.league)
         }
         return true
     }

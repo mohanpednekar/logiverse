@@ -36,7 +36,7 @@ Logiverse follows the shared [GitHub workflows](https://github.com/mohanpednekar
 - **Release Candidate / Public:** candidates require native validation before archive; public distribution and App Store submission are separately controlled. Development work must not leak into external builds.
 - Weekly Swift CodeQL and on-demand screenshots use the shared queue, not arbitrary reruns. No overlapping macOS jobs across projects.
 
-The iOS bundle ID is `com.mohanpednekar.logiverse`; the Watch companion is `com.mohanpednekar.logiverse.watchkitapp`. Both must be registered in the same Apple Developer team. Automated upload uses App Store Connect team API credentials and automatic cloud-managed signing. Only the Actions secret names `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` and `APPLE_TEAM_ID` belong in configuration; never commit their values. The workflow run number supplies the build number.
+The iOS bundle ID is `com.mohanpednekar.logiverse`; the Watch companion is `com.mohanpednekar.logiverse.watchkitapp` and the widget extension `com.mohanpednekar.logiverse.widgets`. All must be registered in the same Apple Developer team (automatic signing registers them). The app and its widgets share one keychain access group, not an App Group, which signing with an App Store Connect key cannot set up. Automated upload uses App Store Connect team API credentials and automatic cloud-managed signing. Only the Actions secret names `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` and `APPLE_TEAM_ID` belong in configuration; never commit their values. The workflow run number supplies the build number.
 
 ## Internal-only development
 

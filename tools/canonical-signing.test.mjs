@@ -22,7 +22,7 @@ test('canonical signing and map are selected by both explicit internal flags; pu
   assert.equal(setting(phone, 'LOGIVERSE_CANONICAL_CONTAINER_EFFECTIVE'), '$(LOGIVERSE_CANONICAL_CONTAINER_$(LOGIVERSE_DEV_MODE)_$(LOGIVERSE_CANONICAL_SIGNING))');
   for (const dev of ['NO', 'YES']) for (const sign of ['NO', 'YES']) {
     const enabled = dev === 'YES' && sign === 'YES';
-    assert.equal(setting(phone, 'LOGIVERSE_CANONICAL_ENTITLEMENTS_' + dev + '_' + sign), enabled ? 'CanonicalInternal.entitlements' : '');
+    assert.equal(setting(phone, 'LOGIVERSE_CANONICAL_ENTITLEMENTS_' + dev + '_' + sign), enabled ? 'CanonicalInternal.entitlements' : 'Logiverse.entitlements');
     assert.equal(setting(phone, 'LOGIVERSE_CANONICAL_CONTAINER_' + dev + '_' + sign), enabled ? container : '');
     assert.equal(setting(phone, 'LOGIVERSE_CANONICAL_INTERNAL_CONDITION_' + dev + '_' + sign), enabled ? 'LOGIVERSE_CANONICAL_INTERNAL' : '');
   }
@@ -46,8 +46,15 @@ test('phone template grants only approved private CloudKit container and Game Ce
     'com.apple.developer.game-center': true,
     'com.apple.developer.icloud-container-identifiers': [container],
     'com.apple.developer.icloud-services': ['CloudKit'],
-    'com.apple.developer.icloud-container-environment': 'Production'
+    'com.apple.developer.icloud-container-environment': 'Production',
+    'keychain-access-groups': ['$(DEVELOPMENT_TEAM).com.mohanpednekar.logiverse.shared']
   });
+  // Without the internal flags the phone carries only the group it shares with its widgets.
+  for (const name of ['ios/Logiverse.entitlements', 'ios/LogiverseWidgets/LogiverseWidgets.entitlements']) {
+    const file = new URL(name, repo).pathname;
+    assert.deepEqual(JSON.parse(execFileSync('python3', ['-c', 'import plistlib,json,sys; print(json.dumps(plistlib.load(open(sys.argv[1],"rb"))))', file], {encoding:'utf8'})),
+      {'keychain-access-groups': ['$(DEVELOPMENT_TEAM).com.mohanpednekar.logiverse.shared']});
+  }
   assert.doesNotMatch(watch, /CODE_SIGN_ENTITLEMENTS|LogiverseCanonicalContainer|LOGIVERSE_CANONICAL/);
   assert.equal(setting(watch, 'LOGIVERSE_DEV_MODE_CONDITION_NO'), '');
   assert.equal(setting(watch, 'LOGIVERSE_DEV_MODE_CONDITION_YES'), 'LOGIVERSE_DEV_MODE');

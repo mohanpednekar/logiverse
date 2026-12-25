@@ -108,11 +108,12 @@ A flight's haptic lasts as long as the flight and is built from `FlightPath`, so
 
 Silence is a decision too. These play nothing:
 
-- **Navigation:** switching tabs or tapping the current one, opening or closing a sheet, page, planet, Settings, the sky, the Expedition map, *How to play*, the Infinity or Odyssey page or a purchase sheet; looking at another daily level; changing months or views in the Archive; putting *Continue* away. Apple's own tab bars and pages are silent.
+- **Navigation:** opening the app from a widget or the Live Activity, switching tabs or tapping the current one, opening or closing a sheet, page, planet, Settings, the sky, the Expedition map, *How to play*, the Infinity or Odyssey page or a purchase sheet; looking at another daily level; changing months or views in the Archive; putting *Continue* away. Apple's own tab bars and pages are silent.
 - **Moving the view:** scrolling, panning, zooming, looking around the sky, the ship travelling to a planet.
 - **Dead taps:** a given cell, an empty pit, a move that isn't allowed, Undo with nothing to undo. The board not changing says it.
 - **System controls:** switches, pickers and sliders already play Apple's own feedback. Only turning *Haptic feedback* on adds a `toggle`.
 - **Anything the player didn't touch:** ads, autosave, a freeze covering a missed day, tokens refilling, a week settling, an achievement for coming back after 30 days (its banner is enough). A flight is the exception: it fills the screen.
+- **Widgets and the Live Activity:** they only show; nothing on them is pressed or plays.
 - **Dev controls**, except dev mode's list of haptics.
 
 ## Settings and accessibility
