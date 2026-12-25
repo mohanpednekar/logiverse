@@ -173,6 +173,8 @@ struct WebCommand: Decodable {
     var seed: String? = nil
     var difficulty: String? = nil
     var cell: Int? = nil
+    var cells: [Int]? = nil
+    var gestureElapsed: Double? = nil
     var value: Int? = nil
     var elapsed: Double? = nil
     var cost: Int? = nil
@@ -392,6 +394,17 @@ func validSoloSession(_ s: GameSession) -> Bool {
         else if session.puzzle.kind.usesNumberPad, let value = c.value { changed = session.toggleNote(value, at: cell) }
         else { changed = false }
         if changed { state.started = true }
+    case "paint":
+        guard [.nonogram, .maze, .shapeFit].contains(session.puzzle.kind), let cells = c.cells,
+              !cells.isEmpty, cells.count <= session.puzzle.cellCount else {
+            return reply(state, now: now, error: "Invalid stroke")
+        }
+        if !state.started, let t = c.gestureElapsed, t.isFinite {
+            session.elapsed = max(0, min(t, 31_536_000))
+        }
+        do { session = try CanonicalBoardAction.paint(cells: cells, value: c.value).replay(on: session) }
+        catch { return reply(state, now: now, error: "Invalid stroke") }
+        state.started = true
     case "move":
         guard let from = c.cell, let to = c.to, session.legalMoves.contains(PuzzleMove(from: from, to: to)) else { return reply(state, now: now, error: "Invalid move") }
         if session.make(PuzzleMove(from: from, to: to)) { state.started = true }

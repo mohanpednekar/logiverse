@@ -34,7 +34,7 @@ function command(type, extra={}, paint=true) {
     localStorage.setItem(saveKey,result.save)
     saved=result.save; model=result
     if (!result.error && type==='hint') { hintText=result.hint??''; hintCells=result.hintCells??[] }
-    if (!result.error && ['start','startDaily','resume','leave','viewMode','set','note','move','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
+    if (!result.error && ['start','startDaily','resume','leave','viewMode','set','note','paint','move','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
     if (['start','startDaily','resume','leave','viewMode'].includes(type)&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1 }
     if (result.completed) { stop(); elapsed=result.elapsed }
     if (paint) { status(result.error??(result.completed?'Puzzle solved!':'')); render() }
@@ -125,7 +125,9 @@ function choose(i) {
   if(model.moveBased) {
     const moves=model.legalMoves
     const direct=moves.find(m=>m.from===i&&m.to===i)
-    const target=direct??moves.find(m=>m.from===selected&&m.to===i)
+    if(!direct&&i===selected){selected=null;render();return}
+    const incoming=moves.filter(m=>m.to===i)
+    const target=direct??moves.find(m=>m.from===selected&&m.to===i)??(model.kind==='pegSolitaire'&&selected==null&&incoming.length===1?incoming[0]:null)
     if(target) {
       const old=model.started
       selected=null
@@ -140,6 +142,50 @@ function choose(i) {
     selected=i; move(value)
   }
 }
+// Pointer capture belongs to the board, not a cell that the renderer replaces.
+// One completed stroke is submitted as one shared PuzzleCore paint action.
+let stroke=null,suppressPointerClick=false
+const paintKinds=['nonogram','maze','shapeFit']
+const board=$('board')
+function strokeCell(x,y){
+  const b=document.elementFromPoint(x,y)?.closest('button[data-cell]')
+  if(!b||!board.contains(b)||b.disabled)return null
+  const i=Number(b.dataset.cell)
+  return Number.isInteger(i)&&model.givens[i]==null?{i,b}:null
+}
+function previewStroke(x,y){
+  if(!stroke)return
+  const cell=strokeCell(x,y)
+  if(!cell||stroke.cells.has(cell.i))return
+  stroke.cells.add(cell.i);cell.b.classList.add('stroke-preview')
+}
+board.addEventListener('pointerdown',e=>{
+  if(!model||!paintKinds.includes(model.kind)||e.button!==0||stale||busy||model.completed||(model.started&&!running))return
+  const cell=strokeCell(e.clientX,e.clientY)
+  if(!cell)return
+  e.preventDefault()
+  board.setPointerCapture(e.pointerId)
+  const paint=model.kind==='maze'?1:brush
+  stroke={id:e.pointerId,cells:new Set(),value:model.entries[cell.i]===paint?null:paint,startedAt:performance.now()}
+  previewStroke(e.clientX,e.clientY)
+})
+board.addEventListener('pointermove',e=>{
+  if(stroke?.id!==e.pointerId)return
+  for(const p of e.getCoalescedEvents?.()??[e])previewStroke(p.clientX,p.clientY)
+  previewStroke(e.clientX,e.clientY)
+})
+board.addEventListener('pointerup',e=>{
+  if(stroke?.id!==e.pointerId)return
+  previewStroke(e.clientX,e.clientY)
+  const current=stroke;stroke=null
+  if(board.hasPointerCapture(e.pointerId))board.releasePointerCapture(e.pointerId)
+  suppressPointerClick=true;setTimeout(()=>{suppressPointerClick=false},0)
+  const wasStarted=model.started
+  const ok=command('paint',{cells:[...current.cells],value:current.value,gestureElapsed:(performance.now()-current.startedAt)/1000})
+  if(ok&&!wasStarted&&model.started&&!model.completed){elapsed=model.elapsed;resume();render()}
+})
+board.addEventListener('pointercancel',e=>{if(stroke?.id===e.pointerId){stroke=null;render()}})
+board.addEventListener('click',e=>{if(suppressPointerClick&&e.detail>0){e.preventDefault();e.stopImmediatePropagation();suppressPointerClick=false}},true)
 function move(value) {
   if (selected===null||!model||stale||busy||model.completed||(model.started&&!running)) return
   const wasStarted=model.started
