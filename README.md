@@ -28,7 +28,7 @@ Puzzles are generated and validated on-device. Grid puzzles are checked for a un
 
 Play with pencil notes, contextual hints, checks and undo in solo modes. Higher difficulties are earned through play. League puzzles have their own rules, without hints or checks; undo carries a time penalty that increases in the higher leagues.
 
-Photons power solo attempts and assistance. The rechargeable Photon Core is what you spend; the Vault holds reserve Photons that can be transferred manually. Eternity unlocks premium puzzle content permanently, while Infinity includes that content during the subscription and adds ongoing benefits. The current TestFlight purchase and ad flows are **mock/test-only**; live monetization is not enabled.
+Photons power solo attempts and assistance. The rechargeable Photon Core is what you spend; the Vault holds reserve Photons that can be transferred manually. Eternity unlocks premium puzzle content permanently, while Infinity includes that content during the subscription and adds ongoing benefits. TestFlight purchases go through Apple's sandbox and charge nothing; the ad is still a placeholder.
 
 Logiverse is designed for iPhone and iPad, with adaptive layouts, VoiceOver labels, Reduce Motion support, sound and haptic feedback. The Apple Watch companion offers quick, one-handed mini puzzles, using touch gestures and the Digital Crown.
 
