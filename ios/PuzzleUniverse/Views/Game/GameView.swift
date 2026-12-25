@@ -123,7 +123,8 @@ struct GameView: View {
             Button(restartCost == 0 ? "Restart" : "Restart · \(restartCost) Photon\(restartCost == 1 ? "" : "s")", role: .destructive) {
                 restart()
             }
-            .accessibilityIdentifier("restart-confirm")
+            // Native alert buttons already expose their labels. A custom identifier
+            // wraps the UIAlertController action in a second accessible Button on iOS 26.
         } message: {
             Text("Current progress and time will be lost.")
         }

@@ -19,9 +19,7 @@ struct ExpeditionView: View {
     @Environment(\.shoulderHUD) private var shoulderHUD
     @Environment(\.adaptiveNavigation) private var navigation
     @State private var viewportWidth: CGFloat = 0
-    @State private var mapViewport: CGSize = .zero
     @State private var focusRequest = 0
-    @State private var focusedRequest = -1
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -52,42 +50,45 @@ struct ExpeditionView: View {
         let location = store.expeditionLocation(policy: policy, in: cosmos)
         let next = cosmos.suggestedPlanet(solved: { store.solvedLevels(in: $0) }, canEnter: { policy.access(to: $0).isPlayable })
         let suggested: PuzzleKind? = store.solvedLevels(in: cosmos.packID(for: next)).count < cosmos.siteDifficulties(for: next).count ? next : nil
-        ScrollViewReader { proxy in
-            ScrollView([.horizontal, .vertical]) {
-                CosmosMap(cosmos: cosmos, scale: scale, ship: location, selected: selected, suggested: suggested,
-                          chartedSystems: store.expeditionOpenSystems(in: cosmos),
-                          gates: cosmos.systems.map { gate($0, policy: policy) },
-                          progress: { store.solvedLevels(in: cosmos.packID(for: $0)).count }) { kind in
-                    choose(kind, proxy: proxy)
+        GeometryReader { geometry in
+            // Create the scroll container with its real two-axis starting offset.
+            // A ScrollViewReader request after layout can be silently ignored for
+            // a positioned marker in a ZStack. The camera uses its map coordinates
+            // directly instead of asking accessibility to scroll a hidden button.
+            if geometry.size.width > 0, geometry.size.height > 0 {
+                let destination = cosmos.position(of: selected ?? suggested ?? location)
+                let anchor = UnitPoint(
+                    x: CGFloat(ExpeditionMapCamera.anchor(point: destination.x, extent: Expedition.mapWidth,
+                                                        viewport: Double(geometry.size.width), scale: Double(scale), padding: 24)),
+                    y: CGFloat(ExpeditionMapCamera.anchor(point: destination.y, extent: Expedition.mapHeight,
+                                                        viewport: Double(geometry.size.height), scale: Double(scale), padding: 24)))
+                ScrollView([.horizontal, .vertical]) {
+                    CosmosMap(cosmos: cosmos, scale: scale, ship: location, selected: selected, suggested: suggested,
+                              chartedSystems: store.expeditionOpenSystems(in: cosmos),
+                              gates: cosmos.systems.map { gate($0, policy: policy) },
+                              progress: { store.solvedLevels(in: cosmos.packID(for: $0)).count }) { kind in
+                        choose(kind)
+                    }
+                    .padding(24)
                 }
-                .padding(24)
+                .scrollIndicators(.hidden)
+                .mapInitialAnchor(anchor)
+                .id(focusRequest)
+                .simultaneousGesture(
+                    MagnifyGesture()
+                        .updating($pinch) { value, state, _ in state = value.magnification }
+                        .onEnded { value in zoom = Self.clamp(zoom * value.magnification) }
+                )
             }
-            .scrollIndicators(.hidden)
-            .simultaneousGesture(
-                MagnifyGesture()
-                    .updating($pinch) { value, state, _ in state = value.magnification }
-                    .onEnded { value in zoom = Self.clamp(zoom * value.magnification) }
-            )
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { mapViewport = $0 }
-            .onChange(of: cosmos.id) { _, _ in
-                selected = nil
-                zoom = 0.85
-                focusRequest += 1
-            }
-            .onAppear {
-                selected = nil
-                focusRequest += 1
-            }
-            .task(id: "\(focusRequest):\(mapViewport.width):\(mapViewport.height)") {
-                // ScrollViewReader cannot position an unlaid-out two-axis map.
-                // Wait for its real viewport, and focus just once (never fight panning).
-                guard mapViewport.width > 0, mapViewport.height > 0, focusedRequest != focusRequest else { return }
-                let request = focusRequest
-                await Task.yield()
-                guard !Task.isCancelled, request == focusRequest else { return }
-                proxy.scrollTo(suggested ?? location, anchor: .center)
-                focusedRequest = request
-            }
+        }
+        .onChange(of: cosmos.id) { _, _ in
+            selected = nil
+            zoom = 0.85
+            focusRequest += 1
+        }
+        .onAppear {
+            selected = nil
+            focusRequest += 1
         }
         .background { CosmosBackdropColor() }
         .safeAreaInset(edge: .top, spacing: 0) { header }
@@ -338,7 +339,7 @@ struct ExpeditionView: View {
     /// Choosing a planet shows its sites; an open one is also where the ship travels.
     /// Ordinary browsing is silent. The first genuine jump to a charted, newly reached
     /// system is a remembered journey, progressively grander along a Cosmos's route.
-    private func choose(_ kind: PuzzleKind, proxy: ScrollViewProxy) {
+    private func choose(_ kind: PuzzleKind) {
         if let authority, !authority.mayMutate { return }
         let map = cosmos
         let policy = purchases.policy(for: store)
@@ -380,7 +381,9 @@ struct ExpeditionView: View {
                 }
             }
         }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { proxy.scrollTo(kind, anchor: .center) }
+        // An explicit selection recenters the map in the remaining viewport.
+        // Panning and zooming never change the scroll identity.
+        focusRequest += 1
     }
 }
 
@@ -874,5 +877,19 @@ private struct PlanetPanel: View {
         .accessibilityLabel("Site \(index + 1), \(difficulty.displayName)")
         .accessibilityValue(done ? "Explored" : !open ? "Locked" : (prior.map { "Clear \($0.displayName) first" } ?? "Open"))
         .accessibilityIdentifier("expedition-site-\(index + 1)")
+    }
+}
+
+
+private extension View {
+    @ViewBuilder
+    func mapInitialAnchor(_ anchor: UnitPoint) -> some View {
+        if #available(iOS 18.0, *) {
+            // Preserve normal native scrolling and center-based resize/zoom behavior.
+            self.defaultScrollAnchor(.center)
+                .defaultScrollAnchor(anchor, for: .initialOffset)
+        } else {
+            self.defaultScrollAnchor(anchor)
+        }
     }
 }

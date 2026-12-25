@@ -110,13 +110,16 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         let cancel = alert.buttons["Cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertEqual(alert.buttons.matching(NSPredicate(format: "label == %@", "Cancel")).count, 1)
         XCTAssertTrue(cancel.isHittable)
         cancel.tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         XCTAssertTrue(bank.label.contains("9 of 10"), "Cancellation is free")
         restart.tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         let confirm = alert.buttons["Restart · 1 Photon"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertEqual(alert.buttons.matching(NSPredicate(format: "label == %@", "Restart · 1 Photon")).count, 1)
         XCTAssertTrue(confirm.isHittable)
         confirm.tap()
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "8 of 10"), object: bank)], timeout: 5)
