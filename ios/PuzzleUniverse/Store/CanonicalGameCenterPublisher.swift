@@ -243,8 +243,8 @@ final class CanonicalWeeklyLeaguePublisher {
             let (local, firstRows, population) = try await closed.loadEntries(for: .global, timeScope: .allTime,
                 range: NSRange(location: 1, length: 100))
             try checkPlayer(scope)
-            guard let local, valid(local), local.score == points, (1...population).contains(local.rank),
-                  population > 0, population <= 10_000, firstRows.count == min(100, population) else {
+            guard let local, valid(local), local.score == points, population > 0, population <= 10_000,
+                  local.rank >= 1, local.rank <= population, firstRows.count == min(100, population) else {
                 throw CanonicalSyncError.invalidIntent
             }
             // Apple documents a max 100-rank range per request, not a fixed
