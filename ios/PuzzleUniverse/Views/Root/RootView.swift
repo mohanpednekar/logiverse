@@ -26,8 +26,9 @@ struct RootView: View {
     /// The chosen sky while the player still has it: a Plus sky ends with Plus; a streak sky,
     /// once earned, stays.
     private var currentSky: Sky {
-        Sky.shown(store.settings.sky, milestonesReached: store.streak(today: today).milestonesReached,
-                  policy: purchases.policy(for: store))
+        let honors = store.settings.sky?.hasPrefix("honor.v1.") == true ? store.journeyHonors : []
+        return Sky.shown(store.settings.sky, milestonesReached: store.streak(today: today).milestonesReached,
+                  policy: purchases.policy(for: store), journeyHonors: honors)
     }
 
     private var dailyEntitlementKey: String {

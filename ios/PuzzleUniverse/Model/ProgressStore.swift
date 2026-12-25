@@ -53,6 +53,8 @@ struct Settings: Codable, Hashable {
     var highlightPeers = true
     /// The chosen sky's id (see `Sky`). Optional so older saves still decode.
     var sky: String?
+    var journeyBoardSkin: String?
+    var journeyTitle: String?
 }
 
 /// Everything the player has done, persisted as one small JSON blob.
@@ -1164,15 +1166,17 @@ final class ProgressStore {
     /// Old saves earn the honors their genuine recorded landing sites already establish.
     /// The derived union is pure until a real migration or solve is committed.
     var journeyHonors: [JourneyHonor] {
-        var byID = data.journeyHonors ?? [:]
-        for honor in JourneyHonors.earned(history: expeditionHistory, solved: expeditionSolved) {
-            byID[honor.id] = honor
-        }
+        let byID = data.journeyHonors ?? Dictionary(uniqueKeysWithValues:
+            JourneyHonors.earned(history: expeditionHistory, solved: expeditionSolved).map { ($0.id, $0) })
         return byID.values.sorted { $0.id < $1.id }
     }
 
     private func reconcileJourneyHonors() {
-        data.journeyHonors = Dictionary(uniqueKeysWithValues: journeyHonors.map { ($0.id, $0) })
+        var byID = data.journeyHonors ?? [:]
+        for honor in JourneyHonors.earned(history: expeditionHistory, solved: expeditionSolved) {
+            byID[honor.id] = honor
+        }
+        data.journeyHonors = byID
     }
     var expeditionCosmos: ExpeditionCosmos { .init(id: expeditionHistory.current) }
     var expeditionCosmosIDs: [ExpeditionCosmos.ID] { [.curated] + expeditionHistory.activated }
@@ -1249,6 +1253,9 @@ final class ProgressStore {
     }
 
     func isExpeditionSiteOpen(_ ref: PackLevelRef) -> Bool {
+        if let id = JourneyAnomaly.mapID(of: ref.packID) {
+            return expeditionCosmosIDs.contains(id) && Expedition.isOpen(ref, solved: expeditionSolved)
+        }
         guard let parsed = ExpeditionCosmos.ID.parse(packID: ref.packID),
               expeditionCosmosIDs.contains(parsed.id) else { return false }
         return ExpeditionCosmos(id: parsed.id).isOpen(ref, solved: expeditionSolved)
@@ -1708,8 +1715,8 @@ final class ProgressStore {
                                        defaults: defaults, saveKey: saveKey)
         let state = league
         if state.hasJoined, let week = state.week {
-            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week, from: state.firstDay(of: week)),
-                                    league: state.league)
+            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week),
+                                    playedThrough: state.playedThrough(week), league: state.league)
         }
     }
 
@@ -1765,7 +1772,10 @@ final class ProgressStore {
             let (after, newResults) = await Task.detached(priority: .userInitiated) { () -> (LeagueState, [LeagueResult]) in
                 var state = before
                 state.join(today: requestedDay)
-                let results = state.settle(today: requestedDay)
+                // Dev mode's skipped weeks have no real players.
+                let results = state.settle(today: requestedDay, players: { week, league in
+                    tenLeaguesNow ? [] : LeagueGameCenter.cachedPlayers(week: week, league: league)
+                })
                 if tenLeaguesNow { state.devUseTenLeagues() }
                 return (state, results)
             }.value
@@ -1878,8 +1888,8 @@ final class ProgressStore {
         flush() // membership, score and Core eligibility persist together
         // The dev save never reaches the real leaderboard.
         if reportsToFriends, let week = state.week {
-            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week, from: state.firstDay(of: week)),
-                                    league: state.league)
+            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week),
+                                    playedThrough: state.playedThrough(week), league: state.league)
         }
         return true
     }

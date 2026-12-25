@@ -181,6 +181,26 @@ struct ExpeditionView: View {
                     .foregroundStyle(Theme.hint)
                     .accessibilityIdentifier("expedition-cosmos-name")
             }
+            if cosmos.isComplete(solved: { store.solvedLevels(in: $0) }),
+               let anomaly = JourneyAnomaly.pack(for: cosmos.id)?.levels.first {
+                Button { play(.expedition(anomaly.ref)) } label: {
+                    HStack {
+                        Label("Anomaly", systemImage: "sparkle.magnifyingglass")
+                        Spacer()
+                        if store.solvedLevels(in: anomaly.ref.packID).contains(anomaly.ref.index) {
+                            Image(systemName: "checkmark.seal.fill").foregroundStyle(.mint)
+                        } else {
+                            Text(anomaly.difficulty.displayName).font(.caption)
+                            Image(systemName: "chevron.right")
+                        }
+                    }
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(Theme.panel, in: Capsule())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("journey-anomaly")
+                .disabled(authority.map { !$0.mayMutate } ?? false)
+            }
             if cosmos.id == store.expeditionCosmos.id, store.expeditionSitesSolved(in: cosmos) == cosmos.totalSites {
                 TimelineView(.periodic(from: .now, by: 60)) { _ in
                     let _ = store.clockRevision

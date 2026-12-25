@@ -7,11 +7,29 @@ public struct JourneyHonor: Codable, Sendable, Hashable, Identifiable {
         case relicFragment, relic, boardSkin, chartFragment, badge, galaxyTheme
         case hiddenDestination, animatedTheme, cosmicTitle, cosmosTrophy, prestigeHonor
         case exclusiveSet
+
+        public var rarity: Int {
+            switch self {
+            case .relicFragment: 0
+            case .relic, .boardSkin: 1
+            case .chartFragment, .badge: 2
+            case .galaxyTheme, .hiddenDestination: 3
+            case .animatedTheme, .cosmicTitle: 4
+            case .cosmosTrophy: 5
+            case .prestigeHonor, .exclusiveSet: 6
+            }
+        }
     }
     public let id: String
     public let kind: Kind
     public let name: String
     public let origin: String
+
+    /// Stable visual palette component, never dependent on Swift randomized hashing.
+    public var cosmeticHue: Double {
+        let hash = id.utf8.reduce(UInt64(1469598103934665603)) { ($0 ^ UInt64($1)) &* 1099511628211 }
+        return Double(hash % 360) / 360
+    }
 
     public init(id: String, kind: Kind, name: String, origin: String) {
         self.id = id

@@ -8,6 +8,7 @@ struct CompletionView: View {
     var pack: PuzzlePack? = nil
     var finishedPack = false
     var earnedVoyage = false
+    var journeyHonors: [JourneyHonor] = []
     var grandeur: FlightGrandeur = .quiet
     @State private var musicMoment = UUID()
     @Environment(ProgressStore.self) private var store
@@ -36,6 +37,11 @@ struct CompletionView: View {
 
     private var headline: String {
         if earnedVoyage { return "Voyage complete!" }
+        if journeyHonors.contains(where: { $0.kind == .prestigeHonor }) { return "Odyssey begins!" }
+        if journeyHonors.contains(where: { $0.kind == .cosmosTrophy }) { return "Cosmos explored!" }
+        if journeyHonors.contains(where: { $0.kind == .animatedTheme }) { return "Cluster explored!" }
+        if journeyHonors.contains(where: { $0.kind == .galaxyTheme }) { return "Galaxy explored!" }
+        if finishedPack, let pack, JourneyAnomaly.isAnomaly(pack.id) { return "Anomaly solved!" }
         if finishedPack { return isExpedition ? "Planet explored!" : "Collection complete!" }
         return isDaily ? "Daily complete!" : "Solved!"
     }
@@ -58,11 +64,19 @@ struct CompletionView: View {
                         .foregroundStyle(Theme.hint)
                         .accessibilityIdentifier("completion-voyage-reward")
                 } else if finishedPack, let pack {
-                    Label(isExpedition ? "Every site on \(session.puzzle.kind.planetName)" : "Every level of \(pack.name)",
+                    Label(JourneyAnomaly.isAnomaly(pack.id) ? "Hidden destination explored" : isExpedition ? "Every site on \(session.puzzle.kind.planetName)" : "Every level of \(pack.name)",
                           systemImage: "rosette")
                         .font(.headline)
                         .foregroundStyle(session.puzzle.kind.color)
                         .multilineTextAlignment(.center)
+                }
+                if let honor = journeyHonors.sorted(by: { lhs, rhs in
+                    lhs.kind.rarity == rhs.kind.rarity ? lhs.id < rhs.id : lhs.kind.rarity > rhs.kind.rarity
+                }).first {
+                    Label(honor.name, systemImage: honor.kind.rarity >= 2 ? "rosette" : "diamond.fill")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.mint)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("completion-journey-honor")
                 }
                 if league != nil {
                     Text(leagueCounted ? "Your time counts for this week's league."

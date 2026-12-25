@@ -29,6 +29,14 @@ struct JourneyAtlasView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    if history.chapter(solved: solved) < .voyage {
+                        ForEach(history.activated.reversed(), id: \.self) { id in
+                            if case .journeyV3(let started, let galaxy) = id,
+                               let region = JourneyTopology(started: started).galaxy(galaxy) {
+                                mapButton(id, title: region.name)
+                            }
+                        }
+                    } else {
                     ForEach(starts, id: \.self) { started in
                         let cosmos = JourneyTopology(started: started)
                         NavigationLink {
@@ -41,6 +49,7 @@ struct JourneyAtlasView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("journey-cosmos-\(started)")
+                    }
                     }
                     ForEach(archived, id: \.self) { id in
                         mapButton(id, title: archiveName(id))
@@ -121,8 +130,7 @@ struct JourneyAtlasView: View {
     }
 
     private var atlasBackground: some View {
-        LinearGradient(colors: [Color(red: 0.14, green: 0.05, blue: 0.24), .black],
-                       startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
+        StarfieldBackground(accent: Color(red: 0.42, green: 0.18, blue: 0.76))
     }
 
     private func atlasCard(_ title: String, subtitle: String, symbol: String, index: Int, complete: Bool) -> some View {
@@ -131,11 +139,22 @@ struct JourneyAtlasView: View {
         return HStack(spacing: 20) {
             ZStack {
                 Circle().fill(tint.opacity(0.22)).frame(width: 108, height: 108).blur(radius: 14)
-                Ellipse().strokeBorder(tint.opacity(0.55), lineWidth: 1).frame(width: 104, height: 46).rotationEffect(.degrees(-28))
-                Circle().fill(RadialGradient(colors: [tint, .indigo, .black], center: .topLeading, startRadius: 0, endRadius: 60))
-                    .frame(width: 62, height: 62)
+                ForEach(0..<3, id: \.self) { orbit in
+                    Ellipse().strokeBorder(tint.opacity(0.36 - Double(orbit) * 0.07), lineWidth: 1)
+                        .frame(width: CGFloat(102 - orbit * 12), height: CGFloat(48 - orbit * 6))
+                        .rotationEffect(.degrees(-30 + Double(orbit) * 24))
+                }
+                Circle().fill(RadialGradient(colors: [tint, .indigo, .black], center: .topLeading, startRadius: 0, endRadius: 68))
+                    .frame(width: 72, height: 72)
+                    .overlay(Circle().strokeBorder(tint.opacity(0.75), lineWidth: 1))
                     .overlay(Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(.white))
+                    .shadow(color: tint.opacity(0.7), radius: 12)
+                Circle().fill(.white.opacity(0.9)).frame(width: 5, height: 5).shadow(color: tint, radius: 7)
+                    .offset(x: 43, y: -22)
+                Circle().fill(tint).frame(width: 7, height: 7).shadow(color: tint, radius: 5)
+                    .offset(x: -35, y: 29)
             }
+            .frame(width: 114, height: 114)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 Text(title).font(.title3.weight(.heavy))
