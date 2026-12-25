@@ -31,6 +31,7 @@ struct DevPanelView: View {
     @Environment(DevModeController.self) private var dev
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
+    let expanded: Bool
     let minimize: () -> Void
     @State private var rawSave = ""
     @State private var showRaw = false
@@ -54,6 +55,13 @@ struct DevPanelView: View {
     }
 
     var body: some View {
+        // Clipping a UIKit-backed SwiftUI Form does not reliably remove its
+        // accessibility nodes (observed on iOS 26). Keep this view's state,
+        // but mount its actual controls only while the bench is expanded.
+        if expanded { panel }
+    }
+
+    private var panel: some View {
         VStack(spacing: 4) {
             Toggle("Use the dev save", isOn: Binding(get: { dev.isActive }, set: { dev.setActive($0) }))
                 .font(.subheadline)
@@ -68,8 +76,12 @@ struct DevPanelView: View {
                 .accessibilityIdentifier("dev-show-all")
                 Menu {
                     Button("Current screen") { savedCategory = DevCategory.context.rawValue }
+                        .accessibilityIdentifier("dev-category-option-context")
                     ForEach(categories) { item in
-                        Button(item.title) { savedCategory = item.rawValue }
+                        // Distinguish the menu's League choice from the actual
+                        // League tab even if the native menu drops identifiers.
+                        Button(item == .league ? "League controls" : item.title) { savedCategory = item.rawValue }
+                            .accessibilityIdentifier("dev-category-option-\(item.rawValue)")
                     }
                 } label: {
                     Label(category.title, systemImage: "chevron.up.chevron.down")
@@ -131,6 +143,7 @@ struct DevPanelView: View {
                     DevHapticsView()
                         .toolbar { ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { preview = nil }
+                                .accessibilityIdentifier("dev-haptics-close")
                         } }
                 }
             case .visuals:
@@ -175,6 +188,7 @@ struct DevPanelView: View {
             if dev.dayOffset != 0 { LabeledContent("Ahead of real date", value: "\(dev.dayOffset) days") }
             HStack {
                 Button("+1 day") { dev.skip(days: 1) }
+                    .accessibilityIdentifier("dev-time-skip-day")
                 Spacer()
                 Button("+1 week") { dev.skip(days: 7) }
                 Spacer()
@@ -470,14 +484,13 @@ private struct DevBenchPlacement: ViewModifier {
                 if mode != .closed {
                     VStack(spacing: 0) {
                         dockHeader(expanded: expanded)
-                        // Keep the scroll view's full proposal stable while minimized;
-                        // clip it outside the layout and exclude it from accessibility.
-                        DevPanelView(minimize: { mode = .minimized })
-                            .frame(width: expandedWidth, height: wideViewport ? max(140, geometry.size.height - 48) : max(96, panelHeight - 44))
-                            .frame(height: expanded ? nil : 0, alignment: .top)
+                        // The state-owning view remains mounted. Its Form is
+                        // absent when minimized; only the header takes space.
+                        DevPanelView(expanded: expanded, minimize: { mode = .minimized })
+                            .frame(width: expandedWidth, height: expanded
+                                ? (wideViewport ? max(140, geometry.size.height - 48) : max(96, panelHeight - 44))
+                                : 0)
                             .clipped()
-                            .allowsHitTesting(expanded)
-                            .accessibilityHidden(!expanded)
                     }
                     .frame(width: panelWidth)
                     .background(.regularMaterial)
@@ -515,10 +528,12 @@ private struct DevBenchPlacement: ViewModifier {
             Spacer(minLength: 0)
             if !expanded, dev.canSolveOpenPuzzle {
                 Button("Solve it") { _ = dev.solveOpenPuzzle() }
+                    .accessibilityIdentifier("dev-quick-solve")
                     .font(.caption.weight(.semibold))
                     .frame(minHeight: 44)
             } else if !expanded, dev.isActive {
                 Button("+1 day") { dev.skip(days: 1) }
+                    .accessibilityIdentifier("dev-quick-day")
                     .font(.caption.weight(.semibold))
                     .frame(minHeight: 44)
             }

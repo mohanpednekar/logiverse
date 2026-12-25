@@ -20,19 +20,34 @@ final class CanonicalLeagueReductionTests: XCTestCase {
         initial.canonicalTimeZoneID = "Etc/UTC"
         initial.canonicalLeagueCalendarVersion = CanonicalCalendar.leagueCalendarVersion
         initial.tokens = TokenBank(since: start)
+        // Canonical bootstrap always assigns a stable player seed; a raw
+        // unseeded SaveData is not an admitted account snapshot.
+        let unseeded = try JSONEncoder().encode(initial)
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: unseeded, command: .prepareWeeklyLeague,
+            operationID: UUID(), trustedDate: start, authorityScope: scope, weeklyBoards: map)) {
+            XCTAssertEqual($0 as? CanonicalSyncError, .invalidIntent)
+        }
+        initial.playerSeed = 42
         let original = try JSONEncoder().encode(initial)
+        // Reject an otherwise valid initialized account without its dedicated
+        // V4 board configuration, not merely a malformed fixture.
         XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: original, command: .prepareWeeklyLeague,
-            operationID: UUID(), trustedDate: start, authorityScope: scope))
+            operationID: UUID(), trustedDate: start, authorityScope: scope)) {
+            XCTAssertEqual($0 as? CanonicalSyncError, .invalidIntent)
+        }
         var progress = try ProgressStore.reduceCanonicalProgress(snapshot: original, command: .prepareWeeklyLeague,
             operationID: UUID(), trustedDate: start, authorityScope: scope, weeklyBoards: map)
         var events = progress.events
         XCTAssertTrue(events.contains("weekly-league-ready:\(key)"))
-        let state = try XCTUnwrap(JSONDecoder().decode(SaveData.self, from: progress.snapshot).league)
+        let prepared = try JSONDecoder().decode(SaveData.self, from: progress.snapshot)
+        XCTAssertEqual(prepared.playerSeed, 42)
+        let state = try XCTUnwrap(prepared.league)
         let ledger = try XCTUnwrap(state.weeklyLedger)
         let entry = try XCTUnwrap(state.weeklyEntry)
         XCTAssertEqual(ledger.remaining(for: ledger.announced[0], entry: entry), 5)
         XCTAssertNil(ledger.preview(ledger.announced[4], at: start.timeIntervalSince1970, entry: entry))
         let attempt = try XCTUnwrap(ledger.preview(ledger.announced[0], at: start.timeIntervalSince1970, entry: entry))
+        XCTAssertEqual(attempt.puzzle.kind, .sudoku, "The frozen Feb 8 Asteroid first slot is Sudoku")
         let wrapped = LeagueAttempt(scored: .init(weekly: attempt))
         let id = UUID()
         XCTAssertThrowsError(try ProgressStore.reduceCanonicalSolo(snapshot: progress.snapshot, command: .start(.league(wrapped), seed: 0),

@@ -6,21 +6,34 @@ final class SlidingTilesUITests: XCTestCase {
         let app = XCUIApplication.onTestDay()
         app.launchArguments += ["-dev-mode", "-test-store", "-reset-test-store", "-sample-dailies", "0"]
         app.launch()
-        app.openTab("Atlas")
-        XCTAssertTrue(app.buttons["worlds-free-play"].label.contains("23"))
-        app.buttons["worlds-free-play"].tap()
-        XCTAssertTrue(app.buttons["free-play-sudoku"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["free-play-slidingTiles"].exists)
-        app.openTab("Atlas")
+        // Dev save selection is intentionally persistent. Establish the
+        // actual normal-save baseline through the visible dock, not AX value
+        // assumptions or a reset of player progress.
         let dev = app.buttons["dev-mode-button"]
         XCTAssertTrue(dev.waitForExistence(timeout: 5) && dev.isHittable)
         dev.tap()
         let toggle = app.switches["dev-save-toggle"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5) && toggle.isHittable)
-        if toggle.value as? String == "0" { toggle.tap() }
-        let active = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
-        wait(for: [active], timeout: 10)
-        app.buttons["Done"].tap()
+        if app.staticTexts["dev-save-active"].exists { toggle.flip() }
+        XCTAssertTrue(app.staticTexts["dev-save-normal"].waitForExistence(timeout: 10))
+        app.buttons["dev-panel-close"].tap()
+
+        app.openTab("Atlas")
+        let normalShelf = app.buttons["worlds-free-play"]
+        XCTAssertTrue(normalShelf.waitForExistence(timeout: 10) && normalShelf.isHittable)
+        XCTAssertTrue(normalShelf.label.contains("23"))
+        normalShelf.tap()
+        XCTAssertTrue(app.buttons["free-play-sudoku"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["free-play-slidingTiles"].exists)
+
+        app.openTab("Atlas")
+        XCTAssertTrue(dev.waitForExistence(timeout: 5) && dev.isHittable)
+        dev.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5) && toggle.isHittable)
+        XCTAssertTrue(app.staticTexts["dev-save-normal"].exists)
+        toggle.flip()
+        XCTAssertTrue(app.staticTexts["dev-save-active"].waitForExistence(timeout: 10))
+        app.buttons["dev-panel-close"].tap()
         app.openTab("Atlas")
         let shelf = app.buttons["worlds-free-play"]
         XCTAssertTrue(shelf.waitForExistence(timeout: 10) && shelf.isHittable)
@@ -45,5 +58,22 @@ final class SlidingTilesUITests: XCTestCase {
         XCTAssertTrue(undo.waitForExistence(timeout: 5) && undo.isHittable)
         undo.tap()
         XCTAssertEqual(board.allElementsBoundByIndex.map(\.label), before)
+
+        // Leave the real sandbox toggle off for the next test, and verify
+        // that the internal-only puzzle vanishes from normal Free Play again.
+        app.goBack()
+        app.openTab("Atlas")
+        XCTAssertTrue(dev.waitForExistence(timeout: 5) && dev.isHittable)
+        dev.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5) && toggle.isHittable)
+        toggle.flip()
+        XCTAssertTrue(app.staticTexts["dev-save-normal"].waitForExistence(timeout: 10))
+        app.buttons["dev-panel-close"].tap()
+        app.openTab("Atlas")
+        XCTAssertTrue(normalShelf.waitForExistence(timeout: 10) && normalShelf.isHittable)
+        XCTAssertTrue(normalShelf.label.contains("23"))
+        normalShelf.tap()
+        XCTAssertTrue(app.buttons["free-play-sudoku"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["free-play-slidingTiles"].exists)
     }
 }
