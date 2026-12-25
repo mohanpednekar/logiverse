@@ -429,7 +429,7 @@ struct GameView: View {
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("game-photon-watch")
                 }
-                if purchases.isTestStore {
+                if purchases.sellsPhotons {
                     Button("Get Photons") {
                         photonOptionDestination = .shop
                         showPhotonOptions = false

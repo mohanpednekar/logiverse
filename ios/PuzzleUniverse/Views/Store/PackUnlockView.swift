@@ -118,7 +118,7 @@ struct AdUnlockView: View {
                             .font(.footnote.weight(.semibold))
                     }.accessibilityIdentifier("ad-unlock-watch")
                 }
-                if purchases.isTestStore {
+                if purchases.sellsPhotons {
                     Button { showPhotons = true } label: {
                         Label("Get Photons", systemImage: "sun.max.fill").font(.footnote.weight(.semibold))
                     }.accessibilityIdentifier("ad-unlock-shop")
@@ -229,7 +229,7 @@ struct PhotonShopView: View {
                     .disabled(refill == 0 || !purchases.hasLoaded || !store.walletReady || (authority.map { !$0.mayMutate } ?? false))
                     .accessibilityIdentifier("photons-refill")
 
-                    if purchases.isTestStore {
+                    if purchases.sellsPhotons {
                         SectionTitle(text: "Get Photons")
                         ForEach(PhotonPack.allCases, id: \.self) { pack in
                             if let item = purchases.items[pack.productID] {
@@ -249,12 +249,14 @@ struct PhotonShopView: View {
                                 }
                                 .buttonStyle(PressableStyle())
                                 .disabled(purchases.buyingPhotons || !store.walletReady || !purchases.mockActionsAvailable)
-                                .accessibilityLabel("\(pack.name), \(pack.amount) Photons, mock price \(item.displayPrice)")
+                                .accessibilityLabel("\(pack.name), \(pack.amount) Photons, \(item.displayPrice)")
                                 .accessibilityIdentifier("photons-buy-\(pack.rawValue)")
                             }
                         }
-                        Label(purchases.testStoreDescription, systemImage: "testtube.2")
-                            .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        if purchases.isTestStore {
+                            Label(purchases.testStoreDescription, systemImage: "testtube.2")
+                                .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        }
                     }
                     if let message {
                         Text(message).font(.footnote).accessibilityIdentifier("photons-store-message")
@@ -285,7 +287,7 @@ struct PhotonShopView: View {
         Task {
             switch await purchases.buyPhotons(pack, store: store) {
             case .purchased: message = "\(pack.amount.formatted()) Photons added to Vault."
-            case .pending: message = "Mock purchase awaiting confirmation. Reconnect to recover."
+            case .pending: message = purchases.isCanonicalMock ? "Mock purchase awaiting confirmation. Reconnect to recover." : "Your purchase is waiting for approval."
             case .cancelled: message = nil
             case .failed(let text): message = text
             }
