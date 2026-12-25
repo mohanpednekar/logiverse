@@ -196,7 +196,7 @@ final class NavigationTourTests: XCTestCase {
         let window = app.windows.firstMatch.frame
         if window.width >= 700 && window.width >= window.height * 1.12 {
             XCTAssertTrue(app.hasVerticalTabRail, "Wide navigation uses the side rail")
-            for tab in ["Today", "Explore", "League", "Profile", "Expedition"] {
+            for tab in ["Today", "Atlas", "League", "Profile", "Expedition"] {
                 app.openTab(tab)
                 XCTAssertTrue(app.tabButton(tab).isSelected)
                 attachScreenshot(app, "adaptive-wide-\(tab.lowercased())")
@@ -502,7 +502,7 @@ final class NavigationTourTests: XCTestCase {
         let lastCell = app.descendants(matching: .any)["number-grid-cell-80"]
         XCTAssertTrue(lastCell.waitForExistence(timeout: 30))
         app.dismissFirstRules()
-        let worldsTab = app.tabButton("Explore")
+        let worldsTab = app.tabButton("Atlas")
         XCTAssertFalse(worldsTab.exists && worldsTab.isHittable, "the tabs hide during a game")
         let pad = app.buttons["number-pad-9"], undo = app.buttons["game-tool-undo"]
         XCTAssertTrue(lastCell.isHittable && pad.isHittable && undo.isHittable)
@@ -531,10 +531,10 @@ final class NavigationTourTests: XCTestCase {
 
         // Worlds: one list of every pack, grouped by region. The first region's packs open the
         // screen; any pack opens its sheet with the whole level grid; the last pack scrolls into view.
-        app.openTab("Explore")
+        app.openTab("Atlas")
         app.scrollToTop()
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "tab-")).count, 5)
-        XCTAssertEqual(app.tabButton("Explore").label, "Explore")
+        XCTAssertEqual(app.tabButton("Atlas").label, "Atlas")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "tab-", "Worlds")).firstMatch.exists)
         app.assertOnScreen(app.buttons["free-play-shelf-sudoku"], "Free Play is directly reachable")
         app.assertReachable(app.descendants(matching: .any)["explore-worlds-heading"], "Worlds section")
@@ -551,7 +551,7 @@ final class NavigationTourTests: XCTestCase {
 
         // Free play: a row at the top of Worlds, and every planet on its own page. The difficulty
         // sheet fits its first size. Tapping the current tab goes back to the top.
-        app.openTab("Explore")
+        app.openTab("Atlas")
         app.assertOnScreen(app.buttons["free-play-shelf-sudoku"], "the first planet in the row")
         app.buttons["worlds-free-play"].tap()
         XCTAssertTrue(app.buttons["free-play-sudoku"].waitForExistence(timeout: 5), "free play opens")
@@ -567,7 +567,7 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(app, "06-new-game")
         app.closeSheet()
         // Tapping the current tab goes back to its first page.
-        app.openTab("Explore")
+        app.openTab("Atlas")
         XCTAssertTrue(app.buttons["worlds-free-play"].waitForExistence(timeout: 5), "back to Worlds")
 
         // Profile: totals and every planet tile; records and settings open on their own pages.
@@ -662,7 +662,7 @@ final class NavigationTourTests: XCTestCase {
             } else {
                 XCTAssertEqual(today.frame.midX, window.midX, accuracy: 1, "Today sits in the middle")
             }
-            for name in ["Explore", "Expedition", "League", "Profile"] {
+            for name in ["Atlas", "Expedition", "League", "Profile"] {
                 let tab = app.tabButton(name)
                 XCTAssertLessThan(tab.frame.height, today.frame.height, "Today is larger than \(name)")
                 XCTAssertGreaterThanOrEqual(tab.frame.width, 44, "\(name) is wide enough to press")
@@ -796,7 +796,7 @@ final class NavigationTourTests: XCTestCase {
         app.buttons["today-continue-hide"].tap()
         XCTAssertTrue(resume.waitForNonExistence(timeout: 5), "the close button puts it away too")
         attachScreenshot(app, "34-continue-put-away")
-        app.openTab("Explore")
+        app.openTab("Atlas")
         app.buttons["free-play-shelf-sudoku"].tap()
         XCTAssertTrue(app.buttons["unfinished-0"].waitForExistence(timeout: 5), "its planet lists it")
         attachScreenshot(app, "35-unfinished-on-its-planet")
