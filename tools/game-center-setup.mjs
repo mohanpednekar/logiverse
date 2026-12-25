@@ -85,8 +85,10 @@ export async function setUp({ catalog, bundleId, request, apply, log = console.l
       if (!found) {
         const recurring = board.recurrence && {
           recurrenceStartDate: recurrenceStart(board.recurrence, now),
-          recurrenceDuration: board.recurrence === 'daily' ? 'P1D' : 'P7D',
-          recurrenceRule: `FREQ=${board.recurrence.toUpperCase()};INTERVAL=1`,
+          // Apple only takes a duration written in time components.
+          recurrenceDuration: board.recurrence === 'daily' ? 'PT24H' : 'PT168H',
+          // Apple has no weekly rule: a week is seven days.
+          recurrenceRule: `FREQ=DAILY;INTERVAL=${board.recurrence === 'daily' ? 1 : 7}`,
         };
         found = await create('gameCenterLeaderboards', {
           referenceName: board.name, vendorIdentifier: board.id, defaultFormatter: board.format,
