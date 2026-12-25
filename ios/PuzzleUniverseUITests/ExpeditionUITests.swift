@@ -139,4 +139,28 @@ final class ExpeditionUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Hall of Fame"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["hall-centerpiece"].waitForExistence(timeout: 5))
     }
+    @MainActor
+    func testHallOfFameIsAccessibleFromThePlayersSky() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-sample-expedition-complete", "-test-store", "-reset-test-store"]
+        app.launch()
+        app.openTab("Profile")
+        let streak = app.buttons["profile-streak"]
+        XCTAssertTrue(streak.waitForExistence(timeout: 10))
+        XCTAssertTrue(streak.isHittable)
+        streak.tap()
+        let star = app.buttons["streak-star"]
+        for _ in 0..<5 where !star.isHittable { app.swipeUp() }
+        XCTAssertTrue(star.waitForExistence(timeout: 5))
+        XCTAssertTrue(star.isHittable)
+        star.tap()
+        let hall = app.buttons["sky-hall-of-fame"]
+        XCTAssertTrue(hall.waitForExistence(timeout: 10))
+        XCTAssertTrue(hall.isHittable)
+        hall.tap()
+        XCTAssertTrue(app.navigationBars["Hall of Fame"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["hall-centerpiece"].waitForExistence(timeout: 5))
+    }
+
 }

@@ -99,6 +99,8 @@ enum SkyReward: CaseIterable, Hashable, Identifiable {
 /// Looking around, travelling, opening and closing are navigation and play nothing.
 struct SkyView: View {
     private let map: SkyMap
+    private let isOwnSky: Bool
+    @State private var showHallOfFame = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -131,6 +133,7 @@ struct SkyView: View {
     init(sky: PublicSky, today: DayKey? = nil, opening: SkyReward? = nil) {
         let map = SkyMap(sky, today: today)
         self.map = map
+        self.isOwnSky = today != nil
         guard let opening else {
             _motion = State(initialValue: .rest(SkyCamera(lookingAt: map.home)))
             return
@@ -184,6 +187,16 @@ struct SkyView: View {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .background(theme.bottom.ignoresSafeArea())
+        .sheet(isPresented: $showHallOfFame) {
+            NavigationStack {
+                HallOfFameView()
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showHallOfFame = false } } }
+            }
+        }
+        .onChange(of: showHallOfFame) { _, showing in
+            if showing { motion = .rest(motion.camera(at: now)); isAwake = false }
+            else { stayAwake() }
+        }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .onAppear(perform: arrive)
@@ -374,6 +387,17 @@ struct SkyView: View {
             .accessibilityLabel("Close")
             .accessibilityIdentifier("sky-close")
             Spacer()
+            if isOwnSky {
+                Button { showHallOfFame = true } label: {
+                    Image(systemName: "trophy.fill")
+                        .font(.headline).foregroundStyle(.yellow)
+                        .frame(width: 44, height: 44)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel("Hall of Fame")
+                .accessibilityIdentifier("sky-hall-of-fame")
+            }
         }
     }
 

@@ -489,7 +489,7 @@ struct StreakDetailView: View {
                     .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("sky-hall-of-fame")
+                .accessibilityIdentifier("streak-hall-of-fame")
 
                 SectionTitle(text: "Milestones")
                 LazyVGrid(columns: columns, spacing: 8) {
