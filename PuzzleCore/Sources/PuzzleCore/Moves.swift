@@ -23,6 +23,7 @@ public enum MoveRules {
         case .storehouseSowing: StorehouseSowing.result(of: move, in: p, entries: entries)
         case .towerOfHanoi: TowerOfHanoi.result(of: move, in: p, entries: entries)
         case .waterJugs: WaterJugs.result(of: move, in: p, entries: entries)
+        case .slidingTiles: SlidingTiles.result(of: move, in: p, entries: entries)
         default: nil
         }
     }
@@ -35,6 +36,7 @@ public enum MoveRules {
         case .storehouseSowing: StorehouseSowing.legalMoves(in: p, entries: entries)
         case .towerOfHanoi: TowerOfHanoi.legalMoves(in: p, entries: entries)
         case .waterJugs: WaterJugs.legalMoves(in: p, entries: entries)
+        case .slidingTiles: SlidingTiles.legalMoves(in: p, entries: entries)
         default: []
         }
     }
@@ -46,6 +48,7 @@ public enum MoveRules {
         case .storehouseSowing: StorehouseSowing.limit(p)
         case .towerOfHanoi: TowerOfHanoi.limit(p)
         case .waterJugs: WaterJugs.limit(p)
+        case .slidingTiles: SlidingTiles.limit(p)
         default: nil
         }
     }
@@ -68,6 +71,8 @@ public enum MoveRules {
             let budget = (moveLimit(of: p) ?? 0) - movesMade
             guard budget > 0 else { return nil }
             return TowerOfHanoi.solve(p, entries: entries, budget: budget)?.first
+        case .slidingTiles:
+            return SlidingTiles.next(in: p, entries: entries, budget: (moveLimit(of: p) ?? 0) - movesMade)
         case .waterJugs:
             let budget = (moveLimit(of: p) ?? 0) - movesMade
             guard budget > 0 else { return nil }

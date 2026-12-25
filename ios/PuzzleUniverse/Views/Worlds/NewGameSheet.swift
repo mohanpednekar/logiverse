@@ -171,6 +171,10 @@ struct NewGameSheet: View {
         case (.lightUp, .easy): "7×7 · pure logic"
         case (.lightUp, .medium): "8×8 · fewer numbers"
         case (.lightUp, .hard): "10×10 · fewest numbers"
+        case (.slidingTiles, .easy): "3×3 · 8–10 moves minimum"
+        case (.slidingTiles, .medium): "3×3 · 12–15 moves minimum"
+        case (.slidingTiles, .hard): "3×3 · 18–21 moves minimum"
+        case (.slidingTiles, .expert): "3×3 · 24–28 moves minimum"
         case (.loneNumbers, .easy): "5×5 · pure logic"
         case (.loneNumbers, .medium): "6×6 · pure logic"
         case (.loneNumbers, .hard): "8×8 · deeper logic"
@@ -221,6 +225,7 @@ struct NewGameSheet: View {
         case .waterJugs: "3 jugs · 3 spare pours"
         case .lightUp: "6×6 · pure logic"
         case .loneNumbers: "5×5 · pure logic"
+        case .slidingTiles: "3×3 · 4–6 moves minimum"
         }
     }
 

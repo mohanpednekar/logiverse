@@ -110,3 +110,9 @@ html[data-reduce-motion=true] *,html[data-reduce-motion=true] *::before,html[dat
 @keyframes completedBoard{0%,100%{box-shadow:0 0 12px #a5c7ea33}50%{box-shadow:0 0 var(--celebration) #d5b3ff,0 0 5px #fff8}}
 
 .achievementFilter{display:flex;justify-content:space-between;align-items:center;margin:10px 0;font-size:.86rem}
+
+#board[data-kind=slidingTiles]{gap:6px;padding:8px;border-radius:18px;border:1px solid #56768a;background:#121a2b}
+#board[data-kind=slidingTiles] button{border:1px solid #436779;border-radius:12px;background:#244055;font-size:clamp(1.2rem,8vw,2.5rem)}
+#board[data-kind=slidingTiles] button.legal{border-color:#87e0d5;background:#37656b}
+#board[data-kind=slidingTiles] button.sliding-blank{background:#090e18;border-color:#1b3344}
+#board[data-kind=slidingTiles] button.focus{outline:3px solid #e7c66b}

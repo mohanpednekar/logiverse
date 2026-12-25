@@ -26,6 +26,11 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case cageMath
     case lightUp
     case loneNumbers
+    case slidingTiles
+
+    /// Frozen v1 published pool; preview types remain solo-only.
+    public static let releasedKindsV1: [PuzzleKind] = [.sudoku, .futoshiki, .takuzu, .nonogram, .latinSquare, .magicSquare, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring, .knightsTour, .storehouseSowing, .towerOfHanoi, .waterJugs, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath, .lightUp, .loneNumbers]
+    public static let internalSoloKindsV1: [PuzzleKind] = releasedKindsV1 + [.slidingTiles]
 
     public var id: String { rawValue }
 
@@ -60,6 +65,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .cageMath: "Cage Math"
         case .lightUp: "Light Up"
         case .loneNumbers: "Lone Numbers"
+        case .slidingTiles: "Sliding Tiles"
         }
     }
 
@@ -99,6 +105,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .cageMath: "A Latin square of cages, each with a sum to work out."
         case .lightUp: "Light every cell with bulbs that never shine on each other."
         case .loneNumbers: "Shade the repeats until every number stands alone."
+        case .slidingTiles: "Slide numbered tiles into order, with the empty space last."
         }
     }
 
@@ -238,6 +245,8 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
                 "A bulb lights its whole row and column until a wall stops the light. Every white cell must be lit, and no bulb may shine on another.",
                 "A number on a wall says how many bulbs sit right beside it, above, below, left and right.",
             ]
+        case .slidingTiles:
+            ["Tap a tile next to the empty space to slide it there.", "Arrange 1–8 in reading order, with the blank at the bottom right.", "Finish within the move limit. Undo to try a different route."]
         case .loneNumbers:
             [
                 "Tap a cell to shade it, again to circle it as kept, again to clear it.",
@@ -251,7 +260,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     public var usesNumberPad: Bool {
         switch self {
         case .sudoku, .futoshiki, .latinSquare, .magicSquare, .knightsTour, .skyscrapers, .kropki, .jigsawSudoku, .sumCages, .cageMath: true
-        case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring, .storehouseSowing, .towerOfHanoi, .waterJugs, .lightUp, .loneNumbers: false
+        case .takuzu, .nonogram, .maze, .pegSolitaire, .shapeFit, .sowing, .queens, .mapColouring, .storehouseSowing, .towerOfHanoi, .waterJugs, .lightUp, .loneNumbers, .slidingTiles: false
         }
     }
 
@@ -288,7 +297,7 @@ public enum PuzzleKind: String, Codable, CaseIterable, Sendable, Identifiable {
     }
 
     public var isMoveBased: Bool {
-        [.pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs].contains(self)
+        [.pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs, .slidingTiles].contains(self)
     }
 }
 
@@ -439,7 +448,7 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         case .maze: [1]
         case .pegSolitaire: [0, 1]
         case .shapeFit: Array(1...max(1, solution.max() ?? 1))
-        case .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: []
+        case .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs, .slidingTiles: []
         case .mapColouring: Array(1...MapColouring.colours)
         }
     }
@@ -453,6 +462,7 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         case .storehouseSowing: StorehouseSowing.startEntries(self)
         case .towerOfHanoi: TowerOfHanoi.startEntries(self)
         case .waterJugs: WaterJugs.startEntries(self)
+        case .slidingTiles: SlidingTiles.startEntries(self)
         default: givens
         }
     }
@@ -462,7 +472,7 @@ public struct Puzzle: Codable, Hashable, Sendable, Identifiable {
         kind == .shapeFit ? ShapeFit.pieces(of: solution, n: size) : []
     }
 
-    /// Sowing only: the most sowings allowed.
+    /// Move puzzles: the most moves allowed, if the kind uses a budget.
     public var moveLimit: Int? { MoveRules.moveLimit(of: self) }
 
     /// Map colouring only: the region number of each cell.

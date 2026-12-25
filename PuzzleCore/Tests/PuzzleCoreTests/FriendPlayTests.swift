@@ -5,7 +5,7 @@ final class FriendPlayTests: XCTestCase {
     private let sudoku = SharedPuzzle(kind: .sudoku, difficulty: .easy, seed: 7)
 
     func testASharedRecipeRebuildsTheSamePuzzle() {
-        for kind in PuzzleKind.allCases {
+        for kind in PuzzleKind.releasedKindsV1 {
             let original = PuzzleGenerator.generate(kind: kind, difficulty: .easy, seed: 41)
             XCTAssertEqual(SharedPuzzle(sharing: original)?.puzzle(), original, "\(kind)")
         }

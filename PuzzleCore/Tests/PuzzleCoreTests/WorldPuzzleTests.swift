@@ -174,7 +174,7 @@ final class PackTests: XCTestCase {
 
     func testEveryPuzzleTypeHasAPack() {
         let covered = Set(catalog.packs.flatMap(\.kinds))
-        XCTAssertEqual(covered, Set(PuzzleKind.allCases))
+        XCTAssertEqual(covered, Set(PuzzleKind.releasedKindsV1))
     }
 
     /// Every level of every shipped pack generates a validated, deterministic puzzle, and
