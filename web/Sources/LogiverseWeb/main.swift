@@ -12,6 +12,11 @@ struct WebSave: Codable {
     var clearedByKind: [String: Set<Difficulty>]? = nil
     var regionCode: String? = nil
     var selectedKind: PuzzleKind? = nil
+    var mode: String? = nil
+    var daily: WebDailyProgress? = nil
+    var selectedDay: DayKey? = nil
+    var today: DayKey? = nil
+    var suspended: [String: WebSuspended]? = nil
     var bestByKind: [String: Double]? = nil
     var solved = 0
     var attempted = Set<String>()
@@ -22,6 +27,22 @@ struct WebSave: Codable {
     var hintDepth: HintDepth? = nil
 }
 
+struct WebSuspended: Codable {
+    let session: GameSession
+    let started: Bool
+    let hintEntries: [Int?]?
+    let hintDepth: HintDepth?
+}
+struct WebResume: Encodable {
+    let id: String
+    let name: String
+    let difficulty: String
+    let day: String?
+}
+func resumeKey(_ s: GameSession) -> String {
+    if let day = s.dailyDay { return "daily|\(day.description)|\(s.puzzle.kind.rawValue)|\(s.puzzle.difficulty.rawValue)" }
+    return "explore|\(s.puzzle.id)"
+}
 struct WebKind: Encodable {
     let id: String
     let name: String
@@ -31,6 +52,10 @@ struct WebReply: Encodable {
     let kind: String
     let kindName: String
     let catalog: [WebKind]
+    let mode: String
+    let daily: WebDailySummary?
+    let resume: [WebResume]
+    let activeDay: String?
     let symbols: [Int]
     let usesNumberPad: Bool
     let moveBased: Bool
@@ -93,6 +118,14 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
     let s = state.session, b = state.bank.settled(at: now)
     let kind = s?.puzzle.kind ?? selectedKind ?? state.selectedKind ?? .sudoku
     let p = s?.puzzle
+    let mode = s.flatMap { $0.dailyDay != nil ? "today" : nil } ?? state.mode ?? "explore"
+    let daily: WebDailySummary? = mode == "today" && s?.completed != false ? state.daily.flatMap { progress in
+        state.today.map { today in WebDailySummary(progress, day: state.selectedDay ?? today, today: today, region: state.regionCode) }
+    } : nil
+    let suspended = (state.suspended ?? [:]).sorted { $0.key < $1.key }.map { key, saved in
+        WebResume(id: key, name: saved.session.puzzle.kind.displayName(regionCode: state.regionCode),
+            difficulty: saved.session.puzzle.difficulty.displayName, day: saved.session.dailyDay?.description)
+    }
     let target: [Int]
     switch p?.kind {
     case .pegSolitaire: target = p?.solution.firstIndex(of: 1).map { [$0] } ?? []
@@ -105,6 +138,7 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
     }
     return (try? encode(WebReply(kind: kind.rawValue, kindName: kind.displayName(regionCode: state.regionCode),
         catalog: PuzzleKind.allCases.map { WebKind(id: $0.rawValue, name: $0.displayName(regionCode: state.regionCode), credit: $0.credit) },
+        mode: mode, daily: daily, resume: suspended, activeDay: s?.dailyDay?.description,
         symbols: p?.symbols ?? [], usesNumberPad: kind.usesNumberPad, moveBased: kind.isMoveBased,
         layout: p?.layout ?? [], inequalities: p?.inequalities ?? [], cages: p?.cages ?? [],
         rowClues: p?.rowClues ?? [], columnClues: p?.columnClues ?? [],
@@ -129,6 +163,11 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
 struct WebCommand: Decodable {
     let type: String
     var region: String? = nil
+    var today: Int? = nil
+    var day: Int? = nil
+    var mode: String? = nil
+    var playerSeed: String? = nil
+    var resumeID: String? = nil
     var kind: String? = nil
     var to: Int? = nil
     var seed: String? = nil
@@ -144,10 +183,16 @@ struct WebCommand: Decodable {
 nonisolated(unsafe) private var verifiedPuzzle: Puzzle?
 func validSoloSession(_ s: GameSession) -> Bool {
     let p = s.puzzle
-    guard (1...20).contains(p.size), s.dailyDay == nil, s.packLevel == nil, s.leagueAttempt == nil,
+    guard (1...20).contains(p.size), s.packLevel == nil, s.leagueAttempt == nil,
           s.entries.count == p.cellCount, s.notes.count == p.cellCount else { return false }
     if verifiedPuzzle != p {
-        guard PuzzleGenerator.generate(kind: p.kind, difficulty: p.difficulty, seed: p.seed) == p else { return false }
+        if let day = s.dailyDay {
+            guard (1970...2100).contains(day.year), (1...12).contains(day.month),
+                  (1...31).contains(day.day), DayKey(dayNumber: day.dayNumber) == day else { return false }
+        }
+        let reference = s.dailyDay.map { DailyChallenge.puzzle(for: p.kind, day: $0, tier: p.difficulty) }
+            ?? PuzzleGenerator.generate(kind: p.kind, difficulty: p.difficulty, seed: p.seed)
+        guard reference == p else { return false }
         verifiedPuzzle = p
     }
     let symbols = Set(p.symbols)
@@ -172,6 +217,8 @@ func validSoloSession(_ s: GameSession) -> Bool {
               decoded.schema == 1, decoded.bank.plan == .standard, decoded.bank.leagueBonus == 0,
               (0...TokenBank.capacity).contains(decoded.bank.stored), decoded.bank.purchased == 0, decoded.bank.earned == 0,
               decoded.bank.since.timeIntervalSince1970.isFinite, decoded.solved >= 0,
+              decoded.daily.map({ $0.isValid }) ?? true,
+              (decoded.suspended?.count ?? 0) <= 100,
               decoded.session.map(validSoloSession) ?? true else { return "{}" }
         if let pending = (raw?["session"] as? [String: Any])?["pendingCells"] as? [Int], !pending.allSatisfy({ (0..<(decoded.session?.puzzle.cellCount ?? 0)).contains($0) }) { return "{}" }
         if let s = raw?["session"] as? [String: Any] {
@@ -186,6 +233,59 @@ func validSoloSession(_ s: GameSession) -> Bool {
     }
     state.bank = state.bank.settled(at: now)
     if let region = c.region, region.utf8.count == 2 { state.regionCode = region }
+    let utcDay = Int(timestamp / 86_400)
+    let today = DayKey(dayNumber: c.today.flatMap { abs(Double($0) - Double(utcDay)) <= 1 ? $0 : nil } ?? utcDay)
+    state.today = today
+    if state.session?.completed != false, let day = state.selectedDay,
+       !AccessPolicy(entitlements: .none).access(toDaily: day, today: today).isPlayable { state.selectedDay = today }
+    if state.daily == nil, let seed = c.playerSeed.flatMap({ UInt64($0) }), seed != 0 {
+        state.daily = WebDailyProgress(player: seed)
+    }
+    if c.type == "leave" {
+        if let s = state.session, !s.completed {
+            var suspended = state.suspended ?? [:]
+            guard suspended.count < 100 || suspended[resumeKey(s)] != nil else {
+                return reply(state, now: now, error: "Finish a saved puzzle first")
+            }
+            var parked = s
+            if let elapsed = c.elapsed, elapsed.isFinite, state.started { parked.elapsed = max(s.elapsed, min(max(elapsed, 0), 31_536_000)) }
+            suspended[resumeKey(s)] = WebSuspended(session: parked, started: state.started,
+                hintEntries: state.hintEntries, hintDepth: state.hintDepth)
+            state.suspended = suspended
+        }
+        state.session = nil; state.started = false; state.hintEntries = nil; state.hintDepth = nil
+        return reply(state, now: now)
+    }
+    if c.type == "resume" {
+        guard state.session?.completed != false, let key = c.resumeID,
+              let saved = state.suspended?[key], resumeKey(saved.session) == key,
+              validSoloSession(saved.session) else { return reply(state, now: now, error: "Saved puzzle unavailable") }
+        state.session = saved.session; state.started = saved.started
+        state.hintEntries = saved.hintEntries; state.hintDepth = saved.hintDepth
+        state.suspended?.removeValue(forKey: key)
+        state.mode = saved.session.dailyDay == nil ? "explore" : "today"
+        state.selectedDay = saved.session.dailyDay ?? today
+        return reply(state, now: now)
+    }
+    if c.type == "viewMode" {
+        guard state.session?.completed != false, let mode = c.mode, ["explore", "today"].contains(mode)
+        else { return reply(state, now: now, error: "Return to the puzzle list first") }
+        state.session = nil; state.started = false
+        state.mode = mode
+        state.selectedDay = today
+        return reply(state, now: now)
+    }
+    if c.type == "viewDay" {
+        guard state.session?.completed != false, let n = c.day,
+              abs(Double(n) - Double(today.dayNumber)) <= 3660
+        else { return reply(state, now: now, error: "Date unavailable") }
+        let day = DayKey(dayNumber: n)
+        guard AccessPolicy(entitlements: .none).access(toDaily: day, today: today).isPlayable
+        else { return reply(state, now: now, error: "Date unavailable") }
+        state.session = nil; state.started = false
+        state.selectedDay = day
+        return reply(state, now: now)
+    }
     if c.type == "view" {
         if let kind = c.kind.flatMap(PuzzleKind.init(rawValue:)), state.session?.completed != false {
             if state.session?.puzzle.kind != kind { state.session = nil; state.started = false }
@@ -222,6 +322,32 @@ func validSoloSession(_ s: GameSession) -> Bool {
         }
         return reply(state, now: now)
     }
+    if c.type == "startDaily" {
+        guard state.session?.completed != false,
+              var progress = state.daily, let kind = c.kind.flatMap(PuzzleKind.init(rawValue:)),
+              let difficulty = c.difficulty.flatMap(Difficulty.init(rawValue:)) else { return reply(state, now: now, error: "Daily unavailable") }
+        let day = state.selectedDay ?? today
+        let policy = AccessPolicy(entitlements: .none)
+        guard policy.access(toDaily: day, today: today).isPlayable, progress.open(day).contains(difficulty),
+              progress.kinds(day, difficulty).contains(kind) else { return reply(state, now: now, error: "Clear the previous difficulty first") }
+        let key = "daily|\(day.description)|\(kind.rawValue)|\(difficulty.rawValue)"
+        if state.suspended?[key] != nil { return reply(state, now: now, error: "Resume the saved puzzle") }
+        let puzzle = DailyChallenge.puzzle(for: kind, day: day, tier: difficulty)
+        guard PuzzleValidator.validate(puzzle).isValid else { return reply(state, now: now, error: "Invalid generated puzzle") }
+        let cost = policy.attemptCost(difficulty, retry: state.attempted.contains(key))
+        if [.hard, .expert].contains(difficulty), progress.freeAttempts(today) > 0 {
+            progress.freeAttemptsUsed[today, default: 0] += 1
+        } else {
+            guard let bank = state.bank.spending(cost, at: now) else { return reply(state, now: now, error: "Not enough Core Photons") }
+            state.bank = bank
+        }
+        verifiedPuzzle = puzzle
+        state.attempted.insert(key); state.daily = progress
+        state.session = GameSession(puzzle: puzzle, dailyDay: day)
+        state.mode = "today"; state.selectedKind = kind; state.started = false
+        state.hintEntries = nil; state.hintDepth = nil
+        return reply(state, now: now)
+    }
     if c.type == "start" {
         let kind = c.kind.flatMap(PuzzleKind.init(rawValue:)) ?? .sudoku
         guard let seedString = c.seed, let seed = UInt64(seedString),
@@ -232,8 +358,15 @@ func validSoloSession(_ s: GameSession) -> Bool {
         guard PuzzleValidator.validate(puzzle).isValid else { return reply(state, now: now, error: "Invalid generated puzzle") }
         verifiedPuzzle = puzzle
         let cost = AccessPolicy(entitlements: .none).attemptCost(difficulty, retry: state.attempted.contains(puzzle.id))
-        guard let next = state.bank.spending(cost, at: now) else { return reply(state, now: now, error: "Not enough Core Photons") }
-        state.bank = next
+        guard state.suspended?["explore|\(puzzle.id)"] == nil else { return reply(state, now: now, error: "Resume the saved puzzle") }
+        if [.hard, .expert].contains(difficulty), var daily = state.daily, daily.freeAttempts(today) > 0 {
+            daily.freeAttemptsUsed[today, default: 0] += 1
+            state.daily = daily
+        } else {
+            guard let next = state.bank.spending(cost, at: now) else { return reply(state, now: now, error: "Not enough Core Photons") }
+            state.bank = next
+        }
+        state.mode = "explore"
         state.attempted.insert(puzzle.id)
         state.selectedKind = kind
         state.session = GameSession(puzzle: puzzle)
@@ -291,6 +424,13 @@ func validSoloSession(_ s: GameSession) -> Bool {
     default: return reply(state, now: now, error: "Unknown command")
     }
     if session.completed {
+        if let day = session.dailyDay, let daily = state.daily {
+            if daily.clears(day, session.puzzle.difficulty).contains(session.puzzle.kind) {
+                state.session = session
+                return reply(state, now: now)
+            }
+            state.daily?.finish(session, today: today)
+        }
         state.solved += 1
         let difficulty = session.puzzle.difficulty
         let kind = session.puzzle.kind

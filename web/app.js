@@ -11,13 +11,17 @@ let stale = false, placementLocked = false, adID = null
 let brush=1
 let h5Test = null, hintText = '', hintCells = []
 const now = () => Date.now()/1000
+const playerSeed=(crypto.getRandomValues(new BigUint64Array(1))[0]||1n).toString()
+const localDay=()=>{const d=new Date();return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000}
+let dailyTier=null
+const dateNumber=s=>Math.floor(Date.parse(s+'T00:00:00Z')/86400000)
 const region=(()=>{try{return new Intl.Locale(navigator.language).maximize().region}catch{return undefined}})()
 function seconds() { return elapsed + (running ? (performance.now()-startClock)/1000 : 0) }
 function stop() { elapsed=seconds(); running=false }
 function resume() { if (!running) { startClock=performance.now(); running=true } }
 function status(message) { $('status').textContent=message }
 function updateClock() { const n=Math.floor(seconds()+(model?.undoPenalty??0)); $('clock').textContent=`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}` }
-function cost() { return model?.size && !model.completed ? 1 : difficultyCosts[$('difficulty').value] ?? 1 }
+function cost() { return model?.size && !model.completed ? 1 : difficultyCosts[model?.mode==='today'?dailyTier:$('difficulty').value] ?? 1 }
 function eligible() { return !!model && model.core+model.vault<cost() }
 function command(type, extra={}, paint=true) {
   if (!api || stale) return false
@@ -25,13 +29,13 @@ function command(type, extra={}, paint=true) {
     if ((localStorage.getItem(saveKey)??'') !== saved) {
       stale=true; stop(); render(); status('Another tab changed your save. Reload to continue.'); return false
     }
-    const result=JSON.parse(api.sudokuCommand(saved, JSON.stringify({type,...extra,region,elapsed:seconds()}), now()))
+    const result=JSON.parse(api.sudokuCommand(saved, JSON.stringify({type,...extra,region,today:localDay(),playerSeed,elapsed:seconds()}), now()))
     if (!result.save || typeof result.core!=='number') throw Error('Saved game or engine is invalid. Existing save retained.')
     localStorage.setItem(saveKey,result.save)
     saved=result.save; model=result
     if (!result.error && type==='hint') { hintText=result.hint??''; hintCells=result.hintCells??[] }
-    if (!result.error && ['start','set','note','move','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
-    if (type==='start'&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1 }
+    if (!result.error && ['start','startDaily','resume','leave','viewMode','set','note','move','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
+    if (['start','startDaily','resume','leave','viewMode'].includes(type)&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1 }
     if (result.completed) { stop(); elapsed=result.elapsed }
     if (paint) { status(result.error??(result.completed?'Puzzle solved!':'')); render() }
     else renderHUD()
@@ -55,7 +59,25 @@ function render() {
   $('kind').value=model.kind
   $('title').textContent=model.kindName
   $('credit').textContent=model.catalog.find(k=>k.id===model.kind)?.credit??''
-  const has=!!model.size, paused=has&&model.started&&!running&&!model.completed
+  const has=!!model.size
+  const active=has&&!model.completed
+  const dailyOpen=model.mode==='today'&&!active
+  $('modeExplore').disabled=stale||busy||active
+  $('modeToday').disabled=stale||busy||active
+  $('modeExplore').setAttribute('aria-pressed',String(model.mode==='explore'))
+  $('modeToday').setAttribute('aria-pressed',String(model.mode==='today'))
+  $('leave').hidden=!has
+  $('leave').disabled=stale||busy
+  $('exploreRow').hidden=model.mode==='today'
+  $('dailyPanel').hidden=!dailyOpen
+  $('savedList').hidden=active||!model.resume.length
+  renderDaily()
+  $('savedList').replaceChildren(...model.resume.map(r=>{
+    const b=document.createElement('button');b.textContent=`Resume ${r.name} · ${r.difficulty}${r.day?' · '+r.day:''}`;b.disabled=stale||busy
+    b.onclick=()=>command('resume',{resumeID:r.id});return b
+  }))
+  for(const id of ['clock','help','actions','board','pad','boardInfo']) $(id).hidden=!has && model.mode==='today'
+  const paused=has&&model.started&&!running&&!model.completed
   for (const o of $('difficulty').options) o.disabled=!model.unlocked.includes(o.value)
   if (!model.unlocked.includes($('difficulty').value)) $('difficulty').value='beginner'
   $('start').disabled=stale||busy||(has&&!model.completed)
@@ -80,6 +102,24 @@ function render() {
   renderPad($('pad'),model,{selected,brush,pencil,blocked,onValue:move,onBrush:v=>{brush=v;render()}})
   $('boardInfo').textContent=model.movesLeft!=null?`Moves left ${model.movesLeft}`:model.magicConstant!=null?`Target sum ${model.magicConstant}`:''
   updateClock()
+}
+function renderDaily(){
+  if($('dailyPanel').hidden||!model.daily)return
+  const d=model.daily
+  $('dailyDay').replaceChildren(...d.archive.map(day=>new Option(day,day)))
+  if(!d.archive.includes(d.day))$('dailyDay').add(new Option(d.day,d.day))
+  $('dailyDay').value=d.day
+  if(!d.tiers.some(t=>t.id===dailyTier&&t.open))dailyTier=d.tiers.find(t=>t.open&&t.puzzles.some(p=>!p.completed))?.id??d.tiers.findLast(t=>t.open)?.id
+  $('dailyTier').replaceChildren(...d.tiers.map(t=>{const o=new Option(t.name,t.id);o.disabled=!t.open;return o}))
+  $('dailyTier').value=dailyTier
+  $('dailyRewards').textContent=`Stardust ${d.stardust} · Streak ${d.streak} · Stars ${d.stars} · Nebulae ${d.nebulae} · Supernovae ${d.supernovae}`
+  const tier=d.tiers.find(t=>t.id===dailyTier)
+  $('dailyCards').replaceChildren(...(tier?.puzzles??[]).map(p=>{
+    const parked=model.resume.find(r=>r.id===`daily|${d.day}|${p.kind}|${tier.id}`)
+    const b=document.createElement('button');b.textContent=(parked?'Resume ':'')+p.name+(p.completed?' ✓':'');b.disabled=stale||busy||!tier.open
+    b.onclick=()=>{if(parked){command('resume',{resumeID:parked.id});return}
+      if(command('startDaily',{kind:p.kind,difficulty:tier.id})&&!localStorage.getItem(rulesSeenKey()))showRules()};return b
+  }))
 }
 function choose(i) {
   if(model.moveBased) {
@@ -107,6 +147,11 @@ function move(value) {
   if(ok&&!wasStarted&&model.started&&!model.completed) {resume();render()}
   if(ok&&!model.completed)$('board').querySelector(`[data-cell="${selected}"]`)?.focus()
 }
+$('modeExplore').onclick=()=>command('viewMode',{mode:'explore'})
+$('modeToday').onclick=()=>command('viewMode',{mode:'today'})
+$('leave').onclick=()=>{stop();command('leave')}
+$('dailyDay').onchange=()=>{dailyTier=null;command('viewDay',{day:dateNumber($('dailyDay').value)})}
+$('dailyTier').onchange=()=>{dailyTier=$('dailyTier').value;renderDaily()}
 $('difficulty').onchange=render
 $('kind').onchange=()=>{selected=null;brush=1;pencil=false;command('view',{kind:$('kind').value})}
 $('start').onclick=()=>{
@@ -184,5 +229,6 @@ try {
   if(!command('adReset'))throw Error('Could not restore the local game')
   elapsed=model.elapsed
   render()
+  if('serviceWorker' in navigator)void navigator.serviceWorker.register('./service-worker.js').catch(error=>console.warn('Offline shell unavailable',error))
   void loadPrivateH5Test().then(provider=>{h5Test=provider;render()})
 }catch(e){status(`Web preview unavailable: ${e.message}`)}
