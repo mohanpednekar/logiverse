@@ -1,5 +1,6 @@
 import { init } from './engine/index.js'
 import { createRewardedFlow } from './rewarded.js'
+import { renderBoard, renderPad } from './boards.js'
 import { loadPrivateH5Test } from './h5-test.js'
 
 const $ = id => document.getElementById(id)
@@ -7,8 +8,10 @@ const saveKey = 'logiverse.web.v1'
 const difficultyCosts = { beginner: 1, easy: 1, medium: 1, hard: 2, expert: 3 }
 let api, saved = '', model, selected = null, pencil = false, running = false, elapsed = 0, startClock = 0, busy = false
 let stale = false, placementLocked = false, adID = null
+let brush=1
 let h5Test = null, hintText = '', hintCells = []
 const now = () => Date.now()/1000
+const region=(()=>{try{return new Intl.Locale(navigator.language).maximize().region}catch{return undefined}})()
 function seconds() { return elapsed + (running ? (performance.now()-startClock)/1000 : 0) }
 function stop() { elapsed=seconds(); running=false }
 function resume() { if (!running) { startClock=performance.now(); running=true } }
@@ -22,13 +25,13 @@ function command(type, extra={}, paint=true) {
     if ((localStorage.getItem(saveKey)??'') !== saved) {
       stale=true; stop(); render(); status('Another tab changed your save. Reload to continue.'); return false
     }
-    const result=JSON.parse(api.sudokuCommand(saved, JSON.stringify({type,...extra,elapsed:seconds()}), now()))
+    const result=JSON.parse(api.sudokuCommand(saved, JSON.stringify({type,...extra,region,elapsed:seconds()}), now()))
     if (!result.save || typeof result.core!=='number') throw Error('Saved game or engine is invalid. Existing save retained.')
     localStorage.setItem(saveKey,result.save)
     saved=result.save; model=result
     if (!result.error && type==='hint') { hintText=result.hint??''; hintCells=result.hintCells??[] }
-    if (!result.error && ['start','set','note','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
-    if (type==='start'&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false }
+    if (!result.error && ['start','set','note','move','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
+    if (type==='start'&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1 }
     if (result.completed) { stop(); elapsed=result.elapsed }
     if (paint) { status(result.error??(result.completed?'Puzzle solved!':'')); render() }
     else renderHUD()
@@ -48,14 +51,22 @@ function renderHUD() {
 function render() {
   if (!model) return
   renderHUD()
+  if (!$('kind').options.length) for(const k of model.catalog) $('kind').add(new Option(k.name,k.id))
+  $('kind').value=model.kind
+  $('title').textContent=model.kindName
+  $('credit').textContent=model.catalog.find(k=>k.id===model.kind)?.credit??''
   const has=!!model.size, paused=has&&model.started&&!running&&!model.completed
   for (const o of $('difficulty').options) o.disabled=!model.unlocked.includes(o.value)
   if (!model.unlocked.includes($('difficulty').value)) $('difficulty').value='beginner'
   $('start').disabled=stale||busy||(has&&!model.completed)
+  $('kind').disabled=stale||busy||(has&&!model.completed)
   $('difficulty').disabled=stale||busy||(has&&!model.completed)
   $('pause').disabled=stale||busy||!has||!model.started||model.completed
   $('pause').textContent=running?'Pause':'Resume'
   for (const id of ['undo','erase','notes','hint','check']) $(id).disabled=stale||busy||!has||model.completed||paused||(id==='undo'&&!model.canUndo)
+  $('notes').hidden=!model.usesNumberPad
+  $('erase').hidden=!model.usesNumberPad
+  $('check').hidden=false
   $('undo').textContent=model.nextUndoPenalty>0?`Undo +${model.nextUndoPenalty}s`:'Undo'
   $('erase').textContent=model.erasePenalties?.[selected]>0?`Erase +${model.erasePenalties[selected]}s`:'Erase'
   $('notes').setAttribute('aria-pressed',String(pencil))
@@ -63,36 +74,45 @@ function render() {
   // A hint already paid for on this board opens to its rule, and shows again, for free.
   $('hint').textContent=model.hintShown?'Hint · free':'Hint · 1'
   $('board').setAttribute('aria-hidden',String(paused))
-  $('board').replaceChildren(...model.entries.map((value,i)=>{
-    const b=document.createElement('button'), given=model.givens[i]!=null
-    b.type='button'; b.dataset.cell=String(i)
-    b.setAttribute('aria-label',`Row ${Math.floor(i/9)+1}, column ${i%9+1}, ${given?'given ':''}${value??'empty'}`)
-    b.textContent=value??(model.notes[i]?.length?model.notes[i].join(' '):'')
-    if (value==null&&model.notes[i]?.length) b.classList.add('pencil')
-    if (given) b.classList.add('given')
-    if (selected===i) b.classList.add('selected')
-    if (model.conflicts.includes(i)) b.classList.add('conflict')
-    if (hintCells.includes(i)) b.classList.add('focus')
-    b.disabled=stale||busy||paused||model.completed||given
-    b.onclick=()=>{selected=i;render();$('board').querySelector(`[data-cell="${i}"]`)?.focus()}
-    return b
-  }))
-  for (const b of $('pad').children) b.disabled=stale||busy||!has||paused||model.completed||selected===null
+  $('board').setAttribute('aria-label',model.kindName+' board')
+  const blocked=stale||busy||paused||model.completed
+  renderBoard($('board'),model,{selected,hintCells,blocked,onCell:choose})
+  renderPad($('pad'),model,{selected,brush,pencil,blocked,onValue:move,onBrush:v=>{brush=v;render()}})
+  $('boardInfo').textContent=model.movesLeft!=null?`Moves left ${model.movesLeft}`:model.magicConstant!=null?`Target sum ${model.magicConstant}`:''
   updateClock()
+}
+function choose(i) {
+  if(model.moveBased) {
+    const moves=model.legalMoves
+    const direct=moves.find(m=>m.from===i&&m.to===i)
+    const target=direct??moves.find(m=>m.from===selected&&m.to===i)
+    if(target) {
+      const old=model.started
+      selected=null
+      if(command('move',{cell:target.from,to:target.to})&&!old&&model.started&&!model.completed){resume();render()}
+    } else {selected=moves.some(m=>m.from===i)?i:null;render()}
+  } else if(model.usesNumberPad) {selected=i;render();$('board').querySelector(`[data-cell="${i}"]`)?.focus()}
+  else {
+    let value=model.entries[i]
+    if(['shapeFit','mapColouring','nonogram'].includes(model.kind)) value=value===brush?null:brush
+    else if(model.kind==='maze') value=value===1?null:1
+    else value=value==null?1:value===1?0:null
+    selected=i; move(value)
+  }
 }
 function move(value) {
   if (selected===null||!model||stale||busy||model.completed||(model.started&&!running)) return
   const wasStarted=model.started
-  const ok=command(pencil&&value!=null?'note':'set',{cell:selected,value})
+  const ok=command(model.usesNumberPad&&pencil&&value!=null?'note':'set',{cell:selected,value})
   if(ok&&!wasStarted&&model.started&&!model.completed) {resume();render()}
   if(ok&&!model.completed)$('board').querySelector(`[data-cell="${selected}"]`)?.focus()
 }
-for (let n=1;n<=9;n++) {const b=document.createElement('button');b.type='button';b.textContent=String(n);b.setAttribute('aria-label',`Enter ${n}`);b.onclick=()=>move(n);$('pad').append(b)}
 $('difficulty').onchange=render
+$('kind').onchange=()=>{selected=null;brush=1;pencil=false;command('view',{kind:$('kind').value})}
 $('start').onclick=()=>{
   const random=crypto.getRandomValues(new BigUint64Array(1))[0].toString()
   const seed=new URLSearchParams(location.search).get('seed')??random
-  if(command('start',{seed,difficulty:$('difficulty').value})&&!localStorage.getItem(rulesSeenKey))showRules()
+  if(command('start',{seed,kind:$('kind').value,difficulty:$('difficulty').value})&&!localStorage.getItem(rulesSeenKey()))showRules()
 }
 $('pause').onclick=()=>{if(running){stop();command('tick')}else if(model.started){resume();render()}}
 $('undo').onclick=()=>command('undo')
@@ -101,13 +121,14 @@ $('notes').onclick=()=>{pencil=!pencil;render()}
 $('hint').onclick=()=>command('hint')
 // How to play: the shared rules, opened by the player or by itself on a first puzzle. Opening it
 // pauses the clock, and the game stays paused until the player taps Resume (CLAUDE.md).
-const rulesSeenKey='logiverse.web.rules-seen.sudoku'
+const rulesSeenKey=()=>`logiverse.web.rules-seen.${model.kind}`
 function showRules(){
   if(!model)return
   persistPaused();render()
+  $('rulesTitle').textContent=`How to play ${model.kindName}`
   $('rulesList').replaceChildren(...(model.rules??[]).map(text=>{const li=document.createElement('li');li.textContent=text;return li}))
   if(!$('rules').open)$('rules').showModal()
-  localStorage.setItem(rulesSeenKey,'1')
+  localStorage.setItem(rulesSeenKey(),'1')
 }
 $('rulesButton').onclick=showRules
 $('rulesClose').onclick=()=>$('rules').close()
@@ -122,7 +143,8 @@ $('refill').onclick=()=>command('refill')
 document.addEventListener('keydown',e=>{
   // How to play holds the game: no board edits behind it.
   if($('rules').open || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.defaultPrevented) return
-  if(/^[1-9]$/.test(e.key)){e.preventDefault();move(Number(e.key))}
+  if(!model?.usesNumberPad)return
+  if(/^[1-9]$/.test(e.key)&&model.symbols.includes(Number(e.key))){e.preventDefault();move(Number(e.key))}
   else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();move(null)}
 })
 function persistPaused() { if(model&&running&&!stale){stop();command('tick')} }
