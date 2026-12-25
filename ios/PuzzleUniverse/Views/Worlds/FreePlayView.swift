@@ -70,7 +70,7 @@ struct FreePlayShelf: View {
     }
 }
 
-/// Free play in full, opened from Explore: every puzzle type as a planet, three to a row. Tapping
+/// Free play in full, opened from Atlas: every puzzle type as a planet, three to a row. Tapping
 /// a planet picks a difficulty for a fresh, generated puzzle, or carries on an unfinished one.
 struct FreePlayView: View {
     /// Types known by a generic name.

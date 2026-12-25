@@ -77,7 +77,7 @@ function render() {
   }else{root.style.removeProperty('--accent');root.style.removeProperty('--selected');delete root.dataset.theme}
   if (!$('kind').options.length) for(const k of model.catalog) $('kind').add(new Option(k.name,k.id))
   $('kind').value=model.kind
-  $('title').textContent=model.size&&!model.completed?model.kindName:['explore','worlds'].includes(model.mode)?'Explore':model.mode==='today'?'Today':model.mode==='journey'?model.chapter:model.mode==='profile'?'Profile':'League practice'
+  $('title').textContent=model.size&&!model.completed?model.kindName:['explore','worlds'].includes(model.mode)?'Atlas':model.mode==='today'?'Today':model.mode==='journey'?model.chapter:model.mode==='profile'?'Profile':'League practice'
   $('credit').textContent=model.catalog.find(k=>k.id===model.kind)?.credit??''
   const has=!!model.size
   const active=has&&!model.completed
