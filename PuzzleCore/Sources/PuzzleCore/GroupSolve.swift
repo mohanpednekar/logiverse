@@ -7,11 +7,11 @@ public struct GroupSolve: Sendable {
     public enum Message: Codable, Sendable {
         /// A newcomer, or someone who missed a command, asks for the board.
         case needState
-        case state(GameSession, sequence: Int, seats: [String])
+        case state(GameSession, sequence: Int, seats: [String], provisional: Bool)
         /// A player's command, for the one in charge to order.
         case request(CanonicalBoardAction)
         /// An ordered command, with the shared clock at that moment.
-        case applied(sequence: Int, action: CanonicalBoardAction, elapsed: Double)
+        case applied(sequence: Int, action: CanonicalBoardAction, elapsed: Double, provisional: Bool)
     }
 
     public let puzzle: SharedPuzzle
@@ -23,6 +23,8 @@ public struct GroupSolve: Sendable {
     public private(set) var seats: [String]
     /// False until a newcomer has received the board.
     public private(set) var isSynced: Bool
+    /// True on a board started afresh because nobody answered. Any first board outranks it.
+    public private(set) var isProvisional = false
 
     /// `starting` is true for the player who opened the activity: they hold the first board.
     public init?(me: String, puzzle: SharedPuzzle, starting: Bool) {
@@ -48,6 +50,23 @@ public struct GroupSolve: Sendable {
         return isSynced ? [] : [.needState]
     }
 
+    /// Starts a fresh board when whoever held the first one seems to have gone.
+    public mutating func restart() {
+        guard !isSynced else { return }
+        seats = [me]
+        isSynced = true
+        isProvisional = true
+    }
+
+    /// Gives up a board started afresh: the first one turned up after all.
+    private mutating func rejoin() -> [Message] {
+        isSynced = false
+        isProvisional = false
+        seats = []
+        sequence = 0
+        return [.needState]
+    }
+
     public mutating func tick() {
         if clockRunning { session.elapsed += 1 }
     }
@@ -62,7 +81,7 @@ public struct GroupSolve: Sendable {
         guard let next = action.played(on: session) else { return [] }
         session = next
         sequence += 1
-        return [.applied(sequence: sequence, action: action, elapsed: session.elapsed)]
+        return [.applied(sequence: sequence, action: action, elapsed: session.elapsed, provisional: isProvisional)]
     }
 
     public mutating func receive(_ message: Message, from sender: String) -> [Message] {
@@ -72,9 +91,13 @@ public struct GroupSolve: Sendable {
             seats.removeAll { $0 == sender }
             guard isInCharge else { return [] }
             seats.append(sender)
-            return [.state(session, sequence: sequence, seats: seats)]
-        case .state(let board, let number, let order):
-            guard order.contains(me), order.count <= 64, !isSynced || number >= sequence,
+            return [.state(session, sequence: sequence, seats: seats, provisional: isProvisional)]
+        case .state(let board, let number, let order, let provisional):
+            // A first board replaces one started afresh, never the other way round.
+            let outranks = isSynced && isProvisional && !provisional
+            if outranks, !order.contains(me) { return rejoin() }
+            guard !(isSynced && provisional && !isProvisional),
+                  order.contains(me), order.count <= 64, !isSynced || outranks || number >= sequence,
                   board.puzzle == session.puzzle,
                   board.entries.count == session.puzzle.cellCount,
                   board.notes.count == session.puzzle.cellCount,
@@ -85,11 +108,13 @@ public struct GroupSolve: Sendable {
             seats = order
             players.formUnion([sender])
             isSynced = true
+            isProvisional = provisional
         case .request(let action):
             guard isInCharge else { return [] }
             return self.order(action)
-        case .applied(let number, let action, let elapsed):
-            guard isSynced, sender == inCharge, number > sequence else { return [] }
+        case .applied(let number, let action, let elapsed, let provisional):
+            if isSynced, isProvisional, !provisional { return rejoin() }
+            guard isSynced, provisional == isProvisional, sender == inCharge, number > sequence else { return [] }
             guard number == sequence + 1, let next = action.played(on: session) else {
                 isSynced = false
                 return [.needState]

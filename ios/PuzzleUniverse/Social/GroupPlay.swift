@@ -44,6 +44,8 @@ final class GroupPlay {
     /// Kept alive: a new observer can still read false during a call.
     @ObservationIgnored private let observer = GroupStateObserver()
     @ObservationIgnored private var screen: UIViewController?
+    /// Whether `screen` has been put up yet.
+    @ObservationIgnored private var presented = false
     @ObservationIgnored private var waited = 0
 
     private init() {}
@@ -105,7 +107,7 @@ final class GroupPlay {
 
     /// The screen left without Leave, because something under it was dismissed.
     func screenGone() {
-        if let screen, screen.presentingViewController == nil { close() }
+        if presented, let screen, screen.presentingViewController == nil { close() }
     }
 
     private func join(_ session: GroupSession<GroupSolveActivity>) {
@@ -170,7 +172,8 @@ final class GroupPlay {
         waited += 1
         if waited >= 15, solve.me == solve.players.min() {
             // Nobody has answered, so whoever held the board has gone: one player starts afresh.
-            self.solve = GroupSolve(me: solve.me, puzzle: solve.puzzle, starting: true)
+            solve.restart()
+            self.solve = solve
         } else if waited % 3 == 0 {
             send([.needState])
         }
@@ -233,6 +236,7 @@ final class GroupPlay {
         let controller = UIHostingController(rootView: GroupSolveScreen().preferredColorScheme(.dark))
         controller.modalPresentationStyle = .fullScreen
         screen = controller
+        presented = false
         isShowing = true
         Task {
             // Apple's share sheet may still be on its way out.
@@ -241,6 +245,7 @@ final class GroupPlay {
                 if let top = GameCenter.topViewController(), !top.isBeingDismissed, !top.isBeingPresented,
                    !(top is GroupActivitySharingController) {
                     top.present(controller, animated: true)
+                    presented = true
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(300))

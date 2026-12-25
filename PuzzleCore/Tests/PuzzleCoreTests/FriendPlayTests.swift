@@ -118,6 +118,24 @@ final class FriendPlayTests: XCTestCase {
         }
     }
 
+    func testABoardStartedAfreshGivesWayToTheFirstOne() {
+        var holder = GroupSolve(me: "z", puzzle: sudoku, starting: true)!
+        var late = GroupSolve(me: "a", puzzle: sudoku, starting: false)!
+        _ = late.setPlayers(["z"])
+        late.restart()
+        XCTAssertTrue(late.isInCharge && late.isProvisional)
+        let puzzle = sudoku.puzzle()!
+        let cell = puzzle.givens.indices.first { puzzle.givens[$0] == nil }!
+        _ = holder.setPlayers(["a"])
+        let sent = holder.play(.set(cell: cell, value: puzzle.solution[cell]))
+        var group = ["a": late, "z": holder]
+        deliver(sent, from: "z", to: &group)
+        XCTAssertFalse(group["a"]!.isProvisional)
+        XCTAssertTrue(group["a"]!.isSynced)
+        XCTAssertEqual(group["a"]!.session.entries, group["z"]!.session.entries)
+        XCTAssertTrue(group["z"]!.isInCharge)
+    }
+
     func testAGroupKeepsOneBoardAsPlayersComeAndGo() {
         var group = ["m": GroupSolve(me: "m", puzzle: sudoku, starting: true)!]
         let puzzle = sudoku.puzzle()!
