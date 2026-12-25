@@ -548,7 +548,9 @@ public struct LeagueState: Codable, Hashable, Sendable {
 
     @discardableResult
     public mutating func settleWithoutSyntheticRanking(today: DayKey) -> [LeagueResult] {
-        guard !rulesVersion.isScoreBased, !needsVerifiedRank(today: today) else { return [] }
+        guard !needsVerifiedRank(today: today) else { return [] }
+        if rulesVersion == .weeklyScored { return settleWeeklyInactivity(today: today) }
+        guard !rulesVersion.isScoreBased else { return [] }
         return settle(today: today)
     }
 
@@ -936,6 +938,26 @@ extension LeagueState {
     }
 
 
+    /// Canonical-only V4 cutover at a fresh occurrence; never import a local
+    /// Dev entry, reinterpret a played time week, or reset an existing receipt.
+    public mutating func prepareCanonicalWeekly(today: DayKey, playerKey: UInt64) -> Bool {
+        guard playerKey != 0 else { return false }
+        if rulesVersion == .weeklyScored {
+            return weeklyLedger?.playerKey == playerKey && weeklyEntry?.playerKey == playerKey
+        }
+        guard weeklyLedger == nil, weeklyEntry == nil, !rulesVersion.isScoreBased,
+              week == nil || week == LeagueWeek(containing: today),
+              days.values.allSatisfy({ $0.bestSeconds == nil && $0.triesUsed == 0 && $0.openTry == nil }) else { return false }
+        let current = LeagueWeek(containing: today)
+        let joined = hasJoined
+        league = joined ? league : .asteroid
+        week = current; rulesVersion = .weeklyScored; member = joined
+        weeklyEntry = .init(playerKey: playerKey)
+        weeklyLedger = .init(week: current, league: league, playerKey: playerKey, ranked: true)
+        see(today)
+        return true
+    }
+
     public mutating func devUseWeeklyLeagues(today: DayKey, playerKey: UInt64) {
         guard playerKey != 0 else { return }
         let current = LeagueWeek(containing: today)
@@ -991,6 +1013,19 @@ extension LeagueState {
         weeklyLedger = .init(week: ledger.week.next, league: next, playerKey: ledger.playerKey, ranked: true)
         results = Array((results + [result]).suffix(LeagueRules.resultHistory))
         return [result] + settleWeeklyInactivity(today: today)
+    }
+
+    /// Explicit expired-provider no contest: caller must first verify genuine
+    /// successor occurrence evidence and the confirmed score. The played week
+    /// grants no rank, trophy, photons, promotion or demotion.
+    public mutating func settleExpiredWeeklyNoContest(score: WeeklyLeagueScoreStatement, today: DayKey) throws -> [LeagueResult] {
+        guard rulesVersion == .weeklyScored, let ledger = weeklyLedger,
+              WeeklyLeagueScoreStatement(ledger) == score, week == score.week, league == score.league,
+              today >= score.week.next.monday.offset(by: 31),
+              !results.contains(where: { $0.week == score.week }) else { throw CanonicalSyncError.invalidIntent }
+        week = score.week.next
+        weeklyLedger = .init(week: score.week.next, league: league, playerKey: ledger.playerKey, ranked: true)
+        return settleWeeklyInactivity(today: today)
     }
 
     private mutating func settleWeeklyInactivity(today: DayKey) -> [LeagueResult] {

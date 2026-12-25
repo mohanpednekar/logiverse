@@ -97,8 +97,8 @@ final class WeeklyLeagueTests: XCTestCase {
 
     func testSingularCalibrationNeverUsesOrdinaryFallback() throws {
         for family in [PuzzleKind.towerOfHanoi, .waterJugs] {
-            for seed in 1...12 {
-                let generated = try XCTUnwrap(WeeklySingularGenerator.generate(family: family, seed: UInt64(seed)))
+            for seed in Array(1...32) + [219, 510] {
+                let generated = try XCTUnwrap(WeeklySingularGenerator.generate(family: family, seed: UInt64(seed)), "No calibrated Singular board: \(family.rawValue), seed \(seed)")
                 let comparisonMoves = try XCTUnwrap(generated.cosmicReference.moves)
                 let moves = try XCTUnwrap(generated.reference.moves)
                 XCTAssertTrue((comparisonMoves * 2...comparisonMoves * 3).contains(moves))
@@ -172,11 +172,18 @@ final class WeeklyLeagueTests: XCTestCase {
         var entry = WeeklyLeagueEntry(playerKey: 7)
         let attempt = try XCTUnwrap(ledger.preview(ledger.announced[0], at: start, entry: entry))
         XCTAssertTrue(ledger.start(attempt, at: start, entry: &entry))
-        var session = solve(attempt)
-        // The elapsed clock can already contain more time than the raw wall
-        // week through validated accumulated gameplay/penalty accounting.
-        session.elapsed = 604_801
-        XCTAssertNotNil(ledger.finish(attempt, session: session, at: start + 604_799))
+        let puzzle = attempt.puzzle
+        XCTAssertEqual(puzzle.kind, .sudoku) // deterministic Feb 8 first slot
+        var session = GameSession(puzzle: puzzle, leagueAttempt: .init(scored: .init(weekly: attempt)))
+        let cells = Array(puzzle.givens.indices.filter { puzzle.givens[$0] == nil }.prefix(3))
+        XCTAssertEqual(cells.count, 3)
+        for cell in cells { XCTAssertTrue(session.set(cell, to: puzzle.solution[cell])) }
+        for _ in cells { XCTAssertNotNil(session.undo()) }
+        XCTAssertGreaterThan(session.undoPenaltySeconds, 1)
+        for cell in puzzle.givens.indices where puzzle.givens[cell] == nil { session.set(cell, to: puzzle.solution[cell]) }
+        XCTAssertTrue(session.completed)
+        let result = try XCTUnwrap(ledger.finish(attempt, session: session, at: start + 604_799))
+        XCTAssertGreaterThan(result.elapsedMilliseconds, 604_800_000)
         XCTAssertNil(ledger.elapsed(attempt, at: start + 604_800))
         XCTAssertNotNil(WeeklyLeaguePolicy.elapsedMilliseconds(604_801))
         XCTAssertNotNil(WeeklyLeaguePolicy.score(reference: .init(milliseconds: 120_000),

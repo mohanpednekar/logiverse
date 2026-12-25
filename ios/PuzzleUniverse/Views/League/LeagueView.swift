@@ -63,8 +63,20 @@ struct LeagueView: View {
     private var day: DayKey { authority != nil ? store.currentLeagueDay : max(today, store.currentGameDay) }
 
     var body: some View {
-        if store.league.rulesVersion.isScoreBased, store.saveKey == ProgressStore.devSaveKey {
+        if store.league.rulesVersion.isScoreBased,
+           store.saveKey == ProgressStore.devSaveKey || authority?.weeklyLeagueConfigured == true {
             ScoredLeagueScreen()
+        } else if let authority, authority.weeklyLeagueConfigured {
+            legacyBody.task {
+                // Cut over only from a fresh occurrence, using the authenticated
+                // player identity. No local Dev state or UI toggle is involved.
+                _ = await authority.perform(.prepareWeeklyLeague, in: store)
+            }
+        } else if store.league.rulesVersion == .weeklyScored {
+            TabScreen {
+                TabHeader(title: "League", subtitle: "Ranked play unavailable")
+                Text("Weekly ranking configuration is not connected. Your saved progress is safe.").font(.caption)
+            }
         } else {
             legacyBody
         }
@@ -816,6 +828,7 @@ private struct LadderStrip: View {
 
 /// Isolated score-only gameplay preview. The real provider is not activated by this view.
 private struct ScoredLeagueScreen: View {
+    @Environment(CanonicalSoloAuthority.self) private var authority: CanonicalSoloAuthority?
     @Environment(ProgressStore.self) private var store
     @Environment(\.playGame) private var play
     @State private var inspected: League?
@@ -832,8 +845,15 @@ private struct ScoredLeagueScreen: View {
         let state = store.league
         let today = store.currentLeagueDay
         TabScreen {
-            TabHeader(title: "League", subtitle: "Weekly score · Internal preview")
+            TabHeader(title: "League", subtitle: authority == nil ? "Weekly score · Internal preview" : "Weekly score")
             LadderStrip(state: state) { inspected = $0 }
+            if let authority {
+                Text(authority.leaguePublicationStatus).font(.caption).foregroundStyle(.secondary)
+                if let expired = store.latestLeagueNoContest {
+                    Text("Week of \(expired.monday.description): No contest · ranking expired. No rank or reward.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             if let ledger = state.weeklyLedger, let entry = state.weeklyEntry {
                 Panel(tint: state.league.color) {
                     HStack {
@@ -899,13 +919,18 @@ private struct ScoredLeagueScreen: View {
         }
         .confirmationDialog("Abandon this puzzle?", isPresented: Binding(get: { abandoning != nil }, set: { if !$0 { abandoning = nil } }), titleVisibility: .visible) {
             Button("Abandon attempt", role: .destructive) {
-                if let attempt = abandoning { store.abandonScoredLeagueAttempt(attempt) }
+                if let attempt = abandoning {
+                    if let authority, let weekly = attempt.scored?.weekly {
+                        Task { _ = await authority.perform(.abandonWeeklyLeague(weekly), in: store) }
+                    } else { store.abandonScoredLeagueAttempt(attempt) }
+                }
                 abandoning = nil
             }
             Button("Cancel", role: .cancel) { abandoning = nil }
         }
         .task(id: today) {
-            await store.settleLeague(today: today)
+            if let authority { _ = await authority.perform(.refresh, in: store) }
+            else { await store.settleLeague(today: today) }
             let boundary = CanonicalCalendar.globalLeague.boundary(of: today.offset(by: 1))
             try? await Task.sleep(for: .seconds(max(1, boundary.timeIntervalSince(store.now()) + 0.1)))
             if !Task.isCancelled { tick += 1 }

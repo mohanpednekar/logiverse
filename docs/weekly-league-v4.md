@@ -20,8 +20,16 @@ independent of native identity and purchases.
 The 500-point Singular challenge is not an ordinary difficulty. It is concealed
 until five genuine Cosmic completions on the same Singularity occurrence. Bounded
 Water Jugs or extended Hanoi generated boards require 2–3 times both exact optimal
-moves and deterministic reference work of a generated Cosmic comparison. Failure
-to find a suitable board is unavailable, never an ordinary Cosmic fallback.
+moves and deterministic reference work of a generated Cosmic comparison. Comparison generation is limited to 32 tries; the first valid Cosmic
+comparator is retained. Candidate generation permits up to 128 deterministic attempts
+(usually far fewer); both exact shortest-move and reference-work bands must hold.
+Failure to find a suitable board is unavailable, never an ordinary Cosmic fallback.
+An independent SplitMix64 and shortest-path state-graph model checked 1,024 seeds per
+family: the old 32-candidate search missed Water Jugs 10/510 and Hanoi 219;
+128 found calibrated candidates in all 2,048 modeled cases (maximum tested successful
+attempts: 36 Jugs, 46 Hanoi). This is independent model evidence, not Swift execution or
+human solve-time calibration. The Swift regression covers seeds 1–32 plus 219 and 510
+for both families, with explicit seed diagnostics and the genuine validator/reference trace.
 The static timed-board accent is decorative only. Human time calibration remains
 unproven; the reference is deterministic estimated work, not measured player time.
 
@@ -35,7 +43,28 @@ and +100/+50/+20 Vault Photons respectively, in addition to the normal weekly
 reward. Counts qualify cumulatively; the first Crown unlock state is stored.
 A repeat cannot settle the same occurrence twice. The pure settlement pair applies the reward to Vault and changes Core capacity prospectively. The resulting state and wallet pair must be committed together in one canonical CAS. Dated Hall of Fame trophies, cumulative counts, permanent milestone badges and the animated Crowned Singularity sky are projected solely from verified receipts; not a separate writable grant.
 
-Not yet enabled: actual dedicated V4 higher-is-better Game Center configuration,
-provider publication and complete-cohort acquisition, canonical persistence of the V4 settlement pair. These require separate verified configuration, true provider evidence
+The dormant native authority wires V4 admission, resume, board mutations, abandon,
+trusted UTC closing, a persistent first-ever entry receipt and absolute score statements
+through the same canonical acknowledged writer/CAS journal. The score mirror uses the
+actual GameKit instance for the exact loaded occurrence, higher-is-better only; reads
+actual closed provider rows in pages of at most 100 ranks, verifies the same player and
+population after paging, and computes ties by greater scores instead of native arbitrary
+tie ordering. The internal implementation bounds a complete proof to 10,000 real
+participants. Larger or incomplete/unstable cohorts hold instead of synthesizing a
+population or placement; scalable proof acquisition is required before wider rollout.
+The account retains only its own score/rank/population receipt; opponent IDs are transient.
+After Apple's retention plus one-day grace, a repeated successful lookup of a genuine later
+previous occurrence can settle a no-contest receipt without rank, reward or movement for
+the unverified played week; only subsequent empty weeks affect inactivity. Failures, missing
+or ambiguous evidence never establish expiry.
+
+Not yet enabled: actual dedicated V4 higher-is-better Game Center configuration and
+authenticated runtime rollout; the map defaults absent, and old time boards cannot serve
+as V4. These require separate verified configuration, true provider evidence
 and signed-device acceptance. Dev and web cannot mint a real trophy/reward.
 The native unit fixture passes actual generated completed slots through the closed-evidence reducer, loads the resulting isolated Dev save, selects the earned sky through the real Sky policy, and checks the normal player save remains locked and uncredited. No production code accepts test proof. No synthetic placement or old time board is a substitute. No public deployment.
+
+
+Official API references for the provider adapter:
+- [GameKit paged leaderboard entries](https://developer.apple.com/documentation/gamekit/gkleaderboard/loadentries(for:timescope:range:completionhandler:)) (100-rank range, reported actual total player count).
+- [Recurring leaderboards](https://developer.apple.com/documentation/gamekit/creating-recurring-leaderboards) and [previous occurrence](https://developer.apple.com/documentation/gamekit/gkleaderboard/loadpreviousoccurrence(completionhandler:)) (exact occurrence verification and retention; the later occurrence must genuinely be available).

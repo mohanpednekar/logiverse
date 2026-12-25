@@ -224,7 +224,16 @@ final class GameModel: SaveWriter {
     /// Input is ignored while paused or while the countdown runs.
     var weeklyAttemptExpired: Bool {
         guard let attempt = league?.scored?.weekly, session?.completed != true else { return false }
-        return weeklyAttemptClosed || !attempt.week.contains(store.currentLeagueDay)
+        if weeklyAttemptClosed || !attempt.week.contains(store.currentLeagueDay) { return true }
+        // Canonical projection is pinned to the last server observation. Use
+        // elapsed monotonic presentation time to lock input conservatively
+        // between checkpoints, never to authorize an attempt or settlement.
+        if isCanonical, let origin = canonicalClockOrigin {
+            let parts = origin.duration(to: canonicalPresentationClock.now).components
+            let elapsed = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+            return store.now().addingTimeInterval(max(0, elapsed)) >= CanonicalCalendar.globalLeague.boundary(of: attempt.week.next.monday)
+        }
+        return false
     }
 
     /// A completed prior occurrence never accepts another board action, even
@@ -234,7 +243,7 @@ final class GameModel: SaveWriter {
         clockRunning = false
         timerTask?.cancel()
         settlingConflict?.cancel()
-        if ownsSave, let s = session { store.clearSession(id: s.puzzle.id) }
+        if !isCanonical, ownsSave, let s = session { store.clearSession(id: s.puzzle.id) }
     }
 
     var isLocked: Bool { weeklyAttemptExpired || isPaused || countdown != nil || leagueAwaitingStart || onlinePending || onlineLocked || onlineFailure }
@@ -622,6 +631,7 @@ final class GameModel: SaveWriter {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled, let authority = self.authority else { return }
+                if self.weeklyAttemptExpired { self.closeWeeklyAttempt(); return }
                 guard !self.onlinePending, !self.onlineFailure, authority.mayMutate,
                       self.clockRunning, let origin = self.canonicalClockOrigin else { continue }
                 // A paused solo board doesn't accrue. A League countdown is a

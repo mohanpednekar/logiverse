@@ -10,6 +10,11 @@ public enum WeeklySingularGenerator {
         public let reference: LeagueScoring.Reference
         public let cosmicReference: LeagueScoring.Reference
     }
+    /// Keep comparator generation bounded and keep the first valid Cosmic
+    /// comparator. Only extend the search for a calibrated harder candidate.
+    static let comparisonSearchLimit = 32
+    static let candidateSearchLimit = 128
+
     static func family(week: LeagueWeek, league: League) -> PuzzleKind {
         let key = Seeds.combine(0x5349_4E47_554C_0004, UInt64(bitPattern: Int64(week.monday.dayNumber)), UInt64(league.rawValue))
         return key.isMultiple(of: 2) ? .waterJugs : .towerOfHanoi
@@ -21,7 +26,7 @@ public enum WeeklySingularGenerator {
         let comparisonSeed = Seeds.combine(seed, 0x434F_534D_4943)
         var comparisonRNG = SeededRandom(seed: comparisonSeed)
         var comparison: Puzzle?
-        for _ in 0..<32 {
+        for _ in 0..<comparisonSearchLimit {
             if family == .towerOfHanoi {
                 comparison = hanoiBoard(seed: comparisonSeed, discs: 7, range: 64...127, rng: &comparisonRNG)
             } else {
@@ -35,7 +40,7 @@ public enum WeeklySingularGenerator {
         guard let cosmicMoves = cosmic.moves, cosmicMoves > 0 else { return nil }
         let band = (cosmicMoves * 2)...(cosmicMoves * 3)
         var rng = SeededRandom(seed: seed)
-        for _ in 0..<32 {
+        for _ in 0..<candidateSearchLimit {
             let candidate: Puzzle?
             if family == .towerOfHanoi { candidate = hanoi(seed: seed, range: band, rng: &rng) }
             else { candidate = jugs(seed: seed, range: band, rng: &rng) }

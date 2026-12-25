@@ -187,3 +187,128 @@ final class CanonicalGameCenterPublisher {
         return providerEntry(entry, population: count)
     }
 }
+
+/// Dedicated V4 higher-score mirror. Never instantiate from the V1/V2 map.
+/// The factory deliberately remains absent until App Store Connect's real
+/// descending, best-score, weekly UTC boards are approved and attested.
+@MainActor
+final class CanonicalWeeklyLeaguePublisher {
+    enum Outcome {
+        case currentVerified
+        case closedVerified(WeeklyLeagueStanding)
+        case expiredNoContest(WeeklyLeagueExpiredStanding)
+    }
+    let map: WeeklyLeagueBoardMap
+    init(map: WeeklyLeagueBoardMap) { self.map = map }
+
+    func publish(score: WeeklyLeagueScoreStatement, scope: CanonicalScope,
+                 validateConfirmed: @MainActor () async throws -> Date) async throws -> Outcome {
+        guard scope.isValid, scope.environment == .internalTest,
+              score.version == WeeklyLeaguePolicy.version,
+              score.playerKey == LeagueScoring.playerKey(for: scope.gamePlayer),
+              let points = Int(exactly: score.points), points >= 0,
+              let boardID = map.board(for: score.league) else { throw CanonicalSyncError.invalidIntent }
+        let calendar = CanonicalCalendar.globalLeague
+        let start = calendar.boundary(of: score.week.monday)
+        let end = calendar.boundary(of: score.week.next.monday)
+        let expected = CanonicalLeagueOccurrence(boardID: boardID, start: start, end: end)
+        let context = WeeklyLeagueStanding.context(week: score.week, league: score.league)
+        let observedAt = try await validatedDate(scope, validateConfirmed)
+        let boards = try await GKLeaderboard.loadLeaderboards(IDs: [boardID])
+        try checkPlayer(scope)
+        guard boards.count == 1, let current = boards.first, let currentOccurrence = occurrence(current),
+              currentOccurrence.boardID == boardID else { throw CanonicalSyncError.invalidIntent }
+
+        func valid(_ entry: GKLeaderboard.Entry) -> Bool {
+            entry.player.gamePlayerID == scope.gamePlayer && entry.context == context &&
+                entry.date >= start && entry.date < end && entry.score >= 0
+        }
+        if observedAt >= end {
+            guard currentOccurrence.start >= end,
+                  let closed = try await current.loadPreviousOccurrence(),
+                  let closedOccurrence = occurrence(closed) else { throw CanonicalSyncError.invalidIntent }
+            try checkPlayer(scope)
+            if closedOccurrence != expected {
+                guard observedAt >= end.addingTimeInterval(31 * 86_400),
+                      closedOccurrence.start >= end, let repeated = try await current.loadPreviousOccurrence(),
+                      occurrence(repeated) == closedOccurrence else { throw CanonicalSyncError.invalidIntent }
+                let date = try await validatedDate(scope, validateConfirmed)
+                let proof = WeeklyLeagueExpiredStanding(scope: scope, score: score, current: currentOccurrence,
+                    laterPrevious: closedOccurrence, observedAt: date)
+                guard proof.validates(scope: scope, score: score, boardID: boardID, trustedDate: date) else {
+                    throw CanonicalSyncError.invalidIntent
+                }
+                return .expiredNoContest(proof)
+            }
+            let (local, firstRows, population) = try await closed.loadEntries(for: .global, timeScope: .allTime,
+                range: NSRange(location: 1, length: 100))
+            try checkPlayer(scope)
+            guard let local, valid(local), local.score == points, (1...population).contains(local.rank),
+                  population > 0, population <= 10_000, firstRows.count == min(100, population) else {
+                throw CanonicalSyncError.invalidIntent
+            }
+            // Apple documents a max 100-rank range per request, not a fixed
+            // 100-player league. Read the real complete cohort in pages. A
+            // bounded internal request refuses incomplete or unstable proof.
+            var rows = firstRows
+            while rows.count < population {
+                _ = try await validatedDate(scope, validateConfirmed)
+                let size = min(100, population - rows.count)
+                let (same, page, count) = try await closed.loadEntries(for: .global, timeScope: .allTime,
+                    range: NSRange(location: rows.count + 1, length: size))
+                try checkPlayer(scope)
+                guard let same, valid(same), same.score == local.score, same.date == local.date,
+                      same.rank == local.rank, count == population, page.count == size else { throw CanonicalSyncError.ambiguousCommit }
+                rows.append(contentsOf: page)
+            }
+            guard rows.count == population, Set(rows.map(\.rank)) == Set(1...population),
+                  Set(rows.map { $0.player.gamePlayerID }).count == population,
+                  rows.allSatisfy({ $0.context == context && $0.date >= start && $0.date < end && $0.score >= 0 }),
+                  let own = rows.first(where: { $0.player.gamePlayerID == scope.gamePlayer }),
+                  valid(own), own.score == local.score, own.date == local.date, own.rank == local.rank else {
+                throw CanonicalSyncError.ambiguousCommit
+            }
+            // Recheck the same player's actual closed occurrence and population
+            // after paging, not an inferred rank or stale board.
+            let (again, _, count) = try await closed.loadEntries(for: .global, timeScope: .allTime,
+                                                                  range: NSRange(location: 1, length: 1))
+            try checkPlayer(scope)
+            guard count == population, let again, valid(again), again.rank == local.rank,
+                  again.score == points, again.date == local.date, occurrence(closed) == expected else { throw CanonicalSyncError.ambiguousCommit }
+            let date = try await validatedDate(scope, validateConfirmed)
+            return .closedVerified(.init(scope: scope, boardID: boardID, week: score.week, league: score.league,
+                start: start, end: end, observedAt: date, population: population,
+                entries: rows.map { .init(player: $0.player.gamePlayerID, points: Int64($0.score), context: $0.context, submittedAt: $0.date) }))
+        }
+
+        guard currentOccurrence == expected, observedAt >= start else { throw CanonicalSyncError.invalidIntent }
+        let (previous, _, _) = try await current.loadEntries(for: .global, timeScope: .allTime, range: NSRange(location: 1, length: 1))
+        let before = try await validatedDate(scope, validateConfirmed)
+        guard before >= start, before < end else { throw CanonicalSyncError.expiredIntent }
+        if let previous {
+            guard valid(previous), previous.score <= points else { throw CanonicalSyncError.invalidIntent }
+            if previous.score == points { return .currentVerified }
+        }
+        // Submit to this exact loaded occurrence, never a generic leaderboard ID.
+        try await current.submitScore(points, context: context, player: GKLocalPlayer.local)
+        let (saved, _, _) = try await current.loadEntries(for: .global, timeScope: .allTime, range: NSRange(location: 1, length: 1))
+        let after = try await validatedDate(scope, validateConfirmed)
+        guard after >= start, after < end, let saved, valid(saved), saved.score == points else { throw CanonicalSyncError.ambiguousCommit }
+        return .currentVerified
+    }
+
+    private func occurrence(_ board: GKLeaderboard) -> CanonicalLeagueOccurrence? {
+        guard board.type == .recurring, let start = board.startDate, board.duration.isFinite, board.duration > 0 else { return nil }
+        return .init(boardID: board.baseLeaderboardID, start: start, end: start.addingTimeInterval(board.duration))
+    }
+    private func checkPlayer(_ scope: CanonicalScope) throws {
+        try Task.checkCancellation()
+        guard CanonicalGameCenterIdentity.currentPlayerID() == scope.gamePlayer else { throw CanonicalSyncError.wrongAccount }
+    }
+    private func validatedDate(_ scope: CanonicalScope, _ validate: @MainActor () async throws -> Date) async throws -> Date {
+        try checkPlayer(scope)
+        let date = try await validate()
+        try checkPlayer(scope)
+        return date
+    }
+}

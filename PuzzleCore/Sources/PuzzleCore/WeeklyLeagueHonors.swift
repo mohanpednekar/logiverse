@@ -3,8 +3,8 @@ import Foundation
 /// A V4-specific provider contract. No legacy time board can be supplied here.
 /// The native verifier must attest a complete, exact closed occurrence from
 /// Game Center. Creating a value locally does not authenticate provider data.
-public struct WeeklyLeagueStanding: Sendable {
-    public struct Entry: Sendable {
+public struct WeeklyLeagueStanding: Codable, Equatable, Sendable {
+    public struct Entry: Codable, Equatable, Sendable {
         public let player: String
         public let points: Int64
         public let context: Int
@@ -134,5 +134,79 @@ public struct WeeklyLeagueSettlement: Sendable {
         }
         vault = vault.changingLeagueBonus(to: next.leagueBonus, at: trustedDate)
         return .init(state: next, wallet: vault, results: results)
+    }
+}
+
+/// V4 requires distinct, explicitly configured higher-is-better provider IDs.
+/// No default map; the old lower-is-better time boards cannot be substituted.
+public struct WeeklyLeagueBoardMap: Sendable {
+    private let boards: [League: String]
+    public init?(boards: [League: String]) {
+        guard Set(boards.keys) == Set(League.allCases),
+              boards.values.allSatisfy({ !$0.isEmpty && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) }), Set(boards.values).count == boards.count else { return nil }
+        self.boards = boards
+    }
+    public func board(for league: League) -> String? { boards[league] }
+    public var ids: Set<String> { Set(boards.values) }
+}
+
+public struct WeeklyLeagueScoreStatement: Codable, Equatable, Sendable {
+    public let week: LeagueWeek
+    public let league: League
+    public let playerKey: UInt64
+    public let points: Int64
+    public let version: Int
+    public init?(_ ledger: WeeklyLeagueLedger) {
+        guard ledger.isRanked, ledger.isValid, ledger.played else { return nil }
+        week = ledger.week; league = ledger.league; playerKey = ledger.playerKey
+        points = ledger.total; version = WeeklyLeaguePolicy.version
+    }
+    public var identity: String { "v\(version):\(week.monday.description):\(league.rawValue):\(playerKey):\(points)" }
+}
+
+/// Keep only the player's verified settlement in their private account:
+/// the full provider cohort is used transiently, not stored or exported.
+public struct WeeklyLeagueSettlementReceipt: Codable, Equatable, Sendable {
+    public let score: WeeklyLeagueScoreStatement
+    public let boardID: String
+    public let rank: Int
+    public let population: Int
+    public let observedAt: Date
+    public init(score: WeeklyLeagueScoreStatement, boardID: String, rank: Int, population: Int, observedAt: Date) {
+        self.score = score; self.boardID = boardID; self.rank = rank; self.population = population; self.observedAt = observedAt
+    }
+}
+
+/// Same conservative retention policy as V2, but tied exclusively to the
+/// confirmed V4 score. Absence/errors/empty response are never expiry proof.
+public struct WeeklyLeagueExpiredStanding: Codable, Equatable, Sendable {
+    public let scope: CanonicalScope
+    public let score: WeeklyLeagueScoreStatement
+    public let current: CanonicalLeagueOccurrence
+    public let laterPrevious: CanonicalLeagueOccurrence
+    public let observedAt: Date
+
+    public init(scope: CanonicalScope, score: WeeklyLeagueScoreStatement, current: CanonicalLeagueOccurrence,
+                laterPrevious: CanonicalLeagueOccurrence, observedAt: Date) {
+        self.scope = scope; self.score = score; self.current = current
+        self.laterPrevious = laterPrevious; self.observedAt = observedAt
+    }
+    public func validates(scope expected: CanonicalScope, score expectedScore: WeeklyLeagueScoreStatement,
+                          boardID: String, trustedDate: Date) -> Bool {
+        guard scope == expected, scope.isValid, scope.environment == .internalTest, score == expectedScore,
+              score.version == WeeklyLeaguePolicy.version, LeagueScoring.playerKey(for: scope.gamePlayer) == score.playerKey,
+              !boardID.isEmpty, (0.0...30.0).contains(trustedDate.timeIntervalSince(observedAt)) else { return false }
+        let start = CanonicalCalendar.globalLeague.boundary(of: score.week.monday)
+        let end = CanonicalCalendar.globalLeague.boundary(of: score.week.next.monday)
+        guard observedAt >= end.addingTimeInterval(31 * 86_400) else { return false }
+        let duration = 7 * 86_400.0
+        func successor(_ occurrence: CanonicalLeagueOccurrence) -> Bool {
+            let offset = occurrence.start.timeIntervalSince(start)
+            return occurrence.boardID == boardID && offset.isFinite && offset >= duration &&
+                offset.truncatingRemainder(dividingBy: duration) == 0 &&
+                occurrence.end == occurrence.start.addingTimeInterval(duration)
+        }
+        return successor(current) && successor(laterPrevious) && laterPrevious.end <= current.start &&
+            observedAt >= current.start && observedAt < current.end && trustedDate < current.end
     }
 }

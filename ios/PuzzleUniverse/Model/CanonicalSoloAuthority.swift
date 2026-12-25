@@ -19,6 +19,10 @@ enum CanonicalProgressCommand {
     case travel(kind: PuzzleKind, cosmos: ExpeditionCosmos.ID)
     case beginVoyage(expected: ExpeditionCosmos.ID)
     case acknowledgeLeague(expected: LeagueWeek)
+    case prepareWeeklyLeague
+    case abandonWeeklyLeague(WeeklyLeagueAttempt)
+    case settleVerifiedWeeklyLeague(WeeklyLeagueStanding)
+    case settleExpiredWeeklyLeague(WeeklyLeagueExpiredStanding)
     case settleVerifiedLeague(CanonicalLeagueClosedEvidence)
     case settleExpiredLeague(CanonicalLeagueExpiredEvidence)
     case refillVault
@@ -50,6 +54,8 @@ final class CanonicalSoloAuthority {
     private(set) var admittedSession: GameSession?
     private(set) var leaguePublicationStatus = "Game Center rankings are not connected."
     @ObservationIgnored private let leaguePublisher: CanonicalGameCenterPublisher?
+    @ObservationIgnored private let weeklyBoards: WeeklyLeagueBoardMap?
+    @ObservationIgnored private let weeklyPublisher: CanonicalWeeklyLeaguePublisher?
     @ObservationIgnored private let onLeagueSettlement: @MainActor (CanonicalRead) -> Void
     @ObservationIgnored private var leagueMirrorTask: Task<Void, Never>?
     @ObservationIgnored private var verifiedLeagueMirrorKey: String?
@@ -73,9 +79,13 @@ final class CanonicalSoloAuthority {
     init(scope: CanonicalScope, deviceID: UUID, storage: any CanonicalStorage,
          journal: any CanonicalJournal, trustedDate: @escaping @Sendable () async throws -> Date,
          allowMockCommerce: Bool = false, leaguePublisher: CanonicalGameCenterPublisher? = nil,
+         weeklyBoards: WeeklyLeagueBoardMap? = nil,
          onLeagueSettlement: @escaping @MainActor (CanonicalRead) -> Void = { _ in }) {
         self.scope = scope
         self.leaguePublisher = leaguePublisher
+        let validatedWeekly = scope.environment == .internalTest && (weeklyBoards?.ids.isDisjoint(with: leaguePublisher?.map.ids ?? []) ?? false) ? weeklyBoards : nil
+        self.weeklyBoards = validatedWeekly
+        self.weeklyPublisher = validatedWeekly.map { CanonicalWeeklyLeaguePublisher(map: $0) }
         self.onLeagueSettlement = onLeagueSettlement
         mockScope = allowMockCommerce && scope.environment == .internalTest ? scope : nil
         self.deviceID = deviceID
@@ -83,6 +93,13 @@ final class CanonicalSoloAuthority {
         self.trustedDate = trustedDate
         committer = CanonicalCommitter(scope: scope, storage: storage, journal: journal,
                                        digest: CloudKitCanonicalStorage.digest, confirmedTime: trustedDate)
+    }
+
+    var weeklyLeagueConfigured: Bool { weeklyBoards != nil }
+
+    private func acceptsWeekly(_ attempt: LeagueAttempt) -> Bool {
+        guard let weekly = attempt.scored?.weekly else { return attempt.scored == nil }
+        return weeklyBoards?.board(for: weekly.league) != nil && LeagueScoring.playerKey(for: scope.gamePlayer) == weekly.playerKey
     }
 
     var mayMockCommerce: Bool { mockScope != nil && mayMutate }
@@ -203,8 +220,8 @@ final class CanonicalSoloAuthority {
                   save.inProgress.values.filter({ $0.leagueAttempt == attempt }).count == 1,
                   let date = save.canonicalConfirmedAt,
                   save.canonicalLeagueCalendarVersion == CanonicalCalendar.leagueCalendarVersion,
-                  CanonicalCalendar.globalLeague.day(at: date) == attempt.day,
-                  save.league?.openAttempt(today: attempt.day) == attempt else { return }
+                  acceptsWeekly(attempt), attempt.belongs(to: CanonicalCalendar.globalLeague.day(at: date)),
+                  save.league?.openAttempt(today: CanonicalCalendar.globalLeague.day(at: date)) == attempt else { return }
         }
         admittedSession = session
         activeSince = nil // reopening must still wait for Resume
@@ -234,20 +251,24 @@ final class CanonicalSoloAuthority {
         case .league(let attempt):
             guard let date = save.canonicalConfirmedAt,
                   save.canonicalLeagueCalendarVersion == CanonicalCalendar.leagueCalendarVersion,
-                  CanonicalCalendar.globalLeague.day(at: date) == attempt.day,
+                  acceptsWeekly(attempt), attempt.belongs(to: CanonicalCalendar.globalLeague.day(at: date)),
                   let state = save.league else { throw CanonicalSyncError.invalidIntent }
             matches = save.inProgress.values.filter { $0.leagueAttempt == attempt }
             if matches.isEmpty {
                 // Only the true next try can show a private, unspent preview.
                 // An abandoned/open-but-missing/wrong-day try must never be regenerated.
                 let id = LeagueRound.puzzleID(for: attempt)
-                guard state.nextAttempt(today: attempt.day) == attempt,
-                      save.inProgress[id] == nil, save.canonicalAttemptIDs?[id] == nil else {
+                let day = CanonicalCalendar.globalLeague.day(at: date)
+                let valid: Bool
+                if let weekly = attempt.scored?.weekly, let ledger = state.weeklyLedger, let entry = state.weeklyEntry {
+                    valid = ledger.preview(weekly.slot, at: date.timeIntervalSince1970, entry: entry) == weekly
+                } else { valid = state.nextAttempt(today: day) == attempt }
+                guard valid, save.inProgress[id] == nil, save.canonicalAttemptIDs?[id] == nil else {
                     throw CanonicalSyncError.invalidIntent
                 }
                 return false
             }
-            guard state.openAttempt(today: attempt.day) == attempt else {
+            guard state.openAttempt(today: CanonicalCalendar.globalLeague.day(at: date)) == attempt else {
                 throw CanonicalSyncError.invalidIntent
             }
         case .new: return false
@@ -326,7 +347,7 @@ final class CanonicalSoloAuthority {
             do {
                 reduction = try ProgressStore.reduceCanonicalProgress(snapshot: read.state.snapshot, command: command,
                     operationID: operation, trustedDate: date, mockScope: mockScope,
-                    authorityScope: scope, confirmedEvents: read.state.eventIDs, leagueBoards: leaguePublisher?.map)
+                    authorityScope: scope, confirmedEvents: read.state.eventIDs, leagueBoards: leaguePublisher?.map, weeklyBoards: weeklyBoards)
             } catch {
                 // Known invalid route never entered the journal; keep the confirmed state.
                 if attempt == generation { phase = .ready }
@@ -482,9 +503,76 @@ final class CanonicalSoloAuthority {
         }
     }
 
+    private func scheduleWeeklyLeagueMirror(read: CanonicalRead, save: SaveData) {
+        guard let publisher = weeklyPublisher else {
+            leaguePublicationStatus = "Weekly rankings await a configured V4 provider."
+            return
+        }
+        guard mayMutate, activeSince == nil, let ledger = save.league?.weeklyLedger,
+              let score = WeeklyLeagueScoreStatement(ledger),
+              save.canonicalWeeklyLeagueScores?[score.week.monday.description] == score,
+              read.state.eventIDs.contains("weekly-league-score:\(score.identity)"),
+              let date = save.canonicalConfirmedAt else { return }
+        let closed = date >= CanonicalCalendar.globalLeague.boundary(of: score.week.next.monday)
+        let key = score.identity + (closed ? ":closed" : ":current")
+        guard key != verifiedLeagueMirrorKey, leagueMirrorTask == nil else { return }
+        if let last = lastLeagueMirrorAttempt, last.0 == key,
+           last.1.duration(to: clock.now) < .seconds(30) { return }
+        lastLeagueMirrorAttempt = (key, clock.now)
+        leaguePublicationStatus = "Weekly score confirmation pending."
+        let expected = generation
+        leagueMirrorTask = Task { [weak self] in
+            guard let self else { return }
+            defer { if expected == self.generation { self.leagueMirrorTask = nil } }
+            do {
+                let outcome = try await publisher.publish(score: score, scope: self.scope) {
+                    guard !Task.isCancelled, expected == self.generation, self.mayMutate, self.confirmed == read,
+                          try await self.storage.load() == read else { throw CanonicalSyncError.staleWriter }
+                    let date = try await self.trustedDate()
+                    guard !Task.isCancelled, expected == self.generation, self.mayMutate, self.confirmed == read,
+                          try await self.storage.load() == read else { throw CanonicalSyncError.staleWriter }
+                    return date
+                }
+                guard !Task.isCancelled, expected == self.generation, self.confirmed == read else { return }
+                switch outcome {
+                case .currentVerified:
+                    self.verifiedLeagueMirrorKey = key
+                    self.leaguePublicationStatus = "Weekly score confirmed."
+                case let .closedVerified(proof):
+                    self.leaguePublicationStatus = "Saving verified weekly result…"
+                    try await self.performProgress(.settleVerifiedWeeklyLeague(proof))
+                    guard expected == self.generation, self.mayMutate, let settled = self.confirmed,
+                          settled.state.eventIDs.contains("weekly-league-settlement:\(score.week.monday.description)")
+                          else { throw CanonicalSyncError.ambiguousCommit }
+                    self.verifiedLeagueMirrorKey = key
+                    self.leaguePublicationStatus = "Weekly League result confirmed."
+                    self.onLeagueSettlement(settled)
+                case let .expiredNoContest(proof):
+                    try await self.performProgress(.settleExpiredWeeklyLeague(proof))
+                    guard expected == self.generation, self.mayMutate, let settled = self.confirmed,
+                          settled.state.eventIDs.contains("weekly-league-no-contest:\(score.week.monday.description)")
+                          else { throw CanonicalSyncError.ambiguousCommit }
+                    self.verifiedLeagueMirrorKey = key
+                    self.leaguePublicationStatus = "Expired weekly result closed without rank or reward."
+                    self.onLeagueSettlement(settled)
+                }
+            } catch {
+                if expected == self.generation {
+                    self.leaguePublicationStatus = "Weekly ranking awaiting verified provider evidence."
+                }
+            }
+        }
+    }
+
     /// Mirror only a current writer's exact acknowledged ledger statement. This
     /// task never changes gameplay or holds the board's transaction/clock open.
     private func scheduleLeagueMirror() {
+        if let read = confirmed, let save = try? JSONDecoder().decode(SaveData.self, from: read.state.snapshot),
+           save.league?.rulesVersion == .weeklyScored {
+            // V4 statements are not seconds and never flow to the legacy publisher.
+            scheduleWeeklyLeagueMirror(read: read, save: save)
+            return
+        }
         guard let leaguePublisher else { leaguePublicationStatus = "Game Center rankings are not connected."; return }
         guard mayMutate, activeSince == nil, let read = confirmed,
               let save = try? JSONDecoder().decode(SaveData.self, from: read.state.snapshot),
@@ -583,7 +671,8 @@ final class CanonicalSoloAuthority {
             let reduction: CanonicalSoloReduction
             do {
                 reduction = try ProgressStore.reduceCanonicalSolo(snapshot: read.state.snapshot,
-                    command: command, operationID: operation, trustedDate: now, activeElapsed: elapsed, mockScope: mockScope)
+                    command: command, operationID: operation, trustedDate: now, activeElapsed: elapsed, mockScope: mockScope,
+                    authorityScope: scope, confirmedEvents: read.state.eventIDs, weeklyBoards: weeklyBoards)
             } catch {
                 // A known invalid command never entered the journal. Keep the original
                 // active clock and board, unless the checkpoint budget was already missed.
@@ -594,7 +683,9 @@ final class CanonicalSoloAuthority {
                 throw error
             }
             var deadline = now.addingTimeInterval(30)
-            if reduction.session.leagueAttempt != nil {
+            if let weekly = reduction.session.leagueAttempt?.scored?.weekly {
+                deadline = min(deadline, CanonicalCalendar.globalLeague.boundary(of: weekly.week.next.monday))
+            } else if reduction.session.leagueAttempt != nil {
                 let calendar = CanonicalCalendar.globalLeague
                 deadline = min(deadline, calendar.boundary(of: calendar.day(at: now).offset(by: 1)))
             } else if reduction.session.dailyDay != nil,
