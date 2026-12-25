@@ -55,7 +55,7 @@ enum DevScreen: Hashable, CaseIterable {
 enum DevSection: CaseIterable {
     case save, time
     case openPuzzle, ladder, streak, flights, haptics, sky, photons, infinity
-    case collections, achievements, league, expedition
+    case collections, achievements, friends, league, expedition
     case rawSave
 
     /// Where the section shows without Show all. `nil`: on every screen. Empty: only in Show all.
@@ -72,6 +72,7 @@ enum DevSection: CaseIterable {
         case .infinity: [.today, .worlds, .expedition, .profile]
         case .collections: [.worlds]
         case .achievements: [.profile]
+        case .friends: [.profile]
         case .league: [.league]
         case .expedition: [.expedition]
         case .rawSave: []
