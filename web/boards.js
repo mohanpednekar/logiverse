@@ -51,7 +51,7 @@ export function renderBoard(grid,m,{selected,hintCells,blocked,onCell}){
       value=m.layout[i]!==-1?(m.layout[i]===-2?'':m.layout[i]):v===1?'☀':v===0?'×':''
       if(m.layout[i]!==-1)b.classList.add('wall')
       else if(v===1)b.classList.add('lamp')
-      else if(m.entries.some((x,j)=>x===1&&(Math.floor(j/n)===Math.floor(i/n)&&!m.layout.slice(Math.min(i,j),Math.max(i,j)+1).some(x=>x!==-1) || i%n===j%n&&Array.from({length:Math.abs(i-j)/n+1},(_,a)=>m.layout[Math.min(i,j)+a*n]).every(x=>x===-1))))b.classList.add('lit')
+      else if(m.litCells.includes(i))b.classList.add('lit')
       label+=m.layout[i]!==-1?', wall '+value:''
     }
     if(k==='loneNumbers'){value=m.layout[i];if(v===1)b.classList.add('shaded');if(v===0)b.classList.add('marked');label+=', number '+value}

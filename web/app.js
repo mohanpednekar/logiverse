@@ -11,6 +11,7 @@ let stale = false, placementLocked = false, adID = null
 let brush=1
 let h5Test = null, hintText = '', hintCells = []
 const now = () => Date.now()/1000
+const region=(()=>{try{return new Intl.Locale(navigator.language).maximize().region}catch{return undefined}})()
 function seconds() { return elapsed + (running ? (performance.now()-startClock)/1000 : 0) }
 function stop() { elapsed=seconds(); running=false }
 function resume() { if (!running) { startClock=performance.now(); running=true } }
@@ -24,7 +25,7 @@ function command(type, extra={}, paint=true) {
     if ((localStorage.getItem(saveKey)??'') !== saved) {
       stale=true; stop(); render(); status('Another tab changed your save. Reload to continue.'); return false
     }
-    const result=JSON.parse(api.sudokuCommand(saved, JSON.stringify({type,...extra,elapsed:seconds()}), now()))
+    const result=JSON.parse(api.sudokuCommand(saved, JSON.stringify({type,...extra,region,elapsed:seconds()}), now()))
     if (!result.save || typeof result.core!=='number') throw Error('Saved game or engine is invalid. Existing save retained.')
     localStorage.setItem(saveKey,result.save)
     saved=result.save; model=result

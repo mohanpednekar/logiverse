@@ -10,6 +10,7 @@ struct WebSave: Codable {
     var best: [String: Double] = [:]
     var cleared: Set<Difficulty> = []
     var clearedByKind: [String: Set<Difficulty>]? = nil
+    var regionCode: String? = nil
     var selectedKind: PuzzleKind? = nil
     var bestByKind: [String: Double]? = nil
     var solved = 0
@@ -41,6 +42,7 @@ struct WebReply: Encodable {
     let pieces: [[[Int]]]
     let magicConstant: Int?
     let target: [Int]
+    let litCells: [Int]
     let legalMoves: [PuzzleMove]
     let movesLeft: Int?
 
@@ -101,13 +103,14 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
         guard !s.completed, state.hintEntries == s.entries, let depth = state.hintDepth else { return nil }
         return depth == .rule ? "rule" : "look"
     }
-    return (try? encode(WebReply(kind: kind.rawValue, kindName: kind.displayName,
-        catalog: PuzzleKind.allCases.map { WebKind(id: $0.rawValue, name: $0.displayName, credit: $0.credit) },
+    return (try? encode(WebReply(kind: kind.rawValue, kindName: kind.displayName(regionCode: state.regionCode),
+        catalog: PuzzleKind.allCases.map { WebKind(id: $0.rawValue, name: $0.displayName(regionCode: state.regionCode), credit: $0.credit) },
         symbols: p?.symbols ?? [], usesNumberPad: kind.usesNumberPad, moveBased: kind.isMoveBased,
         layout: p?.layout ?? [], inequalities: p?.inequalities ?? [], cages: p?.cages ?? [],
         rowClues: p?.rowClues ?? [], columnClues: p?.columnClues ?? [],
         pieces: p?.shapePieces.map { $0.map { [$0.row, $0.column] } } ?? [],
-        magicConstant: p?.magicConstant, target: target, legalMoves: s?.legalMoves ?? [], movesLeft: s?.movesLeft,
+        magicConstant: p?.magicConstant, target: target,
+        litCells: s.map { Rules.litCells(in: $0.puzzle, entries: $0.entries).sorted() } ?? [], legalMoves: s?.legalMoves ?? [], movesLeft: s?.movesLeft,
         save: try encode(state), error: error,
         size: s?.puzzle.size ?? 0, entries: s?.entries ?? [], givens: s?.puzzle.givens ?? [],
         notes: s?.notes.map { $0.sorted() } ?? [], conflicts: s?.conflicts.sorted() ?? [],
@@ -125,6 +128,7 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
 
 struct WebCommand: Decodable {
     let type: String
+    var region: String? = nil
     var kind: String? = nil
     var to: Int? = nil
     var seed: String? = nil
@@ -146,11 +150,12 @@ func validSoloSession(_ s: GameSession) -> Bool {
         guard PuzzleGenerator.generate(kind: p.kind, difficulty: p.difficulty, seed: p.seed) == p else { return false }
         verifiedPuzzle = p
     }
-    let validValues: (Int?) -> Bool = { $0.map { p.kind.isMoveBased ? (0...32).contains($0) : p.symbols.contains($0) } ?? true }
+    let symbols = Set(p.symbols)
+    let validValues: (Int?) -> Bool = { $0.map { p.kind.isMoveBased ? (0...32).contains($0) : symbols.contains($0) } ?? true }
     let validNotes: (Set<Int>) -> Bool = { $0.allSatisfy { p.symbols.contains($0) } && (p.kind.usesNumberPad || $0.isEmpty) }
     return s.entries.allSatisfy(validValues) && s.notes.allSatisfy(validNotes)
         && zip(p.givens, s.entries).allSatisfy { $0.0 == nil || $0.0 == $0.1 }
-        && s.history.allSatisfy { (0..<p.cellCount).contains($0.cell) && p.givens[$0.cell] == nil && validValues($0.oldValue) && validNotes($0.oldNotes) }
+        && s.history.count <= 100_000 && s.history.allSatisfy { (0...1_000_000).contains($0.group) && (0..<p.cellCount).contains($0.cell) && p.givens[$0.cell] == nil && validValues($0.oldValue) && validNotes($0.oldNotes) }
         && s.hintsUsed >= 0 && s.checksUsed >= 0 && s.elapsed.isFinite && s.elapsed >= 0
 }
 
@@ -168,12 +173,18 @@ func validSoloSession(_ s: GameSession) -> Bool {
               decoded.bank.since.timeIntervalSince1970.isFinite, decoded.solved >= 0,
               decoded.session.map(validSoloSession) ?? true else { return "{}" }
         if let pending = (raw?["session"] as? [String: Any])?["pendingCells"] as? [Int], !pending.allSatisfy({ (0..<(decoded.session?.puzzle.cellCount ?? 0)).contains($0) }) { return "{}" }
+        if let s = raw?["session"] as? [String: Any] {
+            for key in ["nextGroup", "lastEntryGroup", "penalisedGroup", "mistakesCount", "checksCount", "openedCount", "manualUndoCount", "takeBackCount", "scoringMoveCount"] {
+                if let value = s[key] as? Int, !(0...1_000_000).contains(value) { return "{}" }
+            }
+        }
         state = decoded
     }
     guard let c = try? JSONDecoder().decode(WebCommand.self, from: Data(command.utf8)) else {
         return reply(state, now: now, error: "Invalid command")
     }
     state.bank = state.bank.settled(at: now)
+    if let region = c.region, region.utf8.count == 2 { state.regionCode = region }
     if c.type == "view" {
         if let kind = c.kind.flatMap(PuzzleKind.init(rawValue:)), state.session?.completed != false {
             if state.session?.puzzle.kind != kind { state.session = nil; state.started = false }
