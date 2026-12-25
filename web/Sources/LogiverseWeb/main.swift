@@ -592,6 +592,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
         if session.make(PuzzleMove(from: from, to: to)) { state.started = true }
     case "undo": _ = session.undo()
     case "hint":
+        guard session.leagueAttempt == nil else { return reply(state, now: now, error: "Hints are unavailable in League practice") }
         guard let next = session.nextHint else { return reply(state, now: now, error: "No hint available") }
         if state.hintEntries == session.entries, state.hintDepth == .rule {
             // Already fully open: show it again, at no cost.
@@ -651,7 +652,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
             state.clearedByKind = clears
             var best = state.bestByKind ?? [:]
             let record = "\(kind.rawValue)-\(key)"
-            if session.hintsUsed == 0 && session.checksUsed == 0,
+            if session.isTimed && session.hintsUsed == 0 && session.checksUsed == 0,
                best[record].map({ session.effectiveElapsed < $0 }) ?? true { best[record] = session.effectiveElapsed }
             state.bestByKind = best
         }
