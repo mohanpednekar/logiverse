@@ -94,6 +94,22 @@ struct ProfileView: View {
                 .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("profile-archive")
 
+                // Friends, leaderboards and challenges. Opening it is navigation: no haptic.
+                NavigationLink {
+                    FriendsView()
+                } label: {
+                    HStack {
+                        Label("Friends", systemImage: "person.2.fill")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile-friends")
+
             } trailing: {
                 SectionTitle(text: "Achievements")
                 // Opening the achievements is navigation: no haptic.

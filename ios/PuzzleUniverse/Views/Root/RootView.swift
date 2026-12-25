@@ -136,6 +136,16 @@ struct RootView: View {
                 store.applyDailyHeadStart(purchases.policy(for: store), on: store.currentGameDay)
             }
         }
+        .onChange(of: GameCenter.shared.destination, initial: true) { _, destination in
+            // Asked for from Apple's Games app or an invite. A game that is open stays open.
+            guard let destination else { return }
+            switch destination {
+            case .today: tab = .today
+            case .league: tab = .league
+            case .friends: tab = .profile
+            }
+            GameCenter.shared.destination = nil
+        }
         .onChange(of: store.unannouncedAchievements) { _, earned in
             if !earned.isEmpty { showToast() }
         }

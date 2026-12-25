@@ -57,6 +57,8 @@ targets:
         GCSupportsGameMode: true
         LSSupportsGameMode: true
         ITSAppUsesNonExemptEncryption: false
+        # Asked for only when the player taps to see friends (Friends, from Profile).
+        NSGKFriendListUsageDescription: Logiverse shows your Game Center friends so you can play puzzles with them and compare times.
         GADApplicationIdentifier: $(LOGIVERSE_ADMOB_APP_ID)
         LogiverseRewardedAdUnit: $(LOGIVERSE_ADMOB_REWARDED_UNIT)
         SKAdNetworkItems:

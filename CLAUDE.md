@@ -48,8 +48,12 @@ Achievements live in `PuzzleCore/Sources/PuzzleCore/Achievements.swift` (`Achiev
 - **Every achievement can be earned for free.** The existing achievement eligibility engine remains independent of payment status; premium-only progression cannot be required. Expedition achievements must be earnable in the free star systems alone (`AchievementTests` checks this).
 - **New modes report their moments.** A new mode, reward or ladder sends the matching `AchievementEvent` (the open hooks are listed on `recordAchievement`). Solves are reported for you by `recordSolve`.
 - **Skill stays meaningful.** Skill achievements skip the easiest level, and timed ones compare against `Achievements.typicalSeconds(for:)` for the puzzle's type and size, never a flat number. Revisit the weights there when a new puzzle type lands.
-- **Ids never change.** They are in save data and mirror Game Center (`AchievementGameCenter`). Add new achievements at the end, with a test in `AchievementTests`.
+- **Ids never change.** They are in save data and mirror Game Center (`AchievementGameCenter`). Add new achievements at the end, with a test in `AchievementTests` and an entry in `gamecenter.json`.
 - An earned achievement plays `unlock`, unless the same solve earns something rarer (see HAPTICS.md); one earned without a touch plays nothing.
+
+### Game Center and friend play
+
+Every Game Center item (leaderboard, achievement, activity, challenge) lives in `PuzzleCore/Sources/PuzzleCore/Resources/gamecenter.json`; `tools/game-center-setup.mjs` (workflow *Game Center setup*, run by hand) creates what is missing in App Store Connect. Sign-in and listeners go through `GameCenter` alone, so there is only one authentication handler. Only the player's own save reports (never dev mode's), friend scores never count aided solves, and competitive modes offer no Hint or Check.
 
 ### The app never says "dailies"
 
