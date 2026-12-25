@@ -5,11 +5,12 @@ import SwiftUI
 /// Each tab is short enough to take in at a glance on any iPhone; deeper content (a pack's levels,
 /// the archive, a planet's records, settings) opens on demand.
 enum AppTab: String, CaseIterable, Hashable {
+    // Keep the existing route/identifier for saved navigation and deep links.
     case worlds, expedition, today, league, profile
 
     var title: String {
         switch self {
-        case .worlds: "Worlds"
+        case .worlds: "Atlas"
         case .expedition: "Expedition"
         case .today: "Today"
         case .league: "League"

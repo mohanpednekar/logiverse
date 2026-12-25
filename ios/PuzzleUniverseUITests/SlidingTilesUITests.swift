@@ -6,12 +6,12 @@ final class SlidingTilesUITests: XCTestCase {
         let app = XCUIApplication.onTestDay()
         app.launchArguments += ["-dev-mode", "-test-store", "-reset-test-store", "-sample-dailies", "0"]
         app.launch()
-        app.openTab("Worlds") // stable route identifier, even when tab displays Explore
+        app.openTab("Atlas")
         XCTAssertTrue(app.buttons["worlds-free-play"].label.contains("23"))
         app.buttons["worlds-free-play"].tap()
         XCTAssertTrue(app.buttons["free-play-sudoku"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["free-play-slidingTiles"].exists)
-        app.openTab("Worlds")
+        app.openTab("Atlas")
         let dev = app.buttons["dev-mode-button"]
         XCTAssertTrue(dev.waitForExistence(timeout: 5) && dev.isHittable)
         dev.tap()
@@ -21,7 +21,7 @@ final class SlidingTilesUITests: XCTestCase {
         let active = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
         wait(for: [active], timeout: 10)
         app.buttons["Done"].tap()
-        app.openTab("Worlds")
+        app.openTab("Atlas")
         let shelf = app.buttons["worlds-free-play"]
         XCTAssertTrue(shelf.waitForExistence(timeout: 10) && shelf.isHittable)
         XCTAssertTrue(shelf.label.contains("24"))

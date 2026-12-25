@@ -19,7 +19,7 @@ enum DevScreen: Hashable, CaseIterable {
     var title: String {
         switch self {
         case .today: "Today"
-        case .worlds: "Worlds"
+        case .worlds: "Atlas"
         case .expedition: "Expedition"
         case .league: "League"
         case .profile: "Profile"
