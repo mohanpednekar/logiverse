@@ -4,6 +4,10 @@ Procedurally generated logic puzzles for iOS (SwiftUI app in `ios/`, platform-ne
 
 Rules that apply to every repo (task ownership, PR habits, model delegation) load from the shared `basics` plugin in `mohanpednekar/.github` (see `.claude/settings.json`). This file holds only what is specific to this repo, and wins where the two differ. `AGENTS.md` points Codex here and repeats the shared adversarial review rule, which Codex can't load; keep it in step when that rule changes.
 
+## Game payment constitution
+
+The owner's universal [Game Payment Constitution](https://github.com/mohanpednekar/.github/blob/main/GAME_PAYMENT_CONSTITUTION.md) governs every payment-related design, implementation, test and review. Paid acceleration in solo, noncompetitive play is explicitly allowed; no direct or indirect commercial advantage in any multiplayer or competitive mode. A purchasable currency may be earned there as a reward for solo use, but can never be spent competitively, even when earned. Show optional offers where appropriate, proactively nudge only at happy/receptive moments, never at shortage, frustration or failure. Honest prices, renewal and expiry terms, painless decline/cancel, preserved legitimate entitlements; apply the constitution's review checklist. Local game rules may be stricter, not weaker. This does not authorize live payment, publishing or an approval bypass.
+
 ## Standing rules
 
 ### Haptics grow with the game
