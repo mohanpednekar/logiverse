@@ -8,6 +8,59 @@ import UIKit
 /// one iPhone; the Screenshots workflow (on request) runs it on the smallest and largest.
 final class NavigationTourTests: XCTestCase {
     @MainActor
+    func testScoreOnlyLeaguePreviewUsesVisibleReferenceAndOneStart() {
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-dev-mode", "-test-store", "-reset-test-store", "-sample-dailies", "0"]
+        app.launch()
+        app.openTab("League")
+        let dev = app.buttons["dev-mode-button"]
+        XCTAssertTrue(dev.waitForExistence(timeout: 10) && dev.isHittable)
+        dev.tap()
+        let useDev = app.switches["dev-save-toggle"]
+        XCTAssertTrue(useDev.waitForExistence(timeout: 5) && useDev.isHittable)
+        if useDev.value as? String == "0" { useDev.tap() }
+        let reset = app.buttons["Empty the dev save"]
+        XCTAssertTrue(reset.waitForExistence(timeout: 5) && reset.isHittable)
+        reset.tap()
+        app.buttons["Done"].tap()
+        app.openTab("League")
+        XCTAssertTrue(dev.waitForExistence(timeout: 10) && dev.isHittable)
+        dev.tap()
+        let preview = app.buttons["dev-league-score-preview"]
+        // Form rows are lazy; reveal the actual button with ordinary scrolling.
+        for _ in 0..<20 {
+            if preview.exists && preview.isHittable { break }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(preview.exists && preview.isHittable)
+        preview.tap()
+        app.buttons["Done"].tap()
+        let total = app.descendants(matching: .any)["league-week-points"]
+        XCTAssertTrue(total.waitForExistence(timeout: 10))
+        let open = app.buttons["league-score-open-1"]
+        app.assertReachable(open, "First scored League puzzle")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: open)
+        wait(for: [ready], timeout: 30)
+        XCTAssertTrue(app.descendants(matching: .any)["league-reference-1"].exists)
+        open.tap()
+        let start = app.buttons["league-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 30))
+        let startReady = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: start)
+        wait(for: [startReady], timeout: 30)
+        XCTAssertTrue(app.descendants(matching: .any)["game-reference-time"].exists)
+        XCTAssertTrue(start.isHittable)
+        start.tap()
+        XCTAssertTrue(start.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["game-tool-hint"].exists)
+        XCTAssertFalse(app.buttons["game-tool-check"].exists)
+        XCTAssertFalse(app.buttons["game-tool-restart"].exists)
+        app.goBack()
+        let clock = app.descendants(matching: .any)["league-clock"]
+        XCTAssertTrue(clock.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["league-score-open-1"].exists, "An open slot cannot be started again")
+    }
+
+    @MainActor
     func testCompactHUDStreakAndDirectSoloRestart() {
         let app = XCUIApplication.onTestDay()
         app.launchArguments += ["-sample-dailies", "0", "-test-store", "-reset-test-store"]
