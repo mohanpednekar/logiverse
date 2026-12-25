@@ -41,7 +41,7 @@ Logiverse is designed for iPhone and iPad, with adaptive layouts, VoiceOver labe
 | Web | [Technical Sudoku preview](web/README.md); full native-game parity is in development |
 | Android | Planned; not released |
 
-The App Store release and public beta are separate from internal TestFlight. Shared native online progress and live Game Center rankings are still in development; they are not represented as released features.
+The App Store release and public beta are separate from internal TestFlight. Game Center achievements, friend leaderboards and challenges are in internal testing, and shared native online progress is still in development; neither is a released feature.
 
 ## Getting started as a developer
 

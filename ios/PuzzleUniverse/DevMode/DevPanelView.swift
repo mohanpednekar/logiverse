@@ -1,3 +1,4 @@
+import GameKit
 import PuzzleCore
 import SwiftUI
 
@@ -86,6 +87,7 @@ struct DevPanelView: View {
                     if shows(.infinity) { plusSection }
                     if shows(.collections) { packSection }
                     if shows(.achievements) { achievementSection }
+                    if shows(.friends) { friendsSection }
                     if shows(.league) { leagueSection }
                     if shows(.expedition) { expeditionSection }
                     if shows(.rawSave) { rawSection }
@@ -248,6 +250,24 @@ struct DevPanelView: View {
         Section("Achievements (\(store.achievements.earnedCount)/\(Achievements.all.count) earned)") {
             Button("Earn every achievement") { dev.earnAllAchievements() }
             Button("Clear achievements", role: .destructive) { dev.clearAchievements() }
+        }
+    }
+
+    /// Game Center test controls. These act on the real Game Center account, so they are
+    /// explicit buttons: the dev save itself never reports.
+    private var friendsSection: some View {
+        Section {
+            LabeledContent("Game Center", value: GameCenter.shared.isSignedIn ? GameCenter.shared.playerName : "Signed out")
+            Button("Report every achievement") { AchievementGameCenter.report(AchievementID.allCases) }
+                .disabled(!GameCenter.shared.isSignedIn)
+            Button("Reset Game Center achievements", role: .destructive) {
+                GKAchievement.resetAchievements { _ in }
+            }
+            .disabled(!GameCenter.shared.isSignedIn)
+        } header: {
+            Text("Friends")
+        } footer: {
+            Text("Reporting and resetting change your real Game Center account, not the dev save.")
         }
     }
 

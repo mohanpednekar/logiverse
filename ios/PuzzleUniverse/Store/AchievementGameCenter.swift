@@ -4,13 +4,11 @@ import PuzzleCore
 
 /// Mirrors earned achievements to Game Center.
 ///
-/// Off until the achievements exist in App Store Connect, so nothing here asks the player to
-/// sign in. To turn it on: create one Game Center achievement per `Achievements.all` entry with
-/// the id from `Achievement.gameCenterID` (title and description from the same entry, 100%
-/// when earned, none hidden), add the Game Center capability, then set `isEnabled`. Earlier
-/// achievements are sent again by `reportAll` after sign-in, so nobody loses one.
+/// The items come from `gamecenter.json`, set up in App Store Connect by
+/// `tools/game-center-setup.mjs`. Until they exist there, reports are simply ignored by Game
+/// Center, and `reportAll` sends everything again after each sign-in, so nobody loses one.
 enum AchievementGameCenter {
-    static let isEnabled = false
+    static let isEnabled = true
 
     @MainActor
     static func report(_ ids: [AchievementID]) {
