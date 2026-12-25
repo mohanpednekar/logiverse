@@ -16,12 +16,12 @@ struct FreePlayShelf: View {
             // Side by side where they fit; at large text sizes, one above the other.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    SectionTitle(text: "Free play").lineLimit(1).fixedSize()
+                    SectionTitle(text: "Free Play").lineLimit(1).fixedSize()
                     Spacer(minLength: 0)
                     allLink
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    SectionTitle(text: "Free play")
+                    SectionTitle(text: "Free Play")
                     allLink
                 }
             }
@@ -70,7 +70,7 @@ struct FreePlayShelf: View {
     }
 }
 
-/// Free play in full, opened from Worlds: every puzzle type as a planet, three to a row. Tapping
+/// Free play in full, opened from Explore: every puzzle type as a planet, three to a row. Tapping
 /// a planet picks a difficulty for a fresh, generated puzzle, or carries on an unfinished one.
 struct FreePlayView: View {
     /// Types known by a generic name.
@@ -84,7 +84,7 @@ struct FreePlayView: View {
     @State private var choosing: PuzzleKind?
 
     var body: some View {
-        TabScreen(title: "Free play") {
+        TabScreen(title: "Free Play") {
             grid(Self.plain)
             if !Self.branded.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
