@@ -4,8 +4,8 @@ import XCTest
 final class ExpeditionTests: XCTestCase {
     func testEveryPuzzleTypeHasOnePlanetOnTheMap() {
         let kinds = Expedition.kinds
-        XCTAssertEqual(Set(kinds), Set(PuzzleKind.allCases), "every type needs a home system")
-        XCTAssertEqual(kinds.count, PuzzleKind.allCases.count, "no type may sit in two systems")
+        XCTAssertEqual(Set(kinds), Set(PuzzleKind.releasedKindsV1), "every type needs a home system")
+        XCTAssertEqual(kinds.count, PuzzleKind.releasedKindsV1.count, "no type may sit in two systems")
         XCTAssertEqual(Set(Expedition.systems.map(\.id)).count, Expedition.systems.count)
         XCTAssertEqual(Expedition.totalSites, kinds.count * Expedition.siteDifficulties.count)
     }

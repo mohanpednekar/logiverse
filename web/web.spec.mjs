@@ -10,7 +10,7 @@ test('shared WASM engine and resources', async ({ page })=>{
   })
   expect(result.valid).toBe('true')
   expect(result.size).toBe('9')
-  expect(result.kindCount).toBe('23')
+  expect(result.kindCount).toBe(process.env.LOGIVERSE_INTERNAL_PUZZLES==='true'?'24':'23')
   expect(Number(result.packCount)).toBeGreaterThan(0)
   expect(result.id).toBe('sudoku-beginner-42')
 })
@@ -229,7 +229,7 @@ test.describe('Japanese region names',()=>{
   test('native clearance naming is applied before selecting a board',async({page})=>{
     await page.goto('/')
     await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-    await expect(page.getByRole('heading',{name:'Explore',exact:true})).toBeVisible()
+    await expect(page.getByRole('heading',{name:'Atlas',exact:true})).toBeVisible()
     await expect(page.getByLabel('Puzzle',{exact:true})).toHaveValue('sudoku')
     await expect(page.getByRole('option',{name:'Number Place',exact:true})).toBeAttached()
     await expect(page.getByRole('option',{name:'Jigsaw Number Place',exact:true})).toBeAttached()
@@ -296,7 +296,7 @@ test('Today uses the shared daily slate, locks later tiers and parks attempts wi
   await expect(page.getByRole('group',{name:firstName+' board'})).toBeVisible()
   await page.getByRole('button',{name:'Back to puzzles'}).click()
   await expect(page.locator('#dailyRewards')).toContainText('Stardust 0')
-  await page.getByRole('button',{name:'Explore',exact:true}).click()
+  await page.getByRole('button',{name:'Atlas',exact:true}).click()
   await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled()
   await expect(saved).toHaveCount(1)
 })
@@ -434,14 +434,14 @@ async function solveVisibleSudoku(page){
 test('real World level and untimed journey landing follow prior difficulty and genuine solves',async({page},testInfo)=>{
   await page.goto('/?seed=42')
   await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  const explore=page.getByRole('button',{name:'Explore',exact:true})
+  const explore=page.getByRole('button',{name:'Atlas',exact:true})
   await expect(page.getByRole('navigation',{name:'Modes'}).getByRole('button',{name:'Worlds',exact:true})).toHaveCount(0)
   await expect(page.getByRole('region',{name:'Free Play'})).toBeVisible()
   await expect(page.getByRole('region',{name:'Worlds'})).toBeVisible()
   await page.getByRole('button',{name:'From Indiana to Tokyo',exact:true}).click()
   await expect(explore).toHaveAttribute('aria-pressed','true')
   await expect(page.getByRole('button',{name:'Level 1 · Sudoku · Solar',exact:true})).toBeDisabled()
-  await page.getByRole('button',{name:'Explore',exact:true}).click()
+  await page.getByRole('button',{name:'Atlas',exact:true}).click()
   await page.getByRole('button',{name:'New puzzle'}).click()
   await page.getByRole('button',{name:'Got it'}).click()
   await solveVisibleSudoku(page)
@@ -565,7 +565,7 @@ test('Profile earns native achievements from an actual solve, retains records an
   await page.getByRole('combobox',{name:'Achievement category',exact:true}).selectOption('Leagues')
   await expect(page.getByLabel('Promoted, native ranked League only',{exact:true})).toBeVisible()
   await page.getByRole('combobox',{name:'Achievement category',exact:true}).selectOption('Puzzles')
-  await page.getByRole('button',{name:'Explore',exact:true}).click()
+  await page.getByRole('button',{name:'Atlas',exact:true}).click()
   await page.getByRole('button',{name:'New puzzle'}).click()
   await page.getByRole('button',{name:'Got it'}).click()
   await solveVisibleSudoku(page)
@@ -1022,4 +1022,38 @@ test('solo restart is a visible, deliberate paid retry; cancel preserves the boa
   await expect(board.getByRole('button',{name:label,exact:true})).toBeEnabled()
   await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled()
   await expect(page.getByLabel('Time')).toHaveText('0:00')
+})
+
+
+// Solve from the rendered tile labels, not the engine's hidden solution or state.
+test('internal Sliding Tiles is a real visible solo puzzle',async({page})=>{
+  await page.goto('/?seed=42')
+  const start=page.getByRole('button',{name:'New puzzle',exact:true})
+  await expect(start).toBeEnabled({timeout:30000})
+  const picker=page.getByRole('combobox',{name:'Puzzle',exact:true})
+  if(process.env.LOGIVERSE_INTERNAL_PUZZLES!=='true'){
+    await expect(picker.locator('option[value=slidingTiles]')).toHaveCount(0)
+    return
+  }
+  await picker.selectOption('slidingTiles');await start.click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  const board=page.locator('#board')
+  const read=async()=> (await board.getByRole('button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')))).map(s=>s.startsWith('Blank')?0:Number(s.match(/^Tile (\d+)/)[1]))
+  const original=await read(),goal='123456780'
+  expect([...original].sort()).toEqual([0,1,2,3,4,5,6,7,8])
+  const next=(v)=>{const blank=v.indexOf(0);return v.flatMap((_,i)=>Math.abs(Math.floor(i/3)-Math.floor(blank/3))+Math.abs(i%3-blank%3)===1?[i]:[])}
+  const solve=(initial)=>{
+    const queue=[[initial,[]]],seen=new Set([initial.join('')]);let at=0
+    while(at<queue.length){let [v,path]=queue[at++];if(v.join('')===goal)return path
+      for(const i of next(v)){let u=[...v],b=u.indexOf(0);[u[i],u[b]]=[u[b],u[i]];const key=u.join('');if(!seen.has(key)){seen.add(key);queue.push([u,[...path,v[i]]])}}}
+    throw Error('Unsolvable rendered board')
+  }
+  const route=solve(original);expect(route.length).toBeGreaterThanOrEqual(4);expect(route.length).toBeLessThanOrEqual(6)
+  const tap=tile=>board.getByRole('button',{name:new RegExp(`^Tile ${tile},`)}).click()
+  await tap(route[0]);expect(await read()).not.toEqual(original)
+  await page.getByRole('button',{name:/^Undo/}).click();expect(await read()).toEqual(original)
+  for(const tile of route)await tap(tile)
+  await expect(page.locator('#status')).toHaveText('Puzzle solved!')
+  await expect(page.getByLabel('Photon Core')).toContainText('Core 9/10')
+  await page.reload();await expect(page.locator('#status')).toHaveText('Puzzle solved!',{timeout:30000})
 })

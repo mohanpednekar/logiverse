@@ -9,7 +9,7 @@ public enum SoundTheme: String, CaseIterable, Hashable, Sendable {
         guard let kind else { return .cosmic }
         switch kind {
         case .waterJugs: return .water
-        case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .shapeFit: return .tactile
+        case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .shapeFit, .slidingTiles: return .tactile
         case .nonogram, .mapColouring, .lightUp, .maze: return .paint
         default: return .number
         }

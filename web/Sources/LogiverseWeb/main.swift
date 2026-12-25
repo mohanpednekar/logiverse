@@ -60,6 +60,14 @@ func resumeKey(_ s: GameSession) -> String {
     if let day = s.dailyDay { return "daily|\(day.description)|\(s.puzzle.kind.rawValue)|\(s.puzzle.difficulty.rawValue)" }
     return "explore|\(s.puzzle.id)"
 }
+// The public build remains at released v1. An isolated internal WASM build can
+// exercise the actual solo puzzle without changing public artifact eligibility.
+#if LOGIVERSE_INTERNAL_PUZZLES
+let webSoloKinds = PuzzleKind.internalSoloKindsV1
+#else
+let webSoloKinds = PuzzleKind.releasedKindsV1
+#endif
+
 struct WebKind: Encodable {
     let id: String
     let name: String
@@ -190,7 +198,7 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
         return depth == .rule ? "rule" : "look"
     }
     return (try? encode(WebReply(kind: kind.rawValue, kindName: kind.displayName(regionCode: state.regionCode),
-        catalog: PuzzleKind.allCases.map { WebKind(id: $0.rawValue, name: $0.displayName(regionCode: state.regionCode), credit: $0.credit) },
+        catalog: webSoloKinds.map { WebKind(id: $0.rawValue, name: $0.displayName(regionCode: state.regionCode), credit: $0.credit) },
         mode: mode, daily: daily, resume: suspended, activeDay: s?.dailyDay?.description,
         timed: s?.isTimed ?? true, chapter: journey.chapter, worlds: worlds, journey: exploration, practice: localLeague, referenceSeconds: referenceSeconds, themeHue: equipped?.cosmeticHue, themeKind: equipped?.kind.rawValue,
         profile: profile, streak: streak, reducedMotion: state.profile?.reducedMotion ?? false, haptics: state.profile?.haptics ?? true,
@@ -264,6 +272,10 @@ func practiceReference(_ puzzle: Puzzle) -> Double {
 }
 func validSoloSession(_ s: GameSession) -> Bool {
     let p = s.puzzle
+    if p.kind == .slidingTiles {
+        guard webSoloKinds.contains(p.kind), s.dailyDay == nil, s.packLevel == nil, s.leagueAttempt == nil,
+              PuzzleValidator.isReachableSlidingTilesPosition(s.entries) else { return false }
+    }
     guard (1...20).contains(p.size),
           [s.dailyDay != nil, s.packLevel != nil, s.leagueAttempt != nil].filter({ $0 }).count <= 1,
           s.entries.count == p.cellCount, s.notes.count == p.cellCount else { return false }
@@ -475,7 +487,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
         return reply(state, now: now)
     }
     if c.type == "view" {
-        if let kind = c.kind.flatMap(PuzzleKind.init(rawValue:)), state.session?.completed != false {
+        if let kind = c.kind.flatMap(PuzzleKind.init(rawValue:)), webSoloKinds.contains(kind), state.session?.completed != false {
             if state.session?.puzzle.kind != kind { state.session = nil; state.started = false }
             state.selectedKind = kind
         }
@@ -583,7 +595,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
     }
     if c.type == "start" {
         let kind = c.kind.flatMap(PuzzleKind.init(rawValue:)) ?? .sudoku
-        guard let seedString = c.seed, let seed = UInt64(seedString),
+        guard webSoloKinds.contains(kind), let seedString = c.seed, let seed = UInt64(seedString),
               let difficultyString = c.difficulty, let difficulty = Difficulty(rawValue: difficultyString),
               unlocked(state, kind, difficulty) else { return reply(state, now: now, error: "Clear the previous difficulty first") }
         if let active = state.session, !active.completed { return reply(state, now: now, error: "Finish the current puzzle first") }
@@ -720,5 +732,13 @@ func validSoloSession(_ s: GameSession) -> Bool {
     let puzzle = PuzzleGenerator.generate(kind: .sudoku, difficulty: .beginner, seed: 42)
     return (try? encode(["valid": String(PuzzleValidator.validate(puzzle).isValid),
         "size": String(puzzle.size), "packCount": String(PackCatalog.bundled.packs.count),
-        "kindCount": String(PuzzleKind.allCases.count), "id": puzzle.id])) ?? "{}"
+        "kindCount": String(webSoloKinds.count), "id": puzzle.id])) ?? "{}"
+}
+
+@JS func webSaveNamespace() -> String {
+#if LOGIVERSE_INTERNAL_PUZZLES
+    "logiverse.web.internal-puzzles.v1"
+#else
+    "logiverse.web.v1"
+#endif
 }

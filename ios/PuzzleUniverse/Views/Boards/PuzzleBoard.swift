@@ -24,6 +24,8 @@ struct PuzzleBoard: View {
             QueensBoard(session: session, conflicts: conflicts, hintCells: hintCells, onTap: onTap)
         case .lightUp:
             LightUpBoard(session: session, conflicts: conflicts, hintCells: hintCells, onTap: onTap)
+        case .slidingTiles:
+            SlidingTilesBoard(session: session, hintCells: hintCells, onTap: onTap)
         case .loneNumbers:
             LoneNumbersBoard(session: session, conflicts: conflicts, hintCells: hintCells, tint: session.puzzle.kind.color, onTap: onTap)
         case .mapColouring:

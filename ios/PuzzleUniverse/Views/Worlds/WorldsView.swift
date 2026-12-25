@@ -1,7 +1,7 @@
 import PuzzleCore
 import SwiftUI
 
-/// Explore combines individual Free Play with Worlds, the themed collections.
+/// Atlas combines individual Free Play with Worlds, the themed collections.
 /// Every pack remains in one scrolling grid, grouped under a header per
 /// region, so the player sees the whole catalogue without tapping through regions that hold only a
 /// pack or two. Driven entirely by `PackCatalog`: a new pack or region in packs.json shows up here
@@ -20,7 +20,7 @@ struct WorldsView: View {
     var body: some View {
         let complete = catalog.packs.reduce(0) { $0 + (WorldCollectionID.parse(store.activeWorldCollection($1, catalog: catalog).id)?.cycle ?? 0) }
         TabScreen {
-            TabHeader(title: "Explore") {
+            TabHeader(title: "Atlas") {
                 if !shoulderHUD {
                     Label("\(complete)", systemImage: "rosette")
                         .font(.subheadline.monospacedDigit().weight(.semibold))

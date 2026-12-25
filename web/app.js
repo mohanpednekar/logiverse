@@ -5,7 +5,7 @@ import { renderBoard, renderPad } from './boards.js'
 import { loadPrivateH5Test } from './h5-test.js'
 
 const $ = id => document.getElementById(id)
-const saveKey = 'logiverse.web.v1'
+let saveKey = 'logiverse.web.v1'
 const difficultyCosts = { beginner: 1, easy: 1, medium: 1, hard: 2, expert: 3 }
 let api, saved = '', model, selected = null, pencil = false, running = false, elapsed = 0, startClock = 0, busy = false
 let stale = false, placementLocked = false, adID = null
@@ -77,7 +77,7 @@ function render() {
   }else{root.style.removeProperty('--accent');root.style.removeProperty('--selected');delete root.dataset.theme}
   if (!$('kind').options.length) for(const k of model.catalog) $('kind').add(new Option(k.name,k.id))
   $('kind').value=model.kind
-  $('title').textContent=model.size&&!model.completed?model.kindName:['explore','worlds'].includes(model.mode)?'Explore':model.mode==='today'?'Today':model.mode==='journey'?model.chapter:model.mode==='profile'?'Profile':'League practice'
+  $('title').textContent=model.size&&!model.completed?model.kindName:['explore','worlds'].includes(model.mode)?'Atlas':model.mode==='today'?'Today':model.mode==='journey'?model.chapter:model.mode==='profile'?'Profile':'League practice'
   $('credit').textContent=model.catalog.find(k=>k.id===model.kind)?.credit??''
   const has=!!model.size
   const active=has&&!model.completed
@@ -355,7 +355,7 @@ function renderDaily(){
 function choose(i) {
   if(model.moveBased) {
     const moves=model.legalMoves
-    const direct=moves.find(m=>m.from===i&&m.to===i)
+    const direct=moves.find(m=>m.from===i&&(m.to===i||model.kind==='slidingTiles'))
     if(!direct&&i===selected){selected=null;render();return}
     const incoming=moves.filter(m=>m.to===i)
     const target=direct??moves.find(m=>m.from===selected&&m.to===i)??(model.kind==='pegSolitaire'&&selected==null&&incoming.length===1?incoming[0]:null)
@@ -520,8 +520,9 @@ $('ad').onclick=()=>{
   }
 }
 try {
-  saved=localStorage.getItem(saveKey)??''
   api=(await init({module:loadWasm(),getImports:()=>({})})).exports
+  saveKey=api.webSaveNamespace()
+  saved=localStorage.getItem(saveKey)??''
   if(!command('adReset'))throw Error('Could not restore the local game')
   elapsed=model.elapsed
   render()

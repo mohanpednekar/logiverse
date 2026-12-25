@@ -141,7 +141,7 @@ struct ProfileView: View {
                 SectionTitle(text: "Planets")
                 // Records read as a table, one row per planet, so they don't look like free play's planets.
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(PuzzleKind.allCases.enumerated()), id: \.element) { index, kind in
+                    ForEach(Array((store.allowsInternalPuzzlePreview ? PuzzleKind.internalSoloKindsV1 : PuzzleKind.releasedKindsV1).enumerated()), id: \.element) { index, kind in
                         if index > 0 {
                             Divider().overlay(Theme.panelStroke).padding(.leading, 52)
                         }

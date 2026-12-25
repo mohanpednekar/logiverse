@@ -20,7 +20,7 @@ jobs:
     # the app needs nothing from Xcode 27. Set the MAC_RUNNER variable to switch back.
     if: inputs.admitted_attempt == format('{0}', github.run_attempt)
     runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
-    timeout-minutes: 105
+    timeout-minutes: 120
     # Use one runner and generate the Xcode project once for both native suites.
     steps:
       - uses: actions/checkout@v4
@@ -47,8 +47,9 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -configuration Debug \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/ios-build.log" | tail -n 60
       - name: Test iOS session persistence and visible gameplay
-        # A passing run took 28 minutes on a slow hosted Mac, so 30 left no room for one more test.
-        timeout-minutes: 45
+        # Dev125 validation passed all completed tests but reached 45 minutes before the full suite finished.
+        # Permit the serial iOS suite to finish; still fail closed on actual timeout or test failure.
+        timeout-minutes: 60
         run: |
           set -o pipefail
           DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for key in sorted(d,reverse=True) for x in d[key] if x["name"].startswith("iPhone") and x["isAvailable"]))')

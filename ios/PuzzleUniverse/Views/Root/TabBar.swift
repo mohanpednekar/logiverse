@@ -10,7 +10,7 @@ enum AppTab: String, CaseIterable, Hashable {
 
     var title: String {
         switch self {
-        case .worlds: "Explore"
+        case .worlds: "Atlas"
         case .expedition: "Expedition"
         case .today: "Today"
         case .league: "League"

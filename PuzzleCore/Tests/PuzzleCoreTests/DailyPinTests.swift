@@ -111,7 +111,7 @@ final class DailyPinTests: XCTestCase {
         // difficulty a day before the Easy, Medium, Hard ladder, and the seeds didn't change).
         for (day, tier) in [(DayKey(year: 2026, month: 12, day: 21), Difficulty.easy),
                             (DayKey(year: 2026, month: 12, day: 26), Difficulty.hard)] {
-            for kind in PuzzleKind.allCases {
+            for kind in PuzzleKind.releasedKindsV1 {
                 result.append(("daily \(day) \(kind.rawValue)", DailyChallenge.puzzle(for: kind, day: day, tier: tier)))
             }
         }

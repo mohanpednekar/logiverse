@@ -53,6 +53,10 @@ public struct BoardInput: Equatable, Sendable {
             selected = nil
             let move = PuzzleMove(from: cell, to: cell)
             return s.legalMoves.contains(move) ? .move(move) : nil
+        case .slidingTiles:
+            selected = nil
+            guard let move = s.legalMoves.first(where: { $0.from == cell }) else { return nil }
+            return .move(move)
         case .towerOfHanoi, .waterJugs:
             let legal = s.legalMoves
             if let from = selected, from != cell, legal.contains(PuzzleMove(from: from, to: cell)) {
