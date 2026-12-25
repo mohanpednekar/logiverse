@@ -31,6 +31,8 @@ public struct LiveRace: Sendable {
     public private(set) var theirSeconds: Int?
     /// Set when the other player's app speaks another version.
     public private(set) var isIncompatible = false
+    /// Set when the race ended before it started: nobody wins that.
+    public private(set) var isUnanswered = false
     private var forfeited: Bool?
     private let offer: SharedPuzzle
 
@@ -48,7 +50,9 @@ public struct LiveRace: Sendable {
     public mutating func receive(_ message: Message) -> [Message] {
         guard phase != .over else {
             // A finish that crossed with mine on the wire still counts.
-            if case .finished(let seconds) = message, theirSeconds == nil, seconds >= 0 { theirSeconds = seconds }
+            if case .finished(let seconds) = message, theirSeconds == nil, FriendMatch.seconds.contains(seconds) {
+                theirSeconds = seconds
+            }
             return []
         }
         switch message {
@@ -71,22 +75,22 @@ public struct LiveRace: Sendable {
         case .progress(let value):
             if value.isFinite { opponentProgress = min(1, max(0, value)) }
         case .finished(let seconds):
-            guard phase == .playing, theirSeconds == nil, seconds >= 0 else { return [] }
+            guard phase == .playing, theirSeconds == nil, FriendMatch.seconds.contains(seconds) else { return [] }
             theirSeconds = seconds
             opponentProgress = 1
             if mySeconds != nil { phase = .over }
         case .forfeit:
-            forfeited = false
-            phase = .over
+            disconnected()
         }
         return []
     }
 
     public mutating func finish(seconds: Int) -> [Message] {
         guard phase == .playing, mySeconds == nil else { return [] }
-        mySeconds = max(0, seconds)
+        let time = min(max(0, seconds), FriendMatch.seconds.upperBound)
+        mySeconds = time
         if theirSeconds != nil { phase = .over }
-        return [.finished(seconds: max(0, seconds))]
+        return [.finished(seconds: time)]
     }
 
     public mutating func forfeit() -> [Message] {
@@ -96,9 +100,15 @@ public struct LiveRace: Sendable {
         return [.forfeit]
     }
 
-    /// The other player dropped out.
+    /// The other player dropped out. Once they have posted a time, it stays the time to beat.
     public mutating func disconnected() {
         guard phase != .over else { return }
+        if phase == .waiting {
+            isUnanswered = true
+            phase = .over
+            return
+        }
+        guard theirSeconds == nil else { return }
         forfeited = false
         phase = .over
     }

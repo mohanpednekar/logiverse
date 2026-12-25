@@ -360,6 +360,7 @@ final class GameModel: SaveWriter {
     private func begin(_ original: GameSession, isNew: Bool) {
         var s = original
         s.identifyLegacyUndoLeague(store.league.league)
+        if s.hintsUsed == 0, store.isFriendHinted(s.puzzle.id) { s.recordHint() }
         if isNew, s.leagueAttempt == nil, let authorizeNewAttempt {
             guard ownsSave, !Task.isCancelled else { return }
             guard authorizeNewAttempt(s) else { attemptRejected = true; return }
@@ -903,6 +904,14 @@ final class GameModel: SaveWriter {
 
     /// Pauses a running clock or countdown, as opening a panel over the game does. It plays no
     /// haptic, and only Resume starts it again.
+    /// A friend's hint counts on the open game as the Hint button does, without a Photon.
+    func noteFriendHint(puzzleID: String) {
+        guard !isCanonical, var s = session, s.puzzle.id == puzzleID, !s.completed else { return }
+        s.recordHint()
+        session = s
+        if ownsSave, !leagueAwaitingStart { store.save(s) }
+    }
+
     func holdClock() {
         if isCanonical {
             // The new shoulder clock, Rules and Photon sheet all use the

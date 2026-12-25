@@ -25,6 +25,8 @@ public struct FriendMatch: Codable, Hashable, Sendable, Identifiable {
     }
 
     public static let formatVersion = 1
+    /// Times from another device outside a week are refused.
+    public static let seconds = 0...604_800
     /// Game Center and Messages both take far more; a real match is well under this.
     static let maxBytes = 4096
 
@@ -70,7 +72,7 @@ public struct FriendMatch: Codable, Hashable, Sendable, Identifiable {
 
     /// Records a race time. A player's first result stands.
     public mutating func record(_ result: Result, by player: String) throws {
-        guard mode == .race, result.seconds >= 0 else { throw Problem.notAllowed }
+        guard mode == .race, Self.seconds.contains(result.seconds) else { throw Problem.notAllowed }
         if player == creator {
             guard creatorResult == nil else { throw Problem.notAllowed }
             creatorResult = result
@@ -100,7 +102,10 @@ public struct FriendMatch: Codable, Hashable, Sendable, Identifiable {
               match.version == formatVersion else { throw Problem.unreadable }
         guard match.puzzle.isPlayable, let puzzle = match.puzzle.puzzle(),
               match.board.map({ $0.count == puzzle.cellCount }) ?? (match.mode == .race),
-              match.hint.map({ $0.isValid(for: puzzle) }) ?? true else { throw Problem.wrongPuzzle }
+              match.hint.map({ $0.isValid(for: puzzle) }) ?? true,
+              [match.creatorResult, match.responderResult].allSatisfy({ $0.map { seconds.contains($0.seconds) } ?? true }),
+              // A move puzzle's position can't be carried by its board alone.
+              match.mode == .race || !puzzle.kind.isMoveBased else { throw Problem.wrongPuzzle }
         return match
     }
 

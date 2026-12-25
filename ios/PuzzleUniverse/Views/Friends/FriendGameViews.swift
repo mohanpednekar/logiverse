@@ -24,15 +24,29 @@ struct TurnRaceScreen: View {
     @State private var sent = false
     @State private var confirmGiveUp = false
 
-    /// Where an unfinished answer waits, so leaving keeps the board and never stops the clock.
+    /// Where an unfinished or unsent run waits, so leaving keeps the board and never stops the
+    /// clock, and a bad run can't be quietly dropped.
     private var saveKey: String? {
-        if case .reply(let item) = purpose { return "friend-game.\(item.id)" }
-        return nil
+        switch purpose {
+        case .reply(let item): "friend-game.\(item.id)"
+        case .challenge(let friend): Self.challengeKey(friend)
+        case .practice: nil
+        }
+    }
+
+    private static func challengeKey(_ friend: GKPlayer) -> String { "friend-challenge.\(friend.gamePlayerID)" }
+
+    /// The puzzle of a run started against this friend and not yet sent.
+    static func pendingChallenge(for friend: GKPlayer) -> SharedPuzzle? {
+        UserDefaults.standard.data(forKey: challengeKey(friend))
+            .flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }?.puzzle
     }
 
     private struct Saved: Codable {
+        var puzzle: SharedPuzzle
         var started: Date
         var session: GameSession
+        var result: FriendMatch.Result?
     }
 
     @State private var started: Date?
@@ -67,6 +81,7 @@ struct TurnRaceScreen: View {
                 Button("Give up", role: .destructive) { end(solved: false) }
                 Button("Keep playing", role: .cancel) {}
             }
+            .interactiveDismissDisabled(session != nil && !sent)
             .task { restore() }
             .task(id: started) {
                 while !Task.isCancelled, started != nil, result == nil {
@@ -136,15 +151,20 @@ struct TurnRaceScreen: View {
     private func restore() {
         guard session == nil, result == nil, let saveKey,
               let data = UserDefaults.standard.data(forKey: saveKey),
-              let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
+              let saved = try? JSONDecoder().decode(Saved.self, from: data), saved.puzzle == puzzle else { return }
         session = saved.session
         started = saved.started
-        tick()
+        result = saved.result
+        if result == nil, saved.session.completed {
+            end(solved: true)
+        } else {
+            tick()
+        }
     }
 
     private func keep() {
         guard let saveKey, let started, let session,
-              let data = try? JSONEncoder().encode(Saved(started: started, session: session)) else { return }
+              let data = try? JSONEncoder().encode(Saved(puzzle: puzzle, started: started, session: session, result: result)) else { return }
         UserDefaults.standard.set(data, forKey: saveKey)
     }
 
@@ -168,8 +188,10 @@ struct TurnRaceScreen: View {
 
     private func end(solved: Bool) {
         guard let session else { return }
-        let outcome = FriendMatch.Result(seconds: Int(session.effectiveElapsed.rounded()), solved: solved)
+        let time = min(Int(session.effectiveElapsed.rounded()), FriendMatch.seconds.upperBound)
+        let outcome = FriendMatch.Result(seconds: time, solved: solved)
         result = outcome
+        keep()
         if case .practice = purpose { return }
         send(outcome)
     }
@@ -205,12 +227,14 @@ struct HelpAnswerScreen: View {
     @State private var choice: FriendHint?
     @State private var sending = false
     @State private var failed = false
+    @State private var puzzle: Puzzle?
+    @State private var loaded = false
 
     var body: some View {
         NavigationStack {
             ZStack {
                 StarfieldBackground(accent: match.puzzle.kind.color)
-                if let puzzle = match.puzzle.puzzle(), let session = board(puzzle) {
+                if let puzzle, let session = board(puzzle) {
                     VStack(spacing: 14) {
                         PuzzleBoard(session: session, conflicts: session.conflicts,
                                     hintCells: Set(choice?.cells(for: puzzle) ?? []))
@@ -229,9 +253,15 @@ struct HelpAnswerScreen: View {
                         Spacer(minLength: 0)
                     }
                     .padding(12)
-                } else {
+                } else if loaded {
                     Text("This version of Logiverse can't open that puzzle.").padding()
+                } else {
+                    ProgressView()
                 }
+            }
+            .task {
+                puzzle = match.puzzle.puzzle()
+                loaded = true
             }
             .navigationTitle("Give a hint")
             .navigationBarTitleDisplayMode(.inline)
@@ -242,9 +272,8 @@ struct HelpAnswerScreen: View {
     /// The asker's board as they left it, built by replaying their entries on the puzzle.
     private func board(_ puzzle: Puzzle) -> GameSession? {
         var session = GameSession(puzzle: puzzle)
-        guard let entries = match.board, entries.count == puzzle.cellCount else { return nil }
+        guard !puzzle.kind.isMoveBased, let entries = match.board, entries.count == puzzle.cellCount else { return nil }
         for (cell, value) in entries.enumerated() where !session.isGiven(cell) && value != session.entries[cell] {
-            if puzzle.kind.isMoveBased { break }
             session.set(cell, to: value.flatMap { puzzle.symbols.contains($0) ? $0 : nil })
         }
         return session
@@ -293,9 +322,11 @@ struct LiveRaceScreen: View {
                         FriendBoard(session: session, input: Binding(get: { controller.input }, set: { controller.input = $0 }),
                                     locked: controller.isLocked, perform: controller.perform)
                         Spacer(minLength: 0)
-                    } else {
+                    } else if controller.race.phase != .over {
                         Spacer()
                         ProgressView("Waiting for \(controller.opponentName)…")
+                        Spacer()
+                    } else {
                         Spacer()
                     }
                 }
@@ -315,6 +346,8 @@ struct LiveRaceScreen: View {
                 Text(outcome == .won ? "You won" : outcome == .lost ? "\(controller.opponentName) won" : "A tie")
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
+            } else if controller.race.isUnanswered {
+                Text("\(controller.opponentName) didn't answer.").font(.headline)
             } else if controller.race.isIncompatible {
                 Text("\(controller.opponentName) needs to update Logiverse.").font(.headline)
             } else if let theirs = controller.race.theirSeconds {

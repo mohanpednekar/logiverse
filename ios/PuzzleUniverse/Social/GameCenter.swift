@@ -26,6 +26,8 @@ final class GameCenter {
     var destination: GameCenterDestination?
     /// An accepted invitation to a live race, for the Friends screen to open.
     var invite: GKInvite?
+    /// How many Friends screens are on show.
+    var friendsScreens = 0
     /// Runs after each sign-in, to send what was earned while signed out.
     @ObservationIgnored var onSignIn: (@MainActor () -> Void)?
     @ObservationIgnored private var started = false

@@ -78,6 +78,27 @@ final class FriendPlayTests: XCTestCase {
         XCTAssertEqual(b.outcome, .won)
     }
 
+    func testAPostedTimeSurvivesTheOtherPlayerLeaving() {
+        var a = LiveRace(me: "a", opponent: "b", offer: sudoku)
+        _ = a.receive(.hello(version: LiveRace.version))
+        _ = a.receive(.finished(seconds: 30))
+        a.disconnected()
+        XCTAssertNil(a.outcome)
+        _ = a.finish(seconds: 40)
+        XCTAssertEqual(a.outcome, .lost)
+    }
+
+    func testARaceThatNeverStartedHasNoWinnerAndSillyTimesAreIgnored() {
+        var a = LiveRace(me: "a", opponent: "b", offer: sudoku)
+        a.disconnected()
+        XCTAssertTrue(a.isUnanswered)
+        XCTAssertNil(a.outcome)
+        var b = LiveRace(me: "a", opponent: "b", offer: sudoku)
+        _ = b.receive(.hello(version: LiveRace.version))
+        _ = b.receive(.finished(seconds: .max))
+        XCTAssertNil(b.theirSeconds)
+    }
+
     func testLeavingARaceForfeitsIt() {
         var a = LiveRace(me: "a", opponent: "b", offer: sudoku)
         _ = a.receive(.hello(version: LiveRace.version))

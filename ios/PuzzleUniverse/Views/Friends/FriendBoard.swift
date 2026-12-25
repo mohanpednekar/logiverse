@@ -10,12 +10,18 @@ struct FriendBoard: View {
     /// Runs a command; false when it didn't go through.
     let perform: @MainActor (CanonicalBoardAction) -> Bool
 
+    /// The board while a drag is under way. The whole stroke is run as one command, so it
+    /// costs and undoes as one, as in a solo game.
+    @State private var preview: GameSession?
+    @State private var stroke: [Int] = []
+    @State private var strokeValue: Int?
+
     private var kind: PuzzleKind { session.puzzle.kind }
 
     var body: some View {
         VStack(spacing: 14) {
-            PuzzleBoard(session: session, selected: input.selected, conflicts: session.conflicts,
-                        onTap: { tap($0) }, onPaint: { paint($0, isFirst: $1) })
+            PuzzleBoard(session: preview ?? session, selected: input.selected, conflicts: (preview ?? session).conflicts,
+                        onTap: { tap($0) }, onPaint: { paint($0, isFirst: $1) }, onPaintEnd: { endStroke() })
                 .allowsHitTesting(!locked)
                 .frame(maxWidth: 640)
             controls
@@ -35,7 +41,24 @@ struct FriendBoard: View {
     }
 
     private func paint(_ cell: Int, isFirst: Bool) {
-        if let action = input.paint(cell, isFirst: isFirst, on: session) { run(action) }
+        // A drag the system cancelled never ended.
+        if isFirst { endStroke() }
+        let board = preview ?? session
+        guard let action = input.paint(cell, isFirst: isFirst, on: board),
+              case .paint(let cells, let value) = action, let next = action.played(on: board) else { return }
+        preview = next
+        stroke += cells
+        strokeValue = value
+        Haptics.shared.play(action.haptic)
+        if next.completed { endStroke() }
+    }
+
+    private func endStroke() {
+        guard !stroke.isEmpty else { return }
+        let action = CanonicalBoardAction.paint(cells: stroke, value: strokeValue)
+        stroke = []
+        preview = nil
+        _ = perform(action)
     }
 
     private func run(_ action: CanonicalBoardAction) {

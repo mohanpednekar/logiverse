@@ -211,6 +211,13 @@ struct GameView: View {
                 ShareWithFriendSheet(action: action, puzzle: shared, board: session.entries)
             }
         }
+        .onChange(of: store.friendHintedPuzzle) { _, id in
+            if let id { model.noteFriendHint(puzzleID: id) }
+        }
+        // Friends opening over the game holds its clock.
+        .onChange(of: GameCenter.shared.friendsScreens) { old, count in
+            if count > old { model.holdClock() }
+        }
         // A clock that How to play paused stays paused until the player taps Resume.
         .sheet(isPresented: $showRules) {
             if let kind = model.puzzle?.kind ?? model.route.kind {
@@ -879,13 +886,14 @@ struct GameView: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
             // Help from a friend sits with the other helps, at the top. Never in competition.
             if let session = model.session, model.hintsAllowed, !session.completed, !model.isCanonical,
-               GameCenter.shared.isSignedIn, SharedPuzzle.levels.contains(session.puzzle.difficulty) {
+               // A daily sent on could be practised before it is played for a leaderboard.
+               model.daily == nil, GameCenter.shared.isSignedIn, SharedPuzzle.levels.contains(session.puzzle.difficulty) {
                 Menu {
-                    Button("Ask a friend for a hint") { openFriends(.ask) }
-                    // A daily sent on could be practised before it is played for a leaderboard.
-                    if model.daily == nil {
-                        Button("Send this puzzle to a friend") { openFriends(.send) }
+                    // A move puzzle's position doesn't travel, so there is nothing to ask about.
+                    if !session.puzzle.kind.isMoveBased {
+                        Button("Ask a friend for a hint") { openFriends(.ask) }
                     }
+                    Button("Send this puzzle to a friend") { openFriends(.send) }
                 } label: {
                     Image(systemName: "person.2")
                 }

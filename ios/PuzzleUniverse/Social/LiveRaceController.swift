@@ -11,19 +11,30 @@ final class LiveRaceController: NSObject, GKMatchDelegate {
     private(set) var session: GameSession?
     private(set) var countdown: Int?
     var input = BoardInput()
-    let opponentName: String
+    private(set) var opponentName = "Your opponent"
     @ObservationIgnored private let match: GKMatch
+    @ObservationIgnored private let offer: SharedPuzzle
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var hello: Task<Void, Never>?
     @ObservationIgnored private var started: Date?
 
     init(match: GKMatch, offer: SharedPuzzle) {
         self.match = match
-        let opponent = match.players.first
-        opponentName = opponent?.displayName ?? "Your opponent"
-        race = LiveRace(me: GKLocalPlayer.local.gamePlayerID, opponent: opponent?.gamePlayerID ?? "", offer: offer)
+        self.offer = offer
+        race = LiveRace(me: GKLocalPlayer.local.gamePlayerID, opponent: "", offer: offer)
         super.init()
         match.delegate = self
+        if match.expectedPlayerCount == 0, let peer = match.players.first {
+            adopt(id: peer.gamePlayerID, name: peer.displayName)
+        }
+    }
+
+    /// The other player can connect after the match is handed over; who picks the puzzle
+    /// depends on knowing them.
+    private func adopt(id: String, name: String) {
+        guard race.opponent.isEmpty, race.phase == .waiting else { return }
+        opponentName = name
+        race = LiveRace(me: GKLocalPlayer.local.gamePlayerID, opponent: id, offer: offer)
     }
 
     var isLocked: Bool { countdown != nil || race.mySeconds != nil || race.phase != .playing }
@@ -34,11 +45,12 @@ final class LiveRaceController: NSObject, GKMatchDelegate {
         hello = Task { [weak self] in
             for _ in 0..<30 {
                 guard let self, !Task.isCancelled, self.race.phase == .waiting else { return }
-                self.send(self.race.opening)
+                if !self.race.opponent.isEmpty { self.send(self.race.opening) }
                 try? await Task.sleep(for: .seconds(1))
             }
             // Nobody answered.
-            self?.race.disconnected()
+            guard !Task.isCancelled, let self, self.race.phase == .waiting else { return }
+            self.dropped()
         }
     }
 
@@ -48,16 +60,25 @@ final class LiveRaceController: NSObject, GKMatchDelegate {
         hello?.cancel()
         if race.mySeconds == nil { send(race.forfeit()) }
         match.delegate = nil
-        match.disconnect()
+        // A moment for the last message to leave.
+        let match = match
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            match.disconnect()
+        }
     }
 
     func perform(_ action: CanonicalBoardAction) -> Bool {
-        guard !isLocked, let session, let next = action.played(on: session) else { return false }
+        guard !isLocked, var session else { return false }
+        // The real time, even before the next tick after coming back to the app.
+        if let started { session.elapsed = Date.now.timeIntervalSince(started) }
+        guard let next = action.played(on: session) else { return false }
         self.session = next
         if next.completed {
             task?.cancel()
             send(race.finish(seconds: Int(next.effectiveElapsed.rounded())))
             Haptics.shared.play(.solved)
+            stopIfOver()
         } else {
             send([.progress(Self.filled(next))])
         }
@@ -81,7 +102,21 @@ final class LiveRaceController: NSObject, GKMatchDelegate {
     private func received(_ data: Data) {
         guard data.count < 4096, let message = try? JSONDecoder().decode(LiveRace.Message.self, from: data) else { return }
         send(race.receive(message))
+        stopIfOver()
         startIfReady()
+    }
+
+    private func dropped() {
+        race.disconnected()
+        stopIfOver()
+    }
+
+    /// A decided race stops its countdown, clock and ticks.
+    private func stopIfOver() {
+        guard race.phase == .over else { return }
+        hello?.cancel()
+        task?.cancel()
+        countdown = nil
     }
 
     private func startIfReady() {
@@ -119,16 +154,26 @@ final class LiveRaceController: NSObject, GKMatchDelegate {
     // MARK: GKMatchDelegate
 
     nonisolated func match(_ match: GKMatch, didReceive data: Data, fromRemotePlayer player: GKPlayer) {
-        Task { @MainActor [weak self] in self?.received(data) }
+        let id = player.gamePlayerID, name = player.displayName
+        Task { @MainActor [weak self] in
+            self?.adopt(id: id, name: name)
+            self?.received(data)
+        }
     }
 
     nonisolated func match(_ match: GKMatch, player: GKPlayer, didChange state: GKPlayerConnectionState) {
-        guard state == .disconnected else { return }
-        Task { @MainActor [weak self] in self?.race.disconnected() }
+        let id = player.gamePlayerID, name = player.displayName
+        Task { @MainActor [weak self] in
+            switch state {
+            case .connected: self?.adopt(id: id, name: name)
+            case .disconnected: self?.dropped()
+            default: break
+            }
+        }
     }
 
     nonisolated func match(_ match: GKMatch, didFailWithError error: (any Error)?) {
-        Task { @MainActor [weak self] in self?.race.disconnected() }
+        Task { @MainActor [weak self] in self?.dropped() }
     }
 }
 

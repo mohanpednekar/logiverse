@@ -150,7 +150,7 @@ struct RootView: View {
             switch destination {
             case .today: tab = .today
             case .league: tab = .league
-            case .friends: showFriends = true
+            case .friends: if GameCenter.shared.friendsScreens == 0 { showFriends = true }
             }
             GameCenter.shared.destination = nil
         }

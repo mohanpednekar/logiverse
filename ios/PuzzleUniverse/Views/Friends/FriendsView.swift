@@ -11,6 +11,9 @@ struct FriendsView: View {
     @State private var race: LiveRaceController?
     @State private var offer = SharedPuzzle.random(kind: .sudoku, difficulty: .beginner)
     @State private var invite: GKInvite?
+    @State private var visible = false
+    /// Friend hints the player has looked at, so their text can stay on show.
+    @State private var seenHints: Set<String> = []
 
     var body: some View {
         List {
@@ -47,11 +50,18 @@ struct FriendsView: View {
             await games.refresh()
         }
         .refreshable { await games.refresh() }
-        .onChange(of: center.invite, initial: true) { _, incoming in
-            guard let incoming else { return }
-            center.invite = nil
-            invite = incoming
-            sheet = .matchmaker
+        // Only the Friends screen on show takes an invitation.
+        .onAppear {
+            visible = true
+            center.friendsScreens += 1
+            takeInvite()
+        }
+        .onDisappear {
+            visible = false
+            center.friendsScreens -= 1
+        }
+        .onChange(of: center.invite) { _, _ in
+            if visible { takeInvite() }
         }
         .sheet(item: $sheet) { item in
             switch item {
@@ -75,6 +85,13 @@ struct FriendsView: View {
             if let race { LiveRaceScreen(controller: race) }
         }
         .environment(\.startFriendGame, StartFriendGame { sheet = $0 })
+    }
+
+    private func takeInvite() {
+        guard let incoming = center.invite else { return }
+        center.invite = nil
+        invite = incoming
+        sheet = .matchmaker
     }
 
     private var playSection: some View {
@@ -113,7 +130,11 @@ struct FriendsView: View {
                     }
                     .swipeActions {
                         if item.game.status == .ended {
-                            Button("Remove", role: .destructive) { Task { await games.remove(item) } }
+                            Button("Remove", role: .destructive) { Task { await games.discard(item) } }
+                        } else if item.sentByMe {
+                            Button("Withdraw", role: .destructive) { Task { await games.discard(item) } }
+                        } else if item.needsMe {
+                            Button("Decline", role: .destructive) { Task { await games.discard(item) } }
                         }
                     }
                 }
@@ -123,9 +144,13 @@ struct FriendsView: View {
 
     private func status(_ item: TurnMatches.Item) -> String {
         let match = item.match
+        if item.needsMe && item.sentByMe && !match.isFinished { return "They didn't play it. Tap to remove" }
+        if item.game.status == .ended && !match.isFinished { return "Ended without an answer" }
         if match.mode == .help {
-            if let hint = match.hint, let puzzle = match.puzzle.puzzle() {
-                return item.sentByMe ? "\(item.opponentName): \(hint.text(for: puzzle))" : "You sent a hint"
+            if let text = item.hintText {
+                if !item.sentByMe { return "You sent a hint" }
+                return seenHints.contains(item.id) || UserDefaults.standard.bool(forKey: Self.hintKey(item))
+                    ? "\(item.opponentName): \(text)" : "\(item.opponentName) sent a hint. Tap to see it"
             }
             return item.needsMe ? "Asks you for a hint" : "Waiting for a hint"
         }
@@ -140,7 +165,13 @@ struct FriendsView: View {
         return "Waiting for \(item.opponentName)"
     }
 
+    private static func hintKey(_ item: TurnMatches.Item) -> String { "friend.hint-noted.\(item.id)" }
+
     private func open(_ item: TurnMatches.Item) {
+        if item.needsMe && item.sentByMe && !item.match.isFinished {
+            Task { await games.discard(item) }
+            return
+        }
         switch item.match.mode {
         case .race:
             if item.needsMe && !item.sentByMe { sheet = .reply(item) }
@@ -148,11 +179,13 @@ struct FriendsView: View {
             if item.needsMe && !item.sentByMe {
                 sheet = .help(item)
             } else if item.sentByMe, item.match.hint != nil {
-                // A friend's direction counts as a hint for records, like any other.
-                let key = "friend.hint-noted.\(item.id)"
+                // A friend's direction counts as a hint for records, like any other, and shows
+                // only once it has been counted.
+                let key = Self.hintKey(item)
                 if !UserDefaults.standard.bool(forKey: key), let puzzle = item.match.puzzle.puzzle() {
                     store.noteFriendHint(puzzleID: puzzle.id)
                     UserDefaults.standard.set(true, forKey: key)
+                    seenHints.insert(item.id)
                 }
             }
         }
@@ -249,8 +282,12 @@ struct NewFriendGameSheet: View {
                     ForEach(SharedPuzzle.levels) { Text($0.displayName).tag($0) }
                 }
                 Section {
-                    Button("Play first, then send my time") {
-                        start.run(.race(.random(kind: kind, difficulty: level), friend))
+                    if let pending = TurnRaceScreen.pendingChallenge(for: friend) {
+                        Button("Finish the run you started") { start.run(.race(pending, friend)) }
+                    } else {
+                        Button("Play first, then send my time") {
+                            start.run(.race(.random(kind: kind, difficulty: level), friend))
+                        }
                     }
                     Button("Just send it") { send() }
                         .disabled(sending)
