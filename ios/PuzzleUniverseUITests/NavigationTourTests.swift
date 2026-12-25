@@ -238,6 +238,37 @@ final class NavigationTourTests: XCTestCase {
         let retry = app.buttons["league-score-open-1"]
         app.assertReachable(retry, "Retry after an abandoned attempt")
         XCTAssertTrue(app.staticTexts["league-slot-remaining-1"].label.contains("4"), "Abandoning consumes exactly one attempt")
+
+        // The sandbox's explicit visual replay works in the weekly preview
+        // too; it must not alter the real retry budget or weekly score.
+        app.scrollToTop()
+        XCTAssertTrue(total.waitForExistence(timeout: 5) && total.isHittable)
+        let scoreBefore = total.label
+        XCTAssertTrue(dev.waitForExistence(timeout: 5) && dev.isHittable)
+        dev.tap()
+        XCTAssertTrue(category.waitForExistence(timeout: 5) && category.isHittable)
+        category.tap()
+        app.buttons["League"].tap()
+        let replay = app.buttons["Replay a promotion flight"]
+        for _ in 0..<8 {
+            if replay.exists && replay.isHittable { break }
+            controls.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(replay.waitForExistence(timeout: 5) && replay.isHittable)
+        replay.tap()
+        app.buttons["Asteroid to Comet"].tap()
+        let flight = app.descendants(matching: .any)["space-flight"]
+        XCTAssertTrue(flight.waitForExistence(timeout: 10) && flight.isHittable)
+        attachScreenshot(app, "weekly-sandbox-promotion-replay")
+        flight.tap()
+        if flight.waitForExistence(timeout: 2), flight.isHittable { flight.tap() }
+        XCTAssertTrue(flight.waitForNonExistence(timeout: 12))
+        app.buttons["dev-panel-close"].tap()
+        app.scrollToTop()
+        XCTAssertTrue(total.waitForExistence(timeout: 5) && total.isHittable)
+        XCTAssertEqual(total.label, scoreBefore)
+        app.assertReachable(retry, "Retry budget after the preview flight")
+        XCTAssertTrue(app.staticTexts["league-slot-remaining-1"].label.contains("4"))
     }
 
     @MainActor

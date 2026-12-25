@@ -66,6 +66,12 @@ struct LeagueView: View {
         if store.league.rulesVersion.isScoreBased,
            store.saveKey == ProgressStore.devSaveKey || authority?.weeklyLeagueConfigured == true {
             ScoredLeagueScreen()
+                // The persistent Dev dock queues a deliberate visual replay
+                // while minimizing. Weekly preview must consume that cue too.
+                .onAppear { isOnScreen = true; flyIfPromoted() }
+                .onDisappear { isOnScreen = false }
+                .onChange(of: deck.isActive) { _, active in if active { flyIfPromoted() } }
+                .onChange(of: store.leagueFlightCue) { flyIfPromoted() }
         } else if let authority, authority.weeklyLeagueConfigured {
             legacyBody.task {
                 // Cut over only from a fresh occurrence, using the authenticated
@@ -229,12 +235,16 @@ struct LeagueView: View {
     /// promotion to a league is a journey. Reduce Motion gets a cross-fade inside `SpaceFlightView`.
     private func flyIfPromoted() {
         guard authority == nil, deck.isActive, isOnScreen, !isFlying, !store.flightsHeld else { return }
+        let weeklyPreview = store.league.rulesVersion.isScoreBased
+        // A weekly score screen has no provider-settled promotion to simulate.
+        // Only the explicit isolated sandbox replay may run here.
+        if weeklyPreview && store.saveKey != ProgressStore.devSaveKey { return }
         if let from = store.takeLeagueFlightReplay(), let to = from.up {
             fly(from: from, to: to, subtitle: "A replay from dev mode", landing: nil,
                 journey: store.isFirstJourney(to: ProgressStore.journeyKey(league: to), replay: true), onHidden: {})
             return
         }
-        guard let result = store.league.promotionToFly else { return }
+        guard !weeklyPreview, let result = store.league.promotionToFly else { return }
         let generation = store.saveGeneration
         Task {
             // Let the screen settle first, so the flight lifts off from the result as it shows.
