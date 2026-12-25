@@ -113,6 +113,24 @@ public struct PublicSky: Codable, Hashable, Sendable {
         self.supernovae = supernovae.sorted()
     }
 
+    /// Another player's sky as it was shared. Anyone can write what's in a shared record, so it
+    /// is checked: nil if it's too large or holds anything that isn't a day of this game.
+    public init?(shared data: Data) {
+        guard data.count <= Self.sharedByteLimit,
+              let decoded = try? JSONDecoder().decode(PublicSky.self, from: data) else { return nil }
+        let all = [decoded.stars, decoded.nebulae, decoded.supernovae]
+        guard all.allSatisfy({ days in
+            days.count <= Self.sharedDayLimit && Set(days).count == days.count && days.allSatisfy {
+                (2026...2100).contains($0.year) && (1...12).contains($0.month) && (1...31).contains($0.day)
+            }
+        }) else { return nil }
+        self.init(stars: decoded.stars, nebulae: decoded.nebulae, supernovae: decoded.supernovae)
+    }
+
+    static let sharedByteLimit = 500_000
+    /// Ten years of each reward.
+    static let sharedDayLimit = 3660
+
     public var constellations: [[DayKey]] { DailyRewards.constellationGroups(stars: stars) }
 
     /// The days of each Galaxy and of each Superbubble, oldest first.
