@@ -118,12 +118,12 @@ struct GameView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
         .shoulderReadout(shoulderClock)
-        .confirmationDialog("Restart puzzle?", isPresented: $confirmRestart, titleVisibility: .visible) {
+        .alert("Restart puzzle?", isPresented: $confirmRestart) {
+            Button("Cancel", role: .cancel) {}
             Button(restartCost == 0 ? "Restart" : "Restart · \(restartCost) Photon\(restartCost == 1 ? "" : "s")", role: .destructive) {
                 restart()
             }
             .accessibilityIdentifier("restart-confirm")
-            Button("Cancel", role: .cancel) {}
         } message: {
             Text("Current progress and time will be lost.")
         }

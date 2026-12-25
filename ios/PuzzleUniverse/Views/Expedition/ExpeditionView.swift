@@ -19,6 +19,9 @@ struct ExpeditionView: View {
     @Environment(\.shoulderHUD) private var shoulderHUD
     @Environment(\.adaptiveNavigation) private var navigation
     @State private var viewportWidth: CGFloat = 0
+    @State private var mapViewport: CGSize = .zero
+    @State private var focusRequest = 0
+    @State private var focusedRequest = -1
     @Environment(Purchases.self) private var purchases
     @Environment(\.playGame) private var play
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -65,15 +68,25 @@ struct ExpeditionView: View {
                     .updating($pinch) { value, state, _ in state = value.magnification }
                     .onEnded { value in zoom = Self.clamp(zoom * value.magnification) }
             )
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { mapViewport = $0 }
             .onChange(of: cosmos.id) { _, _ in
                 selected = nil
                 zoom = 0.85
-                DispatchQueue.main.async { proxy.scrollTo(suggested ?? location, anchor: .center) }
+                focusRequest += 1
             }
             .onAppear {
                 selected = nil
-                // Center the next destination without selecting it or opening a panel.
-                DispatchQueue.main.async { proxy.scrollTo(suggested ?? location, anchor: .center) }
+                focusRequest += 1
+            }
+            .task(id: "\(focusRequest):\(mapViewport.width):\(mapViewport.height)") {
+                // ScrollViewReader cannot position an unlaid-out two-axis map.
+                // Wait for its real viewport, and focus just once (never fight panning).
+                guard mapViewport.width > 0, mapViewport.height > 0, focusedRequest != focusRequest else { return }
+                let request = focusRequest
+                await Task.yield()
+                guard !Task.isCancelled, request == focusRequest else { return }
+                proxy.scrollTo(suggested ?? location, anchor: .center)
+                focusedRequest = request
             }
         }
         .background { CosmosBackdropColor() }

@@ -175,6 +175,7 @@ struct ProfileView: View {
 }
 
 private struct SummaryTile: View {
+    @ScaledMetric(relativeTo: .headline) private var iconHeight: CGFloat = 26
     let title: String
     let value: String
     let symbol: String
@@ -185,6 +186,7 @@ private struct SummaryTile: View {
             Image(systemName: symbol)
                 .font(.headline)
                 .foregroundStyle(tint)
+                .frame(height: iconHeight)
             Text(value)
                 .font(.title2.bold().monospacedDigit())
                 .lineLimit(1)

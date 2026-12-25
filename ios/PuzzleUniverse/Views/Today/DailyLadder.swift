@@ -50,7 +50,9 @@ struct DailyLadder: View {
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
-        .simultaneousGesture(
+        // A completed drag must win over a child planet Button. The previous
+        // simultaneous gesture let the button also open and pay for its puzzle.
+        .highPriorityGesture(
             DragGesture(minimumDistance: 24)
                 .onEnded { value in swipeDifficulty(from: level, translation: value.translation) }
         )
