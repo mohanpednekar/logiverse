@@ -1,8 +1,8 @@
 import PuzzleCore
 import SwiftUI
 
-/// Worlds: free play on any puzzle in one swipeable row (`FreePlayShelf`), then "Puzzles of the
-/// World": every pack in one scrolling grid, grouped under a header per
+/// Explore combines individual Free Play with Worlds, the themed collections.
+/// Every pack remains in one scrolling grid, grouped under a header per
 /// region, so the player sees the whole catalogue without tapping through regions that hold only a
 /// pack or two. Driven entirely by `PackCatalog`: a new pack or region in packs.json shows up here
 /// with no view changes.
@@ -20,7 +20,7 @@ struct WorldsView: View {
     var body: some View {
         let complete = catalog.packs.reduce(0) { $0 + (WorldCollectionID.parse(store.activeWorldCollection($1, catalog: catalog).id)?.cycle ?? 0) }
         TabScreen {
-            TabHeader(title: "Worlds") {
+            TabHeader(title: "Explore") {
                 if !shoulderHUD {
                     Label("\(complete)", systemImage: "rosette")
                         .font(.subheadline.monospacedDigit().weight(.semibold))
@@ -32,6 +32,9 @@ struct WorldsView: View {
             AdaptivePair {
                 FreePlayShelf()
             } trailing: {
+                SectionTitle(text: "Worlds")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("explore-worlds-heading")
                 // Scrolling the list is navigation: no haptic (see HAPTICS.md).
                 LazyVGrid(columns: tileColumns(compact: 2, regular: 3, sizeClass: navigation.isSide ? .compact : sizeClass, typeSize: typeSize, spacing: 12),
                           alignment: .leading, spacing: 12) {

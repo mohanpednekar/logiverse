@@ -37,7 +37,7 @@ final class ExpeditionUITests: XCTestCase {
 
         // Back from the game, the map and the tab bar are still there.
         XCTAssertTrue(sudoku.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.tabButton("Worlds").waitForExistence(timeout: 5), "the tab bar comes back")
+        XCTAssertTrue(app.tabButton("Explore").waitForExistence(timeout: 5), "the tab bar comes back")
     }
 
     @MainActor

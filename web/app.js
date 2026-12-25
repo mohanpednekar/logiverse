@@ -77,22 +77,22 @@ function render() {
   }else{root.style.removeProperty('--accent');root.style.removeProperty('--selected');delete root.dataset.theme}
   if (!$('kind').options.length) for(const k of model.catalog) $('kind').add(new Option(k.name,k.id))
   $('kind').value=model.kind
-  $('title').textContent=model.size&&!model.completed?model.kindName:model.mode==='explore'?'Explore':model.mode==='today'?'Today':model.mode==='worlds'?'Worlds':model.mode==='journey'?model.chapter:model.mode==='profile'?'Profile':'League practice'
+  $('title').textContent=model.size&&!model.completed?model.kindName:['explore','worlds'].includes(model.mode)?'Explore':model.mode==='today'?'Today':model.mode==='journey'?model.chapter:model.mode==='profile'?'Profile':'League practice'
   $('credit').textContent=model.catalog.find(k=>k.id===model.kind)?.credit??''
   const has=!!model.size
   const active=has&&!model.completed
   document.querySelector('main').classList.toggle('playing',active)
   $('record').hidden=active;$('webAbout').hidden=active
   const dailyOpen=model.mode==='today'&&!active
-  const worldOpen=model.mode==='worlds'&&!active,journeyOpen=model.mode==='journey'&&!active,practiceOpen=model.mode==='practice'&&!active
-  for(const [id,mode] of [['modeExplore','explore'],['modeToday','today'],['modeWorlds','worlds'],['modeJourney','journey'],['modePractice','practice'],['modeProfile','profile']]){
-    $(id).disabled=stale||busy||active;$(id).hidden=active;$(id).setAttribute('aria-pressed',String(model.mode===mode))
+  const exploreMode=['explore','worlds'].includes(model.mode),worldOpen=exploreMode&&!active,journeyOpen=model.mode==='journey'&&!active,practiceOpen=model.mode==='practice'&&!active
+  for(const [id,mode] of [['modeExplore','explore'],['modeToday','today'],['modeJourney','journey'],['modePractice','practice'],['modeProfile','profile']]){
+    $(id).disabled=stale||busy||active;$(id).hidden=active;$(id).setAttribute('aria-pressed',String(mode==='explore'?exploreMode:model.mode===mode))
   }
   $('modeJourney').textContent=model.chapter
   $('leave').hidden=!has
   $('leave').disabled=stale||busy
   $('abandonPractice').hidden=!(active&&model.mode==='practice');$('abandonPractice').disabled=stale||busy
-  $('exploreRow').hidden=model.mode!=='explore'||active
+  $('freePlayPanel').hidden=!worldOpen
   $('dailyPanel').hidden=!dailyOpen
   $('worldPanel').hidden=!worldOpen;$('journeyPanel').hidden=!journeyOpen;$('practicePanel').hidden=!practiceOpen
   $('profilePanel').hidden=model.mode!=='profile'||active;renderWorlds();renderJourney();renderPractice();renderProfile()
@@ -102,7 +102,7 @@ function render() {
     const b=document.createElement('button');b.textContent=`Resume ${r.name} · ${r.difficulty}${r.day?' · '+r.day:''}`;b.disabled=stale||busy
     b.onclick=()=>command('resume',{resumeID:r.id});return b
   }))
-  $('help').hidden=!has&&model.mode!=='explore'
+  $('help').hidden=!has&&!exploreMode
   $('restartPuzzle').hidden=!active||model.mode==='practice';$('restartPuzzle').disabled=stale||busy||!active
   for(const id of ['actions','board','pad','boardInfo']) $(id).hidden=!has
   $('clock').hidden=!has||!model.timed;$('clockRow').hidden=!has||!model.timed
@@ -426,7 +426,6 @@ function move(value) {
 }
 $('modeExplore').onclick=()=>command('viewMode',{mode:'explore'})
 $('modeToday').onclick=()=>command('viewMode',{mode:'today'})
-$('modeWorlds').onclick=()=>command('viewMode',{mode:'worlds'})
 $('modeJourney').onclick=()=>command('viewMode',{mode:'journey'})
 $('modePractice').onclick=()=>command('viewMode',{mode:'practice'})
 $('modeProfile').onclick=()=>command('viewMode',{mode:'profile'})

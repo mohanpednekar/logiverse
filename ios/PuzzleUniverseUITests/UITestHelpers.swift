@@ -21,19 +21,19 @@ extension XCUIApplication {
         return app
     }
 
-    /// A tab's button in the app's own tab bar, by its title ("Worlds").
-    func tabButton(_ name: String) -> XCUIElement { buttons["tab-\(name.lowercased())"] }
+    /// A tab's button in the app's own tab bar, by its title ("Explore").
+    func tabButton(_ name: String) -> XCUIElement { buttons["tab-\(name == "Explore" ? "worlds" : name.lowercased())"] }
 
     /// Where the tab bar starts, or nil while it's hidden. Today rises above this, so measure a
     /// tab beside it.
     var hasVerticalTabRail: Bool {
-        let first = tabButton("Worlds"), last = tabButton("Profile")
+        let first = tabButton("Explore"), last = tabButton("Profile")
         return first.exists && last.exists && abs(first.frame.midX - last.frame.midX) < 8 &&
             abs(first.frame.midY - last.frame.midY) > 40
     }
 
     private var tabBarTop: CGFloat? {
-        let side = tabButton("Worlds")
+        let side = tabButton("Explore")
         return side.exists && !hasVerticalTabRail ? side.frame.minY : nil
     }
 
@@ -70,7 +70,7 @@ extension XCUIApplication {
     /// Opens a pack's sheet the way a player does: the Worlds tab, scroll down the list to the pack, tap it.
     @MainActor
     func openPack(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
-        openTab("Worlds", file: file, line: line)
+        openTab("Explore", file: file, line: line)
         scrollToTop()
         let pack = buttons["pack-\(id)"]
         assertReachable(pack, "pack \(id)", file: file, line: line)
@@ -180,7 +180,7 @@ extension XCUIApplication {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(what) exists", file: file, line: line)
         XCTAssertTrue(element.isHittable, "\(what) is on screen", file: file, line: line)
         if hasVerticalTabRail && !element.identifier.hasPrefix("tab-") {
-            let rail = tabButton("Worlds").frame
+            let rail = tabButton("Explore").frame
             let window = windows.firstMatch.frame
             if rail.midX < window.midX {
                 XCTAssertGreaterThanOrEqual(element.frame.minX + 1, rail.maxX, "\(what) clears leading rail", file: file, line: line)

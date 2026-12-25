@@ -156,7 +156,8 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
     let day = state.today ?? utcToday
     let profile = mode == "profile" || profileRequest != nil ? WebProfileSummary(state: state, today: day, request: profileRequest) : nil
     let streak = state.daily?.streak(day).current ?? 0
-    let worlds: WebWorldSummary? = mode == "worlds" && openMenu ? WebWorldSummary(journey, selected: state.selectedWorld, cycle: state.selectedCollection, region: state.regionCode) {
+    // Worlds remains a distinct saved-session route but both modes share one menu.
+    let worlds: WebWorldSummary? = (mode == "worlds" || mode == "explore") && openMenu ? WebWorldSummary(journey, selected: state.selectedWorld, cycle: state.selectedCollection, region: state.regionCode) {
         unlocked(state, $0.kind, $0.difficulty) || journey.finished($0.ref)
     } : nil
     let exploration: WebJourneySummary? = mode == "journey" && openMenu ? WebJourneySummary(journey, mapIndex: state.selectedMap, planet: state.selectedPlanet, region: state.regionCode, now: now, equipped: state.equippedHonor) {
