@@ -93,11 +93,17 @@ public enum PuzzleGenerator {
         case .cageMath: return CageMath.generate(difficulty: difficulty, seed: seed)
         case .lightUp: return LightUp.generate(difficulty: difficulty, seed: seed)
         case .loneNumbers: return LoneNumbers.generate(difficulty: difficulty, seed: seed)
+        case .slidingTiles: return SlidingTiles.generate(difficulty: difficulty, seed: seed)
         }
     }
 }
 
 public enum PuzzleValidator {
+    /// Sliding tile saves must be valid permutations reachable from the ordered goal.
+    public static func isReachableSlidingTilesPosition(_ entries: [Int?]) -> Bool {
+        SlidingTiles.distance(entries) != nil
+    }
+
     public enum Issue: Equatable, Sendable {
         case malformed(String)
         case solutionBreaksRules
@@ -142,6 +148,7 @@ public enum PuzzleValidator {
         case .knightsTour: rulesOK = KnightsTour.isValidSolution(n: n, p.solution)
         case .storehouseSowing: rulesOK = StorehouseSowing.isWellFormed(p)
         case .towerOfHanoi: rulesOK = TowerOfHanoi.isWellFormed(p)
+        case .slidingTiles: rulesOK = SlidingTiles.isWellFormed(p)
         case .waterJugs: rulesOK = WaterJugs.isWellFormed(p)
         case .skyscrapers:
             rulesOK = p.rowClues.count == n && p.columnClues.count == n
@@ -199,6 +206,7 @@ public enum PuzzleValidator {
         case .knightsTour: count = KnightsTour.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 })
         case .storehouseSowing: count = rulesOK && StorehouseSowing.isSolvable(p) ? 1 : 0
         case .towerOfHanoi: count = rulesOK && TowerOfHanoi.isSolvable(p) ? 1 : 0
+        case .slidingTiles: count = rulesOK ? 1 : 0
         case .waterJugs: count = rulesOK && WaterJugs.isSolvable(p) ? 1 : 0
         case .skyscrapers:
             count = Skyscrapers.countSolutions(n: n, grid: p.givens.map { $0 ?? 0 }, rows: p.rowClues, cols: p.columnClues)
@@ -258,7 +266,7 @@ public enum PuzzleValidator {
             case .maze:
                 // Filling in dead ends always solves a perfect maze; no guessing is needed.
                 logicOK = true
-            case .pegSolitaire, .shapeFit, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs:
+            case .pegSolitaire, .shapeFit, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs, .slidingTiles:
                 // Planning puzzles: difficulty comes from board size, pieces and move limits.
                 logicOK = true
             }
@@ -306,7 +314,7 @@ public enum Rules {
         case .lightUp: LightUp.conflicts(in: p, entries: entries)
         case .loneNumbers: LoneNumbers.conflicts(in: p, entries: entries)
         // Every move the board accepts is legal, so a move-based position never breaks a rule.
-        case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs: []
+        case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs, .slidingTiles: []
         }
     }
 
@@ -318,7 +326,7 @@ public enum Rules {
         // Mazes, move puzzles, shape fitting, maps, tours, light up and lone numbers have no lines to complete.
         switch p.kind {
         case .maze, .pegSolitaire, .shapeFit, .sowing, .mapColouring, .knightsTour, .storehouseSowing, .towerOfHanoi, .waterJugs,
-             .lightUp, .loneNumbers: return []
+             .lightUp, .loneNumbers, .slidingTiles: return []
         default: break
         }
         var groups = (0..<n).map { r in (0..<n).map { r * n + $0 } }

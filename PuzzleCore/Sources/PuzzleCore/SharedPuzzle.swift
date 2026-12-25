@@ -24,7 +24,7 @@ public struct SharedPuzzle: Codable, Hashable, Sendable {
 
     /// Nil for a puzzle above the free levels.
     public init?(sharing puzzle: Puzzle) {
-        guard Self.levels.contains(puzzle.difficulty) else { return nil }
+        guard PuzzleKind.releasedKindsV1.contains(puzzle.kind), Self.levels.contains(puzzle.difficulty) else { return nil }
         self.init(kind: puzzle.kind, difficulty: puzzle.difficulty, seed: puzzle.seed,
                   size: PuzzleGenerator.supportedSizes(puzzle.kind).contains(puzzle.size) ? puzzle.size : nil)
     }
@@ -35,7 +35,7 @@ public struct SharedPuzzle: Codable, Hashable, Sendable {
 
     /// Whether this app can build it. A newer app's recipe is refused, never guessed at.
     public var isPlayable: Bool {
-        version == PuzzleGenerator.currentVersion && Self.levels.contains(difficulty)
+        version == PuzzleGenerator.currentVersion && PuzzleKind.releasedKindsV1.contains(kind) && Self.levels.contains(difficulty)
             && (size.map { PuzzleGenerator.supportedSizes(kind).contains($0) } ?? true)
     }
 

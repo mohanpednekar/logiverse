@@ -821,7 +821,7 @@ struct GameView: View {
             case .shapeFit:
                 PieceTray(pieces: session.puzzle.shapePieces, selected: model.brush,
                           placed: session.completedGroups) { model.choosePiece($0) }
-            case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs:
+            case .pegSolitaire, .sowing, .storehouseSowing, .towerOfHanoi, .waterJugs, .slidingTiles:
                 moveStatus(session)
             }
         }
@@ -829,7 +829,7 @@ struct GameView: View {
 
     private func moveNoun(_ kind: PuzzleKind) -> String {
         switch kind {
-        case .towerOfHanoi: "Moves"
+        case .towerOfHanoi, .slidingTiles: "Moves"
         case .waterJugs: "Pours"
         default: "Sowings"
         }
@@ -843,6 +843,8 @@ struct GameView: View {
         case .pegSolitaire:
             advice = stuck ? "No jumps left. Undo, or tap Check to step back."
                 : "Tap a peg, then the hole to jump into. End with one peg in the ringed hole."
+        case .slidingTiles:
+            advice = stuck ? "No moves left. Undo, or tap Check to step back." : "Slide tiles into order, leaving the blank last."
         case .towerOfHanoi:
             advice = stuck ? "No moves left. Undo, or tap Check to step back."
                 : "Tap a peg to pick up its top disc, then the peg to put it on."

@@ -110,7 +110,7 @@ struct FriendsView: View {
     private var playSection: some View {
         Section("Play live") {
             Picker("Puzzle", selection: Binding(get: { offer.kind }, set: { offer = .random(kind: $0, difficulty: offer.difficulty) })) {
-                ForEach(PuzzleKind.allCases) { Text($0.displayName).tag($0) }
+                ForEach(PuzzleKind.releasedKindsV1) { Text($0.displayName).tag($0) }
             }
             Picker("Level", selection: Binding(get: { offer.difficulty }, set: { offer = .random(kind: offer.kind, difficulty: $0) })) {
                 ForEach(SharedPuzzle.levels) { Text($0.displayName).tag($0) }
@@ -358,7 +358,7 @@ struct NewFriendGameSheet: View {
         NavigationStack {
             Form {
                 Picker("Puzzle", selection: $kind) {
-                    ForEach(PuzzleKind.allCases) { Text($0.displayName).tag($0) }
+                    ForEach(PuzzleKind.releasedKindsV1) { Text($0.displayName).tag($0) }
                 }
                 Picker("Level", selection: $level) {
                     ForEach(SharedPuzzle.levels) { Text($0.displayName).tag($0) }

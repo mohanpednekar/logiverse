@@ -11,13 +11,13 @@ struct WebProfileProgress: Codable {
     var haptics = true
 
     var isValid: Bool {
-        counts.count <= PuzzleKind.allCases.count * Difficulty.allCases.count &&
+        counts.count <= webSoloKinds.count * Difficulty.allCases.count &&
         counts.allSatisfy { (0...1_000_000_000).contains($0.value) && $0.key.utf8.count <= 100 } &&
         achievements.earnedOn.count <= AchievementID.allCases.count &&
         achievements.earnedOn.values.allSatisfy { $0.timeIntervalSince1970.isFinite }
     }
     mutating func catchUp(_ state: WebSave, today: DayKey, at now: Date) {
-        let kinds = Set(PuzzleKind.allCases.filter { kind in cleared(state, kind).contains(where: Achievements.counts) })
+        let kinds = Set(webSoloKinds.filter { kind in cleared(state, kind).contains(where: Achievements.counts) })
         let first = Set((state.journey?.solved ?? [:]).filter { $0.value.contains(0) }.keys)
         achievements.catchUp(kindsSolved: kinds, firstLevelsSolved: first, streak: state.daily?.streak(today), at: now)
         legacyCounts = state.solved > 0
@@ -212,12 +212,12 @@ struct WebProfileSummary: Encodable {
     init(state: WebSave, today: DayKey, request: WebCommand?) {
         let profile = state.profile ?? WebProfileProgress(), journey = state.journey ?? WebJourneyProgress()
         solved = state.solved
-        kindsSolved = PuzzleKind.allCases.filter { !cleared(state, $0).isEmpty }.count
+        kindsSolved = webSoloKinds.filter { !cleared(state, $0).isEmpty }.count
         worldsCompleted = PackCatalog.bundled.packs.reduce(0) { result, base in
             let active = PackCatalog.bundled.activeCollection(baseID: base.id, solved: journey.solvedLevels) ?? base
             return result + (WorldCollectionID.parse(active.id)?.cycle ?? 0)
         }
-        records = PuzzleKind.allCases.map { kind in
+        records = webSoloKinds.map { kind in
             WebProfileRecord(kind: kind.rawValue, name: kind.displayName(regionCode: state.regionCode), levels: Difficulty.allCases.map { tier in
                 let key = "\(kind.rawValue)-\(tier.rawValue)"
                 return WebProfileLevel(difficulty: tier.displayName, solved: cleared(state, kind).contains(tier),

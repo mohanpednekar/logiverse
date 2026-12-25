@@ -21,9 +21,11 @@ enum GameAdmission {
     static func access(_ route: GameRoute, store: ProgressStore, policy: AccessPolicy) -> Access {
         switch route {
         case .new(let kind, let difficulty, _):
+            guard PuzzleKind.releasedKindsV1.contains(kind) || (store.allowsInternalPuzzlePreview) else { return .locked(.unavailable) }
             if let prior = store.prerequisite(for: kind, difficulty: difficulty) { return .locked(.prerequisite(prior)) }
             return .free
         case .daily(let kind, let day, let tier):
+            guard PuzzleKind.releasedKindsV1.contains(kind) else { return .locked(.unavailable) }
             let dayAccess = policy.access(toDaily: day, today: store.currentGameDay)
             // A previously started valid puzzle remains resumable after entitlement expiry.
             guard dayAccess != .locked(.unavailable) else { return dayAccess }
@@ -59,7 +61,10 @@ enum GameAdmission {
             }
             return siteAccess
         // A saved game was open when it started.
-        case .resume(let id): return store.savedSession(id: id) == nil ? .locked(.unavailable) : .free
+        case .resume(let id):
+            guard let saved = store.savedSession(id: id),
+                  PuzzleKind.releasedKindsV1.contains(saved.puzzle.kind) || (store.allowsInternalPuzzlePreview && saved.dailyDay == nil && saved.packLevel == nil && saved.leagueAttempt == nil) else { return .locked(.unavailable) }
+            return .free
         // League puzzles are free for everyone, so paying never helps a rank.
         case .league: return .free
         }

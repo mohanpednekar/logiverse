@@ -10,7 +10,7 @@ test('shared WASM engine and resources', async ({ page })=>{
   })
   expect(result.valid).toBe('true')
   expect(result.size).toBe('9')
-  expect(result.kindCount).toBe('23')
+  expect(result.kindCount).toBe(process.env.LOGIVERSE_INTERNAL_PUZZLES==='true'?'24':'23')
   expect(Number(result.packCount)).toBeGreaterThan(0)
   expect(result.id).toBe('sudoku-beginner-42')
 })
@@ -1014,4 +1014,38 @@ test('solo restart is a visible, deliberate paid retry; cancel preserves the boa
   await expect(board.getByRole('button',{name:label,exact:true})).toBeEnabled()
   await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled()
   await expect(page.getByLabel('Time')).toHaveText('0:00')
+})
+
+
+// Solve from the rendered tile labels, not the engine's hidden solution or state.
+test('internal Sliding Tiles is a real visible solo puzzle',async({page})=>{
+  await page.goto('/?seed=42')
+  const start=page.getByRole('button',{name:'New puzzle',exact:true})
+  await expect(start).toBeEnabled({timeout:30000})
+  const picker=page.getByRole('combobox',{name:'Puzzle',exact:true})
+  if(process.env.LOGIVERSE_INTERNAL_PUZZLES!=='true'){
+    await expect(picker.locator('option[value=slidingTiles]')).toHaveCount(0)
+    return
+  }
+  await picker.selectOption('slidingTiles');await start.click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  const board=page.locator('#board')
+  const read=async()=> (await board.getByRole('button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')))).map(s=>s.startsWith('Blank')?0:Number(s.match(/^Tile (\d+)/)[1]))
+  const original=await read(),goal='123456780'
+  expect([...original].sort()).toEqual([0,1,2,3,4,5,6,7,8])
+  const next=(v)=>{const blank=v.indexOf(0);return v.flatMap((_,i)=>Math.abs(Math.floor(i/3)-Math.floor(blank/3))+Math.abs(i%3-blank%3)===1?[i]:[])}
+  const solve=(initial)=>{
+    const queue=[[initial,[]]],seen=new Set([initial.join('')]);let at=0
+    while(at<queue.length){let [v,path]=queue[at++];if(v.join('')===goal)return path
+      for(const i of next(v)){let u=[...v],b=u.indexOf(0);[u[i],u[b]]=[u[b],u[i]];const key=u.join('');if(!seen.has(key)){seen.add(key);queue.push([u,[...path,v[i]]])}}}
+    throw Error('Unsolvable rendered board')
+  }
+  const route=solve(original);expect(route.length).toBeGreaterThanOrEqual(4);expect(route.length).toBeLessThanOrEqual(6)
+  const tap=tile=>board.getByRole('button',{name:new RegExp(`^Tile ${tile},`)}).click()
+  await tap(route[0]);expect(await read()).not.toEqual(original)
+  await page.getByRole('button',{name:/^Undo/}).click();expect(await read()).toEqual(original)
+  for(const tile of route)await tap(tile)
+  await expect(page.locator('#status')).toHaveText('Puzzle solved!')
+  await expect(page.getByLabel('Photon Core')).toContainText('Core 9/10')
+  await page.reload();await expect(page.locator('#status')).toHaveText('Puzzle solved!',{timeout:30000})
 })
