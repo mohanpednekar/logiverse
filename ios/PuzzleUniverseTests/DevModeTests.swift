@@ -31,6 +31,63 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
+    func testVerifiedWeeklyFixtureSelectsCrownSkyOnlyInIsolatedSave() throws {
+        let week = LeagueWeek(containing: DayKey(year: 2027, month: 2, day: 8))
+        let scope = CanonicalScope(cloudUser: "test-cloud", gamePlayer: "test-player", environment: .internalTest)
+        let key = try XCTUnwrap(LeagueScoring.playerKey(for: scope.gamePlayer))
+        var state = LeagueState()
+        state.devUseWeeklyLeagues(today: week.monday, playerKey: key)
+        state.devSetLeague(.singularity)
+        let friday = week.monday.offset(by: 4)
+        let start = CanonicalCalendar.globalLeague.boundary(of: week.monday)
+        let end = CanonicalCalendar.globalLeague.boundary(of: week.next.monday)
+        let slots = try XCTUnwrap(state.weeklyLedger).announced
+        for slot in slots {
+            let ledger = try XCTUnwrap(state.weeklyLedger)
+            let entry = try XCTUnwrap(state.weeklyEntry)
+            let now = start.addingTimeInterval(4 * 86_400 + Double(slot.number * 600))
+            let attempt = try XCTUnwrap(ledger.preview(slot, at: now.timeIntervalSince1970, entry: entry))
+            let wrapper = LeagueAttempt(scored: .init(weekly: attempt))
+            XCTAssertTrue(state.startScoredAttempt(wrapper, today: friday, at: now.timeIntervalSince1970))
+            var session = GameSession(puzzle: attempt.puzzle, leagueAttempt: wrapper)
+            for cell in 0..<attempt.puzzle.cellCount where attempt.puzzle.givens[cell] == nil {
+                session.set(cell, to: attempt.puzzle.solution[cell])
+            }
+            XCTAssertTrue(session.completed)
+            XCTAssertTrue(state.recordScoredSolve(session, today: friday, at: now.addingTimeInterval(120).timeIntervalSince1970))
+        }
+        let ledger = try XCTUnwrap(state.weeklyLedger)
+        let proof = WeeklyLeagueStanding(scope: scope, boardID: "fixture-v4", week: week, league: .singularity,
+            start: start, end: end, observedAt: end, population: 1,
+            entries: [.init(player: scope.gamePlayer, points: ledger.total,
+                context: WeeklyLeagueStanding.context(week: week, league: .singularity), submittedAt: end.addingTimeInterval(-60))])
+        let settled = try WeeklyLeagueSettlement.applying(evidence: proof, to: state, wallet: TokenBank(since: end),
+                                                          scope: scope, configuredBoardID: "fixture-v4", trustedDate: end)
+        var fixture = SaveData()
+        fixture.league = settled.state
+        fixture.tokens = settled.wallet
+        defaults.set(try JSONEncoder().encode(fixture), forKey: ProgressStore.devSaveKey)
+        let store = ProgressStore(defaults: defaults)
+        store.now = { end }
+        let championID = WeeklyLeagueHonors.championSkyID
+        let policy = AccessPolicy(entitlements: .none)
+        XCTAssertEqual(Sky.shown(championID, milestonesReached: [], policy: policy, journeyHonors: store.journeyHonors), .cosmos)
+        store.switchSave(to: ProgressStore.devSaveKey)
+        XCTAssertEqual(store.tokensNow.earned, 200)
+        XCTAssertEqual(store.journeyHonors.filter { $0.kind == .cosmosTrophy }.count, 1)
+        let earned = try XCTUnwrap(store.journeyHonors.first { $0.id == championID })
+        XCTAssertEqual(earned.kind, .animatedTheme)
+        store.settings.sky = earned.id
+        let shown = Sky.shown(store.settings.sky, milestonesReached: [], policy: policy, journeyHonors: store.journeyHonors)
+        XCTAssertEqual(shown.id, championID)
+        XCTAssertTrue(shown.isAnimatedJourney)
+        store.switchSave(to: ProgressStore.playerSaveKey)
+        XCTAssertFalse(store.journeyHonors.contains { $0.id == championID })
+        XCTAssertEqual(store.tokensNow.earned, 0)
+        XCTAssertEqual(Sky.shown(championID, milestonesReached: [], policy: policy, journeyHonors: store.journeyHonors), .cosmos)
+    }
+
+    @MainActor
     func testLeagueEnrollmentRequiresCompletedRankedPuzzle() async throws {
         let store = ProgressStore(defaults: defaults)
         let monday = LeagueRulesVersion.expansionMonday

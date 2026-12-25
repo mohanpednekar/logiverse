@@ -77,6 +77,7 @@ enum TowerOfHanoi {
     /// The fewest moves from `state` to every disc on `target`, as (from, to) pairs, within
     /// `budget`.
     static func fewestMoves(_ state: [Int], target: Int, budget: Int) -> [PuzzleMove]? {
+        if (8...9).contains(state.count) { return ExtendedHanoi.solve(state, target: target, budget: budget) }
         if state.allSatisfy({ $0 == target }) { return [] }
         var seen: Set<Int> = [key(state)]
         var frontier: [(state: [Int], path: [PuzzleMove])] = [(state, [])]

@@ -5,6 +5,122 @@ import XCTest
 
 final class CanonicalLeagueReductionTests: XCTestCase {
     @MainActor
+    func testV4CanonicalEntryAcrossDevicesAndVerifiedSettlementIsOneTransaction() throws {
+        let week = LeagueWeek(containing: DayKey(year: 2027, month: 2, day: 8))
+        let calendar = CanonicalCalendar.globalLeague
+        let monday = calendar.boundary(of: week.monday)
+        let start = monday.addingTimeInterval(60)
+        let end = calendar.boundary(of: week.next.monday)
+        let scope = CanonicalScope(cloudUser: "cloud-a", gamePlayer: "player-a", environment: .internalTest)
+        let other = CanonicalScope(cloudUser: "cloud-b", gamePlayer: "player-b", environment: .internalTest)
+        let key = try XCTUnwrap(LeagueScoring.playerKey(for: scope.gamePlayer))
+        let map = try XCTUnwrap(WeeklyLeagueBoardMap(boards: Dictionary(uniqueKeysWithValues:
+            League.allCases.map { ($0, "fixture-v4-\($0.rawValue)") })))
+        var initial = SaveData()
+        initial.canonicalTimeZoneID = "Etc/UTC"
+        initial.canonicalLeagueCalendarVersion = CanonicalCalendar.leagueCalendarVersion
+        initial.tokens = TokenBank(since: start)
+        let original = try JSONEncoder().encode(initial)
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: original, command: .prepareWeeklyLeague,
+            operationID: UUID(), trustedDate: start, authorityScope: scope))
+        var progress = try ProgressStore.reduceCanonicalProgress(snapshot: original, command: .prepareWeeklyLeague,
+            operationID: UUID(), trustedDate: start, authorityScope: scope, weeklyBoards: map)
+        var events = progress.events
+        XCTAssertTrue(events.contains("weekly-league-ready:\(key)"))
+        let state = try XCTUnwrap(JSONDecoder().decode(SaveData.self, from: progress.snapshot).league)
+        let ledger = try XCTUnwrap(state.weeklyLedger)
+        let entry = try XCTUnwrap(state.weeklyEntry)
+        XCTAssertEqual(ledger.remaining(for: ledger.announced[0], entry: entry), 5)
+        XCTAssertNil(ledger.preview(ledger.announced[4], at: start.timeIntervalSince1970, entry: entry))
+        let attempt = try XCTUnwrap(ledger.preview(ledger.announced[0], at: start.timeIntervalSince1970, entry: entry))
+        let wrapped = LeagueAttempt(scored: .init(weekly: attempt))
+        let id = UUID()
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalSolo(snapshot: progress.snapshot, command: .start(.league(wrapped), seed: 0),
+            operationID: id, trustedDate: start, authorityScope: other, confirmedEvents: events, weeklyBoards: map))
+        var result = try ProgressStore.reduceCanonicalSolo(snapshot: progress.snapshot, command: .start(.league(wrapped), seed: 0),
+            operationID: id, trustedDate: start, authorityScope: scope, confirmedEvents: events, weeklyBoards: map)
+        XCTAssertEqual(result.photonCost, 0)
+        XCTAssertTrue(result.eventIDs.contains("weekly-league-first-entry:\(key)"))
+        events.formUnion(result.eventIDs)
+        let nextDay = start.addingTimeInterval(86_400)
+        // Another device receives the same acknowledged snapshot (not a new local save).
+        let reopened = try JSONDecoder().decode(SaveData.self, from: result.snapshot)
+        XCTAssertEqual(reopened.league?.weeklyEntry?.firstWeek, week)
+        XCTAssertEqual(reopened.league?.weeklyLedger?.openAttempt, attempt)
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalSolo(snapshot: result.snapshot, command: .start(.league(wrapped), seed: 0),
+            operationID: UUID(), trustedDate: nextDay, authorityScope: scope, confirmedEvents: events, weeklyBoards: map))
+        result = try ProgressStore.reduceCanonicalSolo(snapshot: result.snapshot,
+            command: .checkpoint(id: attempt.puzzle.id, expectedAttempt: id), operationID: UUID(),
+            trustedDate: nextDay, authorityScope: scope, confirmedEvents: events, weeklyBoards: map)
+        events.formUnion(result.eventIDs)
+        XCTAssertGreaterThanOrEqual(result.session.elapsed, 86_400)
+        for cell in attempt.puzzle.givens.indices where attempt.puzzle.givens[cell] == nil {
+            result = try ProgressStore.reduceCanonicalSolo(snapshot: result.snapshot,
+                command: .board(id: attempt.puzzle.id, expectedAttempt: id, action: .set(cell: cell, value: attempt.puzzle.solution[cell])),
+                operationID: UUID(), trustedDate: nextDay, authorityScope: scope, confirmedEvents: events, weeklyBoards: map)
+            events.formUnion(result.eventIDs)
+        }
+        XCTAssertTrue(result.session.completed)
+        let solved = try JSONDecoder().decode(SaveData.self, from: result.snapshot)
+        let score = try XCTUnwrap(solved.canonicalWeeklyLeagueScores?[week.monday.description])
+        XCTAssertTrue(events.contains("weekly-league-score:\(score.identity)"))
+        XCTAssertNil(solved.canonicalLeagueScores?[week.monday.description])
+        progress = try ProgressStore.reduceCanonicalProgress(snapshot: result.snapshot, command: .refresh, operationID: UUID(),
+            trustedDate: end, authorityScope: scope, confirmedEvents: events, weeklyBoards: map)
+        events.formUnion(progress.events)
+        let held = try JSONDecoder().decode(SaveData.self, from: progress.snapshot)
+        XCTAssertEqual(held.tokens?.earned, 0)
+        XCTAssertTrue(held.league?.needsVerifiedRank(today: week.next.monday) == true)
+        // The old occurrence can be held for three weeks, never guessed from
+        // a missing provider row. After retention only a genuine later
+        // previous occurrence permits an explicitly unpaid no-contest close.
+        let laterStart = monday.addingTimeInterval(35 * 86_400)
+        let currentStart = monday.addingTimeInterval(42 * 86_400)
+        let laterProof = WeeklyLeagueExpiredStanding(scope: scope, score: score,
+            current: .init(boardID: "fixture-v4-1", start: currentStart, end: currentStart.addingTimeInterval(7 * 86_400)),
+            laterPrevious: .init(boardID: "fixture-v4-1", start: laterStart, end: currentStart),
+            observedAt: currentStart.addingTimeInterval(60))
+        XCTAssertFalse(laterProof.validates(scope: scope, score: score, boardID: "fixture-v4-1", trustedDate: end.addingTimeInterval(21 * 86_400)))
+        XCTAssertFalse(laterProof.validates(scope: scope, score: score, boardID: "wrong", trustedDate: laterProof.observedAt))
+        let noContest = try ProgressStore.reduceCanonicalProgress(snapshot: progress.snapshot,
+            command: .settleExpiredWeeklyLeague(laterProof), operationID: UUID(), trustedDate: laterProof.observedAt,
+            authorityScope: scope, confirmedEvents: events, weeklyBoards: map)
+        let expired = try JSONDecoder().decode(SaveData.self, from: noContest.snapshot)
+        XCTAssertEqual(expired.tokens?.earned, 0)
+        XCTAssertEqual(expired.canonicalWeeklyLeagueExpired?[week.monday.description], laterProof)
+        XCTAssertNil(expired.canonicalWeeklyLeagueSettlements?[week.monday.description])
+        XCTAssertFalse(expired.league?.hasJoined ?? true)
+        XCTAssertEqual(expired.league?.weeklyEntry?.firstWeek, week)
+        XCTAssertFalse(expired.league?.results.contains { $0.week == week } ?? true)
+        let context = WeeklyLeagueStanding.context(week: week, league: .asteroid)
+        let proof = WeeklyLeagueStanding(scope: scope, boardID: "fixture-v4-1", week: week, league: .asteroid,
+            start: monday, end: end, observedAt: end, population: 2, entries: [
+                .init(player: scope.gamePlayer, points: score.points, context: context, submittedAt: nextDay),
+                .init(player: "tie", points: score.points, context: context, submittedAt: nextDay)
+            ])
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: progress.snapshot,
+            command: .settleVerifiedWeeklyLeague(proof), operationID: UUID(), trustedDate: end,
+            authorityScope: other, confirmedEvents: events, weeklyBoards: map))
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: progress.snapshot,
+            command: .settleVerifiedWeeklyLeague(proof), operationID: UUID(), trustedDate: end,
+            authorityScope: scope, confirmedEvents: events, weeklyBoards: nil))
+        let settled = try ProgressStore.reduceCanonicalProgress(snapshot: progress.snapshot,
+            command: .settleVerifiedWeeklyLeague(proof), operationID: UUID(), trustedDate: end,
+            authorityScope: scope, confirmedEvents: events, weeklyBoards: map)
+        events.formUnion(settled.events)
+        let after = try JSONDecoder().decode(SaveData.self, from: settled.snapshot)
+        XCTAssertEqual(after.canonicalWeeklyLeagueSettlements?[week.monday.description]?.rank, 1)
+        XCTAssertEqual(after.tokens?.earned, 40) // first promotion to Comet doubles its 20
+        let nextLedger = try XCTUnwrap(after.league?.weeklyLedger)
+        let retained = try XCTUnwrap(after.league?.weeklyEntry)
+        XCTAssertEqual(retained.firstWeek, week)
+        XCTAssertEqual(nextLedger.remaining(for: nextLedger.announced[0], entry: retained), 4)
+        XCTAssertThrowsError(try ProgressStore.reduceCanonicalProgress(snapshot: settled.snapshot,
+            command: .settleVerifiedWeeklyLeague(proof), operationID: UUID(), trustedDate: end,
+            authorityScope: scope, confirmedEvents: events, weeklyBoards: map))
+    }
+
+    @MainActor
     func testFreeAdmissionContinuousCompetitiveTimeAndNoSyntheticWeeklySettlement() throws {
         let calendar = try XCTUnwrap(CanonicalCalendar(timeZoneID: "Etc/UTC"))
         let day = DayKey(year: 2027, month: 1, day: 4)

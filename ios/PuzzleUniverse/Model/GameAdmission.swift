@@ -64,9 +64,20 @@ enum GameAdmission {
         case .resume(let id):
             guard let saved = store.savedSession(id: id),
                   PuzzleKind.releasedKindsV1.contains(saved.puzzle.kind) || (store.allowsInternalPuzzlePreview && saved.dailyDay == nil && saved.packLevel == nil && saved.leagueAttempt == nil) else { return .locked(.unavailable) }
+            if let weekly = saved.leagueAttempt?.scored?.weekly {
+                guard store.allowsInternalPuzzlePreview || store.allowsCanonicalWeeklyPreview, store.league.weeklyLedger?.openAttempt == weekly,
+                      weekly.week.contains(store.currentLeagueDay) else { return .locked(.unavailable) }
+            }
             return .free
         // League puzzles are free for everyone, so paying never helps a rank.
-        case .league: return .free
+        case .league(let attempt):
+            if let weekly = attempt.scored?.weekly {
+                guard store.allowsInternalPuzzlePreview || store.allowsCanonicalWeeklyPreview, let ledger = store.league.weeklyLedger,
+                      let entry = store.league.weeklyEntry, weekly.week.contains(store.currentLeagueDay),
+                      ledger.openAttempt == weekly || ledger.preview(weekly.slot, at: store.now().timeIntervalSince1970, entry: entry) == weekly
+                      else { return .locked(.unavailable) }
+            }
+            return .free
         }
     }
 }

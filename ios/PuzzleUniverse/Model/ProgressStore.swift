@@ -104,6 +104,9 @@ struct SaveData: Codable {
     /// Absolute weekly totals awaiting a correctly scoped Game Center leaderboard mirror.
     /// No local score submission is permitted before acknowledgement.
     var canonicalLeagueScores: [String: CanonicalLeagueScore]?
+    var canonicalWeeklyLeagueScores: [String: WeeklyLeagueScoreStatement]?
+    var canonicalWeeklyLeagueSettlements: [String: WeeklyLeagueSettlementReceipt]?
+    var canonicalWeeklyLeagueExpired: [String: WeeklyLeagueExpiredStanding]?
     /// Immutable private audit evidence for settled real occurrences (no rival identities).
     var canonicalLeagueSettlementProofs: [String: CanonicalLeagueClosedEvidence]?
     /// Explicit unranked closed records, never substitute for an actual placing.
@@ -182,6 +185,9 @@ final class ProgressStore {
     private(set) var saveKey: String
     var allowsInternalPuzzlePreview: Bool {
         DevMode.isAvailable && saveKey == Self.devSaveKey && !isCanonicalCandidate
+    }
+    var allowsCanonicalWeeklyPreview: Bool {
+        isCanonicalProjection && league.rulesVersion == .weeklyScored
     }
     /// The clock, replaceable in tests. Set it with `setClock` where the screens should follow.
     @ObservationIgnored var now: () -> Date = ProgressStore.launchClock()
@@ -283,7 +289,7 @@ final class ProgressStore {
 
     var currentGameDay: DayKey { gameDay(at: now()) }
     var currentLeagueDay: DayKey {
-        isCanonicalCandidate || league.rulesVersion == .scored ? CanonicalCalendar.globalLeague.day(at: now()) : currentGameDay
+        isCanonicalCandidate || league.rulesVersion.isScoreBased ? CanonicalCalendar.globalLeague.day(at: now()) : currentGameDay
     }
 
     private func gameDay(at date: Date) -> DayKey {
@@ -293,7 +299,7 @@ final class ProgressStore {
     }
 
     private func leagueBoundary(_ day: DayKey) -> Date {
-        if isCanonicalCandidate || league.rulesVersion == .scored { return CanonicalCalendar.globalLeague.boundary(of: day) }
+        if isCanonicalCandidate || league.rulesVersion.isScoreBased { return CanonicalCalendar.globalLeague.boundary(of: day) }
         return day.date()
     }
 
@@ -306,13 +312,86 @@ final class ProgressStore {
     static func reduceCanonicalProgress(snapshot: Data, command: CanonicalProgressCommand,
                                         operationID: UUID, trustedDate: Date, mockScope: CanonicalScope? = nil,
                                         authorityScope: CanonicalScope? = nil, confirmedEvents: Set<String> = [],
-                                        leagueBoards: CanonicalLeagueBoardMap? = nil) throws -> (snapshot: Data, events: Set<String>) {
+                                        leagueBoards: CanonicalLeagueBoardMap? = nil,
+                                        weeklyBoards: WeeklyLeagueBoardMap? = nil) throws -> (snapshot: Data, events: Set<String>) {
         let prior = try JSONDecoder().decode(SaveData.self, from: snapshot)
         let scratch = try canonicalScratch(prior, trustedDate: trustedDate, mockScope: mockScope)
         var events = scratch.canonicalSettleLeague()
         let policy = AccessPolicy(entitlements: scratch.canonicalMockEntitlements)
         switch command {
         case .refresh: break
+        case .prepareWeeklyLeague:
+            guard let scope = authorityScope, scope.isValid, scope.environment == .internalTest,
+                  let weeklyBoards, weeklyBoards.ids.isDisjoint(with: leagueBoards?.ids ?? []),
+                  let key = LeagueScoring.playerKey(for: scope.gamePlayer) else { throw CanonicalSyncError.invalidIntent }
+            var state = scratch.league
+            guard state.prepareCanonicalWeekly(today: scratch.currentLeagueDay, playerKey: key) else { throw CanonicalSyncError.invalidIntent }
+            let event = "weekly-league-ready:\(key)"
+            if !confirmedEvents.contains(event) { events.insert(event) }
+            scratch.data.league = state
+        case let .abandonWeeklyLeague(attempt):
+            guard let scope = authorityScope, scope.environment == .internalTest,
+                  weeklyBoards?.board(for: attempt.league) != nil,
+                  LeagueScoring.playerKey(for: scope.gamePlayer) == attempt.playerKey,
+                  scratch.league.weeklyLedger?.openAttempt == attempt else { throw CanonicalSyncError.invalidIntent }
+            var state = scratch.league
+            guard state.abandonScoredAttempt(.init(scored: .init(weekly: attempt)), at: trustedDate.timeIntervalSince1970)
+                  else { throw CanonicalSyncError.invalidIntent }
+            let event = "weekly-league-abandon:\(attempt.identity)"
+            guard !confirmedEvents.contains(event) else { throw CanonicalSyncError.duplicateEvent }
+            scratch.data.league = state
+            scratch.clearSession(id: attempt.puzzle.id)
+            scratch.data.canonicalAttemptIDs?.removeValue(forKey: attempt.puzzle.id)
+            events.insert(event)
+        case let .settleVerifiedWeeklyLeague(proof):
+            let key = proof.week.monday.description
+            let event = "weekly-league-settlement:\(key)"
+            guard let scope = authorityScope, scope.environment == .internalTest,
+                  let weeklyBoards, weeklyBoards.ids.isDisjoint(with: leagueBoards?.ids ?? []),
+                  let boardID = weeklyBoards.board(for: proof.league),
+                  let ledger = scratch.league.weeklyLedger, let score = WeeklyLeagueScoreStatement(ledger),
+                  let statement = prior.canonicalWeeklyLeagueScores?[key], score == statement,
+                  confirmedEvents.contains("weekly-league-score:\(score.identity)"),
+                  !confirmedEvents.contains(event), prior.canonicalWeeklyLeagueSettlements?[key] == nil, prior.canonicalWeeklyLeagueExpired?[key] == nil,
+                  scratch.league.needsVerifiedRank(today: scratch.currentLeagueDay)
+                  else { throw CanonicalSyncError.invalidIntent }
+            let settled = try WeeklyLeagueSettlement.applying(evidence: proof, to: scratch.league,
+                wallet: scratch.bank(at: trustedDate), scope: scope, configuredBoardID: boardID, trustedDate: trustedDate)
+            guard let first = settled.results.first, first.week == proof.week else { throw CanonicalSyncError.invalidIntent }
+            let ids = Set(settled.results.map { "weekly-league-settlement:\($0.week.monday.description)" })
+            guard ids.isDisjoint(with: confirmedEvents) else { throw CanonicalSyncError.duplicateEvent }
+            scratch.data.league = settled.state
+            scratch.data.tokens = settled.wallet
+            scratch.reportLeagueResults(settled.results)
+            scratch.data.canonicalWeeklyLeagueSettlements = scratch.data.canonicalWeeklyLeagueSettlements ?? [:]
+            scratch.data.canonicalWeeklyLeagueSettlements?[key] = .init(score: score, boardID: boardID, rank: first.rank,
+                population: proof.population, observedAt: proof.observedAt)
+            events.formUnion(ids)
+        case let .settleExpiredWeeklyLeague(proof):
+            let key = proof.score.week.monday.description
+            let event = "weekly-league-settlement:\(key)"
+            let noContest = "weekly-league-no-contest:\(key)"
+            guard let scope = authorityScope, let weeklyBoards,
+                  weeklyBoards.ids.isDisjoint(with: leagueBoards?.ids ?? []),
+                  let board = weeklyBoards.board(for: proof.score.league),
+                  let ledger = scratch.league.weeklyLedger, let score = WeeklyLeagueScoreStatement(ledger),
+                  prior.canonicalWeeklyLeagueScores?[key] == score,
+                  confirmedEvents.contains("weekly-league-score:\(score.identity)"),
+                  !confirmedEvents.contains(event), !confirmedEvents.contains(noContest),
+                  prior.canonicalWeeklyLeagueSettlements?[key] == nil, prior.canonicalWeeklyLeagueExpired?[key] == nil,
+                  proof.validates(scope: scope, score: score, boardID: board, trustedDate: trustedDate)
+                  else { throw CanonicalSyncError.invalidIntent }
+            var state = scratch.league
+            let inactive = try state.settleExpiredWeeklyNoContest(score: score, today: scratch.currentLeagueDay)
+            guard inactive.allSatisfy({ $0.week > score.week && $0.rank == 0 && $0.photonReward == 0 && $0.rankedPopulation == nil })
+                  else { throw CanonicalSyncError.invalidIntent }
+            let ids = Set(inactive.map { "weekly-league-settlement:\($0.week.monday.description)" }).union([event, noContest])
+            guard ids.isDisjoint(with: confirmedEvents) else { throw CanonicalSyncError.duplicateEvent }
+            scratch.data.tokens = scratch.bank(at: trustedDate).changingLeagueBonus(to: state.leagueBonus, at: trustedDate)
+            scratch.data.league = state
+            scratch.data.canonicalWeeklyLeagueExpired = scratch.data.canonicalWeeklyLeagueExpired ?? [:]
+            scratch.data.canonicalWeeklyLeagueExpired?[key] = proof
+            events.formUnion(ids)
         case .visit:
             scratch.recordAchievement(.opened(day: scratch.currentGameDay))
         case let .hideContinue(id):
@@ -514,14 +593,16 @@ final class ProgressStore {
         }
         // Reconstruct only an actual held/current played week. Never convert old
         // partial-join statements without the original day records.
-        var events = Set(results.map { "league-settlement:\($0.week.monday.description)" })
-        if let week = next.week, week.days.contains(where: { next.day($0).bestSeconds != nil }) {
+        var events = Set(results.map { $0.version == .weeklyScored ? "weekly-league-settlement:\($0.week.monday.description)" : "league-settlement:\($0.week.monday.description)" })
+        if let ledger = next.weeklyLedger, next.rulesVersion == .weeklyScored {
+            events.formUnion(recordCanonicalWeeklyScore(ledger))
+        } else if let week = next.week, week.days.contains(where: { next.day($0).bestSeconds != nil }) {
             events.formUnion(recordCanonicalLeagueScore(for: next, week: week))
         }
         // Retire expired/abandoned boards on day/week rollover. Old paid solo saves remain.
         let expired = data.inProgress.values.filter { session in
             guard let attempt = session.leagueAttempt else { return false }
-            return attempt.day != currentLeagueDay || next.openAttempt(today: currentLeagueDay) != attempt
+            return !attempt.belongs(to: currentLeagueDay) || next.openAttempt(today: currentLeagueDay) != attempt
         }.map { $0.puzzle.id }
         for id in expired {
             clearSession(id: id)
@@ -533,7 +614,7 @@ final class ProgressStore {
     /// Full Monday-through-Sunday absolute score, including caps for every missed
     /// day. A late join must not gain a smaller weekly total against real players.
     private func recordCanonicalLeagueScore(for league: LeagueState, week: LeagueWeek) -> Set<String> {
-        guard league.rulesVersion != .scored else { return [] }
+        guard !league.rulesVersion.isScoreBased else { return [] }
         let statement = CanonicalLeagueScore(week: week, league: league.league, version: league.rulesVersion,
                                              seconds: Int(league.weekSeconds(week, from: 0).rounded()))
         let key = week.monday.description
@@ -546,10 +627,25 @@ final class ProgressStore {
         return ["league-score:\(statement.identity)"]
     }
 
+    private func recordCanonicalWeeklyScore(_ ledger: WeeklyLeagueLedger) -> Set<String> {
+        guard let score = WeeklyLeagueScoreStatement(ledger) else { return [] }
+        let key = score.week.monday.description
+        if let prior = data.canonicalWeeklyLeagueScores?[key] {
+            guard prior.week == score.week, prior.league == score.league,
+                  prior.playerKey == score.playerKey, prior.version == score.version,
+                  score.points > prior.points else { return [] }
+        }
+        data.canonicalWeeklyLeagueScores = data.canonicalWeeklyLeagueScores ?? [:]
+        data.canonicalWeeklyLeagueScores?[key] = score
+        return ["weekly-league-score:\(score.identity)"]
+    }
+
     /// Every mutation of the detached scratch candidate is synchronous and private. No
     /// irreversible view or external Game Center event can observe it before cloud acknowledgement.
     static func reduceCanonicalSolo(snapshot: Data, command: CanonicalSoloCommand,
-                                    operationID: UUID, trustedDate: Date, activeElapsed: TimeInterval = 0, mockScope: CanonicalScope? = nil) throws -> CanonicalSoloReduction {
+                                    operationID: UUID, trustedDate: Date, activeElapsed: TimeInterval = 0, mockScope: CanonicalScope? = nil,
+                                    authorityScope: CanonicalScope? = nil, confirmedEvents: Set<String> = [],
+                                    weeklyBoards: WeeklyLeagueBoardMap? = nil) throws -> CanonicalSoloReduction {
         let prior = try JSONDecoder().decode(SaveData.self, from: snapshot)
         guard activeElapsed.isFinite, activeElapsed >= 0, activeElapsed <= 15 else {
             throw CanonicalSyncError.invalidIntent
@@ -559,16 +655,39 @@ final class ProgressStore {
         var events = scratch.canonicalSettleLeague()
         scratch.refreshCanonicalMockBenefits()
         guard scratch.walletReady else { throw CanonicalSyncError.invalidIntent }
+        func acceptsWeekly(_ attempt: LeagueAttempt) -> Bool {
+            guard let weekly = attempt.scored?.weekly else { return attempt.scored == nil }
+            guard let scope = authorityScope, scope.isValid, scope.environment == .internalTest,
+                  weeklyBoards?.board(for: weekly.league) != nil,
+                  LeagueScoring.playerKey(for: scope.gamePlayer) == weekly.playerKey,
+                  scratch.league.weeklyLedger?.playerKey == weekly.playerKey,
+                  scratch.league.weeklyEntry?.playerKey == weekly.playerKey,
+                  confirmedEvents.contains("weekly-league-ready:\(weekly.playerKey)") else { return false }
+            return true
+        }
         var result: GameSession
         var cost = 0
         switch command {
         case let .start(route, seed, payment):
             if case .league(let attempt) = route {
-                guard attempt.scored == nil else { throw CanonicalSyncError.invalidIntent }
-                guard case .tokens = payment else { throw CanonicalSyncError.invalidIntent }
-                guard attempt.day == scratch.currentLeagueDay,
-                      scratch.league.nextAttempt(today: scratch.currentLeagueDay) == attempt else {
-                    throw CanonicalSyncError.invalidIntent
+                guard acceptsWeekly(attempt), case .tokens = payment, attempt.belongs(to: scratch.currentLeagueDay)
+                      else { throw CanonicalSyncError.invalidIntent }
+                if let weekly = attempt.scored?.weekly {
+                    guard let ledger = scratch.league.weeklyLedger, let entry = scratch.league.weeklyEntry,
+                          ledger.preview(weekly.slot, at: trustedDate.timeIntervalSince1970, entry: entry) == weekly else {
+                        throw CanonicalSyncError.invalidIntent
+                    }
+                    let first = "weekly-league-first-entry:\(weekly.playerKey)"
+                    if entry.firstWeek == nil {
+                        guard !confirmedEvents.contains(first) else { throw CanonicalSyncError.duplicateEvent }
+                        events.insert(first)
+                    } else {
+                        guard confirmedEvents.contains(first) else { throw CanonicalSyncError.invalidIntent }
+                    }
+                } else {
+                    guard scratch.league.nextAttempt(today: scratch.currentLeagueDay) == attempt else {
+                        throw CanonicalSyncError.invalidIntent
+                    }
                 }
                 let abandoned = scratch.league.openAttempt(today: scratch.currentLeagueDay).map { LeagueRound.puzzleID(for: $0) }
                 guard scratch.startLeagueAttempt(attempt) else { throw CanonicalSyncError.invalidIntent }
@@ -648,7 +767,7 @@ final class ProgressStore {
                 }
             }
             if let attempt = existing.leagueAttempt {
-                guard attempt.day == scratch.currentLeagueDay,
+                guard acceptsWeekly(attempt), attempt.belongs(to: scratch.currentLeagueDay),
                       scratch.league.openAttempt(today: scratch.currentLeagueDay) == attempt,
                       let wall = scratch.leagueElapsed(attempt), action.photonCost == 0 else {
                     throw CanonicalSyncError.invalidIntent
@@ -690,7 +809,11 @@ final class ProgressStore {
                         throw CanonicalSyncError.invalidIntent
                     }
                     events.insert("league-solve:\(attempt.canonicalIdentity)")
-                    events.formUnion(scratch.recordCanonicalLeagueScore(for: scratch.league, week: week))
+                    if let ledger = scratch.league.weeklyLedger, attempt.scored?.weekly != nil {
+                        events.formUnion(scratch.recordCanonicalWeeklyScore(ledger))
+                    } else {
+                        events.formUnion(scratch.recordCanonicalLeagueScore(for: scratch.league, week: week))
+                    }
                 }
                 scratch.data.canonicalAttemptIDs?.removeValue(forKey: id)
             } else { scratch.save(result) }
@@ -701,7 +824,7 @@ final class ProgressStore {
             }
             result = existing
             if let attempt = existing.leagueAttempt {
-                guard attempt.day == scratch.currentLeagueDay,
+                guard acceptsWeekly(attempt), attempt.belongs(to: scratch.currentLeagueDay),
                       let wall = scratch.leagueElapsed(attempt) else { throw CanonicalSyncError.invalidIntent }
                 result.elapsed = max(result.elapsed, wall)
             } else {
@@ -1023,6 +1146,7 @@ final class ProgressStore {
     func recordSolve(_ session: GameSession) -> Bool {
         let kind = session.puzzle.kind
         guard session.completed else { return false }
+        if let weekly = session.leagueAttempt?.scored?.weekly, !weekly.week.contains(currentLeagueDay) { return false }
         let daily = session.dailyDay
         // A daily replay is allowed for practice, but it cannot inflate the stats or
         // best time, even if the app was relaunched or the date has rolled over.
@@ -1174,8 +1298,12 @@ final class ProgressStore {
     /// Old saves earn the honors their genuine recorded landing sites already establish.
     /// The derived union is pure until a real migration or solve is committed.
     var journeyHonors: [JourneyHonor] {
-        let byID = data.journeyHonors ?? Dictionary(uniqueKeysWithValues:
+        var byID = data.journeyHonors ?? Dictionary(uniqueKeysWithValues:
             JourneyHonors.earned(history: expeditionHistory, solved: expeditionSolved).map { ($0.id, $0) })
+        // Competitive cosmetics can only be projected from confirmed V4
+        // settlement receipts, never from a copied journey collection.
+        byID = byID.filter { !$0.key.hasPrefix("honor.v1.league.") }
+        for honor in league.weeklyHonors?.collectibles ?? [] { byID[honor.id] = honor }
         return byID.values.sorted { $0.id < $1.id }
     }
 
@@ -1381,7 +1509,9 @@ final class ProgressStore {
     }
 
     var latestLeagueNoContest: LeagueWeek? {
-        data.canonicalLeagueExpiredProofs?.values.map(\.score.week).max()
+        let legacy = data.canonicalLeagueExpiredProofs?.values.map(\.score.week).max()
+        let weekly = data.canonicalWeeklyLeagueExpired?.values.map(\.score.week).max()
+        return [legacy, weekly].compactMap { $0 }.max()
     }
 
     private func bank(at date: Date) -> TokenBank {
@@ -1870,16 +2000,16 @@ final class ProgressStore {
     /// is no longer the next try (midnight passed, or another try was started meanwhile).
     func startLeagueAttempt(_ attempt: LeagueAttempt) -> Bool {
         let today = currentLeagueDay
-        guard attempt.day == today else { return false }
+        guard attempt.belongs(to: today) else { return false }
         var state = league
         state.join(today: today)
         if attempt.scored != nil {
-            guard saveKey == Self.devSaveKey, state.startScoredAttempt(attempt, today: today, at: now().timeIntervalSince1970) else { return false }
+            guard (saveKey == Self.devSaveKey || (isCanonicalCandidate && !isCanonicalProjection && attempt.scored?.weekly != nil)), state.startScoredAttempt(attempt, today: today, at: now().timeIntervalSince1970) else { return false }
             data.league = state
             flush()
             return true
         }
-        guard state.rulesVersion != .scored else { return false }
+        guard !state.rulesVersion.isScoreBased else { return false }
         // A try spent by an older version before its board showed has no clock yet: Start starts
         // it without spending another.
         if state.openAttempt(today: today) == attempt, state.elapsed(attempt, at: 0) == nil {
@@ -1915,7 +2045,7 @@ final class ProgressStore {
         var state = league
         let counted: Bool
         if attempt.scored != nil {
-            guard saveKey == Self.devSaveKey else { return false }
+            guard saveKey == Self.devSaveKey || (isCanonicalCandidate && !isCanonicalProjection && attempt.scored?.weekly != nil) else { return false }
             counted = state.recordScoredSolve(session, today: currentLeagueDay, at: now().timeIntervalSince1970)
         } else {
             counted = state.recordSolve(attempt, at: now().timeIntervalSince1970, played: session.elapsed,
@@ -1941,7 +2071,7 @@ final class ProgressStore {
     func abandonScoredLeagueAttempt(_ attempt: LeagueAttempt) {
         guard saveKey == Self.devSaveKey else { return }
         var state = league
-        guard state.abandonScoredAttempt(attempt) else { return }
+        guard state.abandonScoredAttempt(attempt, at: now().timeIntervalSince1970) else { return }
         data.league = state
         clearSession(id: LeagueRound.puzzleID(for: attempt))
         flush()

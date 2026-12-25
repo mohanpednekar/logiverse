@@ -200,12 +200,12 @@ function renderPractice(){
   $('practiceLeague').replaceChildren(...p.leagues.map(l=>new Option(l.name,String(l.id))))
   $('practiceLeague').value=String(p.league)
   const l=p.leagues.find(l=>l.id===p.league)
-  $('practiceRules').replaceChildren(...[[l.slots,'Puzzles'],[l.counted,'Best scores'],['×'+l.undoMultiplier,'Undo penalty'],['—','Hints / checks']].map(([value,label])=>{
+  $('practiceRules').replaceChildren(...[[l.slots,'Weekly puzzles'],[l.attempts,'Attempts per puzzle'],['×'+l.undoMultiplier,'Undo penalty'],['—','Hints / checks']].map(([value,label])=>{
     const item=document.createElement('div');item.className='metric';const strong=document.createElement('strong');strong.textContent=value;const text=document.createElement('small');text.textContent=label;item.append(strong,text);return item
   }))
-  $('practiceScore').textContent=`Today ${p.dailyScore.toFixed(2)} · This week ${p.weekScore.toFixed(2)}`
-  $('practiceCards').replaceChildren(...p.challenges.map(c=>card(`${c.kind} · ${c.difficulty} · ${c.referenceSeconds==null?'':Math.round(c.referenceSeconds)+'s reference'}${c.solved?' · '+c.score.toFixed(2):''}`,`Practice ${c.kind}`,()=>command('startPractice',{league:p.league,slot:c.slot}),!c.available)))
-  if(p.hiddenSlots>0)$('practiceCards').append(card('Singularity challenge locked','Singularity challenge locked',()=>{},true))
+  $('practiceScore').textContent=`This week ${p.weekScore.toFixed(2)} · Benchmark ${p.benchmark} pts`
+  $('practiceCards').replaceChildren(...p.challenges.map(c=>card(`${c.kind} · ${c.difficulty} · ${c.benchmark} pts · ${c.released?c.remaining+' attempts left':'Opens '+['','Mon','Tue','Wed','Thu','Fri'][c.releaseDay]+' UTC'} · ${c.referenceSeconds==null?'':Math.round(c.referenceSeconds)+'s reference'}${c.solved?' · '+c.score.toFixed(2):''}`,`Practice ${c.kind}`,()=>command('startPractice',{league:p.league,slot:c.slot}),!c.available)))
+
 }
 function metric(value,label){const item=document.createElement('div');item.className='metric';const strong=document.createElement('strong');strong.textContent=value;const text=document.createElement('small');text.textContent=label;item.append(strong,text);return item}
 function renderProfile(){
