@@ -21,7 +21,8 @@ function seconds() { return elapsed + (running ? (performance.now()-startClock)/
 function stop() { elapsed=seconds(); running=false }
 function resume() { if (!running) { startClock=performance.now(); running=true } }
 function status(message) { $('status').textContent=message }
-function updateClock() { const n=Math.floor(seconds()+(model?.undoPenalty??0)); $('clock').textContent=`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}` }
+function updateRefill(){if(!model||model.nextRefill==null)return;const seconds=Math.max(0,Math.ceil(model.nextRefill-now()));$('nextRefill').textContent='Next +1 '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')}
+function updateClock() { updateRefill(); const n=Math.floor(seconds()+(model?.undoPenalty??0)); $('clock').textContent=`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}` }
 function cost() { return model?.size && !model.completed ? 1 : difficultyCosts[model?.mode==='today'?dailyTier:$('difficulty').value] ?? 1 }
 function eligible() { return !!model && model.core+model.vault<cost() }
 function command(type, extra={}, paint=true) {
@@ -33,13 +34,16 @@ function command(type, extra={}, paint=true) {
     const result=JSON.parse(api.sudokuCommand(saved, JSON.stringify({type,...extra,region,today:localDay(),playerSeed,...localClock(),elapsed:seconds()}), now()))
     if (!result.save || typeof result.core!=='number') throw Error('Saved game or engine is invalid. Existing save retained.')
     localStorage.setItem(saveKey,result.save)
+    const previous=model
     saved=result.save; model=result
-    if(!result.error&&model.haptics&&typeof navigator.vibrate==='function'&&['set','paint','move','undo'].includes(type)){
-      navigator.vibrate(result.completed?[12,30,24,45,45]:8)
+    const moved=previous?.puzzleID===result.puzzleID&&previous?.entries?.some((v,i)=>v!==result.entries[i])
+    if(!result.error&&moved&&model.haptics&&typeof navigator.vibrate==='function'&&['set','paint','move','undo'].includes(type)){
+      const strength=['beginner','easy','medium','hard','expert'].indexOf(model.difficulty)+1
+      navigator.vibrate(result.completed?[12,20,16+strength*4,30,20+strength*9]:8)
     }
     if (!result.error && type==='hint') { hintText=result.hint??''; hintCells=result.hintCells??[] }
-    if (!result.error && ['start','startDaily','startPack','startPractice','abandonPractice','resume','leave','viewMode','set','note','paint','move','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
-    if (['start','startDaily','startPack','startPractice','abandonPractice','resume','leave','viewMode'].includes(type)&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1; pieceTransforms={} }
+    if (!result.error && ['start','startDaily','startPack','startPractice','abandonPractice','restart','resume','leave','viewMode','set','note','paint','move','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
+    if (['start','startDaily','startPack','startPractice','abandonPractice','restart','resume','leave','viewMode'].includes(type)&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1; pieceTransforms={} }
     if(type==='startPractice'&&!result.error&&result.started&&!result.completed)resume()
     if (result.completed) { stop(); elapsed=result.elapsed }
     if (paint) { status(result.error??(result.completed?'Puzzle solved!':'')); render() }
@@ -49,7 +53,8 @@ function command(type, extra={}, paint=true) {
 }
 function renderHUD() {
   if (!model) return
-  $('streakButton').textContent=`♨ ${model.streak}`;$('streakButton').disabled=stale||busy
+  $('streakButton').textContent=`🔥 ${model.streak}`;$('streakButton').disabled=stale||busy
+  $('nextRefill').hidden=model.nextRefill==null;updateRefill()
   $('core').textContent=`Core ${model.core}/${model.capacity}`; $('vault').textContent=`Vault ${model.vault}`
   $('record').textContent=`Solved ${model.solved} · Best ${model.best==null?'—':Math.round(model.best)+' s'}`
   $('refill').hidden=model.vault===0||model.core>=model.capacity
@@ -97,6 +102,7 @@ function render() {
     b.onclick=()=>command('resume',{resumeID:r.id});return b
   }))
   $('help').hidden=!has&&model.mode!=='explore'
+  $('restartPuzzle').hidden=!active||model.mode==='practice';$('restartPuzzle').disabled=stale||busy||!active
   for(const id of ['actions','board','pad','boardInfo']) $(id).hidden=!has
   $('clock').hidden=!has||!model.timed;$('clockRow').hidden=!has||!model.timed
   const paused=has&&model.timed&&model.started&&!running&&!model.completed
@@ -121,7 +127,7 @@ function render() {
   // A hint already paid for on this board opens to its rule, and shows again, for free.
   $('hint').textContent=model.hintShown?'Hint · free':'Hint · 1'
   $('board').setAttribute('aria-hidden',String(paused))
-  $('board').setAttribute('aria-label',model.kindName+' board')
+  $('board').setAttribute('aria-label',model.kindName+' board');$('board').dataset.difficulty=model.difficulty??'';$('board').dataset.completed=String(model.completed)
   const blocked=stale||busy||paused||model.completed
   renderBoard($('board'),model,{selected,hintCells,blocked,onCell:choose})
   renderPad($('pad'),model,{selected,brush,pencil,pieceTransforms,blocked,onValue:move,onBrush:v=>{brush=v;render()}})
@@ -219,8 +225,11 @@ function renderProfile(){
     return d
   }))
   $('achievementSummary').textContent='Achievements · '+p.achievements.filter(a=>a.earned).length+'/'+p.achievements.filter(a=>a.available).length
+  const filter=$('achievementFilter'),categories=[...new Set(p.achievements.map(a=>a.category))]
+  const selectedCategory=categories.includes(filter.value)?filter.value:categories[0]
+  filter.replaceChildren(...categories.map(category=>new Option(category,category)));filter.value=selectedCategory
   const ach=$('achievementCards');ach.replaceChildren()
-  for(const category of [...new Set(p.achievements.map(a=>a.category))]){
+  for(const category of [selectedCategory]){
     const heading=document.createElement('h3');heading.textContent=category;ach.append(heading)
     for(const a of p.achievements.filter(a=>a.category===category)){
       const row=document.createElement('article');row.className='achievement '+(a.earned?'earned':'')
@@ -255,7 +264,7 @@ function renderStreak(){
   $('streakMilestone').textContent=target?'Next milestone '+Math.min(d.current,target)+'/'+target:'All milestones reached'
   if(target){$('streakProgress').max=target;$('streakProgress').value=Math.min(target,d.current)}
   $('streakExtras').replaceChildren(metric(d.freezes+'/'+d.freezeSlots,'Freezes'),metric(d.keysEarned,'Keys earned'),metric(d.freeAttempts,'Free attempts'))
-  $('skyCounters').replaceChildren(...skyRewards.map(([id,name])=>card(d[name.toLowerCase()]+' '+name,d[name.toLowerCase()]+' '+name,()=>showSky(id))))
+  $('skyCounters').replaceChildren(...skyRewards.map(([id,name])=>{const count=d[name.toLowerCase()],singular=id==='superbubble'?'Superbubble':id[0].toUpperCase()+id.slice(1),label=count+' '+(count===1?singular:name);return card(label,label,()=>showSky(id))}))
   $('streakMilestones').replaceChildren(...d.milestones.map(m=>{const el=document.createElement('span');el.className='milestone '+(d.reached.includes(m)?'earned':'');el.textContent=m+'d'+(d.reached.includes(m)?' ✓':'');return el}))
   $('calendarMonth').textContent=new Intl.DateTimeFormat(undefined,{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(d.month*86400000))
   $('prevMonth').disabled=d.previousMonth==null;$('nextMonth').disabled=d.nextMonth==null
@@ -303,7 +312,8 @@ function renderSky(){
   }
   $('skyCaption').textContent=scene.spots.some(s=>s.style!=='upcoming')?'Choose a reward to visit.':'Clear five daily puzzles to form your first Star.'
 }
-const skyStep=(yaw,pitch,travel=0)=>{skyYaw+=yaw;skyPitch+=pitch;skyTravel=Math.max(-3,Math.min(3,skyTravel+travel));renderSky()}
+const wrapAngle=x=>((x+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI
+const skyStep=(yaw,pitch,travel=0)=>{skyYaw=wrapAngle(skyYaw+yaw);skyPitch=wrapAngle(skyPitch+pitch);skyTravel=Math.max(-3,Math.min(3,skyTravel+travel));renderSky()}
 $('skyLeft').onclick=()=>skyStep(-.28,0)
 $('skyRight').onclick=()=>skyStep(.28,0)
 $('skyUp').onclick=()=>skyStep(0,.28)
@@ -322,6 +332,7 @@ $('returnStreak').onclick=()=>{if(!$('streakDialog').open)return;showStreak()}
 $('streakClose').onclick=()=>$('streakDialog').close()
 $('reduceMotion').onchange=()=>command('settings',{reducedMotion:$('reduceMotion').checked})
 $('hapticToggle').onchange=()=>command('settings',{haptics:$('hapticToggle').checked})
+$('achievementFilter').onchange=renderProfile
 function renderDaily(){
   if($('dailyPanel').hidden||!model.daily)return
   const d=model.daily
@@ -458,6 +469,9 @@ function showRules(){
   localStorage.setItem(rulesSeenKey(),'1')
 }
 $('rulesButton').onclick=showRules
+$('restartPuzzle').onclick=()=>{persistPaused();render();$('restartDialog').showModal()}
+$('restartCancel').onclick=()=>$('restartDialog').close()
+$('restartConfirm').onclick=()=>{if(command('restart'))$('restartDialog').close();else {$('restartDialog').close();render()}}
 $('rulesClose').onclick=()=>$('rules').close()
 $('check').onclick=()=>{
   // Check only reports. Taking the mistakes out is the player's choice.
@@ -469,7 +483,7 @@ $('check').onclick=()=>{
 $('refill').onclick=()=>command('refill')
 document.addEventListener('keydown',e=>{
   // How to play holds the game: no board edits behind it.
-  if($('rules').open || $('streakDialog').open || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.defaultPrevented) return
+  if($('rules').open || $('streakDialog').open || $('restartDialog').open || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.defaultPrevented) return
   if(!model?.usesNumberPad)return
   if(/^[1-9]$/.test(e.key)&&model.symbols.includes(Number(e.key))){e.preventDefault();move(Number(e.key))}
   else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();move(null)}

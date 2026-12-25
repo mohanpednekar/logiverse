@@ -470,6 +470,7 @@ test('real local League practice uses free score-only attempts with hidden sixth
   await expect(page.getByLabel('Photon Core')).toHaveText('Core 10/10')
   await expect(page.getByRole('button',{name:/^Hint/})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'Check · 1',exact:true})).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'Restart puzzle',exact:true})).toHaveCount(0)
   await expect(page.locator('#boardInfo')).toContainText('Reference')
   await solveVisibleSudoku(page)
   await expect(page.locator('#record')).toContainText('Solved 0')
@@ -552,6 +553,9 @@ test('Profile earns native achievements from an actual solve, retains records an
   await expect(page.getByRole('region',{name:'Profile',exact:true})).toBeVisible()
   await page.getByText('Achievements · 0/',{exact:false}).click()
   await expect(page.getByLabel('First Light, not yet earned')).toBeVisible()
+  await page.getByRole('combobox',{name:'Achievement category',exact:true}).selectOption('Leagues')
+  await expect(page.getByLabel('Promoted, native ranked League only',{exact:true})).toBeVisible()
+  await page.getByRole('combobox',{name:'Achievement category',exact:true}).selectOption('Puzzles')
   await page.getByRole('button',{name:'Explore',exact:true}).click()
   await page.getByRole('button',{name:'New puzzle'}).click()
   await page.getByRole('button',{name:'Got it'}).click()
@@ -601,4 +605,412 @@ test('Day streak is accessible while playing, real calendar routes available day
   await expect(page.getByRole('combobox',{name:'Daily day',exact:true})).toHaveValue('2026-12-28')
   await expect(page.getByRole('region',{name:'Saved puzzles'}).getByRole('button')).toHaveCount(1)
   await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+})
+
+// Independent test-only solvers. All inputs are read from the currently rendered, visible board;
+// the tests never read a save, the WASM response, the puzzle solution, or issue a bridge command.
+const range=n=>Array.from({length:n},(_,i)=>i)
+const neighbours=(i,n)=>[i>=n?i-n:null,i%n<n-1?i+1:null,i<n*(n-1)?i+n:null,i%n>0?i-1:null].filter(x=>x!=null)
+const dist=(a,b,n)=>[Math.abs(Math.floor(a/n)-Math.floor(b/n)),Math.abs(a%n-b%n)]
+const knight=(a,b,n)=>dist(a,b,n).reduce((x,y)=>x*y,1)===2
+const sum=a=>a.reduce((x,y)=>x+y,0)
+function searchBoard(start,values,valid){
+  const grid=[...start]
+  function walk(){
+    let choice=-1,options=null
+    for(let i=0;i<grid.length;i++)if(grid[i]==null){
+      const list=values.filter(v=>{grid[i]=v;const ok=valid(grid,i);grid[i]=null;return ok})
+      if(!list.length)return false
+      if(!options||list.length<options.length){choice=i;options=list;if(list.length===1)break}
+    }
+    if(choice<0)return valid(grid,-1)
+    for(const v of options){grid[choice]=v;if(walk())return true;grid[choice]=null}
+    return false
+  }
+  return walk()?grid:null
+}
+function breadthFirst(start,finished,transitions,max=100000){
+  const queue=[[start,[]]],seen=new Set([start.join(',')])
+  for(let i=0;i<queue.length&&i<max;i++){
+    const [current,path]=queue[i]
+    if(finished(current))return path
+    for(const [next,action] of transitions(current)){
+      const key=next.join(',');if(seen.has(key))continue
+      seen.add(key);queue.push([next,[...path,action]])
+    }
+  }
+  return null
+}
+async function visibleGrid(page){
+  const board=page.locator('#board')
+  const kind=await board.getAttribute('data-kind')
+  const n=Number(await board.evaluate(el=>el.style.getPropertyValue('--size')))-(kind==='nonogram'?1:kind==='skyscrapers'?2:0)
+  const rendered=await board.locator('button.cell:visible').evaluateAll(cells=>cells.map(c=>{
+    const label=c.getAttribute('aria-label'),m=label.match(/^Row (\d+), column (\d+), (given )?(empty|-?\d+)/)
+    return {label,row:m?+m[1]-1:null,col:m?+m[2]-1:null,given:!!m?.[3],value:m&&m[4]!=='empty'?+m[4]:null,
+      sides:['Top','Right','Bottom','Left'].map(s=>c.style['border'+s]),
+      shown:c.querySelector('.value')?.textContent??'',cage:c.querySelector('.cage-clue')?.textContent??'',
+      region:Number(label.match(/region (\d+)/)?.[1])||null,target:c.classList.contains('target'),
+      right:c.querySelector('.relation.right')?.className??'',down:c.querySelector('.relation.down')?.className??'',
+      rightSign:c.querySelector('.relation.right')?.textContent??'',downSign:c.querySelector('.relation.down')?.textContent??'',
+      wall:c.classList.contains('wall')}
+  }))
+  const cells=Array(n*n).fill(null)
+  for(const c of rendered)if(c.row!=null)cells[c.row*n+c.col]=c
+  const clues=await board.locator('.edge-clue:visible').evaluateAll(ns=>ns.map(e=>({label:e.getAttribute('aria-label').split(':')[0],values:[...e.querySelectorAll('.clue-digit')].map(x=>+x.textContent)})))
+  const clue=label=>clues.find(x=>x.label===label)?.values??[]
+  return {board,kind,n,cells,rendered,clue}
+}
+function groupsByBorder(cells,n){
+  const groups=[],seen=new Set()
+  for(const i of range(n*n))if(cells[i]&&!seen.has(i)){
+    const group=[i];seen.add(i)
+    for(let k=0;k<group.length;k++){
+      const x=group[k],adj=[x>=n?x-n:null,x%n<n-1?x+1:null,x<n*(n-1)?x+n:null,x%n>0?x-1:null]
+      for(let j=0;j<4;j++){const other=adj[j];if(other!=null&&cells[other]&&!seen.has(other)&&!cells[x].sides[j].startsWith('2px')){seen.add(other);group.push(other)}}
+    }
+    groups.push(group)
+  }
+  return groups
+}
+const bits=(n,mask)=>range(n).map(i=>(mask>>i)&1)
+function runLengths(row){const out=[];let count=0;for(const v of [...row,0]){if(v)count++;else if(count){out.push(count);count=0}}return out}
+function selectRows(rows,columns,n,finish=()=>true){
+  const placed=[]
+  function walk(r){
+    if(r===n)return finish(placed)
+    for(const row of rows[r]){
+      const ok=columns.every((options,c)=>options.some(x=>placed.every((p,i)=>x[i]===p[c])&&x[r]===row[c]))
+      if(ok){placed.push(row);if(walk(r+1))return true;placed.pop()}
+    }
+    return false
+  }
+  return walk(0)?placed.flat():null
+}
+function visibleSolution(d){
+  const {kind,n,cells,clue}=d, start=cells.map(c=>c?.given?c.value:null), nums=range(n).map(x=>x+1)
+  const rows=range(n).map(r=>range(n).map(c=>r*n+c)),cols=range(n).map(c=>range(n).map(r=>r*n+c)),lines=[...rows,...cols]
+  const unique=a=>a.filter(x=>x!=null).length===new Set(a.filter(x=>x!=null)).size
+  if(kind==='nonogram'){
+    const patterns=range(2**n).map(m=>bits(n,m))
+    const allowed=label=>patterns.filter(p=>runLengths(p).join(',')===clue(label).filter(x=>x!==0).join(','))
+    return selectRows(range(n).map(i=>allowed('Row '+(i+1))),range(n).map(i=>allowed('Column '+(i+1))),n)
+  }
+  if(kind==='takuzu'){
+    const options=range(2**n).map(m=>bits(n,m)).filter(r=>sum(r)===n/2&&!r.some((x,i)=>i>=2&&x===r[i-1]&&x===r[i-2]))
+    const rowOptions=rows.map(row=>options.filter(p=>row.every((i,j)=>start[i]==null||start[i]===p[j])))
+    const colOptions=cols.map(col=>options.filter(p=>col.every((i,j)=>start[i]==null||start[i]===p[j])))
+    return selectRows(rowOptions,colOptions,n,p=>unique(p.map(x=>x.join(',')))&&unique(cols.map((_,c)=>p.map(x=>x[c]).join(','))))
+  }
+  if(kind==='maze'){
+    const endpoints=range(n*n).filter(i=>cells[i]?.given)
+    const queue=[[endpoints[0]]],seen=new Set(endpoints.slice(0,1))
+    for(let k=0;k<queue.length;k++){
+      const path=queue[k],i=path.at(-1)
+      if(i===endpoints[1])return cells.map((_,x)=>path.includes(x)?1:0)
+      const dest=[i>=n?i-n:null,i%n<n-1?i+1:null,i<n*(n-1)?i+n:null,i%n>0?i-1:null]
+      for(let j=0;j<4;j++)if(dest[j]!=null&&!seen.has(dest[j])&&cells[i].sides[j].includes('transparent')){seen.add(dest[j]);queue.push([...path,dest[j]])}
+    }
+    return null
+  }
+  if(kind==='queens'){
+    const chosen=[]
+    function place(r){
+      if(r===n)return true
+      const fixed=rows[r].find(i=>start[i]===1)
+      for(const i of fixed==null?rows[r]:[fixed]){
+        if(chosen.every(j=>{const [dr,dc]=dist(i,j,n);return dr>0&&dc>0&&dr!==dc})){chosen.push(i);if(place(r+1))return true;chosen.pop()}
+      }
+      return false
+    }
+    return place(0)?cells.map((_,i)=>chosen.includes(i)?1:0):null
+  }
+  if(kind==='magicSquare'){
+    const target=n*(n*n+1)/2, all=range(n*n).map(x=>x+1)
+    lines.push(range(n).map(i=>i*n+i),range(n).map(i=>i*n+n-i-1))
+    return searchBoard(start,all,g=>unique(g)&&lines.every(line=>{const v=line.map(i=>g[i]).filter(x=>x!=null);return v.length===n?sum(v)===target:sum(v)<target}))
+  }
+  if(kind==='knightsTour'){
+    const pos=Array(n*n+1).fill(null);start.forEach((v,i)=>{if(v!=null)pos[v]=i})
+    const occupied=new Set(pos.filter(x=>x!=null)),path=[]
+    function walk(step){
+      if(step>n*n)return true
+      const options=pos[step]!=null?[pos[step]]:range(n*n).filter(i=>!occupied.has(i)&&!path.includes(i))
+      for(const i of options){
+        if(path.length&&!knight(path.at(-1),i,n))continue
+        if(pos[step+1]!=null&&!knight(i,pos[step+1],n))continue
+        path.push(i);if(walk(step+1))return true;path.pop()
+      }
+      return false
+    }
+    return walk(1)?cells.map((_,i)=>path.indexOf(i)+1):null
+  }
+  if(kind==='mapColouring'){
+    const regions=[...new Set(cells.map(c=>c.region))],grid=regions.map(r=>cells.find(c=>c.region===r&&c.given)?.value??null)
+    const edges=new Set()
+    cells.forEach((c,i)=>neighbours(i,n).forEach(j=>{if(c.region!==cells[j].region)edges.add([Math.min(c.region,cells[j].region),Math.max(c.region,cells[j].region)].join(','))}))
+    const answer=searchBoard(grid,[1,2,3,4],g=>[...edges].every(e=>{const [a,b]=e.split(',').map(Number).map(x=>regions.indexOf(x));return g[a]==null||g[b]==null||g[a]!==g[b]}))
+    return answer?cells.map(c=>answer[regions.indexOf(c.region)]):null
+  }
+  const square=['sudoku','sumCages'].includes(kind)
+  if(square){const s=Math.sqrt(n);for(const r of range(s))for(const c of range(s))lines.push(range(s*s).map(i=>(r*s+Math.floor(i/s))*n+c*s+i%s))}
+  if(kind==='jigsawSudoku')lines.push(...groupsByBorder(cells,n))
+  const cages=['sumCages','cageMath'].includes(kind)?groupsByBorder(cells,n).map(g=>({g,clue:cells[g.find(i=>cells[i].cage)]?.cage})):[] 
+  function valid(g){
+    if(!lines.every(line=>unique(line.map(i=>g[i]))))return false
+    if(kind==='futoshiki'||kind==='kropki'){
+      for(const [i,cell] of cells.entries())for(const [j,relation,sign] of [[i%n<n-1?i+1:null,cell.right,cell.rightSign],[i<n*(n-1)?i+n:null,cell.down,cell.downSign]]){
+        if(j==null||g[i]==null||g[j]==null)continue
+        const a=g[i],b=g[j]
+        if(kind==='futoshiki'&&sign){const less=sign==='<'||sign==='⌃';if(less?a>=b:a<=b)return false}
+        if(kind==='kropki'){const dot=Math.abs(a-b)===1?'white':a===2*b||b===2*a?'black':'';if(relation.includes('white')?dot!=='white':relation.includes('black')?dot!=='black':dot!=='')return false}
+      }
+    }
+    for(const cage of cages){
+      if(!cage.clue)return false
+      const [_,count,op]=cage.clue.match(/^(\d+)(.*)$/),target=+count,v=cage.g.map(i=>g[i]).filter(x=>x!=null),complete=v.length===cage.g.length
+      if(kind==='sumCages'&&!unique(v))return false
+      if(!op||op==='+'){if(complete?sum(v)!==target:sum(v)>=target)return false}
+      else if(op==='×'){const product=v.reduce((a,b)=>a*b,1);if(complete?product!==target:target%product!==0)return false}
+      else if(complete&&op==='−'&&Math.abs(v[0]-v[1])!==target)return false
+      else if(complete&&op==='÷'&&Math.max(...v)/Math.min(...v)!==target)return false
+    }
+    if(kind==='skyscrapers')for(const [kind,groups] of [['Row',rows],['Column',cols]]){
+      const vis=a=>{let highest=0,count=0;for(const v of a)if(v>highest){highest=v;count++}return count}
+      for(let i=0;i<n;i++){const line=groups[i].map(j=>g[j]);if(line.includes(null))continue
+        const a=clue(kind+' '+(i+1))[0],b=clue((kind==='Row'?'Right row':'Bottom column')+' '+(i+1))[0]
+        if(a&&vis(line)!==a||b&&vis([...line].reverse())!==b)return false}
+    }
+    return true
+  }
+  return searchBoard(start,nums,valid)
+}
+function solveLoneNumbers(d){
+  const {cells,n}=d,values=cells.map(c=>Number(c.shown)),shade=new Set(),seen=new Set()
+  function connected(){
+    const free=range(values.length).filter(i=>!shade.has(i)),visited=new Set(free.slice(0,1)),queue=free.slice(0,1)
+    for(let k=0;k<queue.length;k++)for(const j of neighbours(queue[k],n))if(!shade.has(j)&&!visited.has(j)){visited.add(j);queue.push(j)}
+    return visited.size===free.length
+  }
+  function walk(){
+    const key=[...shade].sort((a,b)=>a-b).join(',');if(seen.has(key))return false;seen.add(key)
+    let pair=null
+    outer:for(let i=0;i<values.length;i++)if(!shade.has(i))for(let j=i+1;j<values.length;j++){
+      if(!shade.has(j)&&values[i]===values[j]&&(Math.floor(i/n)===Math.floor(j/n)||i%n===j%n)){pair=[i,j];break outer}
+    }
+    if(!pair)return connected()
+    for(const i of pair)if(neighbours(i,n).every(j=>!shade.has(j))){shade.add(i);if(connected()&&walk())return true;shade.delete(i)}
+    return false
+  }
+  return walk()?cells.map((_,i)=>shade.has(i)?1:0):null
+}
+function solveLightUp(d){
+  const {cells,n}=d,white=range(n*n).filter(i=>!cells[i].wall),
+    walls=range(n*n).filter(i=>cells[i].wall&&/^\d+$/.test(cells[i].shown))
+  const light=new Map(white.map(i=>{const seen=[i]
+    for(const [dr,dc] of [[0,1],[1,0],[0,-1],[-1,0]]){
+      let r=Math.floor(i/n)+dr,c=i%n+dc
+      while(r>=0&&r<n&&c>=0&&c<n&&!cells[r*n+c].wall){seen.push(r*n+c);r+=dr;c+=dc}
+    }return [i,seen]}))
+  const bulbs=new Set(),visited=new Set()
+  function canPlace(i){return !bulbs.has(i)&&light.get(i).every(j=>!bulbs.has(j))&&walls.every(w=>!neighbours(w,n).includes(i)||neighbours(w,n).filter(j=>bulbs.has(j)).length<Number(cells[w].shown))}
+  function walk(){
+    const key=[...bulbs].sort((a,b)=>a-b).join(',');if(visited.has(key))return false;visited.add(key)
+    for(const w of walls){const adj=neighbours(w,n).filter(j=>!cells[j].wall),used=adj.filter(j=>bulbs.has(j)).length,possible=adj.filter(canPlace).length
+      if(used>Number(cells[w].shown)||used+possible<Number(cells[w].shown))return false}
+    const lit=new Set([...bulbs].flatMap(i=>light.get(i))),unlit=white.filter(i=>!lit.has(i))
+    if(!unlit.length)return walls.every(w=>neighbours(w,n).filter(j=>bulbs.has(j)).length===Number(cells[w].shown))
+    const choices=unlit.map(i=>light.get(i).filter(canPlace)).sort((a,b)=>a.length-b.length)[0]
+    for(const i of choices){bulbs.add(i);if(walk())return true;bulbs.delete(i)}
+    return false
+  }
+  return walk()?cells.map((_,i)=>bulbs.has(i)?1:0):null
+}
+async function solveShapeFit(page,d){
+  const {n,cells}=d
+  const pieces=await page.getByRole('button',{name:/^Piece \d+$/}).evaluateAll(bs=>bs.map(b=>[...b.querySelectorAll('.tile')].map(t=>[Number(t.style.gridRow)-1,Number(t.style.gridColumn)-1])))
+  const normal=coords=>{const r=Math.min(...coords.map(p=>p[0])),c=Math.min(...coords.map(p=>p[1]));return coords.map(([x,y])=>[x-r,y-c]).sort((a,b)=>a[0]-b[0]||a[1]-b[1])}
+  const orientations=pieces.map(piece=>{const out=new Map();for(let flip=0;flip<2;flip++){let p=piece.map(([r,c])=>[r,flip?-c:c]);for(let k=0;k<4;k++){const q=normal(p);out.set(JSON.stringify(q),q);p=p.map(([r,c])=>[c,-r])}}return [...out.values()]})
+  const solution=cells.map(c=>c?null:0),used=new Set()
+  function walk(){
+    const first=solution.indexOf(null)
+    if(first<0)return used.size===pieces.length
+    for(let k=0;k<pieces.length;k++)if(!used.has(k))for(const shape of orientations[k])for(const [ar,ac] of shape){
+      const r=Math.floor(first/n)-ar,c=first%n-ac,placed=shape.map(([x,y])=>[r+x,c+y])
+      if(placed.some(([x,y])=>x<0||x>=n||y<0||y>=n||solution[x*n+y]!==null))continue
+      used.add(k);placed.forEach(([x,y])=>solution[x*n+y]=k+1)
+      if(walk())return true
+      placed.forEach(([x,y])=>solution[x*n+y]=null);used.delete(k)
+    }
+    return false
+  }
+  return walk()?solution:null
+}
+async function visibleMoves(d){
+  const {kind,n,cells,rendered}=d
+  if(kind==='towerOfHanoi'){
+    const pegs=rendered.map(c=>({target:c.target,discs:(c.label.match(/discs (.*?)(, target)?$/)?.[1]??'').split(', ').map(Number).filter(Number.isFinite)}))
+    const count=pegs.reduce((a,b)=>a+b.discs.length,0),start=range(count).map(i=>pegs.findIndex(p=>p.discs.includes(i+1))),target=pegs.findIndex(p=>p.target)
+    return breadthFirst(start,v=>v.every(x=>x===target),v=>{
+      const out=[];for(let from=0;from<3;from++){const disc=v.indexOf(from);if(disc<0)continue
+        for(let to=0;to<3;to++)if(from!==to&&(v.indexOf(to)<0||v.indexOf(to)>disc)){const next=[...v];next[disc]=to;out.push([next,[from,to]])}}
+      return out
+    })
+  }
+  if(kind==='waterJugs'){
+    const fields=rendered.map(s=>s.label.match(/^Jug (\d+), (\d+) of (\d+), target (\d+)$/).slice(1).map(Number))
+    const start=fields.map(v=>v[1]),capacity=fields.map(v=>v[2]),target=fields.map(v=>v[3])
+    return breadthFirst(start,v=>v.every((x,i)=>x===target[i]),water=>{
+      const out=[];for(let from=0;from<3;from++)for(let to=0;to<3;to++){if(from===to)continue;const amount=Math.min(water[from],capacity[to]-water[to]);if(!amount)continue
+        const next=[...water];next[from]-=amount;next[to]+=amount;out.push([next,[from,to]])}return out
+    })
+  }
+  if(kind==='pegSolitaire'){
+    const start=cells.map(c=>c?.value??0),target=cells.findIndex(c=>c?.target)
+    return breadthFirst(start,v=>sum(v)===1&&v[target]===1,v=>{
+      const out=[];for(let i=0;i<v.length;i++)if(v[i]===1)for(const [dr,dc] of [[0,2],[2,0],[0,-2],[-2,0]]){
+        const r=Math.floor(i/n)+dr,c=i%n+dc;if(r<0||r>=n||c<0||c>=n)continue;const to=r*n+c,mid=(to+i)/2
+        if(cells[to]&&cells[mid]&&v[to]===0&&v[mid]===1){const next=[...v];next[i]=next[mid]=0;next[to]=1;out.push([next,[i,to]])}
+      }return out
+    })
+  }
+  const k=n-1,storehouse=kind==='storehouseSowing'
+  const path=storehouse?[2*n-1,...range(k).reverse(),...range(k).map(i=>n+i)]:[...range(n),...range(k).map(i=>(i+1)*n+k),...range(k).reverse().map(i=>k*n+i),...range(k-1).reverse().map(i=>(i+1)*n)]
+  const start=path.map(i=>cells[i].value??0),total=sum(start)
+  const own=i=>!storehouse?i>0:i>k
+  return breadthFirst(start,v=>v[0]===total,v=>{
+    const out=[];for(let i=1;i<v.length;i++)if(own(i)&&v[i]>0){
+      const next=[...v];let pit=i
+      for(;;){let hand=next[pit];next[pit]=0;let at=pit
+        while(hand--){at=(at+1)%next.length;next[at]++}
+        if(at===0)break
+        if(next[at]>1){pit=at;continue}
+        if(storehouse&&own(at)){const across=k-(at-k-1);next[0]+=next[at]+next[across];next[at]=next[across]=0}
+        break
+      }
+      out.push([next,[path[i],path[i]]])
+    }return out
+  })
+}
+
+async function solveFromVisibleBoard(page){
+  const d=await visibleGrid(page),{board,kind,n,cells}=d
+  const cell=i=>board.getByRole('button',{name:new RegExp('^Row '+(Math.floor(i/n)+1)+', column '+(i%n+1)+',')})
+  const moves=['towerOfHanoi','waterJugs','pegSolitaire','sowing','storehouseSowing']
+  if(moves.includes(kind)){
+    const solution=await visibleMoves(d); if(!solution)throw Error('No visible move solution: '+kind)
+    for(const [from,to] of solution){
+      const group=kind==='towerOfHanoi'?board.getByRole('button',{name:/^Peg /}):kind==='waterJugs'?board.getByRole('button',{name:/^Jug /}):null
+      await (group?group.nth(from):cell(from)).click()
+      if(from!==to)await (group?group.nth(to):cell(to)).click()
+    }
+    return
+  }
+  const solved=kind==='shapeFit'?await solveShapeFit(page,d):kind==='lightUp'?solveLightUp(d):kind==='loneNumbers'?solveLoneNumbers(d):visibleSolution(d)
+  if(!solved)throw Error('No solution from visible clues: '+kind)
+  if(kind==='mapColouring'){
+    const done=new Set()
+    for(let i=0;i<cells.length;i++)if(!done.has(cells[i].region)){const region=cells[i].region;done.add(region)
+      if(cells.some(c=>c.region===region&&c.given))continue
+      await page.getByRole('button',{name:'Colour '+solved[i],exact:true}).click();await cell(i).click()
+    }
+    return
+  }
+  if(kind==='shapeFit'){
+    for(const piece of [...new Set(solved)].filter(x=>x>0)){await page.getByRole('button',{name:'Piece '+piece,exact:true}).click()
+      for(let i=0;i<solved.length;i++)if(solved[i]===piece)await cell(i).click()
+    }return
+  }
+  if(['nonogram','maze','queens','lightUp','loneNumbers'].includes(kind)){
+    for(let i=0;i<cells.length;i++)if(cells[i]&&!cells[i].given&&solved[i]===1)await cell(i).click()
+    return
+  }
+  for(let i=0;i<cells.length;i++)if(cells[i]&&!cells[i].given){
+    await cell(i).click()
+    if(kind==='takuzu'){if(solved[i]===0)await cell(i).click()}
+    else await page.getByRole('button',{name:'Enter '+solved[i],exact:true}).click()
+  }
+}
+
+for(const family of families.filter(k=>!['sudoku','waterJugs'].includes(k)))test('visible full completion: '+family,async({page},testInfo)=>{
+  test.setTimeout(90000)
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('combobox',{name:'Puzzle',exact:true}).selectOption(family)
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  await expect(page.locator('#board')).toHaveAttribute('data-kind',family)
+  await solveFromVisibleBoard(page)
+  await expect(page.locator('#status')).toHaveText('Puzzle solved!')
+  await expect(page.locator('#record')).toContainText('Solved 1')
+  await page.screenshot({path:testInfo.outputPath(family+'-solved.png'),fullPage:true})
+  await page.getByRole('button',{name:'Back to puzzles'}).click()
+  await expect(page.getByRole('option',{name:'Solar',exact:true})).toBeEnabled()
+  await page.reload()
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await expect(page.getByRole('option',{name:'Solar',exact:true})).toBeEnabled()
+})
+test('real five-puzzle Daily clear earns a Star, unlocks Solar, then rolls to the next day with archive and sky preserved',async({page},testInfo)=>{
+  test.setTimeout(180000)
+  await page.clock.install({time:new Date('2026-12-28T12:00:00Z')})
+  await page.goto('/')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'Today',exact:true}).click()
+  const cards=page.locator('#dailyCards').getByRole('button')
+  await expect(cards).toHaveCount(5)
+  for(let i=0;i<5;i++){
+    await cards.nth(i).click()
+    const got=page.getByRole('button',{name:'Got it'})
+    if(await got.isVisible())await got.click()
+    // Sudoku is solved from visible givens, not a prewritten solution.
+    if(await page.locator('#board').getAttribute('data-kind')==='sudoku')await solveVisibleSudoku(page)
+    else await solveFromVisibleBoard(page)
+    await expect(page.locator('#status')).toHaveText('Puzzle solved!')
+  }
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 5/10')
+  await expect(page.locator('#dailyRewards')).toContainText('Stardust 5')
+  await expect(page.locator('#dailyRewards')).toContainText('Stars 1')
+  await expect(page.getByRole('option',{name:'Solar',exact:true})).toBeEnabled()
+  await page.getByRole('button',{name:'Back to puzzles'}).click()
+  await page.getByRole('button',{name:'Day streak',exact:true}).click()
+  const dialog=page.getByRole('dialog',{name:'Day streak',exact:true})
+  await expect(dialog.getByRole('button',{name:'1 Star',exact:true})).toBeVisible()
+  await dialog.getByRole('button',{name:'1 Star',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Star · 2026-12-28',exact:true})).toBeVisible()
+  await page.screenshot({path:testInfo.outputPath('earned-star-sky.png'),fullPage:true})
+  await page.getByRole('button',{name:'Close day streak',exact:true}).click()
+  await page.clock.fastForward(24*60*60*1000)
+  await page.getByRole('button',{name:'Today',exact:true}).click()
+  await expect(page.getByLabel('Daily day',{exact:true})).toHaveValue('2026-12-29')
+  await expect(page.locator('#dailyRewards')).toContainText('Stardust 0')
+  await expect(page.locator('#dailyRewards')).toContainText('Stars 1')
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 10/10')
+  await page.getByLabel('Daily day',{exact:true}).selectOption('2026-12-28')
+  await expect(page.locator('#dailyRewards')).toContainText('Stardust 5')
+  await expect(page.getByRole('option',{name:'Solar',exact:true})).toBeEnabled()
+})
+
+test('solo restart is a visible, deliberate paid retry; cancel preserves the board and practice disallows restart',async({page})=>{
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  const board=page.getByRole('group',{name:'Sudoku board'})
+  const first=board.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first()
+  const label=await first.getAttribute('aria-label')
+  await first.click()
+  await page.getByRole('button',{name:'Enter 1',exact:true}).click()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+  await expect(page.getByLabel('Next Photon')).toBeVisible()
+  await page.getByRole('button',{name:'Restart puzzle',exact:true}).click()
+  await page.getByRole('button',{name:'Cancel',exact:true}).click()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+  await page.getByRole('button',{name:'Resume',exact:true}).click()
+  await expect(page.getByRole('button',{name:/^Undo/})).toBeEnabled()
+  await page.getByRole('button',{name:'Restart puzzle',exact:true}).click()
+  await page.getByRole('button',{name:'Restart · 1 Photon',exact:true}).click()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 8/10')
+  await expect(board.getByRole('button',{name:label,exact:true})).toBeEnabled()
+  await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled()
+  await expect(page.getByLabel('Time')).toHaveText('0:00')
 })
