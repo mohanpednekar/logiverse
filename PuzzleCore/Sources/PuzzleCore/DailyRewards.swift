@@ -120,11 +120,12 @@ public struct PublicSky: Codable, Hashable, Sendable {
               let decoded = try? JSONDecoder().decode(PublicSky.self, from: data) else { return nil }
         let all = [decoded.stars, decoded.nebulae, decoded.supernovae]
         guard all.allSatisfy({ days in
-            days.count <= Self.sharedDayLimit && Set(days).count == days.count && days.allSatisfy {
+            days.count <= Self.sharedDayLimit && days.allSatisfy {
                 (2026...2100).contains($0.year) && (1...12).contains($0.month) && (1...31).contains($0.day)
             }
         }) else { return nil }
-        self.init(stars: decoded.stars, nebulae: decoded.nebulae, supernovae: decoded.supernovae)
+        self.init(stars: Array(Set(decoded.stars)), nebulae: Array(Set(decoded.nebulae)),
+                  supernovae: Array(Set(decoded.supernovae)))
     }
 
     static let sharedByteLimit = 500_000

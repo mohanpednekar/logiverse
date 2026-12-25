@@ -5,8 +5,9 @@ import PuzzleCore
 
 /// The player's sky, shared through CloudKit's public database so others can look at it. One
 /// record per Game Center player, holding only the reward days; nothing is published until the
-/// player turns sharing on (Friends), and turning it off removes the record. Only builds signed
-/// for the internal container have it (see docs/public-sky.md).
+/// player turns sharing on (Friends), and turning it off removes the record. The choice belongs
+/// to the Game Center player who made it, so another signing in on the device shares nothing.
+/// Only builds signed for the internal container have it (see docs/public-sky.md).
 @MainActor
 enum SkySharing {
     static let recordType = "PlayerSkyV1"
@@ -23,7 +24,13 @@ enum SkySharing {
     }
 
     static var isAvailable: Bool { database != nil }
-    static var isOn: Bool { UserDefaults.standard.bool(forKey: onKey) }
+    static var isOn: Bool { chosen(onKey) }
+
+    /// Whether the signed-in player is the one stored under `key`.
+    private static func chosen(_ key: String) -> Bool {
+        guard let id = player?.gamePlayerID else { return false }
+        return UserDefaults.standard.string(forKey: key) == id
+    }
 
     /// The signed-in player, if their ID stays the same from one launch to the next.
     private static var player: GKLocalPlayer? {
@@ -36,15 +43,16 @@ enum SkySharing {
     }
 
     static func turnOn(_ sky: PublicSky) async -> Bool {
-        UserDefaults.standard.set(true, forKey: onKey)
+        guard let player else { return false }
+        UserDefaults.standard.set(player.gamePlayerID, forKey: onKey)
         UserDefaults.standard.removeObject(forKey: removalKey)
         UserDefaults.standard.removeObject(forKey: sentKey)
         return await publish(sky)
     }
 
     static func turnOff() async -> Bool {
-        UserDefaults.standard.set(false, forKey: onKey)
-        UserDefaults.standard.set(true, forKey: removalKey)
+        UserDefaults.standard.removeObject(forKey: onKey)
+        UserDefaults.standard.set(player?.gamePlayerID, forKey: removalKey)
         return await remove()
     }
 
@@ -53,7 +61,7 @@ enum SkySharing {
     @discardableResult
     static func publish(_ sky: PublicSky) async -> Bool {
         guard isOn else {
-            return UserDefaults.standard.bool(forKey: removalKey) ? await remove() : true
+            return chosen(removalKey) ? await remove() : true
         }
         guard let database, let player else { return false }
         let encoder = JSONEncoder()

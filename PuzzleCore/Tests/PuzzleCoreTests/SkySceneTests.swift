@@ -298,7 +298,7 @@ final class SharedSkyTests: XCTestCase {
         }
         let day = DayKey(year: 2027, month: 3, day: 1)
         XCTAssertNil(PublicSky(shared: Data("junk".utf8)))
-        XCTAssertNil(PublicSky(shared: try data([day, day])))
+        XCTAssertEqual(PublicSky(shared: try data([day, day]))?.stars, [day])
         XCTAssertNil(PublicSky(shared: try data([DayKey(year: 2027, month: 13, day: 1)])))
         XCTAssertNil(PublicSky(shared: try data([DayKey(year: 1, month: 1, day: 1)])))
         XCTAssertNil(PublicSky(shared: try data((0..<3661).map { day.offset(by: $0) })))

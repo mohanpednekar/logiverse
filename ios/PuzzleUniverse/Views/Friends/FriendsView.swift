@@ -49,6 +49,7 @@ struct FriendsView: View {
             center.authenticate()
             await center.loadFriends(asking: false)
         }
+        .task(id: center.isSignedIn) { sharing = SkySharing.isOn }
         .fullScreenCover(item: $visiting) { SkyView(sky: $0.sky) }
     }
 
@@ -70,8 +71,10 @@ struct FriendsView: View {
         let sky = store.publicSky(today: store.currentGameDay)
         Task {
             let done = on ? await SkySharing.turnOn(sky) : await SkySharing.turnOff()
-            if !done, sharing == on {
-                sharingNote = on ? "Couldn't share just now. Check that iCloud is signed in; it will try again."
+            // Turning on needs a signed-in player with a lasting ID.
+            if on, !SkySharing.isOn { sharing = false }
+            if !done {
+                sharingNote = on ? "Couldn't share just now. Check that iCloud is signed in."
                     : "Couldn't remove it just now. It will try again."
             }
         }
