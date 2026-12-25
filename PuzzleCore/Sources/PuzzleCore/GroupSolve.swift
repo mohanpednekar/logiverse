@@ -67,6 +67,15 @@ public struct GroupSolve: Sendable {
         return [.needState]
     }
 
+    /// Shows someone on a board started afresh that the first one is still going, even when it
+    /// has no move left to send.
+    private mutating func correct(_ sender: String) -> [Message] {
+        guard isInCharge else { return [] }
+        players.insert(sender)
+        if !seats.contains(sender) { seats.append(sender) }
+        return [.state(session, sequence: sequence, seats: seats, provisional: false)]
+    }
+
     public mutating func tick() {
         if clockRunning { session.elapsed += 1 }
     }
@@ -96,8 +105,8 @@ public struct GroupSolve: Sendable {
             // A first board replaces one started afresh, never the other way round.
             let outranks = isSynced && isProvisional && !provisional
             if outranks, !order.contains(me) { return rejoin() }
-            guard !(isSynced && provisional && !isProvisional),
-                  order.contains(me), order.count <= 64, !isSynced || outranks || number >= sequence,
+            if isSynced, provisional, !isProvisional { return correct(sender) }
+            guard order.contains(me), order.count <= 64, !isSynced || outranks || number >= sequence,
                   board.puzzle == session.puzzle,
                   board.entries.count == session.puzzle.cellCount,
                   board.notes.count == session.puzzle.cellCount,
@@ -114,6 +123,7 @@ public struct GroupSolve: Sendable {
             return self.order(action)
         case .applied(let number, let action, let elapsed, let provisional):
             if isSynced, isProvisional, !provisional { return rejoin() }
+            if isSynced, provisional, !isProvisional { return correct(sender) }
             guard isSynced, provisional == isProvisional, sender == inCharge, number > sequence else { return [] }
             guard number == sequence + 1, let next = action.played(on: session) else {
                 isSynced = false
