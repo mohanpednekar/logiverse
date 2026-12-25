@@ -1,3 +1,5 @@
 # Logiverse public landing
 
 Static Cloudflare Pages project (production branch `main`, framework None, no build command, output `site`). Custom domain `logiverse.mohanpednekar.com`, HTTPS. The landing, platform status, and contact pages contain no playable game or ad scripts. Keep the actual native and browser status accurate. `/web/` is held as an honest coming-soon route until a verified browser artifact is published. When replacing it, use relative game asset URLs, update CSP/privacy for only the necessary routes and do not claim ads are live until the provider and consent checks pass. No hosted backend or shared purchases.
+
+The public TestFlight invitation `https://testflight.apple.com/join/m3GSMwXt` was verified in App Store Connect for Logiverse Public on 25 Dec. It has zero public builds at that check; label it Opening soon until an eligible public build is actually approved and available. App Store ID 6850096178 is not released. The public web/PWA link remains a status page until full feature parity and hosting are verified (#122); don't publish the Sudoku-only technical preview as the full game.
