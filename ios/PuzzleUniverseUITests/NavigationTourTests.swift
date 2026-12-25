@@ -165,7 +165,11 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertLessThanOrEqual(pad.frame.maxY, restore.frame.minY + 2)
         attachScreenshot(app, "dev-tools-puzzle-minimized")
         let solve = app.buttons["dev-quick-solve"]
-        XCTAssertTrue(solve.waitForExistence(timeout: 10) && solve.isHittable)
+        guard solve.waitForExistence(timeout: 10) && solve.isHittable else {
+            XCTFail("The minimized dock must offer a visible Solve action for the loaded puzzle")
+            return
+        }
+        XCTAssertFalse(app.buttons["dev-quick-day"].exists)
         solve.tap()
         let home = app.buttons["Back to the universe"]
         XCTAssertTrue(home.waitForExistence(timeout: 15) && home.isHittable)
@@ -236,12 +240,20 @@ final class NavigationTourTests: XCTestCase {
         open.tap()
         let start = app.buttons["league-start"]
         XCTAssertTrue(start.waitForExistence(timeout: 30))
-        let startReady = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: start)
-        wait(for: [startReady], timeout: 30)
+        // A fresh dev-save puzzle presents the same first-use rules as normal
+        // play. Dismiss the visible sheet before touching the Start card.
+        app.dismissFirstRules()
+        let startReady = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true AND hittable == true"), object: start)
+        guard XCTWaiter.wait(for: [startReady], timeout: 30) == .completed else {
+            XCTFail("The League Start button must be visible and enabled after the rules")
+            return
+        }
         XCTAssertTrue(app.descendants(matching: .any)["game-reference-time"].exists)
-        XCTAssertTrue(start.isHittable)
         start.tap()
-        XCTAssertTrue(start.waitForNonExistence(timeout: 5))
+        guard start.waitForNonExistence(timeout: 5) else {
+            XCTFail("Start must reveal the puzzle and begin the attempt")
+            return
+        }
         XCTAssertFalse(app.buttons["game-tool-hint"].exists)
         XCTAssertFalse(app.buttons["game-tool-check"].exists)
         XCTAssertFalse(app.buttons["game-tool-restart"].exists)
