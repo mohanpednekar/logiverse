@@ -9,6 +9,8 @@ import UIKit
 struct GroupSolveActivity: GroupActivity {
     static let activityIdentifier = "com.mohanpednekar.logiverse.group-solve"
     let puzzle: SharedPuzzle
+    /// Tells this player's own start apart from anyone else's of the same puzzle.
+    let id: UUID
 
     var metadata: GroupActivityMetadata {
         var metadata = GroupActivityMetadata()
@@ -37,8 +39,10 @@ final class GroupPlay {
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var outbox: Task<Void, Never>?
     @ObservationIgnored private var listening: Task<Void, Never>?
-    /// The puzzle this player is starting, so they hold the first board.
-    @ObservationIgnored private var starting: SharedPuzzle?
+    /// The activity this player is starting, so they hold the first board.
+    @ObservationIgnored private var starting: UUID?
+    /// Kept alive: a new observer can still read false during a call.
+    @ObservationIgnored private let observer = GroupStateObserver()
     @ObservationIgnored private var screen: UIViewController?
     @ObservationIgnored private var waited = 0
 
@@ -57,11 +61,12 @@ final class GroupPlay {
     /// for choosing who.
     func start(_ puzzle: SharedPuzzle) {
         listen()
-        starting = puzzle
-        let activity = GroupSolveActivity(puzzle: puzzle)
-        if GroupStateObserver().isEligibleForGroupSession {
+        let activity = GroupSolveActivity(puzzle: puzzle, id: UUID())
+        starting = activity.id
+        if observer.isEligibleForGroupSession {
             Task {
-                do { _ = try await activity.activate() } catch { starting = nil }
+                let started = (try? await activity.activate()) ?? false
+                if !started, starting == activity.id { starting = nil }
             }
         } else if let controller = try? GroupActivitySharingController(activity) {
             GameCenter.topViewController()?.present(controller, animated: true)
@@ -98,13 +103,18 @@ final class GroupPlay {
         isShowing = false
     }
 
+    /// The screen left without Leave, because something under it was dismissed.
+    func screenGone() {
+        if let screen, screen.presentingViewController == nil { close() }
+    }
+
     private func join(_ session: GroupSession<GroupSolveActivity>) {
         // A new activity takes the place of the last.
         self.session?.leave()
         reset()
         let puzzle = session.activity.puzzle
-        let isStarter = starting == puzzle
-        starting = nil
+        let isStarter = starting == session.activity.id
+        if isStarter { starting = nil }
         guard let solve = GroupSolve(me: session.localParticipant.id.uuidString, puzzle: puzzle, starting: isStarter) else {
             needsUpdate = true
             session.leave()
@@ -150,13 +160,16 @@ final class GroupPlay {
     private func tick() {
         guard var solve, !ended else { return }
         if solve.isSynced {
+            waited = 0
             solve.tick()
             self.solve = solve
             return
         }
+        // Waiting for the board only counts once we are in the session.
+        if let session, case .joined = session.state {} else { return }
         waited += 1
-        if waited >= 10, solve.players.count == 1 {
-            // Whoever held the board has gone and nobody else is here: start it afresh.
+        if waited >= 15, solve.me == solve.players.min() {
+            // Nobody has answered, so whoever held the board has gone: one player starts afresh.
             self.solve = GroupSolve(me: solve.me, puzzle: solve.puzzle, starting: true)
         } else if waited % 3 == 0 {
             send([.needState])

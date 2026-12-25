@@ -20,6 +20,7 @@ struct GroupSolveScreen: View {
             .navigationTitle(group.solve?.puzzle.kind.displayName ?? "Solve together")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Leave") { group.close() } } }
+            .onDisappear { Task { @MainActor in group.screenGone() } }
         }
     }
 
