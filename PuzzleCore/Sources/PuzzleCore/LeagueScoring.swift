@@ -57,6 +57,8 @@ public enum LeagueScoring {
         public let league: League
         public let challenge: Challenge
         public let playerKey: UInt64
+        /// V4 uses a complete weekly admission identity, never a V3 daily retry.
+        public let weekly: WeeklyLeagueAttempt?
 
         public init?(day: DayKey, league: League, challenge: Challenge, playerKey: UInt64, completedSlots: Set<Int> = []) {
             guard playerKey != 0, LeagueScoring.challenges(on: day, league: league, completedSlots: completedSlots).contains(challenge) else { return nil }
@@ -64,17 +66,28 @@ public enum LeagueScoring {
             self.league = league
             self.challenge = challenge
             self.playerKey = playerKey
+            weekly = nil
+        }
+
+        public init(weekly attempt: WeeklyLeagueAttempt) {
+            day = attempt.week.monday
+            league = attempt.league
+            challenge = .init(slot: attempt.slot.number, kind: attempt.slot.family, difficulty: attempt.puzzle.difficulty)
+            playerKey = attempt.playerKey
+            weekly = attempt
         }
 
         public var seed: UInt64 {
-            Seeds.combine(0x5343_4F52_4544_4244, UInt64(bitPattern: Int64(day.dayNumber)),
+            if let weekly { return weekly.puzzle.seed }
+            return Seeds.combine(0x5343_4F52_4544_4244, UInt64(bitPattern: Int64(day.dayNumber)),
                           UInt64(league.rawValue), UInt64(challenge.slot), Seeds.code(for: challenge.kind), playerKey)
         }
 
         public var puzzleID: String { "\(challenge.kind.rawValue)-\(challenge.difficulty.rawValue)-\(seed)" }
 
         public func puzzle() -> Puzzle {
-            PuzzleGenerator.generate(kind: challenge.kind, difficulty: challenge.difficulty, seed: seed,
+            if let weekly { return weekly.puzzle }
+            return PuzzleGenerator.generate(kind: challenge.kind, difficulty: challenge.difficulty, seed: seed,
                                      version: DailyChallenge.generatorVersion(on: day))
         }
     }

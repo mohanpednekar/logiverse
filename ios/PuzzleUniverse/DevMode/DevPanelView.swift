@@ -303,16 +303,16 @@ struct DevPanelView: View {
         let best = state.day(dev.today).bestSeconds
         return Section {
             LabeledContent("League", value: state.hasJoined ? state.league.displayName : "Not joined yet")
-            Button(state.rulesVersion == .scored ? "Legacy league preview" : "Score-only league preview") { dev.toggleScorePreview() }
+            Button(state.rulesVersion.isScoreBased ? "Legacy league preview" : "Weekly league preview") { dev.toggleScorePreview() }
                 .accessibilityIdentifier("dev-league-score-preview")
-            if state.rulesVersion != .scored { LabeledContent("Today's best", value: best?.clockString ?? "None") }
+            if !state.rulesVersion.isScoreBased { LabeledContent("Today's best", value: best?.clockString ?? "None") }
             HStack {
                 Button("Down a league") { dev.moveLeague(by: -1) }.disabled(state.league == .asteroid)
                 Spacer()
                 Button("Up a league") { dev.moveLeague(by: 1) }.disabled(state.league == .singularity)
             }
             .buttonStyle(.bordered)
-            if state.rulesVersion != .scored { HStack {
+            if !state.rulesVersion.isScoreBased { HStack {
                 Button("Best 2:00") { dev.setLeagueBest(seconds: 120) }
                 Spacer()
                 Button("Best 10:00") { dev.setLeagueBest(seconds: 600) }

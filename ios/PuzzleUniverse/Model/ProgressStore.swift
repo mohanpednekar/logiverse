@@ -283,7 +283,7 @@ final class ProgressStore {
 
     var currentGameDay: DayKey { gameDay(at: now()) }
     var currentLeagueDay: DayKey {
-        isCanonicalCandidate || league.rulesVersion == .scored ? CanonicalCalendar.globalLeague.day(at: now()) : currentGameDay
+        isCanonicalCandidate || league.rulesVersion.isScoreBased ? CanonicalCalendar.globalLeague.day(at: now()) : currentGameDay
     }
 
     private func gameDay(at date: Date) -> DayKey {
@@ -293,7 +293,7 @@ final class ProgressStore {
     }
 
     private func leagueBoundary(_ day: DayKey) -> Date {
-        if isCanonicalCandidate || league.rulesVersion == .scored { return CanonicalCalendar.globalLeague.boundary(of: day) }
+        if isCanonicalCandidate || league.rulesVersion.isScoreBased { return CanonicalCalendar.globalLeague.boundary(of: day) }
         return day.date()
     }
 
@@ -533,7 +533,7 @@ final class ProgressStore {
     /// Full Monday-through-Sunday absolute score, including caps for every missed
     /// day. A late join must not gain a smaller weekly total against real players.
     private func recordCanonicalLeagueScore(for league: LeagueState, week: LeagueWeek) -> Set<String> {
-        guard league.rulesVersion != .scored else { return [] }
+        guard !league.rulesVersion.isScoreBased else { return [] }
         let statement = CanonicalLeagueScore(week: week, league: league.league, version: league.rulesVersion,
                                              seconds: Int(league.weekSeconds(week, from: 0).rounded()))
         let key = week.monday.description
@@ -1174,8 +1174,12 @@ final class ProgressStore {
     /// Old saves earn the honors their genuine recorded landing sites already establish.
     /// The derived union is pure until a real migration or solve is committed.
     var journeyHonors: [JourneyHonor] {
-        let byID = data.journeyHonors ?? Dictionary(uniqueKeysWithValues:
+        var byID = data.journeyHonors ?? Dictionary(uniqueKeysWithValues:
             JourneyHonors.earned(history: expeditionHistory, solved: expeditionSolved).map { ($0.id, $0) })
+        // Competitive cosmetics can only be projected from confirmed V4
+        // settlement receipts, never from a copied journey collection.
+        byID = byID.filter { !$0.key.hasPrefix("honor.v1.league.") }
+        for honor in league.weeklyHonors?.collectibles ?? [] { byID[honor.id] = honor }
         return byID.values.sorted { $0.id < $1.id }
     }
 
@@ -1870,7 +1874,7 @@ final class ProgressStore {
     /// is no longer the next try (midnight passed, or another try was started meanwhile).
     func startLeagueAttempt(_ attempt: LeagueAttempt) -> Bool {
         let today = currentLeagueDay
-        guard attempt.day == today else { return false }
+        guard attempt.belongs(to: today) else { return false }
         var state = league
         state.join(today: today)
         if attempt.scored != nil {
@@ -1879,7 +1883,7 @@ final class ProgressStore {
             flush()
             return true
         }
-        guard state.rulesVersion != .scored else { return false }
+        guard !state.rulesVersion.isScoreBased else { return false }
         // A try spent by an older version before its board showed has no clock yet: Start starts
         // it without spending another.
         if state.openAttempt(today: today) == attempt, state.elapsed(attempt, at: 0) == nil {
@@ -1941,7 +1945,7 @@ final class ProgressStore {
     func abandonScoredLeagueAttempt(_ attempt: LeagueAttempt) {
         guard saveKey == Self.devSaveKey else { return }
         var state = league
-        guard state.abandonScoredAttempt(attempt) else { return }
+        guard state.abandonScoredAttempt(attempt, at: now().timeIntervalSince1970) else { return }
         data.league = state
         clearSession(id: LeagueRound.puzzleID(for: attempt))
         flush()

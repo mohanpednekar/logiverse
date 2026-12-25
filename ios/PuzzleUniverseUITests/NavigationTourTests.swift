@@ -8,7 +8,7 @@ import UIKit
 /// one iPhone; the Screenshots workflow (on request) runs it on the smallest and largest.
 final class NavigationTourTests: XCTestCase {
     @MainActor
-    func testScoreOnlyLeaguePreviewUsesVisibleReferenceAndOneStart() {
+    func testWeeklyLeaguePreviewOwnsOneOpenAttemptAndRetryBudget() {
         let app = XCUIApplication.onTestDay()
         app.launchArguments += ["-dev-mode", "-test-store", "-reset-test-store", "-sample-dailies", "0"]
         app.launch()
@@ -57,6 +57,7 @@ final class NavigationTourTests: XCTestCase {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: open)
         wait(for: [ready], timeout: 30)
         XCTAssertTrue(app.descendants(matching: .any)["league-reference-1"].exists)
+        XCTAssertTrue(app.staticTexts["league-slot-remaining-1"].label.contains("5"), "First Asteroid entry starts with five attempts")
         open.tap()
         let start = app.buttons["league-start"]
         XCTAssertTrue(start.waitForExistence(timeout: 30))
@@ -73,6 +74,15 @@ final class NavigationTourTests: XCTestCase {
         let clock = app.descendants(matching: .any)["league-clock"]
         XCTAssertTrue(clock.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["league-score-open-1"].exists, "An open slot cannot be started again")
+        let abandon = app.buttons["Abandon"]
+        app.assertReachable(abandon, "Abandon the current attempt")
+        abandon.tap()
+        let confirm = app.buttons["Abandon attempt"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5) && confirm.isHittable)
+        confirm.tap()
+        let retry = app.buttons["league-score-open-1"]
+        app.assertReachable(retry, "Retry after an abandoned attempt")
+        XCTAssertTrue(app.staticTexts["league-slot-remaining-1"].label.contains("4"), "Abandoning consumes exactly one attempt")
     }
 
     @MainActor

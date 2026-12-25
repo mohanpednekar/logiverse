@@ -173,12 +173,12 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
     } : nil
     let equipped = state.equippedHonor.flatMap { id in journey.honors.first { $0.id == id && equippableHonor($0) } }
     let localLeague: WebPracticeSummary? = mode == "practice" && openMenu ? state.daily.map {
-        WebPracticeSummary(practice, today: utcToday, league: state.selectedLeague ?? .asteroid, player: $0.player, region: state.regionCode)
+        WebPracticeSummary(practice, today: utcToday, league: state.selectedLeague ?? .asteroid, player: $0.player, region: state.regionCode, timestamp: now.timeIntervalSince1970)
     } : nil
-    let referenceSeconds: Double? = s.flatMap { game in game.isTimed ? practiceReference(game.puzzle) : nil }
+    let referenceSeconds: Double? = s.flatMap { game in game.leagueAttempt?.scored?.weekly?.reference.seconds ?? (game.isTimed ? practiceReference(game.puzzle) : nil) }
     let wallElapsed: Double
-    if let attempt = s?.leagueAttempt?.scored {
-        wallElapsed = practice.days[practice.key(attempt.day, attempt.league)]?.elapsed(attempt, at: now.timeIntervalSince1970) ?? 0
+    if let attempt = s?.leagueAttempt?.scored?.weekly {
+        wallElapsed = practice.weeks?[practice.key(attempt.week.monday, attempt.league)]?.elapsed(attempt, at: now.timeIntervalSince1970) ?? 0
     } else { wallElapsed = 0 }
     let daily: WebDailySummary? = mode == "today" && s?.completed != false ? state.daily.flatMap { progress in
         state.today.map { today in WebDailySummary(progress, day: state.selectedDay ?? today, today: today, region: state.regionCode) }
@@ -289,7 +289,10 @@ func validSoloSession(_ s: GameSession) -> Bool {
             guard let level = PackCatalog.bundled.level(ref) ?? Expedition.level(ref) else { return false }
             reference = level.puzzle()
         } else if let attempt = s.leagueAttempt {
-            guard let scored = attempt.scored, (1970...2100).contains(scored.day.year),
+            guard let scored = attempt.scored, let weekly = scored.weekly, weekly.slot.tier != .singular,
+                  weekly.puzzle == p, weekly.version == WeeklyLeaguePolicy.version,
+                  WeeklyLeaguePolicy.announced(week: weekly.week, league: weekly.league).contains(weekly.slot),
+                  (1970...2100).contains(scored.day.year),
                   (1...12).contains(scored.day.month), (1...31).contains(scored.day.day),
                   DayKey(dayNumber: scored.day.dayNumber) == scored.day else { return false }
             reference = scored.puzzle()
@@ -324,7 +327,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
               decoded.daily.map({ $0.isValid }) ?? true,
               decoded.journey.map({ $0.isValid }) ?? true, decoded.practice.map({ $0.isValid }) ?? true,
               decoded.profile.map({ $0.isValid }) ?? true,
-              decoded.practice?.days.values.allSatisfy({ $0.playerKey == decoded.daily?.player }) ?? true,
+              decoded.practice?.weeks?.values.allSatisfy({ $0.playerKey == decoded.daily?.player }) ?? true,
               decoded.mode.map({ ["explore","today","worlds","journey","practice","profile"].contains($0) }) ?? true,
               (decoded.suspended?.count ?? 0) <= 100,
               decoded.session.map(validSoloSession) ?? true else { return "{}" }
@@ -389,7 +392,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
         guard let attempt = state.session?.leagueAttempt?.scored, state.session?.completed == false
         else { return reply(state, now: now, error: "No active practice attempt") }
         var practice = state.practice ?? WebLeaguePractice()
-        guard practice.abandon(attempt) else { return reply(state, now: now, error: "Practice already closed") }
+        guard practice.abandon(attempt, at: timestamp) else { return reply(state, now: now, error: "Practice already closed") }
         state.practice = practice; state.session = nil; state.started = false
         state.hintEntries = nil; state.hintDepth = nil
         return reply(state, now: now)
@@ -686,7 +689,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
         if let attempt = session.leagueAttempt?.scored {
             var practice = state.practice ?? WebLeaguePractice()
             let result = practice.finish(attempt, session: session, at: timestamp)
-            if result == nil { _ = practice.abandon(attempt) }
+            if result == nil { _ = practice.abandon(attempt, at: timestamp) }
             state.practice = practice; state.session = session
             return reply(state, now: now, error: result == nil ? "Practice score expired" : nil)
         }

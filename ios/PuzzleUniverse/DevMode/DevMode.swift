@@ -457,14 +457,14 @@ final class DevModeController {
     func toggleScorePreview() {
         guard isActive, let store, store.saveKey == ProgressStore.devSaveKey else { return }
         var state = store.league
-        if state.rulesVersion == .scored {
+        if state.rulesVersion.isScoreBased {
             state.devLeaveScoredLeagues()
         } else {
-            state.devUseScoredLeagues(today: CanonicalCalendar.globalLeague.day(at: store.now()), playerKey: max(1, store.playerSeed))
+            state.devUseWeeklyLeagues(today: CanonicalCalendar.globalLeague.day(at: store.now()), playerKey: max(1, store.playerSeed))
         }
         store.editSave { $0.league = state }
         store.flush()
-        status = state.rulesVersion == .scored ? "Score-only league preview enabled." : "Legacy league preview enabled."
+        status = state.rulesVersion.isScoreBased ? "Weekly league preview enabled." : "Legacy league preview enabled."
     }
 
     /// Up or down a league straight away (the League screen joins the player first if needed).
