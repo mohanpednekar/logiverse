@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 
 test('shared WASM engine and resources', async ({ page })=>{
   await page.goto('/')
@@ -202,7 +202,6 @@ for(const kind of families) test('playable family: '+kind,async({page},testInfo)
   await page.getByRole('button',{name:'Got it'}).click()
   const board=page.locator('#board')
   await expect(board).toHaveAttribute('data-kind',kind)
-  await page.screenshot({path:testInfo.outputPath(kind+'.png'),fullPage:true})
   const cells=board.getByRole('button')
   const before=await cells.allTextContents()
   const enabled=board.locator('button:enabled')
@@ -214,6 +213,7 @@ for(const kind of families) test('playable family: '+kind,async({page},testInfo)
     await page.getByRole('button',{name:'Enter 1',exact:true}).click()
   }
   await expect(page.getByRole('button',{name:/^Undo/})).toBeEnabled()
+  await page.screenshot({path:testInfo.outputPath(kind+'-active.png'),fullPage:true})
   await page.getByRole('button',{name:/^Undo/}).click()
   expect(await cells.allTextContents()).toEqual(before)
   await page.reload()
@@ -228,11 +228,12 @@ test.describe('Japanese region names',()=>{
   test('native clearance naming is applied before selecting a board',async({page})=>{
     await page.goto('/')
     await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-    await expect(page.getByRole('heading',{name:'Number Place'})).toBeVisible()
+    await expect(page.getByRole('heading',{name:'Explore',exact:true})).toBeVisible()
     await expect(page.getByLabel('Puzzle',{exact:true})).toHaveValue('sudoku')
     await expect(page.getByRole('option',{name:'Number Place',exact:true})).toBeAttached()
     await expect(page.getByRole('option',{name:'Jigsaw Number Place',exact:true})).toBeAttached()
     await page.getByRole('button',{name:'New puzzle'}).click()
+    await expect(page.getByRole('heading',{name:'Number Place',exact:true})).toBeVisible()
     await expect(page.getByRole('dialog',{name:'How to play Number Place',exact:true})).toBeVisible()
   })
 })
@@ -378,6 +379,45 @@ test('real previous-schema local save upgrades without losing paid attempt, boar
   await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
 })
 
+test.describe('Versioned offline fallback',()=>{
+  test.use({serviceWorkers:'allow'})
+  test('an evicted runtime asset rejects newer network bytes, then restores the old save',async({page})=>{
+    await page.goto('/?seed=42')
+    await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+    await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller),{timeout:30000}).toBe(true)
+    await page.getByRole('button',{name:'New puzzle'}).click()
+    await page.getByRole('button',{name:'Got it'}).click()
+    const cell=page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first()
+    const label=(await cell.getAttribute('aria-label')).replace('empty','1')
+    await cell.click()
+    await page.getByRole('button',{name:'Enter 1',exact:true}).click()
+    await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+    // Technical fault injection: evict a cached executable, not any game data.
+    const evicted=await page.evaluate(async()=>{
+      const url=new URL('./app.js',location.href).href
+      for(const name of await caches.keys()){
+        if(!name.startsWith('logiverse-preview-'))continue
+        const cache=await caches.open(name)
+        if(await cache.match(url))return cache.delete(url)
+      }
+      return false
+    })
+    expect(evicted).toBe(true)
+    const path=new URL('./dist/app.js',import.meta.url), original=readFileSync(path)
+    try{
+      // Simulate a newer deployment at the canonical runtime URL.
+      writeFileSync(path,'export {} // Different version of app.js\n')
+      await page.reload()
+      await expect(page.getByRole('status').filter({hasText:'This preview version is incomplete'})).toBeVisible({timeout:15000})
+    }finally{writeFileSync(path,original)}
+    await page.reload()
+    await expect(page.getByRole('button',{name:'Resume',exact:true})).toBeEnabled({timeout:30000})
+    await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+    await page.getByRole('button',{name:'Resume',exact:true}).click()
+    await expect(page.getByRole('button',{name:label,exact:true})).toBeVisible()
+    await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeEnabled()
+  })
+})
 async function solveVisibleSudoku(page){
   const cells=page.getByRole('button',{name:/^Row \d+, column \d+, /})
   await expect(cells).toHaveCount(81)
@@ -439,4 +479,68 @@ test('real local League practice uses free score-only attempts with hidden sixth
   await page.getByRole('combobox',{name:'Practice league',exact:true}).selectOption('8')
   await expect(page.getByRole('button',{name:'Singularity challenge locked',exact:true})).toBeDisabled()
   await expect(page.locator('#practiceCards').getByRole('button')).toHaveCount(6)
+})
+
+test('active compact Nonogram has readable clues and a dominant board without horizontal overflow',async({page},testInfo)=>{
+  await page.setViewportSize({width:320,height:568})
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('combobox',{name:'Puzzle',exact:true}).selectOption('nonogram')
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  const board=page.getByRole('group',{name:'Nonogram board'})
+  await board.getByRole('button').first().click()
+  await expect(page.getByRole('button',{name:'Pause',exact:true})).toBeEnabled()
+  await expect(board.locator('.edge-clue')).toHaveCount(10)
+  for(const clue of await board.locator('.edge-clue').all())await expect(clue).toBeVisible()
+  const box=await board.boundingBox()
+  expect(box.width).toBeGreaterThan(240)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
+  await expect(page.getByRole('combobox',{name:'Puzzle',exact:true})).toBeHidden()
+  await expect(page.getByRole('button',{name:'Fill',exact:true})).toBeVisible()
+  await page.screenshot({path:testInfo.outputPath('compact-nonogram-active.png'),fullPage:true})
+})
+test('tablet landscape Shape Fit keeps board leading and top/bottom controls trailing, with paint contrast',async({page},testInfo)=>{
+  await page.setViewportSize({width:1024,height:768})
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('combobox',{name:'Puzzle',exact:true}).selectOption('shapeFit')
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  const shape=page.getByRole('button',{name:'Piece 1',exact:true})
+  const before=await shape.locator('.tile').evaluateAll(tiles=>tiles.map(t=>[t.style.gridRow,t.style.gridColumn]))
+  await page.getByRole('button',{name:'Rotate piece',exact:true}).click()
+  expect(await shape.locator('.tile').evaluateAll(tiles=>tiles.map(t=>[t.style.gridRow,t.style.gridColumn]))).not.toEqual(before)
+  const board=page.getByRole('group',{name:'Shape Fit board'})
+  const cell=board.locator('button:enabled').first()
+  await cell.click()
+  await expect(page.getByRole('button',{name:'Pause',exact:true})).toBeEnabled()
+  const [bb,tt,bt]=await Promise.all([board.boundingBox(),page.locator('#gameTopControls').boundingBox(),page.locator('#gameBottomControls').boundingBox()])
+  expect(bb.x+bb.width).toBeLessThan(tt.x)
+  expect(bb.x+bb.width).toBeLessThan(bt.x)
+  expect(tt.y).toBeLessThan(bt.y)
+  expect(bb.width).toBeGreaterThan(400)
+  const contrast=await cell.evaluate(el=>{
+    const luminance=rgb=>{const c=rgb.match(/[0-9.]+/g).slice(0,3).map(x=>Number(x)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]}
+    const styles=getComputedStyle(el),a=luminance(styles.color),b=luminance(styles.backgroundColor)
+    return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)
+  })
+  expect(contrast).toBeGreaterThanOrEqual(4.5)
+  await page.screenshot({path:testInfo.outputPath('tablet-landscape-shape-active.png'),fullPage:true})
+})
+test('short landscape keeps Sudoku board and play controls usable without horizontal overflow',async({page},testInfo)=>{
+  await page.setViewportSize({width:844,height:390})
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  await page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first().click()
+  await page.getByRole('button',{name:'Enter 1',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Pause',exact:true})).toBeEnabled()
+  const board=page.getByRole('group',{name:'Sudoku board'})
+  const [bb,bt]=await Promise.all([board.boundingBox(),page.locator('#gameBottomControls').boundingBox()])
+  expect(bb.x+bb.width).toBeLessThan(bt.x)
+  expect(bb.width).toBeGreaterThan(200)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
+  await page.screenshot({path:testInfo.outputPath('short-landscape-sudoku-active.png'),fullPage:true})
 })

@@ -34,20 +34,37 @@ const VERSION=${JSON.stringify(version)}, FILES=${JSON.stringify(files)}, CHECKS
 const scope=self.registration.scope
 const prefix='logiverse-preview-'+scope+'-'
 const key=prefix+VERSION
-const urls=new Set(FILES.map(path=>new URL(path,scope).href))
+const pathsByURL=new Map(FILES.map(path=>[new URL(path,scope).pathname,path]))
+async function verifiedResponse(path){
+  const request=new Request(new URL(path,scope),{cache:'reload'})
+  const response=await fetch(request)
+  if(!response.ok)throw Error('Offline asset unavailable')
+  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',await response.clone().arrayBuffer()))
+  const actual=Array.from(digest,v=>v.toString(16).padStart(2,'0')).join('')
+  if(actual!==CHECKS[path])throw Error('Offline asset version mismatch')
+  return response
+}
+function unavailable(){return new Response('This preview version is unavailable. Reconnect and reopen after the update. Your local save is unchanged.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}})}
+async function verifiedAsset(path){
+  try{
+    const cache=await caches.open(key),url=new URL(path,scope).href
+    const cached=await cache.match(url)
+    if(cached)return cached
+    // A browser may evict one file while this worker still controls a page.
+    // Only the exact installed version can refill that entry; a newer deployment
+    // is never mixed with the current engine/UI.
+    const response=await verifiedResponse(path)
+    try{await cache.put(url,response.clone())}catch{/* Verified bytes remain safe if storage is full. */}
+    return response
+  }catch{return unavailable()}
+}
 self.addEventListener('install', e=>e.waitUntil((async()=>{
   const cache=await caches.open(key)
   try{
     // A new offline shell must be complete before activation. Reload requests
     // bypass the HTTP cache so this release cannot mix old JS and new WASM.
     for(const path of FILES){
-      const request=new Request(new URL(path,scope),{cache:'reload'})
-      const response=await fetch(request)
-      if(!response.ok)throw Error('Offline asset unavailable')
-      const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',await response.clone().arrayBuffer()))
-      const actual=Array.from(digest,v=>v.toString(16).padStart(2,'0')).join('')
-      if(actual!==CHECKS[path])throw Error('Offline asset version mismatch')
-      await cache.put(request,response)
+      await cache.put(new URL(path,scope).href,await verifiedResponse(path))
     }
   }catch(error){await caches.delete(key);throw error}
 })()))
@@ -63,10 +80,11 @@ self.addEventListener('fetch', e=>{
     // While this worker is active, navigation and assets use one coherent,
     // complete version. Updates activate after old clients close.
     if(url.pathname===new URL(scope).pathname||url.pathname===new URL('index.html',scope).pathname){
-      e.respondWith(caches.open(key).then(cache=>cache.match(new URL('index.html',scope).href)).then(response=>response||fetch(e.request)))
+      e.respondWith(verifiedAsset('./index.html'))
     }
     return
   }
-  if(urls.has(url.href))e.respondWith(caches.open(key).then(cache=>cache.match(e.request)).then(response=>response||fetch(e.request)))
+  const path=pathsByURL.get(url.pathname)
+  if(path)e.respondWith(verifiedAsset(path))
 })
 `)

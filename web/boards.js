@@ -1,11 +1,15 @@
 // Browser presentation only. Generation, legality, edits, undo and scoring are in PuzzleCore.
 const colours=['#354052','#8b67c8','#3c9db0','#d79a50','#c96989','#72ae83','#7b92c0','#ac8b6d']
 const colour=v=>colours[v%colours.length]
+function contrast(hex){const v=hex.slice(1).match(/.{2}/g).map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*v[0]+.7152*v[1]+.0722*v[2]>.179?'#000':'#fff'}
+function orient(points,state={turn:0,flip:false}){let p=points.map(([r,c])=>[r,state.flip?-c:c]);for(let i=0;i<state.turn;i++)p=p.map(([r,c])=>[c,-r]);const mr=Math.min(...p.map(x=>x[0])),mc=Math.min(...p.map(x=>x[1]));return p.map(([r,c])=>[r-mr,c-mc])}
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 const op={add:'+',subtract:'−',multiply:'×',divide:'÷'}
-function clue(grid,values,row,col,label){
-  const e=el('span','edge-clue',values.filter(x=>x!==0).join(' '))
-  e.style.gridRow=row;e.style.gridColumn=col;e.setAttribute('aria-label',label+': '+values.join(', '));grid.append(e)
+function clue(grid,values,row,col,label,nonogram=false,vertical=false){
+  const visible=nonogram?(values.length?values:[0]):values.filter(x=>x!==0)
+  const e=el('span','edge-clue'+(nonogram?(vertical?' nonogram-top':' nonogram-left'):'') )
+  for(const value of visible)e.append(el('span','clue-digit',value))
+  e.style.gridRow=row;e.style.gridColumn=col;e.setAttribute('aria-label',label+': '+visible.join(', '));grid.append(e)
 }
 function boundary(b,m,i,regions){
   const n=m.size, r=Math.floor(i/n), c=i%n
@@ -17,12 +21,17 @@ export function renderBoard(grid,m,{selected,hintCells,blocked,onCell}){
   if(!m.size)return
   const n=m.size,k=m.kind
   const clueGrid=k==='nonogram'||k==='skyscrapers', both=k==='skyscrapers'
+  if(k==='nonogram'){
+    const row=Math.max(1,...m.rowClues.map(c=>c.length)),col=Math.max(1,...m.columnClues.map(c=>c.length))
+    grid.style.gridTemplateColumns=`minmax(30px,${Math.max(1,row*.6)}fr) repeat(${n},minmax(0,1fr))`
+    grid.style.gridTemplateRows=`minmax(24px,${Math.max(1,col*.62)}fr) repeat(${n},minmax(0,1fr))`
+  }else{grid.style.gridTemplateColumns='';grid.style.gridTemplateRows=''}
   grid.dataset.kind=k
   grid.style.setProperty('--size',k==='towerOfHanoi'||k==='waterJugs'?3:n+(clueGrid?(both?2:1):0))
   if(clueGrid){
     for(let i=0;i<n;i++){
-      clue(grid,both?m.columnClues[i].slice(0,1):m.columnClues[i],1,i+2,'Column '+(i+1))
-      clue(grid,both?m.rowClues[i].slice(0,1):m.rowClues[i],i+2,1,'Row '+(i+1))
+      clue(grid,both?m.columnClues[i].slice(0,1):m.columnClues[i],1,i+2,'Column '+(i+1),k==='nonogram',true)
+      clue(grid,both?m.rowClues[i].slice(0,1):m.rowClues[i],i+2,1,'Row '+(i+1),k==='nonogram',false)
       if(both){clue(grid,m.columnClues[i].slice(1),n+2,i+2,'Bottom column '+(i+1));clue(grid,m.rowClues[i].slice(1),i+2,n+2,'Right row '+(i+1))}
     }
   }
@@ -57,7 +66,7 @@ export function renderBoard(grid,m,{selected,hintCells,blocked,onCell}){
     if(k==='loneNumbers'){value=m.layout[i];if(v===1)b.classList.add('shaded');if(v===0)b.classList.add('marked');label+=', number '+value}
     if(k==='shapeFit'&&given){b.classList.add('offboard');value=''}
     else if(k==='shapeFit'||k==='mapColouring'){
-      if(v!=null)b.style.background=colour(v)
+      if(v!=null){b.style.background=colour(v);b.style.color=contrast(colour(v))}
       value=v??''; if(k==='mapColouring')label+=', region '+(m.layout[i]+1)
     }
     if(k==='pegSolitaire'){
@@ -108,7 +117,7 @@ export function renderBoard(grid,m,{selected,hintCells,blocked,onCell}){
     grid.append(b)
   }
 }
-export function renderPad(pad,m,{selected,brush,blocked,onValue,onBrush}){
+export function renderPad(pad,m,{selected,brush,pieceTransforms={},blocked,onValue,onBrush}){
   pad.replaceChildren()
   const tray=['shapeFit','mapColouring','nonogram'].includes(m.kind)
   const values=m.usesNumberPad?m.symbols:tray?m.symbols:[]
@@ -121,7 +130,7 @@ export function renderPad(pad,m,{selected,brush,blocked,onValue,onBrush}){
       b.setAttribute('aria-label',m.kind==='nonogram'?(v===1?'Fill':'Cross'):m.kind==='shapeFit'?'Piece '+v:'Colour '+v)
       if(m.kind==='mapColouring')b.style.background=colour(v)
       if(m.kind==='shapeFit'){
-        const shape=m.pieces[v-1]??[],s=el('span','piece')
+        const shape=orient(m.pieces[v-1]??[],pieceTransforms[v]),s=el('span','piece')
         const cols=Math.max(0,...shape.map(p=>p[1]))+1,rows=Math.max(0,...shape.map(p=>p[0]))+1
         s.style.gridTemplateColumns='repeat('+cols+', 10px)';s.style.gridTemplateRows='repeat('+rows+', 10px)'
         for(const [r,c] of shape){const tile=el('span','tile');tile.style.gridRow=r+1;tile.style.gridColumn=c+1;tile.style.background=colour(v);s.append(tile)}

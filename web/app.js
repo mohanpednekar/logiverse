@@ -8,7 +8,7 @@ const saveKey = 'logiverse.web.v1'
 const difficultyCosts = { beginner: 1, easy: 1, medium: 1, hard: 2, expert: 3 }
 let api, saved = '', model, selected = null, pencil = false, running = false, elapsed = 0, startClock = 0, busy = false
 let stale = false, placementLocked = false, adID = null
-let brush=1
+let brush=1,pieceTransforms={}
 let h5Test = null, hintText = '', hintCells = []
 const now = () => Date.now()/1000
 const playerSeed=(crypto.getRandomValues(new BigUint64Array(1))[0]||1n).toString()
@@ -35,7 +35,7 @@ function command(type, extra={}, paint=true) {
     saved=result.save; model=result
     if (!result.error && type==='hint') { hintText=result.hint??''; hintCells=result.hintCells??[] }
     if (!result.error && ['start','startDaily','startPack','startPractice','abandonPractice','resume','leave','viewMode','set','note','paint','move','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
-    if (['start','startDaily','startPack','startPractice','abandonPractice','resume','leave','viewMode'].includes(type)&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1 }
+    if (['start','startDaily','startPack','startPractice','abandonPractice','resume','leave','viewMode'].includes(type)&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1; pieceTransforms={} }
     if(type==='startPractice'&&!result.error&&result.started&&!result.completed)resume()
     if (result.completed) { stop(); elapsed=result.elapsed }
     if (paint) { status(result.error??(result.completed?'Puzzle solved!':'')); render() }
@@ -51,6 +51,7 @@ function renderHUD() {
   $('refill').disabled=stale||busy||$('refill').hidden
   $('ad').hidden=!eligible()||typeof h5Test!=='function'
   $('ad').disabled=stale||busy||placementLocked||$('ad').hidden
+  $('walletActions').hidden=$('refill').hidden&&$('ad').hidden
   $('ad').textContent=placementLocked?'Waiting for ad to close…':'Watch a test ad · 5 Photons'
 }
 function render() {
@@ -64,20 +65,22 @@ function render() {
   }else{root.style.removeProperty('--accent');root.style.removeProperty('--selected');delete root.dataset.theme}
   if (!$('kind').options.length) for(const k of model.catalog) $('kind').add(new Option(k.name,k.id))
   $('kind').value=model.kind
-  $('title').textContent=(model.size&&!model.completed)||model.mode==='explore'?model.kindName:model.mode==='today'?'Today':model.mode==='worlds'?'Worlds':model.mode==='journey'?model.chapter:'League practice'
+  $('title').textContent=model.size&&!model.completed?model.kindName:model.mode==='explore'?'Explore':model.mode==='today'?'Today':model.mode==='worlds'?'Worlds':model.mode==='journey'?model.chapter:'League practice'
   $('credit').textContent=model.catalog.find(k=>k.id===model.kind)?.credit??''
   const has=!!model.size
   const active=has&&!model.completed
+  document.querySelector('main').classList.toggle('playing',active)
+  $('record').hidden=active;$('webAbout').hidden=active
   const dailyOpen=model.mode==='today'&&!active
   const worldOpen=model.mode==='worlds'&&!active,journeyOpen=model.mode==='journey'&&!active,practiceOpen=model.mode==='practice'&&!active
   for(const [id,mode] of [['modeExplore','explore'],['modeToday','today'],['modeWorlds','worlds'],['modeJourney','journey'],['modePractice','practice']]){
-    $(id).disabled=stale||busy||active;$(id).setAttribute('aria-pressed',String(model.mode===mode))
+    $(id).disabled=stale||busy||active;$(id).hidden=active;$(id).setAttribute('aria-pressed',String(model.mode===mode))
   }
   $('modeJourney').textContent=model.chapter
   $('leave').hidden=!has
   $('leave').disabled=stale||busy
   $('abandonPractice').hidden=!(active&&model.mode==='practice');$('abandonPractice').disabled=stale||busy
-  $('exploreRow').hidden=model.mode!=='explore'
+  $('exploreRow').hidden=model.mode!=='explore'||active
   $('dailyPanel').hidden=!dailyOpen
   $('worldPanel').hidden=!worldOpen;$('journeyPanel').hidden=!journeyOpen;$('practicePanel').hidden=!practiceOpen
   renderWorlds();renderJourney();renderPractice()
@@ -87,9 +90,11 @@ function render() {
     const b=document.createElement('button');b.textContent=`Resume ${r.name} · ${r.difficulty}${r.day?' · '+r.day:''}`;b.disabled=stale||busy
     b.onclick=()=>command('resume',{resumeID:r.id});return b
   }))
-  for(const id of ['help','actions','board','pad','boardInfo']) $(id).hidden=!has && model.mode!=='explore'
-  $('clock').hidden=!has||!model.timed
+  $('help').hidden=!has&&model.mode!=='explore'
+  for(const id of ['actions','board','pad','boardInfo']) $(id).hidden=!has
+  $('clock').hidden=!has||!model.timed;$('clockRow').hidden=!has||!model.timed
   const paused=has&&model.timed&&model.started&&!running&&!model.completed
+  $('pausedOverlay').hidden=!paused
   for (const o of $('difficulty').options) o.disabled=!model.unlocked.includes(o.value)
   if (!model.unlocked.includes($('difficulty').value)) $('difficulty').value='beginner'
   $('start').disabled=stale||busy||(has&&!model.completed)
@@ -101,7 +106,8 @@ function render() {
   for (const id of ['undo','erase','notes','hint','check']) $(id).disabled=stale||busy||!has||model.completed||paused||(id==='undo'&&!model.canUndo)
   $('notes').hidden=!model.usesNumberPad
   $('erase').hidden=!model.usesNumberPad
-  $('check').hidden=model.mode==='practice';$('hint').hidden=model.mode==='practice'
+  $('check').hidden=!has||model.mode==='practice';$('hint').hidden=!has||model.mode==='practice'
+  for(const id of ['rotatePiece','flipPiece']){$(id).hidden=model.kind!=='shapeFit'||!has;$(id).disabled=stale||busy||paused||model.completed}
   $('undo').textContent=model.nextUndoPenalty>0?`Undo +${model.nextUndoPenalty}s`:'Undo'
   $('erase').textContent=model.erasePenalties?.[selected]>0?`Erase +${model.erasePenalties[selected]}s`:'Erase'
   $('notes').setAttribute('aria-pressed',String(pencil))
@@ -112,7 +118,7 @@ function render() {
   $('board').setAttribute('aria-label',model.kindName+' board')
   const blocked=stale||busy||paused||model.completed
   renderBoard($('board'),model,{selected,hintCells,blocked,onCell:choose})
-  renderPad($('pad'),model,{selected,brush,pencil,blocked,onValue:move,onBrush:v=>{brush=v;render()}})
+  renderPad($('pad'),model,{selected,brush,pencil,pieceTransforms,blocked,onValue:move,onBrush:v=>{brush=v;render()}})
   $('boardInfo').textContent=[model.movesLeft!=null?`Moves left ${model.movesLeft}`:'',model.magicConstant!=null?`Target sum ${model.magicConstant}`:'',model.referenceSeconds!=null?`Reference ${Math.round(model.referenceSeconds)}s`:''].filter(Boolean).join(' · ')
   updateClock()
 }
@@ -307,6 +313,8 @@ $('pause').onclick=()=>{if(running){stop();command('tick')}else if(model.started
 $('undo').onclick=()=>command('undo')
 $('erase').onclick=()=>move(null)
 $('notes').onclick=()=>{pencil=!pencil;render()}
+$('rotatePiece').onclick=()=>{const state=pieceTransforms[brush]??{turn:0,flip:false};pieceTransforms[brush]={...state,turn:(state.turn+1)%4};render()}
+$('flipPiece').onclick=()=>{const state=pieceTransforms[brush]??{turn:0,flip:false};pieceTransforms[brush]={...state,flip:!state.flip};render()}
 $('hint').onclick=()=>command('hint')
 // How to play: the shared rules, opened by the player or by itself on a first puzzle. Opening it
 // pauses the clock, and the game stays paused until the player taps Resume (CLAUDE.md).
@@ -315,6 +323,7 @@ function showRules(){
   if(!model)return
   persistPaused();render()
   $('rulesTitle').textContent=`How to play ${model.kindName}`
+  $('rulesCredit').textContent=model.catalog.find(k=>k.id===model.kind)?.credit??''
   $('rulesList').replaceChildren(...(model.rules??[]).map(text=>{const li=document.createElement('li');li.textContent=text;return li}))
   if(!$('rules').open)$('rules').showModal()
   localStorage.setItem(rulesSeenKey(),'1')
