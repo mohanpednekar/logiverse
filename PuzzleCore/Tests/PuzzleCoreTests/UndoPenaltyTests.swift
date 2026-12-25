@@ -96,6 +96,20 @@ final class UndoPenaltyTests: XCTestCase {
         XCTAssertEqual(q.undoPenaltySeconds, 0, "undoing the square being tried")
     }
 
+    func testAPaidCheckStaysOpenUntilTheBoardChanges() {
+        var s = GameSession(puzzle: puzzle)
+        let cells = empties(s)
+        XCTAssertFalse(s.checkIsOpen)
+        fill(&s, cells[0])
+        XCTAssertNil(s.check())
+        XCTAssertTrue(s.checkIsOpen)
+        s.toggleNote(1, at: cells[1])
+        XCTAssertTrue(s.checkIsOpen, "a note isn't a board change")
+        XCTAssertEqual(s.checksUsed, 1)
+        fill(&s, cells[1])
+        XCTAssertFalse(s.checkIsOpen)
+    }
+
     func testExpeditionsAreUntimed() {
         var s = GameSession(puzzle: puzzle, packLevel: PackLevelRef(packID: Expedition.packID(for: .sudoku), index: 0))
         XCTAssertFalse(s.isTimed)

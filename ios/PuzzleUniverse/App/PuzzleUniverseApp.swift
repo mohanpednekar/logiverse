@@ -22,10 +22,15 @@ struct PuzzleUniverseApp: App {
                 .environment(purchases)
                 .environment(dev)
                 .task {
-                    await purchases.load()
+                    await purchases.loadOwnership()
                     if !store.walletReady { await store.settleLeague(today: DayKey(date: store.now())) }
                     store.setTokenPlan(purchases.hasPlus ? .infinity : .standard)
                     await purchases.recoverMockPhotons(in: store)
+                    await purchases.loadItems()
+                    await StoreRulesSource.refresh()
+                }
+                .onChange(of: purchases.updateCount) { _, _ in
+                    Task { await purchases.recoverMockPhotons(in: store) }
                 }
                 .onChange(of: purchases.hasPlus) { _, _ in
                     if purchases.hasLoaded { store.setTokenPlan(purchases.hasPlus ? .infinity : .standard) }

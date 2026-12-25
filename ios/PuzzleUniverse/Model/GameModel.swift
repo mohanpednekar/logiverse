@@ -900,6 +900,15 @@ final class GameModel: SaveWriter {
         return found
     }
 
+    /// Shows a paid Check's result again while the board is unchanged, at no cost.
+    /// Returns false when there is none, so a new Check has to be paid for.
+    func reshowCheck() -> Bool {
+        guard !isCanonical, checkAllowed, let s = session, s.checkIsOpen, countdown == nil else { return false }
+        checkOffer = s.checkFinding
+        feedback(checkOffer == nil ? .checkClean : .conflict)
+        return true
+    }
+
     func takeBackMistakes() {
         checkOffer = nil
         if isCanonical { submitCanonical(.takeBackMistakes, feedback: .mistakesRemoved); return }
