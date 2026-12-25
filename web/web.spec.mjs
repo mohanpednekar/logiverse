@@ -228,9 +228,10 @@ test.describe('Japanese region names',()=>{
     await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
     await expect(page.getByRole('heading',{name:'Number Place'})).toBeVisible()
     await expect(page.getByLabel('Puzzle',{exact:true})).toHaveValue('sudoku')
-    await expect(page.getByRole('option',{name:'Number Place'})).toBeAttached()
+    await expect(page.getByRole('option',{name:'Number Place',exact:true})).toBeAttached()
+    await expect(page.getByRole('option',{name:'Jigsaw Number Place',exact:true})).toBeAttached()
     await page.getByRole('button',{name:'New puzzle'}).click()
-    await expect(page.getByRole('dialog',{name:'How to play Number Place'})).toBeVisible()
+    await expect(page.getByRole('dialog',{name:'How to play Number Place',exact:true})).toBeVisible()
   })
 })
 
