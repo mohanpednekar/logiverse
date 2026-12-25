@@ -33,7 +33,12 @@ final class NavigationTourTests: XCTestCase {
         sample.tap()
         // The simulator verifies the visible action; the physical phone is
         // required to verify the sensation itself.
-        app.buttons["Done"].tap()
+        let hapticsDoneByID = app.buttons["dev-haptics-close"]
+        let hapticsDone = hapticsDoneByID.exists
+            ? hapticsDoneByID : app.navigationBars["Haptics"].buttons["Done"]
+        XCTAssertTrue(hapticsDone.waitForExistence(timeout: 5) && hapticsDone.isHittable)
+        hapticsDone.tap()
+        XCTAssertTrue(hapticsDone.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["dev-save-normal"].waitForExistence(timeout: 5))
         XCTAssertEqual(bank.label, before)
         let visual = app.buttons["dev-visual-preview"]
@@ -70,7 +75,7 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["dev-save-active"].waitForExistence(timeout: 10))
         category.tap()
         app.buttons["Save & date"].tap()
-        let day = app.buttons["+1 day"]
+        let day = app.buttons["dev-time-skip-day"]
         for _ in 0..<6 {
             if day.exists && day.isHittable { break }
             controls.swipeUp(velocity: .slow)
@@ -82,7 +87,10 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(app, "dev-tools-expanded")
         app.buttons["dev-panel-minimize"].tap()
         XCTAssertTrue(app.buttons["dev-panel-restore"].waitForExistence(timeout: 5))
-        XCTAssertFalse(day.isHittable)
+        XCTAssertTrue(day.waitForNonExistence(timeout: 5), "The minimized panel exposes no hidden Form controls")
+        XCTAssertTrue(category.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(useDev.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["dev-quick-day"].isHittable)
         attachScreenshot(app, "dev-tools-minimized")
         app.openTab("League")
         app.buttons["dev-panel-restore"].tap()
@@ -137,9 +145,16 @@ final class NavigationTourTests: XCTestCase {
         category.tap()
         app.buttons["Current screen"].tap()
         app.buttons["dev-panel-minimize"].tap()
+        XCTAssertTrue(app.buttons["dev-panel-restore"].waitForExistence(timeout: 5))
+        XCTAssertFalse(category.exists)
         app.openTab("Today")
+        // -today/-player-seed are the same controlled fixture even after a dev
+        // save reset; these known five real Daily buttons must be present.
         let daily = app.buttons["daily-sudoku"]
-        XCTAssertTrue(daily.waitForExistence(timeout: 10) && daily.isHittable)
+        guard daily.waitForExistence(timeout: 10) && daily.isHittable else {
+            XCTFail("Controlled Daily Sudoku is not visible after minimizing")
+            return
+        }
         daily.tap()
         let cell = app.descendants(matching: .any)["number-grid-cell-0"]
         XCTAssertTrue(cell.waitForExistence(timeout: 30))
@@ -149,7 +164,7 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(cell.isHittable && pad.isHittable && restore.isHittable)
         XCTAssertLessThanOrEqual(pad.frame.maxY, restore.frame.minY + 2)
         attachScreenshot(app, "dev-tools-puzzle-minimized")
-        let solve = app.buttons["Solve it"]
+        let solve = app.buttons["dev-quick-solve"]
         XCTAssertTrue(solve.waitForExistence(timeout: 10) && solve.isHittable)
         solve.tap()
         let home = app.buttons["Back to the universe"]
@@ -196,7 +211,12 @@ final class NavigationTourTests: XCTestCase {
         app.openTab("League")
         XCTAssertTrue(category.isHittable)
         category.tap()
-        app.buttons["League"].tap()
+        // SwiftUI Menu on some iOS versions does not forward the identifier.
+        // Its distinct, visible title is still unique from the League tab.
+        let leagueCategory = app.buttons["dev-category-option-league"]
+        let choice = leagueCategory.exists ? leagueCategory : app.buttons["League controls"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5) && choice.isHittable)
+        choice.tap()
         let preview = app.buttons["dev-league-score-preview"]
         for _ in 0..<6 {
             if preview.exists && preview.isHittable { break }
@@ -248,7 +268,10 @@ final class NavigationTourTests: XCTestCase {
         dev.tap()
         XCTAssertTrue(category.waitForExistence(timeout: 5) && category.isHittable)
         category.tap()
-        app.buttons["League"].tap()
+        let replayCategory = app.buttons["dev-category-option-league"]
+        let replayChoice = replayCategory.exists ? replayCategory : app.buttons["League controls"]
+        XCTAssertTrue(replayChoice.waitForExistence(timeout: 5) && replayChoice.isHittable)
+        replayChoice.tap()
         let replay = app.buttons["Replay a promotion flight"]
         for _ in 0..<8 {
             if replay.exists && replay.isHittable { break }
@@ -269,6 +292,14 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertEqual(total.label, scoreBefore)
         app.assertReachable(retry, "Retry budget after the preview flight")
         XCTAssertTrue(app.staticTexts["league-slot-remaining-1"].label.contains("4"))
+        // This suite relaunches the app without wiping the optional sandbox.
+        // Leave the normal save active after the actual weekly assertions.
+        XCTAssertTrue(dev.waitForExistence(timeout: 5) && dev.isHittable)
+        dev.tap()
+        XCTAssertTrue(useDev.waitForExistence(timeout: 5) && useDev.isHittable)
+        useDev.flip()
+        XCTAssertTrue(app.staticTexts["dev-save-normal"].waitForExistence(timeout: 10))
+        app.buttons["dev-panel-close"].tap()
     }
 
     @MainActor

@@ -79,7 +79,9 @@ final class DevModeController {
         static let allPacks = "logiverse.dev.all-packs"
     }
 
-    init(defaults: UserDefaults = .standard, realNow: @escaping () -> Date = Date.init,
+    // Use the same real clock as ordinary play. Debug UI tests pin this
+    // through launchClock's -today argument; release builds still use Date.init.
+    init(defaults: UserDefaults = .standard, realNow: @escaping () -> Date = ProgressStore.launchClock(),
          available: Bool = DevMode.isAvailable) {
         self.defaults = defaults
         self.realNow = realNow
