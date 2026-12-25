@@ -3,7 +3,7 @@ import PuzzleCore
 import JavaScriptKit
 
 struct WebSave: Codable {
-    var schema = 1
+    var schema = 2
     var bank: TokenBank
     var session: GameSession? = nil
     var started = false
@@ -216,7 +216,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
         // A malformed private pending edit index must never reach GameSession.
         let raw = (try? JSONSerialization.jsonObject(with: Data(saved.utf8))) as? [String: Any]
         guard let decoded = try? JSONDecoder().decode(WebSave.self, from: Data(saved.utf8)),
-              decoded.schema == 1, decoded.bank.plan == .standard, decoded.bank.leagueBonus == 0,
+              [1, 2].contains(decoded.schema), decoded.bank.plan == .standard, decoded.bank.leagueBonus == 0,
               (0...TokenBank.capacity).contains(decoded.bank.stored), decoded.bank.purchased == 0, decoded.bank.earned == 0,
               decoded.bank.since.timeIntervalSince1970.isFinite, decoded.solved >= 0,
               decoded.daily.map({ $0.isValid }) ?? true,
@@ -229,6 +229,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
             }
         }
         state = decoded
+        state.schema = 2 // Older clients must reject rather than overwrite new progression.
     }
     guard let c = try? JSONDecoder().decode(WebCommand.self, from: Data(command.utf8)) else {
         return reply(state, now: now, error: "Invalid command")

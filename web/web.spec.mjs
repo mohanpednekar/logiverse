@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 
 test('shared WASM engine and resources', async ({ page })=>{
   await page.goto('/')
@@ -306,7 +307,6 @@ test.describe('Installable offline shell',()=>{
     const manifest=await page.request.get('/manifest.webmanifest')
     expect(manifest.ok()).toBe(true)
     expect((await manifest.json()).display).toBe('standalone')
-    await page.evaluate(()=>navigator.serviceWorker.ready)
     await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller),{timeout:30000}).toBe(true)
     await context.setOffline(true)
     await page.reload()
@@ -359,4 +359,21 @@ test('a selected peg can be deselected and another source selected before a lega
   await expect(board.locator('.selected')).toHaveCount(1)
   await board.locator('button.destination:enabled').first().click()
   await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeEnabled()
+})
+
+test('real previous-schema local save upgrades without losing paid attempt, board or undo',async({page})=>{
+  const fixture=JSON.parse(readFileSync(new URL('./fixtures/web-save-v1.json',import.meta.url),'utf8'))
+  await page.clock.install({time:new Date(1798171200000)})
+  // An actual older WASM-produced save, not a shortcut for an in-game action.
+  await page.addInitScript(save=>{if(!localStorage.getItem('logiverse.web.v1'))localStorage.setItem('logiverse.web.v1',save)},fixture.save)
+  await page.goto('/')
+  await expect(page.getByRole('button',{name:'Resume',exact:true})).toBeEnabled({timeout:30000})
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+  await page.getByRole('button',{name:'Resume',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Row 1, column 2, 1',exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeEnabled()
+  await page.getByRole('button',{name:'Undo',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Row 1, column 2, empty',exact:true})).toBeVisible()
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('logiverse.web.v1')).schema)).toBe(2)
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
 })
