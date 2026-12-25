@@ -1,0 +1,19 @@
+{
+  "id": "./",
+  "name": "Logiverse",
+  "short_name": "Logiverse",
+  "description": "Explore a universe of logic puzzles.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#090818",
+  "theme_color": "#090818",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

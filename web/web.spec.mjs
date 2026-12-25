@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { readFileSync, writeFileSync } from 'node:fs'
 
 test('shared WASM engine and resources', async ({ page })=>{
   await page.goto('/')
@@ -189,7 +190,7 @@ test('Only earlier entries cost time to undo, and the level carries over a new m
 
 test.use({actionTimeout:10_000})
 const families=['sudoku','futoshiki','takuzu','nonogram','latinSquare','magicSquare','maze','pegSolitaire','shapeFit','sowing','queens','mapColouring','knightsTour','storehouseSowing','towerOfHanoi','waterJugs','skyscrapers','kropki','jigsawSudoku','sumCages','cageMath','lightUp','loneNumbers']
-for(const kind of families) test('playable family: '+kind,async({page})=>{
+for(const kind of families) test('playable family: '+kind,async({page},testInfo)=>{
   test.setTimeout(35_000)
   await page.goto('/?seed=42')
   await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
@@ -201,13 +202,14 @@ for(const kind of families) test('playable family: '+kind,async({page})=>{
   await page.getByRole('button',{name:'Got it'}).click()
   const board=page.locator('#board')
   await expect(board).toHaveAttribute('data-kind',kind)
+  await page.screenshot({path:testInfo.outputPath(kind+'.png'),fullPage:true})
   const cells=board.getByRole('button')
   const before=await cells.allTextContents()
   const enabled=board.locator('button:enabled')
   await expect(enabled.first()).toBeVisible()
   await enabled.first().click()
   if(['pegSolitaire','towerOfHanoi','waterJugs'].includes(kind)){
-    await board.locator('button:enabled:not(.selected)').first().click()
+    if(!await page.getByRole('button',{name:/^Undo/}).isEnabled())await board.locator('button.destination:enabled').first().click()
   } else if(['sudoku','futoshiki','latinSquare','magicSquare','knightsTour','skyscrapers','kropki','jigsawSudoku','sumCages','cageMath'].includes(kind)) {
     await page.getByRole('button',{name:'Enter 1',exact:true}).click()
   }
@@ -263,4 +265,155 @@ test('water jugs: solve from visible amounts, target and capacities',async({page
   for(const [from,to] of solved){await jugs.nth(from).click();await jugs.nth(to).click()}
   await expect(page.getByRole('status').filter({hasText:'Puzzle solved!'})).toBeVisible()
   await expect(page.locator('#record')).toContainText('Solved 1')
+})
+
+test('Today uses the shared daily slate, locks later tiers and parks attempts without paying twice',async({page},testInfo)=>{
+  await page.clock.install({time:new Date('2026-12-25T12:00:00Z')})
+  await page.goto('/')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'Today',exact:true}).click()
+  await expect(page.getByLabel('Daily day',{exact:true})).toHaveValue('2026-12-25')
+  await expect(page.getByRole('option',{name:'Solar',exact:true})).toBeDisabled()
+  const cards=page.locator('#dailyCards').getByRole('button')
+  await expect(cards).toHaveCount(5)
+  await page.screenshot({path:testInfo.outputPath('today.png'),fullPage:true})
+  const firstName=await cards.first().innerText()
+  await cards.first().click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+  await expect(page.getByRole('heading',{name:firstName,exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Back to puzzles'}).click()
+  await expect(cards).toHaveCount(5)
+  const saved=page.getByRole('region',{name:'Saved puzzles'}).getByRole('button')
+  await expect(saved).toHaveCount(1)
+  await page.reload()
+  await expect(saved).toHaveCount(1,{timeout:30000})
+  await saved.click()
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+  await expect(page.getByRole('heading',{name:firstName,exact:true})).toBeVisible()
+  await expect(page.getByRole('group',{name:firstName+' board'})).toBeVisible()
+  await page.getByRole('button',{name:'Back to puzzles'}).click()
+  await expect(page.locator('#dailyRewards')).toContainText('Stardust 0')
+  await page.getByRole('button',{name:'Explore',exact:true}).click()
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled()
+  await expect(saved).toHaveCount(1)
+})
+
+test.describe('Installable offline shell',()=>{
+  test.use({serviceWorkers:'allow'})
+  test('reloads, starts a real local puzzle and preserves progress without network',async({page,context})=>{
+    await page.goto('/?seed=42')
+    await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+    const manifest=await page.request.get('/manifest.webmanifest')
+    expect(manifest.ok()).toBe(true)
+    expect((await manifest.json()).display).toBe('standalone')
+    await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller),{timeout:30000}).toBe(true)
+    await context.setOffline(true)
+    await page.reload()
+    await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+    await page.getByRole('button',{name:'New puzzle'}).click()
+    await page.getByRole('button',{name:'Got it'}).click()
+    await page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first().click()
+    await page.getByRole('button',{name:'Enter 1',exact:true}).click()
+    await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+    await page.reload()
+    await expect(page.getByRole('button',{name:'Resume'})).toBeEnabled({timeout:30000})
+    await page.getByRole('button',{name:'Resume'}).click()
+    await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+    await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeEnabled()
+    await context.setOffline(false)
+  })
+})
+
+test('one real pointer drag paints a grouped nonogram stroke and one Undo removes it',async({page})=>{
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('combobox',{name:'Puzzle',exact:true}).selectOption('nonogram')
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  const board=page.getByRole('group',{name:'Nonogram board'})
+  const cells=board.getByRole('button')
+  await expect(cells.nth(0)).toBeEnabled();await expect(cells.nth(1)).toBeEnabled()
+  const a=await cells.nth(0).boundingBox(),b=await cells.nth(1).boundingBox()
+  await page.mouse.move(a.x+a.width/2,a.y+a.height/2)
+  await page.mouse.down()
+  await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:8})
+  await page.mouse.up()
+  await expect(cells.nth(0)).toHaveClass(/filled/)
+  await expect(cells.nth(1)).toHaveClass(/filled/)
+  await page.getByRole('button',{name:'Undo',exact:true}).click()
+  await expect(board.locator('.filled')).toHaveCount(0)
+})
+test('a selected peg can be deselected and another source selected before a legal move',async({page})=>{
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('combobox',{name:'Puzzle',exact:true}).selectOption('towerOfHanoi')
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  const board=page.locator('#board'),source=board.locator('button:enabled').first()
+  await source.click()
+  await expect(board.locator('.selected')).toHaveCount(1)
+  await board.locator('button.selected').click()
+  await expect(board.locator('.selected')).toHaveCount(0)
+  await board.locator('button:enabled').last().click()
+  await expect(board.locator('.selected')).toHaveCount(1)
+  await board.locator('button.destination:enabled').first().click()
+  await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeEnabled()
+})
+
+test('real previous-schema local save upgrades without losing paid attempt, board or undo',async({page})=>{
+  const fixture=JSON.parse(readFileSync(new URL('./fixtures/web-save-v1.json',import.meta.url),'utf8'))
+  await page.clock.install({time:new Date(1798171200000)})
+  // An actual older WASM-produced save, not a shortcut for an in-game action.
+  await page.addInitScript(save=>{if(!localStorage.getItem('logiverse.web.v1'))localStorage.setItem('logiverse.web.v1',save)},fixture.save)
+  await page.goto('/')
+  await expect(page.getByRole('button',{name:'Resume',exact:true})).toBeEnabled({timeout:30000})
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+  await page.getByRole('button',{name:'Resume',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Row 1, column 2, 1',exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeEnabled()
+  await page.getByRole('button',{name:'Undo',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Row 1, column 2, empty',exact:true})).toBeVisible()
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('logiverse.web.v1')).schema)).toBe(2)
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+})
+
+test.describe('Versioned offline fallback',()=>{
+  test.use({serviceWorkers:'allow'})
+  test('an evicted runtime asset rejects newer network bytes, then restores the old save',async({page})=>{
+    await page.goto('/?seed=42')
+    await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+    await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller),{timeout:30000}).toBe(true)
+    await page.getByRole('button',{name:'New puzzle'}).click()
+    await page.getByRole('button',{name:'Got it'}).click()
+    const cell=page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first()
+    const label=(await cell.getAttribute('aria-label')).replace('empty','1')
+    await cell.click()
+    await page.getByRole('button',{name:'Enter 1',exact:true}).click()
+    await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+    // Technical fault injection: evict a cached executable, not any game data.
+    const evicted=await page.evaluate(async()=>{
+      const url=new URL('./app.js',location.href).href
+      for(const name of await caches.keys()){
+        if(!name.startsWith('logiverse-preview-'))continue
+        const cache=await caches.open(name)
+        if(await cache.match(url))return cache.delete(url)
+      }
+      return false
+    })
+    expect(evicted).toBe(true)
+    const path=new URL('./dist/app.js',import.meta.url), original=readFileSync(path)
+    try{
+      // Simulate a newer deployment at the canonical runtime URL.
+      writeFileSync(path,'export {} // Different version of app.js\n')
+      await page.reload()
+      await expect(page.getByRole('status').filter({hasText:'This preview version is incomplete'})).toBeVisible({timeout:15000})
+    }finally{writeFileSync(path,original)}
+    await page.reload()
+    await expect(page.getByRole('button',{name:'Resume',exact:true})).toBeEnabled({timeout:30000})
+    await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+    await page.getByRole('button',{name:'Resume',exact:true}).click()
+    await expect(page.getByRole('button',{name:label,exact:true})).toBeVisible()
+    await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeEnabled()
+  })
 })

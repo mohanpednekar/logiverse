@@ -27,7 +27,8 @@ jobs:
           node embed-resources.mjs
           swift package --swift-sdk swift-6.4.4-RELEASE_wasm js -c release
           mkdir -p dist/engine
-          cp index.html style.css app.js boards.js rewarded.js h5-test.js dist/
+          cp index.html style.css app.js boards.js rewarded.js h5-test.js manifest.webmanifest dist/
+          cp ../ios/PuzzleUniverse/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png dist/icon.png
           cp -a .build/plugins/PackageToJS/outputs/Package/. dist/engine/
           test -s dist/engine/index.js
           # Generated package pins the WASI shim. Serve it from the preview rather than requiring bare npm imports.
@@ -36,6 +37,8 @@ jobs:
           cp -a dist/engine/node_modules/@bjorn3/browser_wasi_shim dist/engine/vendor/
           rm -rf dist/engine/node_modules
           test -s dist/engine/vendor/browser_wasi_shim/dist/index.js
+          node build-offline-shell.mjs
+          test -s dist/service-worker.js
       - uses: actions/upload-artifact@v4
         with:
           name: logiverse-web-preview
@@ -61,3 +64,9 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logiverse-browser-screens
+          path: web/test-results/**/*.png
+          if-no-files-found: warn
