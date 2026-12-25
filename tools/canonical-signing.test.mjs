@@ -47,13 +47,16 @@ test('phone template grants only approved private CloudKit container and Game Ce
     'com.apple.developer.icloud-container-identifiers': [container],
     'com.apple.developer.icloud-services': ['CloudKit'],
     'com.apple.developer.icloud-container-environment': 'Production',
+    'com.apple.developer.group-session': true,
     'keychain-access-groups': ['$(DEVELOPMENT_TEAM).com.mohanpednekar.logiverse.shared']
   });
-  // Without the internal flags the phone carries only the group it shares with its widgets.
-  for (const name of ['ios/Logiverse.entitlements', 'ios/LogiverseWidgets/LogiverseWidgets.entitlements']) {
+  // Without the internal flags the phone carries only SharePlay and the group it shares with its
+  // widgets; the widgets carry the group alone.
+  for (const [name, extra] of [['ios/Logiverse.entitlements', {'com.apple.developer.group-session': true}],
+    ['ios/LogiverseWidgets/LogiverseWidgets.entitlements', {}]]) {
     const file = new URL(name, repo).pathname;
     assert.deepEqual(JSON.parse(execFileSync('python3', ['-c', 'import plistlib,json,sys; print(json.dumps(plistlib.load(open(sys.argv[1],"rb"))))', file], {encoding:'utf8'})),
-      {'keychain-access-groups': ['$(DEVELOPMENT_TEAM).com.mohanpednekar.logiverse.shared']});
+      {...extra, 'keychain-access-groups': ['$(DEVELOPMENT_TEAM).com.mohanpednekar.logiverse.shared']});
   }
   assert.doesNotMatch(watch, /CODE_SIGN_ENTITLEMENTS|LogiverseCanonicalContainer|LOGIVERSE_CANONICAL/);
   assert.equal(setting(watch, 'LOGIVERSE_DEV_MODE_CONDITION_NO'), '');

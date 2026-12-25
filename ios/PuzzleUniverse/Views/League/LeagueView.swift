@@ -77,7 +77,7 @@ struct LeagueView: View {
         let today = day
         let week = state.week ?? LeagueWeek(containing: today)
         let version = state.rulesVersion
-        TabScreen {
+        return TabScreen {
             TabHeader(title: "League", subtitle: subtitle(week))
             LadderStrip(state: state) { rulesLeague = $0 }
             let standings = state.hasJoined && authority == nil

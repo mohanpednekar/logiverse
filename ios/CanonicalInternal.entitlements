@@ -14,6 +14,8 @@
     </array>
     <key>com.apple.developer.icloud-container-environment</key>
     <string>Production</string>
+    <key>com.apple.developer.group-session</key>
+    <true/>
     <key>keychain-access-groups</key>
     <array>
         <string>$(DEVELOPMENT_TEAM).com.mohanpednekar.logiverse.shared</string>

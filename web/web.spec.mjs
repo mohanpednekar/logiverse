@@ -186,3 +186,81 @@ test('Only earlier entries cost time to undo, and the level carries over a new m
   await expect(page.getByRole('button',{name:'Undo +2s',exact:true})).toBeEnabled()
   await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
 })
+
+test.use({actionTimeout:10_000})
+const families=['sudoku','futoshiki','takuzu','nonogram','latinSquare','magicSquare','maze','pegSolitaire','shapeFit','sowing','queens','mapColouring','knightsTour','storehouseSowing','towerOfHanoi','waterJugs','skyscrapers','kropki','jigsawSudoku','sumCages','cageMath','lightUp','loneNumbers']
+for(const kind of families) test('playable family: '+kind,async({page})=>{
+  test.setTimeout(35_000)
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  const chooser=page.getByRole('combobox',{name:'Puzzle',exact:true})
+  await expect(chooser).toBeEnabled()
+  await chooser.selectOption(kind)
+  await expect(chooser).toHaveValue(kind)
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  const board=page.locator('#board')
+  await expect(board).toHaveAttribute('data-kind',kind)
+  const cells=board.getByRole('button')
+  const before=await cells.allTextContents()
+  const enabled=board.locator('button:enabled')
+  await expect(enabled.first()).toBeVisible()
+  await enabled.first().click()
+  if(['pegSolitaire','towerOfHanoi','waterJugs'].includes(kind)){
+    await board.locator('button:enabled:not(.selected)').first().click()
+  } else if(['sudoku','futoshiki','latinSquare','magicSquare','knightsTour','skyscrapers','kropki','jigsawSudoku','sumCages','cageMath'].includes(kind)) {
+    await page.getByRole('button',{name:'Enter 1',exact:true}).click()
+  }
+  await expect(page.getByRole('button',{name:/^Undo/})).toBeEnabled()
+  await page.getByRole('button',{name:/^Undo/}).click()
+  expect(await cells.allTextContents()).toEqual(before)
+  await page.reload()
+  await expect(board).toHaveAttribute('data-kind',kind,{timeout:30000})
+  await expect(page.getByRole('button',{name:'Resume'})).toBeEnabled()
+  await page.getByRole('button',{name:'Resume'}).click()
+  expect(await cells.allTextContents()).toEqual(before)
+})
+
+test.describe('Japanese region names',()=>{
+  test.use({locale:'ja-JP'})
+  test('native clearance naming is applied before selecting a board',async({page})=>{
+    await page.goto('/')
+    await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+    await expect(page.getByRole('heading',{name:'Number Place'})).toBeVisible()
+    await expect(page.getByLabel('Puzzle',{exact:true})).toHaveValue('sudoku')
+    await expect(page.getByRole('option',{name:'Number Place',exact:true})).toBeAttached()
+    await expect(page.getByRole('option',{name:'Jigsaw Number Place',exact:true})).toBeAttached()
+    await page.getByRole('button',{name:'New puzzle'}).click()
+    await expect(page.getByRole('dialog',{name:'How to play Number Place',exact:true})).toBeVisible()
+  })
+})
+
+test('water jugs: solve from visible amounts, target and capacities',async({page})=>{
+  await page.goto('/?seed=42')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('combobox',{name:'Puzzle',exact:true}).selectOption('waterJugs')
+  await page.getByRole('button',{name:'New puzzle'}).click()
+  await page.getByRole('button',{name:'Got it'}).click()
+  const jugs=page.getByRole('button',{name:/^Jug /})
+  const labels=await jugs.evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')))
+  const fields=labels.map(s=>s.match(/^Jug (\d+), (\d+) of (\d+), target (\d+)$/).slice(1).map(Number))
+  const start=fields.map(v=>v[1]), capacity=fields.map(v=>v[2]), target=fields.map(v=>v[3])
+  const queue=[[start,[]]], seen=new Set([start.join(',')])
+  let solved=null
+  for(let index=0;index<queue.length;index++){
+    const [water,path]=queue[index]
+    if(water.every((n,i)=>n===target[i])){solved=path;break}
+    for(let from=0;from<3;from++)for(let to=0;to<3;to++){
+      if(from===to)continue
+      const amount=Math.min(water[from],capacity[to]-water[to])
+      if(!amount)continue
+      const next=[...water];next[from]-=amount;next[to]+=amount
+      const key=next.join(',')
+      if(!seen.has(key)){seen.add(key);queue.push([next,[...path,[from,to]]])}
+    }
+  }
+  expect(solved).not.toBeNull()
+  for(const [from,to] of solved){await jugs.nth(from).click();await jugs.nth(to).click()}
+  await expect(page.getByRole('status').filter({hasText:'Puzzle solved!'})).toBeVisible()
+  await expect(page.locator('#record')).toContainText('Solved 1')
+})
