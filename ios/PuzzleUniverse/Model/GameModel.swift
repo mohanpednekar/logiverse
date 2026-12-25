@@ -18,7 +18,7 @@ enum GameRoute: Hashable {
         switch self {
         case .new(let k, _, _), .daily(let k, _, _): k
         case .pack(let ref): PackCatalog.bundled.level(ref)?.kind
-        case .league(let attempt): LeagueRound.kind(on: attempt.day)
+        case .league(let attempt): LeagueRound.kind(for: attempt)
         case .expedition(let ref): Expedition.level(ref)?.kind
         case .resume: nil
         }

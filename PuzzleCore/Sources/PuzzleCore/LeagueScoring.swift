@@ -271,3 +271,91 @@ public struct ScoredLeagueDay: Codable, Hashable, Sendable {
         return result
     }
 }
+
+/// A single scoring occurrence. Version and identity are pinned by the parent save.
+/// The same seven UTC days count for every player even if they join on Sunday.
+public struct ScoredLeagueWeek: Codable, Hashable, Sendable {
+    public let week: LeagueWeek
+    public let league: League
+    public let playerKey: UInt64
+    public private(set) var days: [String: ScoredLeagueDay] = [:]
+    public private(set) var latestDay: DayKey?
+
+    public init(week: LeagueWeek, league: League, playerKey: UInt64) {
+        self.week = week
+        self.league = league
+        self.playerKey = playerKey
+    }
+
+    public func day(_ day: DayKey) -> ScoredLeagueDay {
+        days[day.description] ?? .init(day: day, league: league, playerKey: playerKey)
+    }
+
+    public var played: Bool { days.values.contains { !$0.solved.isEmpty } }
+    public var total: Int { week.days.reduce(0) { $0 + day($1).total } }
+
+    private func canPlay(_ day: DayKey) -> Bool {
+        week.contains(day) && (latestDay.map { day >= $0 } ?? true)
+    }
+
+    public func available(_ challenge: LeagueScoring.Challenge, day: DayKey) -> Bool {
+        canPlay(day) && self.day(day).available(challenge)
+    }
+
+    @discardableResult
+    public mutating func start(_ challenge: LeagueScoring.Challenge, day: DayKey, at time: TimeInterval) -> LeagueScoring.Attempt? {
+        guard canPlay(day) else { return nil }
+        var ledger = self.day(day)
+        guard let attempt = ledger.start(challenge, at: time) else { return nil }
+        days[day.description] = ledger
+        latestDay = day
+        return attempt
+    }
+
+    @discardableResult
+    public mutating func abandon(_ attempt: LeagueScoring.Attempt) -> Bool {
+        guard canPlay(attempt.day) else { return false }
+        var ledger = day(attempt.day)
+        guard ledger.abandon(attempt) else { return false }
+        days[attempt.day.description] = ledger
+        return true
+    }
+
+    @discardableResult
+    public mutating func finish(_ attempt: LeagueScoring.Attempt, session: GameSession, at time: TimeInterval) -> ScoredLeagueDay.Solve? {
+        guard canPlay(attempt.day) else { return nil }
+        var ledger = day(attempt.day)
+        guard let result = ledger.finish(attempt, session: session, at: time) else { return nil }
+        days[attempt.day.description] = ledger
+        latestDay = attempt.day
+        return result
+    }
+
+    /// Explicit isolated Dev preview only: plausible deterministic scoreboard totals.
+    /// Never a provider result, never evidence for a real user rank or real payout.
+    public func previewRivalScores(throughDay count: Int = 7) -> [Int] {
+        let count = min(7, max(0, count))
+        let size = LeagueRules.groupSize - 1
+        let band = LeagueRules.skillBand(league)
+        var rng = SeededRandom(seed: Seeds.combine(0x5052_4556_5343_4F52, UInt64(bitPattern: Int64(week.monday.dayNumber)), UInt64(league.rawValue)))
+        return (0..<size).map { index in
+            let skill = band.lowerBound + (Double(index) + 0.5) / Double(size) * (band.upperBound - band.lowerBound)
+            // Draw every day's values even when viewing a partial week, so the same
+            // rival's earlier scores never shift as today's table moves forward.
+            var total = 0
+            for day in 0..<7 {
+                var scores: [Int] = []
+                for _ in 0..<LeagueScoring.dailySlots(in: league) {
+                    let plays = rng.unit() < LeagueRules.rivalPlayChance
+                    let pace = LeagueRules.timeMultiplier(skill: skill) * pow(10, LeagueRules.rivalJitterDecades * (2 * rng.unit() - 1))
+                    if plays {
+                        scores.append(LeagueScoring.score(reference: .init(milliseconds: 100_000),
+                                                          elapsed: 100 * pace, meaningfulMoves: nil))
+                    }
+                }
+                if day < count { total += LeagueScoring.dailyTotal(scores, in: league) }
+            }
+            return total
+        }
+    }
+}

@@ -7,6 +7,7 @@ struct GameView: View {
     @State private var showCanonicalAd = false
     @State private var canonicalAdID: UUID?
     @State private var model: GameModel
+    @State private var reference: LeagueScoring.Reference?
     @State private var showRules = false
     @State private var confirmRestart = false
     @Environment(\.shoulderHUD) private var shoulderHUD
@@ -101,7 +102,7 @@ struct GameView: View {
                                chartedSystemNeedsOdyssey: model.chartedSystem.map { !model.canEnterSystem($0) } ?? false,
                                achievements: model.newAchievements,
                                hasNext: model.nextRoute != nil,
-                               league: model.league, leagueCounted: model.leagueSolveCounted) {
+                               league: model.league, leagueCounted: model.leagueSolveCounted, reference: reference) {
                     let next = model.nextRoute
                     model.dismissCompletion()
                     onFinish(next)
@@ -129,6 +130,13 @@ struct GameView: View {
             let shop = purchases, progress = store
             model.canEnterSystem = { shop.policy(for: progress).access(to: $0).isPlayable }
             await model.load()
+        }
+        .task(id: model.puzzle?.id) {
+            reference = nil
+            guard let puzzle = model.puzzle, model.isTimed, !model.clockStart.isCompetitive || model.league?.scored != nil else { return }
+            let value = await Task.detached(priority: .userInitiated) { LeagueScoring.reference(for: puzzle) }.value
+            guard !Task.isCancelled else { return }
+            reference = value
         }
         .modifier(CheckOfferAlert(model: model))
         .onDisappear { model.stop() }
@@ -573,10 +581,15 @@ struct GameView: View {
                 DifficultyBadge(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color)
                 if let attempt = model.league {
                     // Said on the board itself, so nobody wonders where Hint and Check went.
-                    Label("League try \(attempt.number) · no Hint or Check", systemImage: "flag.checkered")
+                    Label(attempt.scored == nil ? "League try \(attempt.number) · no Hint or Check" : "League puzzle \(attempt.number)", systemImage: "flag.checkered")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.7))
                         .accessibilityIdentifier("league-game-label")
+                }
+                if let reference, model.league?.scored != nil || (model.league == nil && !model.clockStart.isCompetitive) {
+                    Text("Reference \(reference.seconds.clockString)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("game-reference-time")
                 }
             }
             Spacer(minLength: 8)
@@ -637,6 +650,7 @@ struct GameView: View {
                 }
                 .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("league-start")
+                .disabled(model.league?.scored != nil && reference == nil)
             }
         }
         .padding(20)

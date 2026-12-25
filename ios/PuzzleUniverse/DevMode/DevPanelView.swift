@@ -276,21 +276,23 @@ struct DevPanelView: View {
         let best = state.day(dev.today).bestSeconds
         return Section {
             LabeledContent("League", value: state.hasJoined ? state.league.displayName : "Not joined yet")
-            LabeledContent("Today's best", value: best?.clockString ?? "None")
+            Button(state.rulesVersion == .scored ? "Legacy league preview" : "Score-only league preview") { dev.toggleScorePreview() }
+                .accessibilityIdentifier("dev-league-score-preview")
+            if state.rulesVersion != .scored { LabeledContent("Today's best", value: best?.clockString ?? "None") }
             HStack {
                 Button("Down a league") { dev.moveLeague(by: -1) }.disabled(state.league == .asteroid)
                 Spacer()
                 Button("Up a league") { dev.moveLeague(by: 1) }.disabled(state.league == .singularity)
             }
             .buttonStyle(.bordered)
-            HStack {
+            if state.rulesVersion != .scored { HStack {
                 Button("Best 2:00") { dev.setLeagueBest(seconds: 120) }
                 Spacer()
                 Button("Best 10:00") { dev.setLeagueBest(seconds: 600) }
                 Spacer()
                 Button("Clear") { dev.setLeagueBest(seconds: nil) }.disabled(best == nil)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.bordered) }
             Button("Skip to next Monday (ends the week)") { dev.skipToNextLeagueWeek() }
             Button("Show last week's result again") { dev.showLastLeagueResult() }
             Menu("Replay a promotion flight") {

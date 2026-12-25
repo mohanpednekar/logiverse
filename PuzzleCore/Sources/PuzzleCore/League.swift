@@ -1,6 +1,6 @@
 import Foundation
 
-// Weekly leagues: a ladder of ten leagues ported from the Tens Hackathon ladder (groups of
+// Legacy weekly leagues (V1/V2): a ladder of ten leagues ported from the Tens Hackathon ladder (groups of
 // 100, the top moves up, the bottom drops, fewer tries the higher you climb).
 //
 // - League puzzles are their own puzzles, apart from the dailies: one round a day, the same for
@@ -58,6 +58,9 @@ public enum League: Int, Codable, CaseIterable, Comparable, Identifiable, Sendab
 public enum LeagueRulesVersion: Int, Codable, Hashable, Sendable {
     case classic = 1
     case expanded = 2
+    /// Higher-is-better scored competition; only activates in isolated Dev preview
+    /// until separately configured, verified provider boards and cutover.
+    case scored = 3
 
     /// First Monday for the ten-league ladder. No week already in play changes its rules.
     public static let expansionMonday = DayKey(year: 2026, month: 12, day: 28)
@@ -69,7 +72,7 @@ public enum LeagueRulesVersion: Int, Codable, Hashable, Sendable {
     public var order: [League] {
         switch self {
         case .classic: [.asteroid, .comet, .moon, .planet, .magnetar, .pulsar, .quasar, .singularity]
-        case .expanded: League.allCases
+        case .expanded, .scored: League.allCases
         }
     }
 
@@ -79,7 +82,7 @@ public enum LeagueRulesVersion: Int, Codable, Hashable, Sendable {
         guard let index = order.firstIndex(of: league), order.indices.contains(index + step) else { return nil }
         return order[index + step]
     }
-    public func tries(in league: League) -> Int { order.count + 1 - rank(league) }
+    public func tries(in league: League) -> Int { self == .scored ? LeagueScoring.dailySlots(in: league) : order.count + 1 - rank(league) }
     public func difficulty(in league: League) -> Difficulty {
         if self == .classic { return .medium }
         let tiers: [Difficulty] = [.beginner, .easy, .medium, .hard, .expert]
@@ -207,15 +210,25 @@ public struct LeagueAttempt: Codable, Hashable, Sendable {
     public let number: Int
     /// Nil means a classic attempt; its old encoded identity and seed stay unchanged.
     public let league: League?
+    /// Nil for every legacy attempt; old Codable identities and seeds stay unchanged.
+    public let scored: LeagueScoring.Attempt?
 
     public init(day: DayKey, number: Int, league: League? = nil) {
         self.day = day
         self.number = max(1, number)
         self.league = league
+        self.scored = nil
     }
 
-    public var version: LeagueRulesVersion { league == nil ? .classic : .expanded }
-    public var difficulty: Difficulty { version.difficulty(in: league ?? .asteroid) }
+    public init(scored: LeagueScoring.Attempt) {
+        day = scored.day
+        number = scored.challenge.slot
+        league = scored.league
+        self.scored = scored
+    }
+
+    public var version: LeagueRulesVersion { scored != nil ? .scored : league == nil ? .classic : .expanded }
+    public var difficulty: Difficulty { scored?.challenge.difficulty ?? version.difficulty(in: league ?? .asteroid) }
 }
 
 /// The league puzzles: one kind a day, picked from a frozen pool, at the league's free difficulty.
@@ -235,7 +248,12 @@ public enum LeagueRound {
         pool[Int(Seeds.combine(salt, dayCode(day)) % UInt64(pool.count))]
     }
 
+    public static func kind(for attempt: LeagueAttempt) -> PuzzleKind {
+        attempt.scored?.challenge.kind ?? kind(on: attempt.day)
+    }
+
     public static func seed(for attempt: LeagueAttempt) -> UInt64 {
+        if let scored = attempt.scored { return scored.seed }
         let classic = Seeds.combine(salt, Seeds.code(for: kind(on: attempt.day)), dayCode(attempt.day), UInt64(attempt.number))
         guard let league = attempt.league else { return classic }
         return Seeds.combine(classic, UInt64(LeagueRulesVersion.expanded.rawValue), UInt64(league.rawValue))
@@ -244,13 +262,15 @@ public enum LeagueRound {
     /// The board for a try. Uses the dailies' generator history so every app version builds the
     /// same board on the same day.
     public static func puzzle(for attempt: LeagueAttempt) -> Puzzle {
-        PuzzleGenerator.generate(kind: kind(on: attempt.day), difficulty: attempt.difficulty, seed: seed(for: attempt),
+        if let scored = attempt.scored { return scored.puzzle() }
+        return PuzzleGenerator.generate(kind: kind(on: attempt.day), difficulty: attempt.difficulty, seed: seed(for: attempt),
                                  version: DailyChallenge.generatorVersion(on: attempt.day))
     }
 
     /// The board's id without building it (the same as `puzzle(for:).id`).
     public static func puzzleID(for attempt: LeagueAttempt) -> String {
-        "\(kind(on: attempt.day).rawValue)-\(attempt.difficulty.rawValue)-\(seed(for: attempt))"
+        if let scored = attempt.scored { return scored.puzzleID }
+        return "\(kind(on: attempt.day).rawValue)-\(attempt.difficulty.rawValue)-\(seed(for: attempt))"
     }
 
     /// A typical solve time for a board (see `LeagueRules.secondsPerOpenCell`).
@@ -387,6 +407,8 @@ public struct LeagueResult: Codable, Hashable, Sendable {
     public var photonReward: Int? = nil
     /// Provider population, only present for a verified played occurrence.
     public var rankedPopulation: Int? = nil
+    /// V3 hundredths of a point; seconds remains legacy-only and is never compared.
+    public var scorePoints: Int? = nil
 
     public var version: LeagueRulesVersion { rulesVersion ?? .classic }
     public var outcome: Outcome {
@@ -418,6 +440,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
     private var promotionRewards: Set<League>? = nil
     /// Tries by day (`DayKey.description`), for the week being played.
     public private(set) var days: [String: LeagueDay] = [:]
+    public private(set) var scoredWeek: ScoredLeagueWeek?
     /// Settled weeks, oldest first.
     public private(set) var results: [LeagueResult] = []
     /// The newest result the player has acknowledged.
@@ -433,7 +456,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case league, rulesVersion, week, member, promotionRewards, days, results, seenResult, joinedDay, latestDay, flownResult }
+    private enum CodingKeys: String, CodingKey { case league, rulesVersion, week, member, promotionRewards, days, results, seenResult, joinedDay, latestDay, flownResult, scoredWeek }
 
     /// Lenient, so a field added later never makes an older save unreadable.
     public init(from decoder: Decoder) throws {
@@ -442,6 +465,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
         rulesVersion = try c.decodeIfPresent(LeagueRulesVersion.self, forKey: .rulesVersion) ?? .classic
         week = try c.decodeIfPresent(LeagueWeek.self, forKey: .week)
         days = try c.decodeIfPresent([String: LeagueDay].self, forKey: .days) ?? [:]
+        scoredWeek = try c.decodeIfPresent(ScoredLeagueWeek.self, forKey: .scoredWeek)
         results = try c.decodeIfPresent([LeagueResult].self, forKey: .results) ?? []
         seenResult = try c.decodeIfPresent(LeagueWeek.self, forKey: .seenResult)
         joinedDay = try c.decodeIfPresent(DayKey.self, forKey: .joinedDay)
@@ -499,6 +523,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
     /// the existing deterministic inactivity rules.
     public func needsVerifiedRank(today: DayKey) -> Bool {
         guard hasJoined, let week, week < LeagueWeek(containing: today) else { return false }
+        if rulesVersion == .scored { return scoredWeek?.played == true }
         let boundary = LeagueWeek(containing: today).monday
         return days.contains { key, record in
             guard record.bestSeconds != nil, let day = DayKey(leagueKey: key) else { return false }
@@ -508,7 +533,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
 
     @discardableResult
     public mutating func settleWithoutSyntheticRanking(today: DayKey) -> [LeagueResult] {
-        guard !needsVerifiedRank(today: today) else { return [] }
+        guard rulesVersion != .scored, !needsVerifiedRank(today: today) else { return [] }
         return settle(today: today)
     }
 
@@ -533,7 +558,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
     /// Repeated/stale evidence fails rather than returning a second reward.
     public mutating func settleVerified(score: CanonicalLeagueScore, rank: Int, population: Int,
                                         today: DayKey) throws -> [LeagueResult] {
-        guard hasJoined, let playing = week, playing == score.week,
+        guard rulesVersion != .scored, hasJoined, let playing = week, playing == score.week,
               league == score.league, rulesVersion == score.version,
               score.basis == CanonicalLeagueScore.fullWeekBasis,
               playing < LeagueWeek(containing: today),
@@ -568,7 +593,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
     /// this played week without claiming a placement, payout or change of league;
     /// subsequent genuinely empty weeks follow the existing inactivity rules.
     public mutating func settleExpiredNoContest(score: CanonicalLeagueScore, today: DayKey) throws -> [LeagueResult] {
-        guard hasJoined, let playing = week, playing == score.week,
+        guard rulesVersion != .scored, hasJoined, let playing = week, playing == score.week,
               league == score.league, rulesVersion == score.version,
               score.basis == CanonicalLeagueScore.fullWeekBasis,
               today >= playing.next.monday.offset(by: 31),
@@ -591,7 +616,9 @@ public struct LeagueState: Codable, Hashable, Sendable {
     @discardableResult
     public mutating func settle(today: DayKey,
                                 rivals: ((LeagueWeek, League) -> [LeagueRival])? = nil,
-                                players: ((LeagueWeek, League) -> [LeagueRival])? = nil) -> [LeagueResult] {
+                                players: ((LeagueWeek, League) -> [LeagueRival])? = nil,
+                                scoredPreview: Bool = false) -> [LeagueResult] {
+        if rulesVersion == .scored { return scoredPreview ? settleScoredPreview(today: today) : [] }
         guard var playing = week else { return [] }
         let current = LeagueWeek(containing: today)
         guard playing < current else {
@@ -657,6 +684,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
     /// Tries left on `today`'s puzzle (none while a past week is unsettled or before joining).
     public func triesLeft(today: DayKey) -> Int {
         guard isPlayable(today) else { return 0 }
+        if rulesVersion == .scored, let scoredWeek { return max(0, triesPerDay - scoredWeek.day(today).startedSlots.count) }
         return max(0, triesPerDay - day(today).triesUsed)
     }
 
@@ -666,6 +694,10 @@ public struct LeagueState: Codable, Hashable, Sendable {
 
     /// The try under way today, if any.
     public func openAttempt(today: DayKey) -> LeagueAttempt? {
+        if rulesVersion == .scored {
+            guard isPlayable(today), let attempt = scoredWeek?.day(today).openAttempt else { return nil }
+            return LeagueAttempt(scored: attempt)
+        }
         guard isPlayable(today), let n = day(today).openTry else { return nil }
         return attempt(day: today, number: n)
     }
@@ -674,13 +706,19 @@ public struct LeagueState: Codable, Hashable, Sendable {
     /// or nil when none are left. Changes nothing.
     public func nextAttempt(today: DayKey) -> LeagueAttempt? {
         guard triesLeft(today: today) > 0 else { return nil }
+        if rulesVersion == .scored, let scoredWeek {
+            guard let challenge = scoredWeek.day(today).descriptors.first(where: { scoredWeek.available($0, day: today) }),
+                  let scored = LeagueScoring.Attempt(day: today, league: league, challenge: challenge,
+                                                    playerKey: scoredWeek.playerKey, completedSlots: scoredWeek.day(today).completedSlots) else { return nil }
+            return LeagueAttempt(scored: scored)
+        }
         return attempt(day: today, number: day(today).triesUsed + 1)
     }
 
     /// Spends a try on today's puzzle and returns it, or nil when none are left. A try under way
     /// is abandoned (it never scores). Its clock starts when the player taps Start (`markOpened`).
     public mutating func startAttempt(today: DayKey) -> LeagueAttempt? {
-        guard triesLeft(today: today) > 0 else { return nil }
+        guard rulesVersion != .scored, triesLeft(today: today) > 0 else { return nil }
         var record = day(today)
         record.triesUsed += 1
         record.openTry = record.triesUsed
@@ -693,6 +731,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
     /// Starts the open try's clock at `time` (seconds since 1970), when the player taps Start.
     /// Later calls change nothing, so reopening the board never restarts the clock.
     public mutating func markOpened(_ attempt: LeagueAttempt, at time: Double) {
+        guard rulesVersion != .scored else { return }
         var record = day(attempt.day)
         guard openAttempt(today: attempt.day) == attempt, record.openedAt == nil else { return }
         record.openedAt = time
@@ -701,6 +740,9 @@ public struct LeagueState: Codable, Hashable, Sendable {
 
     /// Seconds the open try has run at `time`, on the real clock (0 before it opened).
     public func elapsed(_ attempt: LeagueAttempt, at time: Double) -> Double? {
+        if let scored = attempt.scored, rulesVersion == .scored {
+            return scoredWeek?.day(attempt.day).elapsed(scored, at: time)
+        }
         let record = day(attempt.day)
         guard openAttempt(today: attempt.day) == attempt, let opened = record.openedAt else { return nil }
         return max(0, (time - opened).rounded(.down))
@@ -717,7 +759,7 @@ public struct LeagueState: Codable, Hashable, Sendable {
     public mutating func recordSolve(_ attempt: LeagueAttempt, at time: Double, played: Double, aided: Bool,
                                      today: DayKey, undoPenalty: TimeInterval = 0) -> Bool {
         var record = day(today)
-        guard attempt.day == today, isPlayable(today), !aided, openAttempt(today: today) == attempt else { return false }
+        guard rulesVersion != .scored, attempt.day == today, isPlayable(today), !aided, openAttempt(today: today) == attempt else { return false }
         if let opened = record.openedAt, time < opened { return false }
         let wall = record.openedAt.map { (time - $0).rounded(.down) } ?? 0
         // Add after choosing the longer clock; the wall clock cannot absorb the penalty.
@@ -790,6 +832,97 @@ public struct LeagueState: Codable, Hashable, Sendable {
     }
 }
 
+// MARK: Versioned score-only competition (isolated Dev preview until provider cutover)
+
+extension LeagueState {
+    /// Explicit Dev-only activation. It does not rewrite a real in-progress week,
+    /// legacy attempts, previous results, or public leaderboard data.
+    public mutating func devUseScoredLeagues(today: DayKey, playerKey: UInt64) {
+        guard playerKey != 0 else { return }
+        let current = LeagueWeek(containing: today)
+        if rulesVersion == .scored, scoredWeek?.week == current,
+           scoredWeek?.playerKey == playerKey, scoredWeek?.league == league { return }
+        if rulesVersion != .scored { member = hasJoined }
+        week = current
+        rulesVersion = .scored
+        scoredWeek = .init(week: current, league: league, playerKey: playerKey)
+        see(today)
+    }
+
+    public mutating func devLeaveScoredLeagues() {
+        guard rulesVersion == .scored else { return }
+        rulesVersion = .expanded
+        scoredWeek = nil
+    }
+
+    public mutating func startScoredAttempt(_ expected: LeagueAttempt, today: DayKey, at time: Double) -> Bool {
+        guard rulesVersion == .scored, isPlayable(today), let requested = expected.scored, expected.day == today,
+              var ledger = scoredWeek, ledger.playerKey == requested.playerKey,
+              ledger.league == requested.league,
+              let next = ledger.start(requested.challenge, day: today, at: time), next == requested else { return false }
+        scoredWeek = ledger
+        see(today)
+        return true
+    }
+
+    public mutating func abandonScoredAttempt(_ expected: LeagueAttempt) -> Bool {
+        guard rulesVersion == .scored, let scored = expected.scored, var ledger = scoredWeek,
+              ledger.abandon(scored) else { return false }
+        scoredWeek = ledger
+        return true
+    }
+
+    @discardableResult
+    public mutating func recordScoredSolve(_ session: GameSession, today: DayKey, at time: Double) -> Bool {
+        guard rulesVersion == .scored, isPlayable(today), let attempt = session.leagueAttempt?.scored, attempt.day == today,
+              var ledger = scoredWeek, ledger.finish(attempt, session: session, at: time) != nil else { return false }
+        let wasMember = hasJoined
+        scoredWeek = ledger
+        member = true
+        if !wasMember { joinedDay = today }
+        return true
+    }
+
+    /// Isolated Dev ranking against labelled synthetic preview scores. Never called
+    /// by normal/canonical settlement or submitted to the legacy time board.
+    private mutating func settleScoredPreview(today: DayKey) -> [LeagueResult] {
+        guard var ledger = scoredWeek else { return [] }
+        let current = LeagueWeek(containing: today)
+        guard ledger.week < current else { if ledger.week == current { see(today) }; return [] }
+        var added: [LeagueResult] = []
+        if !hasJoined {
+            week = current
+            scoredWeek = .init(week: current, league: league, playerKey: ledger.playerKey)
+            see(today)
+            return []
+        }
+        migratePromotionRewardsIfNeeded()
+        while ledger.week < current {
+            let played = ledger.played
+            let rank = played ? LeagueScoring.rank(score: ledger.total, among: ledger.previewRivalScores()) : LeagueRules.groupSize
+            let next = LeagueRules.league(after: rank, in: league, version: .scored)
+            let leaves = !played && league == .asteroid
+            var reward = played && !leaves ? Self.basePhotonReward(in: next) : 0
+            if played && rulesVersion.rank(next) > rulesVersion.rank(league) {
+                var rewarded = promotionRewards ?? []
+                if rewarded.insert(next).inserted { reward *= 2 }
+                promotionRewards = rewarded
+            }
+            added.append(LeagueResult(week: ledger.week, league: league, rank: rank, seconds: 0,
+                                      next: next, rulesVersion: .scored, leftLeague: leaves ? true : nil,
+                                      photonReward: reward, scorePoints: ledger.total))
+            league = next
+            ledger = .init(week: ledger.week.next, league: league, playerKey: ledger.playerKey)
+            if leaves { member = false; joinedDay = nil; break }
+        }
+        week = current
+        scoredWeek = .init(week: current, league: league, playerKey: ledger.playerKey)
+        see(today)
+        results = Array((results + added).suffix(LeagueRules.resultHistory))
+        return added
+    }
+}
+
 // MARK: Dev mode
 
 extension LeagueState {
@@ -797,6 +930,9 @@ extension LeagueState {
     public mutating func devSetLeague(_ league: League) {
         self.league = league
         member = true
+        if let ledger = scoredWeek, rulesVersion == .scored {
+            scoredWeek = .init(week: ledger.week, league: league, playerKey: ledger.playerKey)
+        }
         if !rulesVersion.order.contains(league) { rulesVersion = .expanded }
     }
 
@@ -816,6 +952,7 @@ extension LeagueState {
 
     /// Dev mode only: sets a day's best time (nil clears it), as if it had been solved.
     public mutating func devSetBest(_ seconds: Double?, on day: DayKey) {
+        guard rulesVersion != .scored else { return }
         var record = self.day(day)
         record.bestSeconds = seconds
         if seconds != nil { member = true }

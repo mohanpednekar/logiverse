@@ -123,3 +123,35 @@ final class LeagueScoringTests: XCTestCase {
     }
 
 }
+
+extension LeagueScoringTests {
+    func testPreviewLeagueWeekAndMigrationKeepScoresIsolated() throws {
+        let day = DayKey(year: 2026, month: 12, day: 28)
+        var legacy = LeagueState()
+        legacy.join(today: day)
+        legacy.devUseTenLeagues()
+        let original = legacy
+        var preview = legacy
+        preview.devUseScoredLeagues(today: day, playerKey: 42)
+        XCTAssertEqual(preview.rulesVersion, .scored)
+        XCTAssertEqual(preview.triesPerDay, 5)
+        XCTAssertFalse(preview.hasJoined)
+        let attempt = try XCTUnwrap(preview.nextAttempt(today: day))
+        let start = Double(day.dayNumber) * 86_400 + 100
+        XCTAssertTrue(preview.startScoredAttempt(attempt, today: day, at: start))
+        XCTAssertFalse(preview.startScoredAttempt(attempt, today: day, at: start))
+        XCTAssertTrue(preview.abandonScoredAttempt(attempt))
+        XCTAssertFalse(preview.startScoredAttempt(attempt, today: day, at: start))
+        XCTAssertEqual(preview.scoredWeek?.total, 0)
+        XCTAssertEqual(try JSONDecoder().decode(LeagueState.self, from: JSONEncoder().encode(preview)), preview)
+        XCTAssertEqual(legacy, original)
+        XCTAssertNil(legacy.scoredWeek)
+        XCTAssertTrue(preview.settle(today: day.offset(by: 7)).isEmpty)
+        XCTAssertEqual(preview.week, LeagueWeek(containing: day))
+        XCTAssertTrue(preview.settle(today: day.offset(by: 7), scoredPreview: true).isEmpty)
+        XCTAssertEqual(preview.week, LeagueWeek(containing: day.offset(by: 7)))
+        preview.devSetLeague(.singularity)
+        XCTAssertEqual(preview.scoredWeek?.league, .singularity)
+        XCTAssertEqual(preview.triesPerDay, 6)
+    }
+}
