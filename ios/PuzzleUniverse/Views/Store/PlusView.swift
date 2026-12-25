@@ -102,6 +102,7 @@ struct PlusView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topTrailing) { SheetCloseButton() }
+        .task { await purchases.loadItems() }
     }
 
     private struct Plan: Identifiable {
@@ -118,7 +119,7 @@ struct PlusView: View {
             purchases.plusMonthly.map { Plan(item: $0, name: "Monthly", period: "per month", badge: nil) },
         ].compactMap { $0 }
         if options.isEmpty {
-            Text(purchases.hasLoaded ? "Logiverse Infinity isn't available to buy right now. Please try again later." : "Loading prices…")
+            Text(purchases.hasLoadedItems ? "Logiverse Infinity isn't available to buy right now. Please try again later." : "Loading prices…")
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(0.7))
         } else {

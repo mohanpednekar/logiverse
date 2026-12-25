@@ -268,6 +268,7 @@ struct PhotonShopView: View {
         }
         .overlay(alignment: .topTrailing) { SheetCloseButton() }
         .presentationBackground(.ultraThinMaterial)
+        .task { await purchases.loadItems() }
     }
 
     private func balance(_ title: String, _ value: String, id: String) -> some View {

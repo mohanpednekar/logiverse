@@ -86,6 +86,7 @@ struct OdysseyView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topTrailing) { SheetCloseButton() }
+        .task { await purchases.loadItems() }
         .sheet(isPresented: $showPlus) {
             PlusView(reason: "Logiverse Infinity includes Logiverse Eternity, with every star system in Expedition.")
                 .presentationBackground(.ultraThinMaterial)
@@ -127,7 +128,7 @@ struct OdysseyView: View {
             .accessibilityLabel("Buy Logiverse Eternity once, \(item.displayPrice)")
             .accessibilityIdentifier("odyssey-buy")
         } else {
-            Text(purchases.hasLoaded ? "Logiverse Eternity isn't available to buy right now. Please try again later." : "Loading price…")
+            Text(purchases.hasLoadedItems ? "Logiverse Eternity isn't available to buy right now. Please try again later." : "Loading price…")
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(0.7))
         }

@@ -371,6 +371,9 @@ public struct GameSession: Codable, Hashable, Sendable {
         return checkFinding
     }
 
+    /// A paid Check still applies: the board hasn't changed, so showing its result again is free.
+    public var checkIsOpen: Bool { checkOpen == true && !completed }
+
     /// What the last Check found, until the board changes. Nil when nothing is wrong.
     public var checkFinding: CheckFinding? {
         guard checkOpen == true, !completed else { return nil }

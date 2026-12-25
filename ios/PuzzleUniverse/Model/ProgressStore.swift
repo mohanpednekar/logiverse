@@ -1741,7 +1741,8 @@ final class ProgressStore {
         FriendScoreReporter.sendMissed(today: currentGameDay, bestStreak: streak(today: currentGameDay).best,
                                        defaults: defaults, saveKey: saveKey)
         let state = league
-        if state.hasJoined, let week = state.week {
+        // Only the running week: Game Center would count an older total as this week's.
+        if state.hasJoined, let week = state.week, week == LeagueWeek(containing: currentLeagueDay) {
             LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week),
                                     playedThrough: state.playedThrough(week), league: state.league)
         }
