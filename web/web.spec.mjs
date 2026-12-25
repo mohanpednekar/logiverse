@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 
 test('shared WASM engine and resources', async ({ page })=>{
   await page.goto('/')
@@ -376,4 +376,44 @@ test('real previous-schema local save upgrades without losing paid attempt, boar
   await expect(page.getByRole('button',{name:'Row 1, column 2, empty',exact:true})).toBeVisible()
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('logiverse.web.v1')).schema)).toBe(2)
   await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+})
+
+test.describe('Versioned offline fallback',()=>{
+  test.use({serviceWorkers:'allow'})
+  test('an evicted runtime asset rejects newer network bytes, then restores the old save',async({page})=>{
+    await page.goto('/?seed=42')
+    await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+    await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller),{timeout:30000}).toBe(true)
+    await page.getByRole('button',{name:'New puzzle'}).click()
+    await page.getByRole('button',{name:'Got it'}).click()
+    const cell=page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first()
+    const label=(await cell.getAttribute('aria-label')).replace('empty','1')
+    await cell.click()
+    await page.getByRole('button',{name:'Enter 1',exact:true}).click()
+    await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+    // Technical fault injection: evict a cached executable, not any game data.
+    const evicted=await page.evaluate(async()=>{
+      const url=new URL('./app.js',location.href).href
+      for(const name of await caches.keys()){
+        if(!name.startsWith('logiverse-preview-'))continue
+        const cache=await caches.open(name)
+        if(await cache.match(url))return cache.delete(url)
+      }
+      return false
+    })
+    expect(evicted).toBe(true)
+    const path=new URL('./dist/app.js',import.meta.url), original=readFileSync(path)
+    try{
+      // Simulate a newer deployment at the canonical runtime URL.
+      writeFileSync(path,'export {} // Different version of app.js\n')
+      await page.reload()
+      await expect(page.getByRole('status').filter({hasText:'This preview version is incomplete'})).toBeVisible({timeout:15000})
+    }finally{writeFileSync(path,original)}
+    await page.reload()
+    await expect(page.getByRole('button',{name:'Resume',exact:true})).toBeEnabled({timeout:30000})
+    await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+    await page.getByRole('button',{name:'Resume',exact:true}).click()
+    await expect(page.getByRole('button',{name:label,exact:true})).toBeVisible()
+    await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeEnabled()
+  })
 })
