@@ -54,7 +54,7 @@ public enum WeeklyLeaguePolicy {
 
     public static func maxAttempts(in league: League, firstEntry: Bool) -> Int {
         if league == .asteroid && firstEntry { return 5 }
-        switch LeagueRulesVersion.expanded.rank(league) {
+        return switch LeagueRulesVersion.expanded.rank(league) {
         case 1...4: 4
         case 5...7: 3
         case 8...9: 2
