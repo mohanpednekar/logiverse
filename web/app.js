@@ -199,10 +199,10 @@ function resume() { if (!running) { startClock=performance.now(); running=true }
 function status(message) { $('status').textContent=message }
 function updateRefill(){
  if(!model)return
- const ring=$('notchCharge')
+ const ring=$('notchPill')
  const balance='Core '+model.core+' of '+model.capacity
  if(model.nextRefill==null){
-  ring.dataset.refilling='false';ring.style.removeProperty('--refill-progress')
+  ring.dataset.refilling='false';ring.style.removeProperty('--refill-offset')
   $('nextRefill').textContent='Full';$('walletOpen').setAttribute('aria-description',balance+'; full')
   return
  }
@@ -212,8 +212,8 @@ function updateRefill(){
  ring.dataset.refilling=String(Number.isFinite(interval)&&interval>0)
  // Exact bank time rather than balance/rounded minutes; no refill credit is
  // rendered until the shared engine acknowledges it.
- if(Number.isFinite(interval)&&interval>0)ring.style.setProperty('--refill-progress',Math.min(100,Math.max(0,(1-seconds/interval)*100))+'%')
- else ring.style.removeProperty('--refill-progress')
+ if(Number.isFinite(interval)&&interval>0)ring.style.setProperty('--refill-offset',String(Math.min(100,Math.max(0,seconds/interval*100))))
+ else ring.style.removeProperty('--refill-offset')
  $('nextRefillLabel').hidden=false;$('nextRefill').textContent=minutes+'m'
  $('walletOpen').setAttribute('aria-description',balance+'; next Photon in '+minutes+' minute'+(minutes===1?'':'s'))
 }
