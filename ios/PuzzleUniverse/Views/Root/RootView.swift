@@ -65,11 +65,8 @@ struct RootView: View {
                         shoulderReadout?.clock?.hold()
                         showPhotons = true
                     } label: {
-                        TokenStatus(compact: true, showsRefillRing: true)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(.black.opacity(0.32), in: Capsule())
-                            .overlay(Capsule().strokeBorder(.white.opacity(0.38)))
+                        TokenStatus(compact: true, showsRefillProgress: true,
+                                    puzzleActive: shoulderReadout?.isActivePuzzle == true)
                             .frame(width: layout.itemWidth, height: layout.targetHeight)
                             .contentShape(Rectangle())
                     }
@@ -713,6 +710,8 @@ struct ShoulderReadout: Equatable, Sendable {
     var identifier = "shoulder-context"
     /// Set for a game's clock, which is also its pause button.
     var clock: ShoulderClock?
+    /// Independent of the clock: untimed and paused boards are still active puzzles.
+    var isActivePuzzle = false
 }
 
 struct ShoulderClock: Equatable, Sendable {
@@ -804,11 +803,12 @@ struct TokenStatus: View {
     /// Adds the minutes to the next Photon to a compact counter.
     var showsRefill = false
     /// The cutout shoulder shows an unobtrusive, text-free refill countdown.
-    var showsRefillRing = false
+    var showsRefillProgress = false
+    var puzzleActive = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: showsRefillRing ? 15 : 30)) { timeline in
-            TokenStatusContent(compact: compact, showsRefill: showsRefill, showsRefillRing: showsRefillRing, tick: timeline.date)
+        TimelineView(.periodic(from: .now, by: showsRefillProgress ? 15 : 30)) { timeline in
+            TokenStatusContent(compact: compact, showsRefill: showsRefill, showsRefillProgress: showsRefillProgress, puzzleActive: puzzleActive, tick: timeline.date)
         }
     }
 }
@@ -818,7 +818,8 @@ struct TokenStatus: View {
 private struct TokenStatusContent: View {
     let compact: Bool
     let showsRefill: Bool
-    let showsRefillRing: Bool
+    let showsRefillProgress: Bool
+    let puzzleActive: Bool
     let tick: Date
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
@@ -831,8 +832,8 @@ private struct TokenStatusContent: View {
         let next = ready ? PhotonRefillReadout(bank: bank, now: store.now()) : nil
         // The cutout shoulder shows just the spendable balance. Refill details
         // remain in the wallet and its accessibility hint, not a second HUD line.
-        HStack(spacing: 4) {
-            balance(bank, ready: ready, refill: next)
+        let readout = HStack(spacing: 4) {
+            balance(bank, ready: ready)
             if !compact, ready, bank.reserve > 0 {
                 Text("+\(bank.reserve.formatted()) Vault")
                     .foregroundStyle(.white.opacity(0.86))
@@ -842,6 +843,34 @@ private struct TokenStatusContent: View {
                 Text(compact ? "\(next.minutes)m" : next.compact)
                     .foregroundStyle(.white.opacity(0.86))
                     .monospacedDigit()
+            }
+        }
+        Group {
+            if showsRefillProgress {
+                // Reserve the same line and capsule space in every state. Only a
+                // real active puzzle has the soft fill; there is never an outline.
+                readout
+                    .padding(.bottom, 5)
+                    .overlay(alignment: .bottom) {
+                        GeometryReader { geometry in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(.white.opacity(0.27))
+                                if let next, next.fraction > 0 {
+                                    Capsule().fill(Theme.hint)
+                                        .frame(width: geometry.size.width * CGFloat(next.fraction))
+                                }
+                            }
+                            .opacity(next == nil ? 0 : 1)
+                        }
+                        .frame(height: 2)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .background(.black.opacity(puzzleActive ? 0.32 : 0), in: Capsule())
+            } else {
+                readout
             }
         }
         .font(.caption2)
@@ -854,35 +883,24 @@ private struct TokenStatusContent: View {
         .accessibilityIdentifier("token-bank")
     }
 
-    private func balance(_ bank: TokenBank, ready: Bool, refill: PhotonRefillReadout?) -> some View {
-        HStack(spacing: 3) {
-            if showsRefillRing {
-                ZStack {
-                    // Maintain the same glyph frame when full, over-cap or
-                    // loading; none of those states has a countdown to draw.
-                    if let refill {
-                        Circle().strokeBorder(Theme.hint.opacity(0.25), lineWidth: 1.5)
-                        if refill.fraction > 0 {
-                            Circle().trim(from: 0, to: CGFloat(refill.fraction))
-                                .stroke(Theme.hint, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                                .padding(0.75)
-                        }
-                    }
-                    Image(systemName: "sun.max.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.hint)
-                }
-                .frame(width: 21, height: 21)
+    private func balance(_ bank: TokenBank, ready: Bool) -> some View {
+        HStack(alignment: showsRefillProgress ? .firstTextBaseline : .center, spacing: 3) {
+            Image(systemName: "sun.max.fill")
+                .font(showsRefillProgress ? .caption.weight(.bold) : .caption2)
+                .foregroundStyle(Theme.hint)
                 .accessibilityHidden(true)
-            } else {
-                Image(systemName: "sun.max.fill")
-                    .foregroundStyle(Theme.hint)
-                    .accessibilityHidden(true)
+            ZStack {
+                // Reserve the width of a full balance so 10/10 → 9/10 does
+                // not move the sun or resize the active puzzle capsule.
+                if showsRefillProgress {
+                    Text("\(bank.capacity)/\(bank.capacity)")
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+                Text(ready ? "\(bank.stored)/\(bank.capacity)" : "…")
             }
-            Text(ready ? "\(bank.stored)/\(bank.capacity)" : "…")
-                .font(compact ? .caption.weight(.bold) : .caption2.weight(.semibold))
-                .monospacedDigit()
+            .font(compact ? .caption.weight(.bold) : .caption2.weight(.semibold))
+            .monospacedDigit()
         }
     }
 }
