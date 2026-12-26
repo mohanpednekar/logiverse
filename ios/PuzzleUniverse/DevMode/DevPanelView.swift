@@ -38,7 +38,8 @@ struct DevPanelView: View {
     // Only bench preferences persist; previews themselves never do.
     @AppStorage("logiverse.dev.tools.showAll") private var showAll = false
     @AppStorage("logiverse.dev.tools.category") private var savedCategory = DevCategory.context.rawValue
-    @State private var friendPreview: FriendPreview?
+    @State private var panelSheet: PanelSheet?
+    @State private var pendingPromotionReplay: League?
     @State private var preview: Preview?
 
     private var context: Set<DevScreen> { dev.context }
@@ -128,12 +129,14 @@ struct DevPanelView: View {
             .scrollContentBackground(.hidden)
             .accessibilityIdentifier("dev-controls")
         }
-        .sheet(item: $friendPreview) { preview in
-            switch preview {
+        .sheet(item: $panelSheet, onDismiss: replaySelectedPromotion) { item in
+            switch item {
             case .race:
                 TurnRaceScreen(puzzle: SharedPuzzle(kind: .sudoku, difficulty: .beginner, seed: 1), purpose: .practice)
             case .hint:
                 HelpAnswerScreen(match: Self.sampleHelp, item: nil)
+            case .promotion:
+                promotionReplaySheet
             }
         }
         .fullScreenCover(item: $preview) { item in
@@ -322,11 +325,11 @@ struct DevPanelView: View {
             }
             .disabled(!GameCenter.shared.isSignedIn)
             // Friend screens on one device, with nothing sent.
-            Button("Try a friend race") { friendPreview = .race }
+            Button("Try a friend race") { panelSheet = .race }
             Button("Try a group solve") {
                 GroupPlay.shared.practice(SharedPuzzle(kind: .sudoku, difficulty: .beginner, seed: 1))
             }
-            Button("Try giving a hint") { friendPreview = .hint }
+            Button("Try giving a hint") { panelSheet = .hint }
         } header: {
             Text("Friends")
         } footer: {
@@ -334,9 +337,47 @@ struct DevPanelView: View {
         }
     }
 
-    private enum FriendPreview: String, Identifiable {
-        case race, hint
+    private enum PanelSheet: String, Identifiable {
+        case race, hint, promotion
         var id: String { rawValue }
+    }
+
+    // A Menu inside the clipped dock Form can fail to present on iOS.
+    // Use a real, scrollable native sheet with explicit visible choices.
+    private var promotionReplaySheet: some View {
+        NavigationStack {
+            List {
+                ForEach(League.allCases.filter { $0 < .singularity }, id: \.self) { league in
+                    let next = league.up ?? league
+                    Button("\(league.displayName) to \(next.displayName)") {
+                        guard sandboxActive else { return }
+                        pendingPromotionReplay = league
+                        panelSheet = nil
+                    }
+                    .accessibilityIdentifier("dev-replay-promotion-\(league.rawValue)")
+                    .disabled(!sandboxActive)
+                }
+            }
+            .navigationTitle("Replay promotion")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { panelSheet = nil }
+                        .accessibilityIdentifier("dev-replay-cancel")
+                }
+            }
+        }
+    }
+
+    private func replaySelectedPromotion() {
+        guard let league = pendingPromotionReplay else { return }
+        pendingPromotionReplay = nil
+        guard sandboxActive else { return }
+        // Dismiss the chooser before minimizing the dock or presenting a flight.
+        minimize()
+        store.replayLeaguePromotion(from: league)
+        store.cueLeagueFlight()
+        dev.status = "Promotion flight queued on League."
     }
 
     private static var sampleHelp: FriendMatch {
@@ -368,18 +409,12 @@ struct DevPanelView: View {
             .buttonStyle(.bordered) }
             Button("Skip to next Monday (ends the week)") { dev.skipToNextLeagueWeek() }
             Button("Show last week's result again") { dev.showLastLeagueResult() }
-            Menu("Replay a promotion flight") {
-                ForEach(League.allCases.filter { $0 < .singularity }, id: \.self) { league in
-                    let next = league.up ?? league
-                    Button("\(league.displayName) to \(next.displayName)") {
-                        guard sandboxActive else { return }
-                        minimize()
-                        store.replayLeaguePromotion(from: league)
-                        store.cueLeagueFlight()
-                        dev.status = "Promotion flight queued on League."
-                    }
-                }
+            Button("Replay a promotion flight") {
+                guard sandboxActive else { return }
+                pendingPromotionReplay = nil
+                panelSheet = .promotion
             }
+            .accessibilityIdentifier("dev-replay-promotion")
             Button("Leave the league", role: .destructive) { dev.leaveLeague() }
         } header: { Text("League") } footer: {
             Text("A league try plays for real: open one from League and use Solve it. Tap Start first; its time is the real time since Start.")

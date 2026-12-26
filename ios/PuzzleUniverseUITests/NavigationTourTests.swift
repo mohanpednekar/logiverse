@@ -284,16 +284,44 @@ final class NavigationTourTests: XCTestCase {
         let replayChoice = replayCategory.exists ? replayCategory : app.buttons["League controls"]
         XCTAssertTrue(replayChoice.waitForExistence(timeout: 5) && replayChoice.isHittable)
         replayChoice.tap()
-        let replay = app.buttons["Replay a promotion flight"]
+        let replay = app.buttons["dev-replay-promotion"]
         for _ in 0..<8 {
             if replay.exists && replay.isHittable { break }
             controls.swipeUp(velocity: .slow)
         }
-        XCTAssertTrue(replay.waitForExistence(timeout: 5) && replay.isHittable)
+        guard replay.waitForExistence(timeout: 5) && replay.isHittable else {
+            XCTFail("The dock must present a visible promotion replay control")
+            return
+        }
         replay.tap()
-        app.buttons["Asteroid to Comet"].tap()
+        let promotion = app.buttons["dev-replay-promotion-1"]
+        let cancel = app.buttons["dev-replay-cancel"]
         let flight = app.descendants(matching: .any)["space-flight"]
-        XCTAssertTrue(flight.waitForExistence(timeout: 10) && flight.isHittable)
+        guard promotion.waitForExistence(timeout: 10) && promotion.isHittable,
+              cancel.exists && cancel.isHittable else {
+            XCTFail("The replay chooser must present real visible choices")
+            return
+        }
+        XCTAssertEqual(promotion.label, "Asteroid to Comet")
+        attachScreenshot(app, "weekly-sandbox-promotion-chooser")
+        cancel.tap()
+        XCTAssertTrue(promotion.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(flight.exists, "Cancel must not queue a promotion replay")
+        guard replay.waitForExistence(timeout: 5) && replay.isHittable else {
+            XCTFail("The replay control must remain reachable after cancel")
+            return
+        }
+        replay.tap()
+        guard promotion.waitForExistence(timeout: 10) && promotion.isHittable else {
+            XCTFail("The Asteroid to Comet replay choice must be visible")
+            return
+        }
+        promotion.tap()
+        XCTAssertTrue(promotion.waitForNonExistence(timeout: 5), "Dismiss the chooser before the flight")
+        guard flight.waitForExistence(timeout: 10) && flight.isHittable else {
+            XCTFail("Selecting a promotion must play the actual flight")
+            return
+        }
         attachScreenshot(app, "weekly-sandbox-promotion-replay")
         flight.tap()
         if flight.waitForExistence(timeout: 2), flight.isHittable { flight.tap() }
