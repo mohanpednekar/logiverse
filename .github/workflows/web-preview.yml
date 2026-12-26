@@ -1,7 +1,10 @@
 name: Logiverse web preview
 on:
   pull_request:
-    paths: ['web/**', 'PuzzleCore/**', '.github/workflows/web-preview.yml']
+    paths: ['web/**', 'PuzzleCore/**', 'site/**', 'tools/assemble-site.mjs', 'tools/publish-web-branch.sh', 'tools/web-publish.test.mjs', '.github/workflows/web-preview.yml']
+  push:
+    branches: [main]
+    paths: ['web/**', 'PuzzleCore/**', 'site/**', 'tools/assemble-site.mjs', 'tools/publish-web-branch.sh', 'tools/web-publish.test.mjs', '.github/workflows/web-preview.yml']
   workflow_dispatch:
     inputs:
       internal_puzzles:
@@ -150,3 +153,63 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npx playwright install --with-deps chromium webkit
       - run: npx playwright test --config playwright-deploy.config.mjs
+
+  assemble-public:
+    name: Assemble verified public beta
+    if: ${{ !inputs.internal_puzzles }}
+    needs: [wasm, browser, deployment]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: logiverse-web-preview
+          path: web/dist
+      - name: Validate generated-branch publishing safety
+        run: node --test tools/web-publish.test.mjs
+      - name: Verify and stage exactly the checked public artifact
+        run: |
+          set -eu
+          # The standard engine uses the same released catalogue as the native public admission gate.
+          # The isolated internal engine never contains the deployment headers.
+          test -s web/dist/_headers
+          if grep -qi 'name="logiverse-h5-test-publisher"' web/dist/index.html; then exit 1; fi
+          worker="$(sha256sum web/dist/service-worker.js | cut -d' ' -f1)"
+          headers="$(sha256sum web/dist/_headers | cut -d' ' -f1)"
+          node tools/assemble-site.mjs --ready --site site --web web/dist \
+            --out "$RUNNER_TEMP/logiverse-public-site" --worker-sha256 "$worker" --headers-sha256 "$headers"
+          node -e 'const fs=require("node:fs");fs.writeFileSync(process.argv[1],JSON.stringify({profile:"beta",sourceSha:process.env.GITHUB_SHA,features:{releasedCatalogue:"releasedKindsV1",devMode:false,internalPuzzles:false,mockPurchases:false,livePurchases:false,testAds:false,liveAds:false,rankedCompetition:false,localLeaguePractice:true,nativeSync:false}},null,2)+"\n")' "$RUNNER_TEMP/logiverse-public-site/web/release-features.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logiverse-public-site
+          path: ${{ runner.temp }}/logiverse-public-site
+          if-no-files-found: error
+
+  publish-public:
+    name: Publish checked public beta to hosting branch
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.internal_puzzles && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    needs: assemble-public
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: logiverse-public-site-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: logiverse-public-site
+          path: ${{ runner.temp }}/logiverse-public-site
+      - name: Update generated hosting branch only
+        run: bash tools/publish-web-branch.sh "$RUNNER_TEMP/logiverse-public-site" "$GITHUB_SHA"

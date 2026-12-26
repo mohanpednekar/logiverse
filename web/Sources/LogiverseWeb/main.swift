@@ -272,6 +272,7 @@ func practiceReference(_ puzzle: Puzzle) -> Double {
 }
 func validSoloSession(_ s: GameSession) -> Bool {
     let p = s.puzzle
+    guard webSoloKinds.contains(p.kind) else { return false }
     if p.kind == .slidingTiles {
         guard webSoloKinds.contains(p.kind), s.dailyDay == nil, s.packLevel == nil, s.leagueAttempt == nil,
               PuzzleValidator.isReachableSlidingTilesPosition(s.entries) else { return false }
@@ -367,6 +368,29 @@ func validSoloSession(_ s: GameSession) -> Bool {
         profile.catchUp(state, today: today, at: now)
         state.profile = profile
     }
+    // Practice occurrence uses UTC, independent of the player's local Daily date.
+    // Expire only unfinished boards, retaining historical ledger/score bytes.
+    func expiredPractice(_ session: GameSession) -> Bool {
+        guard !session.completed, let week = session.leagueAttempt?.scored?.weekly?.week,
+              let day = WeeklyLeaguePolicy.utcDay(at: timestamp) else { return false }
+        return day > week.sunday
+    }
+    let expiredMessage = "This practice week ended. Start a puzzle from the new week."
+    if let parked = state.suspended {
+        let expired = parked.filter { expiredPractice($0.value.session) }
+        if !expired.isEmpty {
+            state.suspended = parked.filter { !expiredPractice($0.value.session) }
+            if c.type == "resume", let id = c.resumeID, expired[id] != nil {
+                return reply(state, now: now, error: expiredMessage)
+            }
+        }
+    }
+    if let session = state.session, expiredPractice(session) {
+        state.session = nil; state.started = false
+        state.hintEntries = nil; state.hintDepth = nil
+        state.mode = "practice"
+        return reply(state, now: now, error: expiredMessage)
+    }
     if c.type == "profileSnapshot" {
         return reply(state, now: now, profileRequest: c)
     }
@@ -416,6 +440,12 @@ func validSoloSession(_ s: GameSession) -> Bool {
         guard state.session?.completed != false, let key = c.resumeID,
               let saved = state.suspended?[key], resumeKey(saved.session) == key,
               validSoloSession(saved.session) else { return reply(state, now: now, error: "Saved puzzle unavailable") }
+        if let attempt = saved.session.leagueAttempt?.scored?.weekly {
+            guard let practice = state.practice,
+                  practice.weeks?[practice.key(attempt.week.monday, attempt.league)]?.elapsed(attempt, at: timestamp) != nil else {
+                return reply(state, now: now, error: "Practice attempt unavailable at this time")
+            }
+        }
         state.session = saved.session; state.started = saved.started
         state.hintEntries = saved.hintEntries; state.hintDepth = saved.hintDepth
         state.suspended?.removeValue(forKey: key)
@@ -624,7 +654,16 @@ func validSoloSession(_ s: GameSession) -> Bool {
         return reply(state, now: now)
     }
     guard var session = state.session, !session.completed else { return reply(state, now: now, error: "No active puzzle") }
-    if let elapsed = c.elapsed, elapsed.isFinite, state.started, session.isTimed {
+    if let attempt = session.leagueAttempt?.scored?.weekly {
+        // A stale, missing or future-clock admission may not mutate even a
+        // single cell. UTC expiry is handled above; clock rollback preserves
+        // the board so it can resume when the admission is valid again.
+        guard let practice = state.practice,
+              let wall = practice.weeks?[practice.key(attempt.week.monday, attempt.league)]?.elapsed(attempt, at: timestamp) else {
+            return reply(state, now: now, error: "Practice attempt unavailable at this time")
+        }
+        session.elapsed = wall
+    } else if let elapsed = c.elapsed, elapsed.isFinite, state.started, session.isTimed {
         session.elapsed = max(session.elapsed, min(max(elapsed, 0), 31_536_000))
     }
     var hint: Hint?
@@ -645,7 +684,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
               !cells.isEmpty, cells.count <= session.puzzle.cellCount else {
             return reply(state, now: now, error: "Invalid stroke")
         }
-        if session.isTimed, !state.started, let t = c.gestureElapsed, t.isFinite {
+        if session.leagueAttempt == nil, session.isTimed, !state.started, let t = c.gestureElapsed, t.isFinite {
             session.elapsed = max(0, min(t, 31_536_000))
         }
         do { session = try CanonicalBoardAction.paint(cells: cells, value: c.value).replay(on: session, admittedLeague: session.leagueAttempt != nil) }
@@ -681,17 +720,20 @@ func validSoloSession(_ s: GameSession) -> Bool {
             return reply(state, now: now, error: "Not enough Core Photons")
         }
         state.bank = bank; session.check()
-    case "fix": _ = session.takeBackMistakes()
+    case "fix":
+        guard session.leagueAttempt == nil else { return reply(state, now: now, error: "Checks are unavailable in League practice") }
+        _ = session.takeBackMistakes()
     default: return reply(state, now: now, error: "Unknown command")
     }
     if session.completed {
         var clearedDaily = false
         if let attempt = session.leagueAttempt?.scored {
             var practice = state.practice ?? WebLeaguePractice()
-            let result = practice.finish(attempt, session: session, at: timestamp)
-            if result == nil { _ = practice.abandon(attempt, at: timestamp) }
+            guard practice.finish(attempt, session: session, at: timestamp) != nil else {
+                return reply(state, now: now, error: "Practice score could not be confirmed")
+            }
             state.practice = practice; state.session = session
-            return reply(state, now: now, error: result == nil ? "Practice score expired" : nil)
+            return reply(state, now: now)
         }
         if let ref = session.packLevel {
             var journey = state.journey ?? WebJourneyProgress(); journey.finish(ref); state.journey = journey
