@@ -116,3 +116,271 @@ html[data-reduce-motion=true] *,html[data-reduce-motion=true] *::before,html[dat
 #board[data-kind=slidingTiles] button.legal{border-color:#87e0d5;background:#37656b}
 #board[data-kind=slidingTiles] button.sliding-blank{background:#090e18;border-color:#1b3344}
 #board[data-kind=slidingTiles] button.focus{outline:3px solid #e7c66b}
+
+/* Native Logiverse visual vocabulary: Theme.swift, CosmicTabBar, LevelOrbit,
+   PlanetDot, PackCard and PhotonShop. The browser adapts the same placement
+   to safe areas and wide displays without presenting a second set of rules. */
+:root{--space:#090818;--space-top:#1c1245;--panel:#ffffff12;--edge:#ffffff22;--accent:#b094ff;--gold:#ffdb5a;--cyan:#62e2f5;--nav-height:76px;font-family:system-ui,-apple-system,BlinkMacSystemFont,sans-serif}
+body{min-height:100dvh;background:
+ radial-gradient(ellipse at 12% 5%,#4a337846,transparent 53%),
+ radial-gradient(ellipse at 92% 0%,#64269b50,transparent 54%),
+ linear-gradient(180deg,#1c1245 0%,#090818 78%);background-attachment:fixed}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background-image:radial-gradient(circle,#fff9 0 1px,transparent 1.3px),radial-gradient(circle,#f3ddff7a 0 .7px,transparent 1px),radial-gradient(circle,#c1cffb8a 0 .6px,transparent .9px);background-size:103px 117px,67px 87px,151px 137px;background-position:14px 32px,36px 17px,7px 86px}
+body{isolation:isolate}
+main{position:relative;max-width:760px;min-height:100dvh;padding:calc(8px + env(safe-area-inset-top)) 18px calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px)}
+header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(38px,auto) auto;align-items:center;gap:4px 10px;margin-bottom:16px}
+header h1{font-size:clamp(1.75rem,6vw,2.2rem);font-weight:800;letter-spacing:-.045em;line-height:1.12;grid-column:1/-1;margin:8px 0 0}
+.shoulder{display:flex;align-items:center;gap:8px;min-height:38px;min-width:0}
+header #streakButton{min-width:44px;min-height:38px;color:#ffb25b;border:1px solid #ffb25b26;border-radius:20px;background:#ffb25b12;font-weight:650}
+#shoulderTitle{font-size:.75rem;color:#dad1e7}
+#walletOpen{display:grid;padding:4px 12px;border:1px solid #7d719c83;border-radius:24px;min-height:38px;align-content:center;text-align:center;background:#090818ad;line-height:1.2;min-width:76px}
+header #core{font-weight:750;color:#f4f2fa;font-size:.8rem;margin:0;text-align:center}
+header #core::before{content:"✦ ";color:var(--gold)}
+header #nextRefill{color:#d0c5e3;font-size:.68rem;margin:0;text-align:center}
+h2{font-size:1.12rem;font-weight:720;letter-spacing:-.02em;margin:14px 0 10px}
+h3{font-size:1rem}
+button,select{border-color:var(--edge);background:#ffffff12;border-radius:12px}
+button:hover:not(:disabled){background:#ffffff24}
+button:disabled{opacity:.55}
+button:focus-visible,select:focus-visible{outline:2px solid #e4d8ff;outline-offset:3px}
+nav.cosmic-nav{position:fixed;z-index:10;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,760px);height:calc(var(--nav-height) + env(safe-area-inset-bottom));padding:7px 5px calc(6px + env(safe-area-inset-bottom));margin:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;gap:0;background:linear-gradient(180deg,#2b2450f5,#100d26f9 68%);border-top:1px solid #bc9fff70;box-shadow:0 -4px 25px #9680e444;backdrop-filter:blur(20px);border-radius:22px 22px 0 0}
+nav.cosmic-nav button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 2px 4px;gap:2px;background:none;border:0;min-width:0;min-height:54px;color:#aba5c9;font-size:.66rem;font-weight:600;line-height:1.2;text-overflow:ellipsis;white-space:nowrap}
+nav.cosmic-nav button[aria-pressed=true]{color:#f4eeff;background:none;border:0}
+.nav-art{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;font-size:1.35rem;line-height:1;color:#c9bddd;filter:saturate(.7);text-shadow:0 0 8px #c2a6ff7a}
+nav button[aria-pressed=true] .nav-art{filter:none;color:#fff;box-shadow:0 0 16px #c3aeff4a}
+.atlas-art{color:#8df4d7;background:radial-gradient(circle at 35% 30%,#69c9d1,#356daf 52%,#29244e 76%)}
+.journey-art{color:#e5c1ff;transform:rotate(26deg);background:radial-gradient(ellipse at 50% 75%,#dd725898,transparent 70%)}
+.league-art{font-size:1.2rem}
+.profile-art{color:#d6b8ff;border:2px solid #bd93e7aa;background:radial-gradient(circle,#fff6,#583c86 68%,#1a122b)}
+nav #modeToday{position:relative;transform:translateY(-2px)}
+.today-art{width:45px;height:45px;margin-top:-14px;border:2px solid #b3a5db;background:radial-gradient(circle at 28% 35%,#dce0ff 0 11%,#b4bee0 12% 15%,transparent 16%),radial-gradient(circle at 65% 70%,#5d688e 0 12%,transparent 13%),radial-gradient(circle at 35% 45%,#dce3ff,#b0b9d4 48%,#5d6581 73%,#272b46);box-shadow:0 0 0 4px #2b2454,0 0 14px #c3b0f9a0}
+nav #modeToday[aria-pressed=true] .today-art{border-color:#e8dfff;box-shadow:0 0 0 5px #302654,0 0 24px #c8b0ffb0}
+#savedList{grid-template-columns:1fr;position:sticky;bottom:var(--nav-height);z-index:5;margin:8px 0;max-height:22vh;overflow:auto}
+#savedList button{text-align:left;background:#23415bdd;border-color:#85b9ee44;min-height:44px;font-size:.87rem}
+#gameNavigation{margin:0 0 6px;align-items:center}
+#leave{font-size:1.6rem;line-height:1;width:42px;height:42px;border-radius:50%;padding:0;background:#ffffff0c}
+#status:not(:empty){min-height:0;padding:8px 10px;border-radius:10px;background:#ffffff0c;font-size:.84rem;color:#ede3fa}
+#record{color:#b9abd7;font-size:.82rem;margin:12px 0}
+#webAbout{margin:16px 0;color:#b6adcc}
+.section-heading{display:flex;justify-content:space-between;align-items:baseline}
+#catalogCount{color:#c8badb;font-size:.78rem}
+#planetShelf{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(82px,1fr);gap:6px;overflow-x:auto;scroll-snap-type:x proximity;padding:8px 0 12px}
+.shelf-planet{display:flex;flex-direction:column;align-items:center;gap:5px;background:none;border:0;padding:4px 3px;scroll-snap-align:start;min-width:0}
+.planet-dot{position:relative;display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:50%;font-size:1.6rem;font-weight:700;color:#fff;text-shadow:0 1px 4px #0007;background:radial-gradient(circle at 30% 25%,#fff8,transparent 42%),linear-gradient(125deg,var(--planet-a),var(--planet-b));box-shadow:inset -5px -7px 12px #0003,0 0 14px color-mix(in srgb,var(--planet-a) 52%,transparent)}
+.planet-dot::after{content:"";position:absolute;inset:37% -18%;border:1px solid color-mix(in srgb,var(--planet-b) 75%,white);border-radius:50%;transform:rotate(-22deg);opacity:.75;pointer-events:none}
+.planet-label{font-size:.78rem;font-weight:650;line-height:1.2;overflow-wrap:anywhere}
+.planet-subtitle{letter-spacing:0;font-size:.62rem;line-height:1.2;color:#b7a8cf}
+#exploreRow{padding:10px;border:1px solid var(--edge);border-radius:14px;background:#ffffff09;margin:4px 0 18px;font-size:.83rem;gap:6px}
+#exploreRow label{display:flex;align-items:center;gap:4px}
+#exploreRow select{font-size:.8rem;padding:8px;max-width:155px}
+#start{background:linear-gradient(135deg,#bba0ff,#8761d3);color:#17112c;font-weight:750;border:0;min-height:36px;flex:1}
+#worldCards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.region-heading{grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;margin:12px 0 2px}
+.region-count{letter-spacing:0;color:#bcb2d2;font-size:.75rem}
+#worldCards .world-postcard{padding:0 0 8px;overflow:hidden;min-height:150px;background:#09081878;border:1px solid color-mix(in srgb,var(--cover) 64%,#241e3d);display:flex;flex-direction:column;gap:4px;text-align:left;white-space:normal}
+.world-cover{height:66px;width:100%;display:grid;place-items:center;font-size:3.4rem;color:#fff8;background:linear-gradient(120deg,var(--cover),color-mix(in srgb,var(--cover) 48%,#c98dcc));overflow:hidden}
+.world-name,.world-origin{padding:0 10px;line-height:1.22;letter-spacing:0}
+.world-name{font-size:.86rem;min-height:2.1em}
+.world-origin{font-size:.71rem;color:#cfc3df}
+.world-progress{height:5px;accent-color:var(--cover);width:calc(100% - 20px);margin:4px 10px 0}
+.world-count{align-self:flex-end;padding:0 10px;font-size:.68rem}
+.subtle-date{font-size:.88rem;color:#c9bad9;margin-top:-6px}
+.daily-selector{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--edge);border-radius:18px;padding:4px;gap:3px;background:#ffffff0c}
+.tier-button{display:grid;justify-items:center;gap:3px;padding:8px 2px;background:none;border:1px solid transparent;min-height:50px;font-size:.72rem;line-height:1.2}
+.tier-button[aria-pressed=true]{border-color:#c8b3ff8c;background:#ad94ff2b}
+.tier-button:disabled .tier-bars::after{content:" 🔒";font-size:.55rem}
+.tier-bars{font-size:.73rem;color:#c0abff;min-height:14px;line-height:1}
+.daily-options{font-size:.73rem;color:#bdb0d5;gap:5px;margin:5px 0}
+.daily-options select{padding:4px 6px;font-size:.73rem}
+#dailyOrbit{position:relative;width:min(100%,430px);aspect-ratio:1;margin:12px auto 0;isolation:isolate;--body-a:#ccd8f6;--body-b:#505d88}
+#dailyOrbit::before{content:"";position:absolute;width:69%;height:69%;border:1px solid #c6b6fb3b;border-radius:50%;top:15.5%;left:15.5%;z-index:-1}
+#dailyOrbit[data-tier=easy]{--body-a:#fff0a5;--body-b:#f59b36}
+#dailyOrbit[data-tier=medium]{--body-a:#d0e7ff;--body-b:#7996dd}
+#dailyOrbit[data-tier=hard]{--body-a:#f7bbff;--body-b:#ca68ec}
+#dailyOrbit[data-tier=expert]{--body-a:#ad9fff;--body-b:#423070}
+#dailyBody{position:absolute;top:50%;left:50%;width:29%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 32% 28%,#ffffff66 0 9%,transparent 10%),radial-gradient(circle at 66% 66%,#0004 0 12%,transparent 13%),radial-gradient(circle at 28% 38%,var(--body-a),var(--body-b));box-shadow:inset -8px -5px 18px #0004,0 0 28px color-mix(in srgb,var(--body-b) 50%,transparent)}
+#dailyClear{position:absolute;top:74%;left:50%;transform:translateX(-50%);border-radius:16px;background:#090818e8;padding:4px 13px;color:white;font-size:1.2rem;font-weight:800;white-space:nowrap}
+#dailyCards{position:absolute;inset:0;display:block;margin:0;touch-action:pan-y}
+#dailyCards .orbit-planet{position:absolute;display:flex;flex-direction:column;align-items:center;gap:6px;width:28%;min-width:0;min-height:52px;padding:3px;background:none;border:0;transform:translate(-50%,-50%);overflow:visible}
+#dailyCards .planet-dot{width:clamp(43px,13vw,65px);height:clamp(43px,13vw,65px);font-size:1.7rem}
+#dailyCards .orbit-planet:nth-child(1){left:50%;top:14%}
+#dailyCards .orbit-planet:nth-child(2){left:84%;top:40%}
+#dailyCards .orbit-planet:nth-child(3){left:71%;top:80%}
+#dailyCards .orbit-planet:nth-child(4){left:29%;top:80%}
+#dailyCards .orbit-planet:nth-child(5){left:16%;top:40%}
+#dailyRewards{text-align:center;color:#ffe081;font-weight:600;font-size:.73rem;line-height:1.5;margin:0 0 8px}
+#starMap{background:radial-gradient(ellipse at 30% 70%,#324c7f53,transparent 42%),radial-gradient(ellipse at 70% 25%,#61417a45,transparent 38%),#0e0b2570;border-color:#76649c28;border-radius:20px;min-height:680px}
+.star-system{display:grid;justify-items:center;gap:2px;box-shadow:none;border:0;background:none;padding:0}
+.system-light{display:grid;place-items:center;color:white;width:28px;height:28px;border-radius:50%;background:radial-gradient(circle,#fff,#c0daff99 20%,#8ebcff30 45%,transparent 72%);box-shadow:0 0 30px 7px #96c7ff48}
+.system-label{font-size:.63rem;text-transform:uppercase;letter-spacing:.08em}
+.planet{display:grid;justify-items:center;gap:2px;padding:0;background:none;border:0;max-width:none;overflow:visible;width:86px;border-radius:30px}
+.planet .planet-dot{width:38px;height:38px;font-size:1.15rem}
+.planet .planet-label{font-size:.62rem;text-align:center;white-space:normal}
+.planet.suggested{box-shadow:none}
+.planet.suggested .planet-dot{outline:2px dashed #f9da83;outline-offset:4px}
+.planet.selected{background:#b39fe02a;color:white}
+.league-disclaimer{font-size:.84rem;color:#c4b5dc}
+#leagueTiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.league-tile{display:grid;justify-items:center;gap:4px;min-width:0;min-height:65px;padding:6px 2px;background:#ffffff0e;border-radius:10px;color:#b9b0ce}
+.league-tile[aria-pressed=true]{border-color:#e7cd9280;background:#d5c2a527;color:#fff}
+.league-name{font-size:clamp(.56rem,2.2vw,.75rem);line-height:1.12;overflow-wrap:anywhere}
+.league-body{display:grid;place-items:center;min-width:32px;height:32px;font-size:1.8rem;color:#b8aadd;text-shadow:0 0 12px #d2abfaaa}
+.league-tile[aria-pressed=true] .league-body{color:#f3d69c}
+#practiceCards{grid-template-columns:1fr}
+#practiceCards .practice-card{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:12px;padding:12px;text-align:left;white-space:normal}
+.practice-card .planet-dot{grid-row:1/3}
+.practice-card .planet-label,.practice-card .planet-subtitle{align-self:center}
+.profile-link{display:flex;width:100%;justify-content:space-between;align-items:center;text-align:left;padding:15px 12px;border-radius:12px;margin:12px 0;background:#ffffff0b}
+.profile-link output{color:var(--cyan);font-size:.8rem}
+#profileMetrics .metric:nth-child(1){background:#30cb8e1a;border-color:#30cb8e36}
+#profileMetrics .metric:nth-child(2){background:#e68d481b;border-color:#e68d4844}
+#profileMetrics .metric:nth-child(3){background:#ad82ff18;border-color:#ad82ff44}
+#profileMetrics .metric strong{color:white}
+#recordCards{grid-template-columns:1fr}
+.recordCard summary{display:flex;gap:9px;align-items:center;list-style:none}
+.recordCard summary::after{content:"›";margin-left:auto}
+.recordCard summary .planet-dot{width:28px;height:28px;font-size:.9rem}
+#streakDialog{background:linear-gradient(160deg,#4c3242,#151123 68%);border:1px solid #8d637766}
+#streakHero{padding:12px;background:#d78d3520;border:1px solid #e7a45448;border-radius:18px}
+#streakHero .metric{background:none;border:0}
+#streakExtras .metric{background:#62b9e421}
+#skyCounters button{min-height:64px;background:linear-gradient(145deg,#9e6bde22,#151023);border-radius:12px}
+#gameArea.idle{display:block;min-height:0}
+#gameArea.idle #gameBottomControls{display:block}
+main.playing{padding-bottom:calc(10px + env(safe-area-inset-bottom));max-width:760px}
+main.playing header{margin-bottom:4px;grid-template-rows:minmax(38px,auto) auto}
+main.playing header h1{font-size:1.1rem;letter-spacing:-.02em;margin-left:50px;margin-top:3px}
+main.playing #gameNavigation{position:absolute;left:18px;top:calc(45px + env(safe-area-inset-top));margin:0}
+main.playing #abandonPractice:not([hidden]){position:absolute;left:44px;top:-34px;font-size:.72rem;white-space:nowrap}
+main.playing #gameArea{min-height:calc(100dvh - 106px - env(safe-area-inset-top) - env(safe-area-inset-bottom));gap:4px;grid-template-rows:min-content minmax(0,1fr) min-content}
+main.playing #gameArea #board{width:min(100%,calc(100dvh - 235px));border-radius:8px;overflow:hidden;background:#181632c4;margin:4px auto}
+#board button{background:#181632cf;color:#fff;font-size:clamp(1rem,5vw,1.74rem);border-color:#ffffff27;font-weight:600}
+#board button.given{background:#181632cf;opacity:1;color:#fff;font-weight:750}
+#board button.selected{background:var(--selected,#594d98)}
+#board .conflict{color:#ffb2b8;background:#682b42}
+#board .shadow,#board .shaded,#board .wall{background:#05070d}
+#board .path,#board .filled{background:#a3a2e5;color:#15172b}
+#board .lamp,#board .lit{background:#736037;color:#fff1ab}
+#board .pencil{font-size:clamp(.44rem,1.8vw,.7rem)}
+#board .vessel{border-radius:8px}
+#gameTopControls #clockRow{position:absolute;top:calc(8px + env(safe-area-inset-top));left:18px;margin:0;display:flex;gap:4px}
+#clockRow button,#clock{font-size:.8rem;background:#ffffff1b;padding:6px 9px;border-radius:20px}
+#help{justify-content:flex-end;gap:6px;margin:3px 0}
+#gameTopControls #help button{font-size:.77rem;padding:7px 9px;min-height:36px;border-radius:18px}
+#gameTopControls #hint,#gameTopControls #check{color:#ffdf79}
+#boardInfo{font-size:.72rem;color:#b8b0ce}
+#gameBottomControls #actions{display:flex;gap:5px;flex-wrap:wrap}
+#gameBottomControls #actions button{flex:1;min-width:50px;min-height:42px;border-radius:12px;background:#ffffff12;font-size:.78rem}
+#pad{gap:3px}
+#pad button{background:#25213ec8;font-size:1.1rem;min-height:44px;border-radius:9px;font-weight:650}
+#pad button:disabled{opacity:.4}
+#pausedOverlay{background:#18132ee0;color:#e8dfff}
+dialog{background:linear-gradient(145deg,#33245a,#100d26 75%);border:1px solid #a995dc55;color:white;border-radius:24px;padding:18px;max-height:calc(92dvh - env(safe-area-inset-top));overflow:auto;box-shadow:0 14px 50px #0009}
+#walletDialog{width:min(96vw,480px);max-width:none;padding:20px;max-height:85dvh}
+#walletTitle{color:var(--gold);margin:0;font-size:1.25rem}
+.wallet-card{border-radius:18px;border:1px solid #8781c578;background:#9b7bd62a;padding:14px;display:flex;align-items:center;gap:14px;margin:10px 0;min-height:90px}
+.wallet-card strong{font-size:1.6rem;font-variant-numeric:tabular-nums;color:#fff}
+.wallet-label{color:var(--gold);font-weight:650;display:block;font-size:.85rem;margin-bottom:4px}
+.wallet-card small{font-size:.75rem;letter-spacing:0;color:#d3c9e6;display:block;margin-top:3px}
+#chargeRing{width:60px;height:60px;display:grid;place-items:center;flex:none;font-size:1.5rem;color:var(--gold);border-radius:50%;background:radial-gradient(circle closest-side,#322951 82%,transparent 84%),conic-gradient(var(--gold) var(--charge,0%),#ffffff28 0)}
+.core-card{display:grid;grid-template-columns:60px minmax(0,1fr)}
+.vault-card{background:#45cddd0d;border-color:#62e2f544;justify-content:space-between}
+.vault-card .wallet-label{color:var(--cyan)}
+#vault{font-weight:650}
+#profileWallet{min-height:44px}
+#rulesButton:focus-visible,#restartPuzzle:focus-visible{outline-offset:2px}
+@media(max-width:480px){#walletDialog{position:fixed;top:auto;bottom:0;margin:0 auto max(6px,env(safe-area-inset-bottom));border-radius:28px}
+main{padding-left:14px;padding-right:14px}main.playing #gameNavigation,main.playing #gameTopControls #clockRow{left:14px}
+#dailyOrbit{max-width:390px}}
+@media(max-width:350px){#exploreRow label{flex-wrap:wrap}#gameTopControls #help button{padding:6px;min-height:32px;font-size:.7rem}#gameBottomControls #actions button{min-height:36px}#pad button{min-height:38px}main.playing #gameArea #board{width:min(100%,calc(100dvh - 220px))}}
+@media(min-width:760px) and (orientation:landscape){
+ main{max-width:960px;padding-left:24px;padding-right:24px}
+ #worldCards{grid-template-columns:repeat(3,minmax(0,1fr))}
+ nav.cosmic-nav{width:min(100%,880px)}
+ main.playing{max-width:1200px}
+ main.playing #gameArea{grid-template-areas:"board top" "board bottom";grid-template-columns:minmax(0,1.35fr) minmax(240px,.9fr);grid-template-rows:min-content minmax(0,1fr);min-height:calc(100dvh - 100px - env(safe-area-inset-top) - env(safe-area-inset-bottom));gap:14px}
+ main.playing #gameArea #board{width:min(100%,calc(100dvh - 142px));align-self:center}
+ #gameTopControls #clockRow{position:static;margin:4px 0}
+ #help{justify-content:flex-start}#gameBottomControls{align-self:end}
+ main.playing #gameNavigation{left:24px}
+}
+@media(min-width:760px) and (orientation:landscape) and (max-height:450px){
+ main.playing{padding:4px 12px 6px}main.playing header{grid-template-rows:44px 20px;gap:0}
+ main.playing #gameNavigation{left:12px;top:48px}main.playing #leave{height:32px;width:32px}main.playing header h1{margin-left:42px}
+ main.playing #gameArea{min-height:calc(100dvh - 80px);gap:7px}main.playing #gameArea #board{width:min(100%,calc(100dvh - 94px))}
+ #gameBottomControls #actions button,#pad button{min-height:32px;padding:5px;font-size:.8rem}
+}
+/* Refill countdown belongs in the wallet, not the always-visible notch. */
+#walletOpen{min-height:38px;min-width:72px;display:flex;align-items:center;justify-content:center}
+#nextRefill{font-size:.8rem;color:#d9cbed;text-align:right;min-width:0}
+.core-card{grid-template-columns:60px minmax(0,1fr) minmax(56px,auto);gap:12px}
+
+/* Plain Photon HUD on normal pages; a softly filled, borderless capsule only
+   while a puzzle is active (including paused/untimed). Reserve identical
+   geometry in both contexts and hide the elapsed line at full/loading. */
+header #core::before{content:none}
+#walletOpen{position:relative;min-height:44px;min-width:44px;padding:0;border:0;background:transparent;gap:0}
+#walletOpen:hover:not(:disabled){background:transparent}
+.photon-pill{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 8px 9px;min-width:72px;min-height:30px;border-radius:999px;background:transparent;white-space:nowrap}
+main.playing .photon-pill{background:#090818ad}
+#notchCharge{display:block;flex:none;color:var(--gold);font-family:system-ui,sans-serif;font-size:.8rem;line-height:1}
+header #core{font-variant-numeric:tabular-nums;line-height:1;margin:0}
+.notch-refill-track{position:absolute;left:11px;right:11px;bottom:4px;height:2px;border-radius:2px;background:#ffffff35;overflow:hidden;pointer-events:none;visibility:hidden}
+.photon-pill[data-refilling=true] .notch-refill-track{visibility:visible}
+.notch-refill-fill{display:block;height:100%;width:var(--refill-progress,0%);border-radius:2px;background:var(--gold)}
+#nextRefill{font-variant-numeric:tabular-nums}
+
+/* The live streak symbol remains reachable while playing. Clock left,
+   streak in the middle and Photon bank right; the board does not move. */
+main.playing header .shoulder{justify-content:flex-end}
+main.playing #streakButton{min-height:32px;min-width:40px;font-size:.7rem;padding:2px 5px;margin-right:2px}
+.level-emblem{display:block;width:100%;height:100%;overflow:visible}
+.tier-art{position:relative;width:100%;height:27px;display:grid;place-items:center}
+.tier-art .level-emblem{width:25px;height:25px}
+.tier-state{position:absolute;right:0;top:7px;font-size:.57rem;line-height:1}
+.tier-button[data-locked=true]:not([aria-pressed=true]){opacity:.63}
+#dailyBody{background:none;box-shadow:none}
+#dailyOrbit[data-locked=true] #dailyBody .level-emblem{opacity:.45}
+#dailyCards .unlit-planet{width:clamp(43px,13vw,65px);height:clamp(43px,13vw,65px);aspect-ratio:1;min-height:0;border-radius:50%;border:1px dashed #c6b6fb55;background:#100d2399}
+#dailyLock{color:#cdbde8;font-size:.85rem;text-align:center;margin:6px 0}
+
+/* Native Atlas catalogue and difficulty sheet. No development-era forms
+   occupy the Atlas surface; all planet and difficulty controls are real buttons. */
+#catalogCount{border:0;background:none;color:#cfc3e0;font-size:.83rem;font-weight:600;padding:10px 0;min-height:44px}
+#freePlayDialog,#quickGameDialog{width:min(96vw,520px);max-width:none}
+#freePlayGrid,#namedGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:6px 0}
+#freePlayGrid .shelf-planet,#namedGrid .shelf-planet{min-height:94px}
+#freePlayGrid .planet-dot,#namedGrid .planet-dot{width:56px;height:56px}
+#namedHeading{margin-top:22px}
+#quickGameDialog .dialogHeader{gap:14px;flex-wrap:nowrap;align-items:center;justify-content:flex-start}
+#quickPlanet .planet-dot{height:52px;width:52px}
+.quick-heading{flex:1;min-width:0}
+#quickGameTitle{font-size:1.35rem;margin:0}
+#quickSubtitle{letter-spacing:0;color:#c2b2e8}
+#quickLevels{display:grid;gap:8px;margin:16px 0}
+.quick-level{display:grid;grid-template-columns:34px 1fr auto;gap:11px;align-items:center;text-align:left;min-height:62px;background:#a98bf421;border-color:#aa92ec55;border-radius:15px;padding:10px}
+.quick-level:disabled{opacity:.6}
+.quick-level .level-emblem{width:34px;height:34px}
+.quick-cost{font-size:.78rem;color:#ffdc76}
+#quickSaved{display:grid;gap:6px}
+#quickGameDialog details{font-size:.85rem;color:#d5c9e9}
+#quickError:empty{display:none}
+#archiveOpen{font-size:.76rem;border:0;background:none;color:#cbbbe5;padding:8px 0;min-height:38px}
+#archiveDialog label{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:18px 0}
+#archiveView{width:100%;background:#a68be9;color:#1e1436;font-weight:750}
+#nextRefillLabel{display:block;text-align:right;color:#d7c7ee;font-weight:600}
+#nextRefill{font-size:1.35rem;font-weight:750;min-width:54px}
+.refill-readout{text-align:right}
+#gameTopControls #help button{display:flex;align-items:center;justify-content:center;gap:3px;min-width:39px;min-height:38px}
+.tool-glyph{display:block;font-size:1.15rem;line-height:1;text-align:center}
+#help .tool-label{font-size:.69rem}
+#actions button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 3px}
+#actions .tool-glyph{font-size:1rem}
+#actions .tool-label{font-size:.71rem}
+#clockRow{padding:2px 3px;border-radius:20px;background:#ffffff17}
+#clockRow #clock,#clockRow #pause{background:none;border:0}
+@media(max-width:759px) and (orientation:portrait){
+ main.playing #gameArea #board{align-self:start;margin-top:9px}
+ #quickGameDialog{position:fixed;top:auto;bottom:0;margin:0 auto max(6px,env(safe-area-inset-bottom));max-height:78dvh;border-radius:28px}
+ #freePlayDialog{max-height:90dvh}
+}
