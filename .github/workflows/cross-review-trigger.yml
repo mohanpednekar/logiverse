@@ -1,0 +1,17 @@
+name: Cross review trigger
+
+# Does nothing itself: when it ends, Cross review (workflow_run, main's copy) reviews the PR. Public
+# repos block pull_request_target, so this run on the PR's events is what starts the review. It holds
+# no secrets and no permissions.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  noted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Cross review (main's copy) picks this PR up when this run ends."

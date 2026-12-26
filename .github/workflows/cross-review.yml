@@ -3,12 +3,15 @@ name: Cross review
 # Claude and Codex review each other's PRs through the shared workflow in mohanpednekar/.github. Codex's own
 # GitHub review of PRs Claude wrote becomes the commit status `cross-review/codex`; Claude reviews PRs Codex
 # wrote (one adversarial review when the PR is ready, normal reviews otherwise) as `cross-review/claude`.
-# Runs on pull_request_target so a PR can't change its own reviewer, and on PR comments from Codex or a
+# Runs from main's copy (workflow_run after the trigger workflow) so a PR can't change its own reviewer, and on PR comments from Codex or a
 # maintainer so the Codex status updates when Codex finishes. The PR's code is only read.
 # Needs the Actions secret CLAUDE_CODE_OAUTH_TOKEN (or ANTHROPIC_API_KEY), and Codex reviewing this repo.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+  # Public repos block pull_request_target, so the PR's events reach this through the small
+  # "Cross review trigger" workflow; workflow_run still runs main's copy of this file.
+  workflow_run:
+    workflows: [Cross review trigger]
+    types: [completed]
   issue_comment:
     types: [created, edited]
 
@@ -21,7 +24,7 @@ permissions:
 jobs:
   cross-review:
     if: >-
-      github.event_name == 'pull_request_target' ||
+      github.event_name == 'workflow_run' ||
       (github.event.issue.pull_request &&
        (github.event.comment.user.login == 'chatgpt-codex-connector[bot]' ||
         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)))
