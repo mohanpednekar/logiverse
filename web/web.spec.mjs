@@ -1247,6 +1247,8 @@ test('native-style navigation, Daily orbit, Atlas planets and compact wallet use
   expect((afterFill-beforeFill)/trackWidth).toBeGreaterThan(.24)
   const sun=await capsule.locator('#notchCharge').boundingBox(),digits=await capsule.locator('#core').boundingBox(),pill=await capsule.boundingBox(),hit=await notch.boundingBox()
   expect(Math.abs((sun.y+sun.height/2)-(digits.y+digits.height/2))).toBeLessThan(2)
+  expect(sun.width).toBeCloseTo(sun.height,0)
+  expect(sun.height).toBeGreaterThanOrEqual(digits.height*1.1)
   expect(hit.height).toBeGreaterThanOrEqual(44)
   expect(pill.height).toBeLessThan(hit.height)
   expect(pill.width).toBeCloseTo(normalFrame.width,0)

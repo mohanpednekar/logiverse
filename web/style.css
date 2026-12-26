@@ -323,7 +323,7 @@ header #core::before{content:none}
 #walletOpen:hover:not(:disabled){background:transparent}
 .photon-pill{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 8px 9px;min-width:72px;min-height:30px;border-radius:999px;background:transparent;white-space:nowrap}
 main.playing .photon-pill{background:#090818ad}
-#notchCharge{display:block;flex:none;color:var(--gold);font-family:system-ui,sans-serif;font-size:.8rem;line-height:1}
+#notchCharge{display:block;flex:none;color:var(--gold);width:1rem;height:1rem}
 header #core{font-variant-numeric:tabular-nums;line-height:1;margin:0}
 .notch-refill-track{position:absolute;left:11px;right:11px;bottom:4px;height:2px;border-radius:2px;background:#ffffff35;overflow:hidden;pointer-events:none;visibility:hidden}
 .photon-pill[data-refilling=true] .notch-refill-track{visibility:visible}

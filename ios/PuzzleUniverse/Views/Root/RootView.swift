@@ -821,6 +821,7 @@ private struct TokenStatusContent: View {
     let showsRefillProgress: Bool
     let puzzleActive: Bool
     let tick: Date
+    @ScaledMetric(relativeTo: .caption) private var photonSunSize: CGFloat = 16
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
 
@@ -884,11 +885,20 @@ private struct TokenStatusContent: View {
     }
 
     private func balance(_ bank: TokenBank, ready: Bool) -> some View {
-        HStack(alignment: showsRefillProgress ? .firstTextBaseline : .center, spacing: 3) {
-            Image(systemName: "sun.max.fill")
-                .font(showsRefillProgress ? .caption.weight(.bold) : .caption2)
-                .foregroundStyle(Theme.hint)
-                .accessibilityHidden(true)
+        HStack(alignment: .center, spacing: 3) {
+            Group {
+                if showsRefillProgress {
+                    Image(systemName: "sun.max.fill")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: photonSunSize, height: photonSunSize)
+                } else {
+                    Image(systemName: "sun.max.fill")
+                        .font(.caption2)
+                }
+            }
+            .foregroundStyle(Theme.hint)
+            .accessibilityHidden(true)
             ZStack {
                 // Reserve the width of a full balance so 10/10 → 9/10 does
                 // not move the sun or resize the active puzzle capsule.
