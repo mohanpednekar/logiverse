@@ -321,7 +321,7 @@ main{padding-left:14px;padding-right:14px}main.playing #gameNavigation,main.play
 header #core::before{content:none}
 #walletOpen{position:relative;min-height:44px;min-width:44px;padding:0;border:0;background:transparent;gap:0}
 #walletOpen:hover:not(:disabled){background:transparent}
-.photon-pill{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 8px 9px;min-width:72px;min-height:30px;border-radius:999px;background:transparent;white-space:nowrap}
+.photon-pill{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 8px 9px;min-width:80px;min-height:30px;border-radius:999px;background:transparent;white-space:nowrap}
 main.playing .photon-pill{background:#090818ad}
 #notchCharge{display:block;flex:none;color:var(--gold);width:1rem;height:1rem}
 header #core{font-variant-numeric:tabular-nums;line-height:1;margin:0}
