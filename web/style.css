@@ -315,17 +315,19 @@ main{padding-left:14px;padding-right:14px}main.playing #gameNavigation,main.play
 #nextRefill{font-size:.8rem;color:#d9cbed;text-align:right;min-width:0}
 .core-card{grid-template-columns:60px minmax(0,1fr) minmax(56px,auto);gap:12px}
 
-/* One outline is the countdown track: no oversized ring around the sun.
-   Its visible capsule is compact while the full button is a 44px hit target. */
+/* Plain Photon HUD on normal pages; a softly filled, borderless capsule only
+   while a puzzle is active (including paused/untimed). Reserve identical
+   geometry in both contexts and hide the elapsed line at full/loading. */
 header #core::before{content:none}
 #walletOpen{position:relative;min-height:44px;min-width:44px;padding:0;border:0;background:transparent;gap:0}
 #walletOpen:hover:not(:disabled){background:transparent}
-.photon-pill{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 8px;min-height:26px;border-radius:999px;background:#090818ad;box-shadow:inset 0 0 0 1px #ffffff35;white-space:nowrap}
+.photon-pill{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 8px 9px;min-width:72px;min-height:30px;border-radius:999px;background:transparent;white-space:nowrap}
+main.playing .photon-pill{background:#090818ad}
 #notchCharge{display:block;flex:none;color:var(--gold);font-family:system-ui,sans-serif;font-size:.8rem;line-height:1}
 header #core{font-variant-numeric:tabular-nums;line-height:1;margin:0}
-.notch-refill-outline{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;visibility:hidden}
-.photon-pill[data-refilling=true] .notch-refill-outline{visibility:visible}
-.notch-refill-outline rect{x:.65px;y:.65px;width:calc(100% - 1.3px);height:calc(100% - 1.3px);rx:999px;fill:none;stroke:var(--gold);stroke-width:1.3;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:var(--refill-offset,100)}
+.notch-refill-track{position:absolute;left:11px;right:11px;bottom:4px;height:2px;border-radius:2px;background:#ffffff35;overflow:hidden;pointer-events:none;visibility:hidden}
+.photon-pill[data-refilling=true] .notch-refill-track{visibility:visible}
+.notch-refill-fill{display:block;height:100%;width:var(--refill-progress,0%);border-radius:2px;background:var(--gold)}
 #nextRefill{font-variant-numeric:tabular-nums}
 
 /* The live streak symbol remains reachable while playing. Clock left,
