@@ -68,7 +68,25 @@ function seconds() { return elapsed + (running ? (performance.now()-startClock)/
 function stop() { elapsed=seconds(); running=false }
 function resume() { if (!running) { startClock=performance.now(); running=true } }
 function status(message) { $('status').textContent=message }
-function updateRefill(){if(!model||model.nextRefill==null)return;const seconds=Math.max(0,Math.ceil(model.nextRefill-now()));$('nextRefill').textContent='+1 in '+Math.ceil(seconds/60)+'m'}
+function updateRefill(){
+ if(!model)return
+ const ring=$('notchCharge')
+ if(model.nextRefill==null){
+  ring.dataset.refilling='false';ring.style.removeProperty('--refill-progress')
+  $('nextRefill').textContent='Full';$('walletOpen').setAttribute('aria-description','Core full')
+  return
+ }
+ const seconds=Math.max(0,model.nextRefill-now())
+ const minutes=Math.ceil(seconds/60)
+ const interval=model.refillInterval
+ ring.dataset.refilling=String(Number.isFinite(interval)&&interval>0)
+ // Exact bank time rather than balance/rounded minutes; no refill credit is
+ // rendered until the shared engine acknowledges it.
+ if(Number.isFinite(interval)&&interval>0)ring.style.setProperty('--refill-progress',Math.min(100,Math.max(0,(1-seconds/interval)*100))+'%')
+ else ring.style.removeProperty('--refill-progress')
+ $('nextRefill').textContent='+1 in '+minutes+'m'
+ $('walletOpen').setAttribute('aria-description','Next Photon in '+minutes+' minute'+(minutes===1?'':'s'))
+}
 function updateClock() { updateRefill(); const practice=model?.mode==='practice'&&model.size; const duration=practice?model.elapsed+(model.completed?0:Math.max(0,now()-practiceClockAt)):seconds(); const n=Math.floor(duration+(model?.undoPenalty??0)); $('clock').textContent=`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}` }
 function cost() { return model?.size && !model.completed ? 1 : difficultyCosts[model?.mode==='today'?dailyTier:$('difficulty').value] ?? 1 }
 function eligible() { return !!model && model.core+model.vault<cost() }

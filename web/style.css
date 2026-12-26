@@ -314,3 +314,11 @@ main{padding-left:14px;padding-right:14px}main.playing #gameNavigation,main.play
 #walletOpen{min-height:38px;min-width:72px;display:flex;align-items:center;justify-content:center}
 #nextRefill{font-size:.8rem;color:#d9cbed;text-align:right;min-width:0}
 .core-card{grid-template-columns:60px minmax(0,1fr) minmax(56px,auto);gap:12px}
+
+/* Notch ring is elapsed time to the next refill, not the charge fraction.
+   Full/loading has a plain sun; the exact time remains in the wallet/AX. */
+header #core::before{content:none}
+#notchCharge{position:relative;display:grid;place-items:center;width:22px;height:22px;flex:none;color:var(--gold);font-size:13px;line-height:1}
+#notchCharge[data-refilling=true]::before{content:'';position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle closest-side,#131022 76%,transparent 79%),conic-gradient(var(--gold) var(--refill-progress,0%),#8d7a575b 0);z-index:-1}
+#notchCharge{isolation:isolate}
+#nextRefill{font-variant-numeric:tabular-nums}
