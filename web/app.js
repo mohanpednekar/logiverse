@@ -200,9 +200,10 @@ function status(message) { $('status').textContent=message }
 function updateRefill(){
  if(!model)return
  const ring=$('notchCharge')
+ const balance='Core '+model.core+' of '+model.capacity
  if(model.nextRefill==null){
   ring.dataset.refilling='false';ring.style.removeProperty('--refill-progress')
-  $('nextRefill').textContent='Full';$('walletOpen').setAttribute('aria-description','Core full')
+  $('nextRefill').textContent='Full';$('walletOpen').setAttribute('aria-description',balance+'; full')
   return
  }
  const seconds=Math.max(0,model.nextRefill-now())
@@ -214,7 +215,7 @@ function updateRefill(){
  if(Number.isFinite(interval)&&interval>0)ring.style.setProperty('--refill-progress',Math.min(100,Math.max(0,(1-seconds/interval)*100))+'%')
  else ring.style.removeProperty('--refill-progress')
  $('nextRefillLabel').hidden=false;$('nextRefill').textContent=minutes+'m'
- $('walletOpen').setAttribute('aria-description','Next Photon in '+minutes+' minute'+(minutes===1?'':'s'))
+ $('walletOpen').setAttribute('aria-description',balance+'; next Photon in '+minutes+' minute'+(minutes===1?'':'s'))
 }
 function updateClock() { updateRefill(); const practice=model?.mode==='practice'&&model.size; const duration=practice?model.elapsed+(model.completed?0:Math.max(0,now()-practiceClockAt)):seconds(); const n=Math.floor(duration+(model?.undoPenalty??0)); $('clock').textContent=`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}` }
 function cost() { return model?.size && !model.completed ? 1 : difficultyCosts[model?.mode==='today'?dailyTier:quickDifficulty] ?? 1 }
@@ -377,6 +378,7 @@ function renderWorlds(){
     for(const world of group){
       const b=card('',world.name,()=>{if(command('viewWorld',{packID:world.id}))$('worldDetail').scrollIntoView({block:'nearest'})})
       b.className='world-postcard';b.style.setProperty('--cover',regionColors[index%regionColors.length])
+      b.setAttribute('aria-description',(world.origin||world.region)+'; '+world.solved+' of '+world.count+' puzzles solved')
       const cover=node('span','world-cover','✧');cover.setAttribute('aria-hidden','true')
       const title=node('strong','world-name',world.name),origin=node('small','world-origin',world.origin||world.region)
       const progress=node('progress','world-progress');progress.max=world.count;progress.value=world.solved
