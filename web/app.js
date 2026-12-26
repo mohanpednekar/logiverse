@@ -37,6 +37,72 @@ const art=(id)=>planetArt[id]??['#9e92cd','#686290','✦','']
 const node=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el}
 function planetDot(id){const [a,b,glyph]=art(id);const el=node('span','planet-dot',glyph);el.style.setProperty('--planet-a',a);el.style.setProperty('--planet-b',b);el.setAttribute('aria-hidden','true');return el}
 function cardPlanet(button,id,label,subtitle=''){button.replaceChildren(planetDot(id),node('span','planet-label',label));if(subtitle)button.append(node('small','planet-subtitle',subtitle));return button}
+let levelArtID=0
+function levelEmblem(level){
+ const ns='http://www.w3.org/2000/svg',make=(tag,attributes={},parent)=>{
+   const el=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attributes))el.setAttribute(k,String(v));if(parent)parent.append(el);return el
+ }
+ const svg=make('svg',{viewBox:'-50 -50 100 100',class:'level-emblem','aria-hidden':'true',focusable:'false'})
+ const defs=make('defs',{},svg),uid='level-emblem-'+(++levelArtID)
+ const gradient=(name,stops)=>{
+   const id=uid+'-'+name,g=make('radialGradient',{id},defs)
+   stops.forEach(([color,offset,opacity=1])=>make('stop',{offset,'stop-color':color,'stop-opacity':opacity},g));return 'url(#'+id+')'
+ }
+ const circle=(x,y,r,fill,parent=svg)=>make('circle',{cx:x,cy:y,r,fill},parent)
+ const path=(d,fill,parent=svg)=>make('path',{d,fill},parent)
+ const point=(a,r)=>[Math.cos(a)*r,Math.sin(a)*r]
+ switch(level){
+ case 'beginner':{
+   circle(0,0,49,gradient('halo',[['#c0ccff','0%',.32],['#c0ccff','100%',0]]))
+   circle(0,0,39,'#4d547f')
+   const clip=make('clipPath',{id:uid+'-moon'},defs);circle(0,0,39,'#fff',clip)
+   const g=make('g',{'clip-path':'url(#'+uid+'-moon)'},svg)
+   circle(-9,1,42,gradient('face',[['#ffffff','0%'],['#c2c9eb','100%']]),g)
+   circle(22,-10,34,'#4f587d',g)
+   for(const [x,y,r] of [[-26,-6,5.5],[-20,18,7.5],[-4,30,4.5],[-31,11,3]])circle(x,y,r,'#a0a6d1',g)
+   for(const [x,y,r] of [[12,-15,6.5],[22,6,4],[2,-1,3.5]])circle(x,y,r,'#353c60',g)
+   break
+ }
+ case 'easy':{
+   circle(0,0,49,gradient('halo',[['#ffb34d','0%',.55],['#ffb34d','100%',0]]))
+   let rays=''
+   for(let i=0;i<12;i++){const a=i*Math.PI/6;rays+='M'+point(a-.13,30).join(',')+'L'+point(a,i%2?43:49).join(',')+'L'+point(a+.13,30).join(',')+'Z'}
+   path(rays,'#ffc752');circle(0,0,31,gradient('face',[['#fff8c7','0%'],['#ffda6b','55%'],['#ff9f38','100%']]))
+   break
+ }
+ case 'medium':{
+   circle(0,0,49,gradient('halo',[['#8cbfff','0%',.7],['#8cbfff','100%',0]]))
+   for(let i=0;i<8;i++){const a=i*Math.PI/4;path('M'+point(a,i%2?34:49).join(',')+'L'+point(a+Math.PI/2,i%2?5:6.5).join(',')+'L'+point(a-Math.PI/2,i%2?5:6.5).join(',')+'Z',i%2?'#b3d9ff':'#e0f2ff')}
+   circle(0,0,22,gradient('face',[['#fff','0%'],['#dbf0ff','50%'],['#619eff','100%']]))
+   break
+ }
+ case 'hard':{
+   const g=make('g',{transform:'rotate(-24) scale(1 .7)'},svg)
+   circle(0,0,49,gradient('halo',[['#4de6d9','0%',.5],['#33a6bf','60%',.3],['#33a6bf','100%',0]]),g)
+   const armFill=gradient('arm',[['#fff2cc','0%'],['#8cf2e0','35%'],['#299ec7','100%']])
+   for(const start of [0,Math.PI]){
+     const outer=[],inner=[]
+     for(let i=0;i<=40;i++){const t=i/40,r=(.14+.76*t)*50,a=start+3.7*Math.pow(t,.8),half=(.125*Math.sin(Math.PI*Math.min(1,.12+t*.88))+.006)*50;outer.push(point(a,r+half));inner.push(point(a,r-half))}
+     path('M'+[...outer,...inner.reverse()].map(v=>v.join(',')).join('L')+'Z',armFill,g)
+   }
+   circle(0,0,17,gradient('core',[['#fff9e5','0%'],['#ffeab3','45%',.95],['#ffeab3','100%',0]]),g)
+   for(const [x,y,r] of [[-35,-25,1.75],[31,31,2],[10,-39,1.5],[-17,37,1.5]])circle(x,y,r,'#fff')
+   break
+ }
+ default:{
+   circle(0,0,49,gradient('halo',[['#cc59e6','0%',.5],['#cc59e6','100%',0]]))
+   circle(0,0,42,gradient('field',[['#4d1f75','0%'],['#210f4d','60%'],['#0d0824','100%']]))
+   const islands=[[-20,-20,15,29,.5,'#ff9ebf'],[16,-23,12,-34,.55,'#8cdbff'],[23,7,14,69,.5,'#ffd17f'],[-3,1,18,-20,.55,'#d999ff'],[-26,13,11,11,.8,'#80f2d9'],[5,27,13.5,-26,.45,'#ff99e6']]
+   islands.forEach(([x,y,r,turn,squash,color],i)=>{
+     const g=make('g',{transform:'translate('+x+' '+y+') rotate('+turn+') scale(1 '+squash+')'},svg)
+     circle(0,0,r,gradient('island'+i,[['#fff','0%'],[color,'22%',.95],[color,'60%',.5],[color,'100%',0]]),g)
+   })
+   for(const [x,y] of [[-1,-31],[7,-11],[31,-11],[-15,30],[-35,-4],[20,23],[-11,15]])circle(x,y,1.3,'#fff')
+   make('circle',{cx:0,cy:0,r:42,fill:'none',stroke:'#ad85f2','stroke-width':3},svg)
+ }
+ }
+ return svg
+}
 function renderShelf(){
  const shelf=$('planetShelf')
  // Do not replace the focused planet on HUD ticks or ordinary selection.
@@ -164,7 +230,7 @@ function render() {
   $('shoulderTitle').textContent=''
   $('gameNavigation').hidden=!has
   document.querySelector('.cosmic-nav').hidden=active
-  $('streakButton').hidden=active
+  $('streakButton').hidden=false
   if(model.mode==='today'&&!active)$('title').textContent='Logiverse'
   $('record').hidden=active;$('webAbout').hidden=active
   const dailyOpen=model.mode==='today'&&!active
@@ -453,17 +519,35 @@ function renderDaily(){
   $('dailyDay').replaceChildren(...d.archive.map(day=>new Option(day,day)))
   if(!d.archive.includes(d.day))$('dailyDay').add(new Option(d.day,d.day))
   $('dailyDay').value=d.day;$('dailyDate').textContent=new Date(d.day+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})
-  if(!d.tiers.some(t=>t.id===dailyTier&&t.open))dailyTier=d.tiers.find(t=>t.open&&t.puzzles.some(p=>!p.completed))?.id??d.tiers.findLast(t=>t.open)?.id
+  if(!d.tiers.some(t=>t.id===dailyTier))dailyTier=d.tiers.find(t=>t.open&&t.puzzles.some(p=>!p.completed))?.id??d.tiers.findLast(t=>t.open)?.id
   $('dailyTier').replaceChildren(...d.tiers.map(t=>{const o=new Option(t.name,t.id);o.disabled=!t.open;return o}))
   $('dailyTier').value=dailyTier
-  $('dailySelector').replaceChildren(...d.tiers.map((t,i)=>{
-    const b=card('',t.name+' difficulty',()=>{dailyTier=t.id;renderDaily()},!t.open)
-    b.className='tier-button';b.setAttribute('aria-pressed',String(t.id===dailyTier));b.append(node('span','tier-bars','▂▄▅▆█'.slice(0,i+1)),node('span','tier-name',t.name));return b
+  $('dailySelector').replaceChildren(...d.tiers.map(t=>{
+    const b=card('',t.name+' difficulty',()=>{dailyTier=t.id;renderDaily()})
+    b.className='tier-button';b.dataset.locked=String(!t.open)
+    b.setAttribute('aria-pressed',String(t.id===dailyTier))
+    b.setAttribute('aria-description',t.open?(t.puzzles.every(p=>p.completed)?'Cleared':'Available'):'Locked, preview only')
+    const art=node('span','tier-art');art.append(levelEmblem(t.id))
+    if(!t.open||t.puzzles.every(p=>p.completed)){
+      const mark=node('span','tier-state',t.open?'✓':'🔒');mark.setAttribute('aria-hidden','true');art.append(mark)
+    }
+    b.append(art,node('span','tier-name',t.name));return b
   }))
   $('dailyRewards').textContent=`Stardust ${d.stardust} · Streak ${d.streak} · Stars ${d.stars} · Nebulae ${d.nebulae} · Supernovae ${d.supernovae}`
   const tier=d.tiers.find(t=>t.id===dailyTier)
   $('dailyOrbit').dataset.tier=tier?.id??'beginner'
   $('dailyClear').textContent=(tier?.puzzles.filter(p=>p.completed).length??0)+'/'+(tier?.puzzles.length??5)
+  $('dailyBody').replaceChildren(levelEmblem(tier?.id??'beginner'),$('dailyClear'))
+  $('dailyOrbit').dataset.locked=String(!tier?.open)
+  const prior=d.tiers[d.tiers.findIndex(t=>t.id===dailyTier)-1]
+  $('dailyLock').hidden=!!tier?.open
+  $('dailyLock').textContent=prior?'Clear '+prior.name+' to unlock '+tier.name+'.':'Difficulty unavailable.'
+  if(!tier?.open){
+    // Inspect a locked level just as on native. Do not reveal its puzzle
+    // identities or create an admission action.
+    $('dailyCards').replaceChildren(...Array.from({length:5},()=>node('span','orbit-planet unlit-planet')))
+    return
+  }
   $('dailyCards').replaceChildren(...(tier?.puzzles??[]).map(p=>{
     const parked=model.resume.find(r=>r.id===`daily|${d.day}|${p.kind}|${tier.id}`)
     const b=document.createElement('button');b.textContent=(parked?'Resume ':'')+p.name+(p.completed?' ✓':'');b.disabled=stale||busy||!tier.open
@@ -561,7 +645,7 @@ $('dailyTier').onchange=()=>{dailyTier=$('dailyTier').value;renderDaily()}
 let dailySwipe=null,dailySwiped=false
 $('dailyCards').addEventListener('pointerdown',e=>{if(e.pointerType==='touch')dailySwipe={x:e.clientX,y:e.clientY}})
 $('dailyCards').addEventListener('pointercancel',()=>{dailySwipe=null})
-$('dailyCards').addEventListener('pointerup',e=>{if(!dailySwipe||!model.daily)return;const dx=e.clientX-dailySwipe.x,dy=e.clientY-dailySwipe.y;dailySwipe=null;if(Math.abs(dx)<50||Math.abs(dx)<Math.abs(dy))return;const tiers=model.daily.tiers.filter(t=>t.open);const next=tiers[tiers.findIndex(t=>t.id===dailyTier)+(dx<0?1:-1)];if(next){dailySwiped=true;setTimeout(()=>{dailySwiped=false},0);dailyTier=next.id;renderDaily()}})
+$('dailyCards').addEventListener('pointerup',e=>{if(!dailySwipe||!model.daily)return;const dx=e.clientX-dailySwipe.x,dy=e.clientY-dailySwipe.y;dailySwipe=null;if(Math.abs(dx)<50||Math.abs(dx)<Math.abs(dy))return;const tiers=model.daily.tiers;const next=tiers[tiers.findIndex(t=>t.id===dailyTier)+(dx<0?1:-1)];if(next){dailySwiped=true;setTimeout(()=>{dailySwiped=false},0);dailyTier=next.id;renderDaily()}})
 $('dailyCards').addEventListener('click',e=>{if(dailySwiped&&e.detail>0){e.preventDefault();e.stopImmediatePropagation();dailySwiped=false}},true)
 $('difficulty').onchange=render
 $('kind').onchange=()=>{selected=null;brush=1;pencil=false;command('view',{kind:$('kind').value})}

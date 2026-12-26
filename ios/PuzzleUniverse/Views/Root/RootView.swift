@@ -65,7 +65,7 @@ struct RootView: View {
                         shoulderReadout?.clock?.hold()
                         showPhotons = true
                     } label: {
-                        TokenStatus(compact: true, showsRefill: true, stacked: true)
+                        TokenStatus(compact: true, showsRefillRing: true)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
                             .background(.black.opacity(0.32), in: Capsule())
@@ -803,12 +803,12 @@ struct TokenStatus: View {
     var compact = false
     /// Adds the minutes to the next Photon to a compact counter.
     var showsRefill = false
-    /// Only the cutout shoulder uses two lines; fallback toolbars stay one row.
-    var stacked = false
+    /// The cutout shoulder shows an unobtrusive, text-free refill countdown.
+    var showsRefillRing = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { timeline in
-            TokenStatusContent(compact: compact, showsRefill: showsRefill, stacked: stacked, tick: timeline.date)
+        TimelineView(.periodic(from: .now, by: showsRefillRing ? 15 : 30)) { timeline in
+            TokenStatusContent(compact: compact, showsRefill: showsRefill, showsRefillRing: showsRefillRing, tick: timeline.date)
         }
     }
 }
@@ -818,7 +818,7 @@ struct TokenStatus: View {
 private struct TokenStatusContent: View {
     let compact: Bool
     let showsRefill: Bool
-    let stacked: Bool
+    let showsRefillRing: Bool
     let tick: Date
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
@@ -829,34 +829,19 @@ private struct TokenStatusContent: View {
         let bank = store.tokensNow
         let ready = purchases.hasLoaded && store.walletReady
         let next = ready ? PhotonRefillReadout(bank: bank, now: store.now()) : nil
-        Group {
-            if compact && showsRefill && stacked {
-                VStack(spacing: 1) {
-                    balance(bank, ready: ready)
-                    if let next {
-                        Text(next.compact)
-                            .font(.caption2.weight(.medium)).monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.9))
-                    } else if ready {
-                        Text(bank.stored > bank.capacity ? "Over cap" : "Full")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.85))
-                    }
-                }
-            } else {
-                HStack(spacing: 4) {
-                    balance(bank, ready: ready)
-                    if !compact, ready, bank.reserve > 0 {
-                        Text("+\(bank.reserve.formatted()) Vault")
-                            .foregroundStyle(.white.opacity(0.86))
-                            .monospacedDigit()
-                    }
-                    if !compact || showsRefill, let next {
-                        Text(compact ? "\(next.minutes)m" : next.compact)
-                            .foregroundStyle(.white.opacity(0.86))
-                            .monospacedDigit()
-                    }
-                }
+        // The cutout shoulder shows just the spendable balance. Refill details
+        // remain in the wallet and its accessibility hint, not a second HUD line.
+        HStack(spacing: 4) {
+            balance(bank, ready: ready, refill: next)
+            if !compact, ready, bank.reserve > 0 {
+                Text("+\(bank.reserve.formatted()) Vault")
+                    .foregroundStyle(.white.opacity(0.86))
+                    .monospacedDigit()
+            }
+            if !compact || showsRefill, let next {
+                Text(compact ? "\(next.minutes)m" : next.compact)
+                    .foregroundStyle(.white.opacity(0.86))
+                    .monospacedDigit()
             }
         }
         .font(.caption2)
@@ -869,11 +854,32 @@ private struct TokenStatusContent: View {
         .accessibilityIdentifier("token-bank")
     }
 
-    private func balance(_ bank: TokenBank, ready: Bool) -> some View {
+    private func balance(_ bank: TokenBank, ready: Bool, refill: PhotonRefillReadout?) -> some View {
         HStack(spacing: 3) {
-            Image(systemName: "sun.max.fill")
-                .foregroundStyle(Theme.hint)
+            if showsRefillRing {
+                ZStack {
+                    // Maintain the same glyph frame when full, over-cap or
+                    // loading; none of those states has a countdown to draw.
+                    if let refill {
+                        Circle().strokeBorder(Theme.hint.opacity(0.25), lineWidth: 1.5)
+                        if refill.fraction > 0 {
+                            Circle().trim(from: 0, to: CGFloat(refill.fraction))
+                                .stroke(Theme.hint, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                                .padding(0.75)
+                        }
+                    }
+                    Image(systemName: "sun.max.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.hint)
+                }
+                .frame(width: 21, height: 21)
                 .accessibilityHidden(true)
+            } else {
+                Image(systemName: "sun.max.fill")
+                    .foregroundStyle(Theme.hint)
+                    .accessibilityHidden(true)
+            }
             Text(ready ? "\(bank.stored)/\(bank.capacity)" : "…")
                 .font(compact ? .caption.weight(.bold) : .caption2.weight(.semibold))
                 .monospacedDigit()

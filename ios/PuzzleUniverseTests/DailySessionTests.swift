@@ -647,4 +647,20 @@ final class PhotonReadoutTests: XCTestCase {
         XCTAssertNil(PhotonRefillReadout(bank: TokenBank(stored: 10, since: now), now: now))
         XCTAssertNil(PhotonRefillReadout(bank: TokenBank(stored: 12, since: now), now: now))
     }
+
+    func testPhotonRefillRingTracksExactIntervalNotCapacityOrRoundedMinutes() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let half = TokenBank(stored: 5, since: now.addingTimeInterval(-1800))
+        XCTAssertEqual(try XCTUnwrap(PhotonRefillReadout(bank: half, now: now)).fraction, 0.5, accuracy: 0.000001)
+        let sameBalance = TokenBank(stored: 5, since: now.addingTimeInterval(-901))
+        XCTAssertEqual(try XCTUnwrap(PhotonRefillReadout(bank: sameBalance, now: now)).fraction, 901.0 / 3600, accuracy: 0.000001)
+        let infinity = TokenBank(stored: 5, since: now.addingTimeInterval(-600), plan: .infinity)
+        XCTAssertEqual(try XCTUnwrap(PhotonRefillReadout(bank: infinity, now: now)).fraction, 0.5, accuracy: 0.000001)
+        let next = now.addingTimeInterval(1800)
+        XCTAssertEqual(try XCTUnwrap(PhotonRefillReadout(bank: half, now: next)).fraction, 0, accuracy: 0.000001)
+        let last = TokenBank(stored: 9, since: now.addingTimeInterval(-1800))
+        XCTAssertNil(PhotonRefillReadout(bank: last, now: next), "Final refill leaves no next interval")
+        let future = TokenBank(stored: 5, since: now.addingTimeInterval(90))
+        XCTAssertEqual(try XCTUnwrap(PhotonRefillReadout(bank: future, now: now)).fraction, 0, "Clock rollback cannot show invented progress")
+    }
 }
