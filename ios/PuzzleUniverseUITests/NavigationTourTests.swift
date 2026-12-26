@@ -625,7 +625,7 @@ final class NavigationTourTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(hud.frame.height, 44, "The compact shoulder retains its tap target")
             XCTAssertTrue(hud.isHittable)
         }
-        attachScreenshot(app, "56-photon-refill-capsule")
+        attachScreenshot(app, "56-photon-refill-line")
         app.openTab("Profile")
         let open = app.buttons["profile-photons"]
         app.assertReachable(open, "Photon wallet")
@@ -784,6 +784,9 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(status.waitForExistence(timeout: 10))
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10 of 10"), object: status)], timeout: 5)
         app.assertOnScreen(status, "balance near the top")
+        let normalFrame = status.frame
+        let usesShoulder = status.elementType == .button
+        attachScreenshot(app, "49-photon-hud-normal-full")
         app.buttons["daily-sudoku"].tap()
         let cell = app.descendants(matching: .any)["number-grid-cell-0"]
         XCTAssertTrue(cell.waitForExistence(timeout: 30))
@@ -798,11 +801,21 @@ final class NavigationTourTests: XCTestCase {
         let clock = app.buttons["game-clock"]
         app.assertOnScreen(clock, "the clock that pauses")
         XCTAssertTrue(clock.isHittable)
+        let playingFrame = status.frame
+        if usesShoulder && status.elementType == .button {
+            XCTAssertEqual(playingFrame.midX, normalFrame.midX, accuracy: 1)
+            XCTAssertEqual(playingFrame.midY, normalFrame.midY, accuracy: 1)
+            XCTAssertEqual(playingFrame.width, normalFrame.width, accuracy: 1)
+            XCTAssertEqual(playingFrame.height, normalFrame.height, accuracy: 1)
+        }
         attachScreenshot(app, "50-game-top")
         clock.tap()
         let resume = app.buttons["Resume"]
         XCTAssertTrue(resume.waitForExistence(timeout: 5), "tapping the time pauses")
         XCTAssertTrue(clock.label.hasPrefix("Resume"))
+        app.assertOnScreen(status, "The paused game keeps its Photon HUD")
+        XCTAssertEqual(status.frame.midX, playingFrame.midX, accuracy: 1)
+        XCTAssertEqual(status.frame.midY, playingFrame.midY, accuracy: 1)
         attachScreenshot(app, "51-game-paused")
         clock.tap()
         XCTAssertTrue(resume.waitForNonExistence(timeout: 5), "tapping it again resumes")
@@ -827,6 +840,7 @@ final class NavigationTourTests: XCTestCase {
         app.goBack()
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertTrue(status.label.contains("9 of 10"))
+        attachScreenshot(app, "49-photon-hud-normal-refilling")
     }
 
     @MainActor

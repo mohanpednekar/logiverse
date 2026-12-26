@@ -65,7 +65,8 @@ struct RootView: View {
                         shoulderReadout?.clock?.hold()
                         showPhotons = true
                     } label: {
-                        TokenStatus(compact: true, showsRefillOutline: true)
+                        TokenStatus(compact: true, showsRefillProgress: true,
+                                    puzzleActive: shoulderReadout?.isActivePuzzle == true)
                             .frame(width: layout.itemWidth, height: layout.targetHeight)
                             .contentShape(Rectangle())
                     }
@@ -709,6 +710,8 @@ struct ShoulderReadout: Equatable, Sendable {
     var identifier = "shoulder-context"
     /// Set for a game's clock, which is also its pause button.
     var clock: ShoulderClock?
+    /// Independent of the clock: untimed and paused boards are still active puzzles.
+    var isActivePuzzle = false
 }
 
 struct ShoulderClock: Equatable, Sendable {
@@ -800,11 +803,12 @@ struct TokenStatus: View {
     /// Adds the minutes to the next Photon to a compact counter.
     var showsRefill = false
     /// The cutout shoulder shows an unobtrusive, text-free refill countdown.
-    var showsRefillOutline = false
+    var showsRefillProgress = false
+    var puzzleActive = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: showsRefillOutline ? 15 : 30)) { timeline in
-            TokenStatusContent(compact: compact, showsRefill: showsRefill, showsRefillOutline: showsRefillOutline, tick: timeline.date)
+        TimelineView(.periodic(from: .now, by: showsRefillProgress ? 15 : 30)) { timeline in
+            TokenStatusContent(compact: compact, showsRefill: showsRefill, showsRefillProgress: showsRefillProgress, puzzleActive: puzzleActive, tick: timeline.date)
         }
     }
 }
@@ -814,7 +818,8 @@ struct TokenStatus: View {
 private struct TokenStatusContent: View {
     let compact: Bool
     let showsRefill: Bool
-    let showsRefillOutline: Bool
+    let showsRefillProgress: Bool
+    let puzzleActive: Bool
     let tick: Date
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
@@ -841,25 +846,29 @@ private struct TokenStatusContent: View {
             }
         }
         Group {
-            if showsRefillOutline {
-                // One capsule, one outline. Its partial arc tracks time to the
-                // next Photon along the same inset path as the subdued track.
+            if showsRefillProgress {
+                // Reserve the same line and capsule space in every state. Only a
+                // real active puzzle has the soft fill; there is never an outline.
                 readout
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                    .background(.black.opacity(0.32), in: Capsule())
-                    .overlay {
-                        ZStack {
-                            Capsule().stroke(.white.opacity(0.22), lineWidth: 1.5)
-                            if let next, next.fraction > 0 {
-                                Capsule().trim(from: 0, to: CGFloat(next.fraction))
-                                    .stroke(Theme.hint, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .padding(.bottom, 5)
+                    .overlay(alignment: .bottom) {
+                        GeometryReader { geometry in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(.white.opacity(0.27))
+                                if let next, next.fraction > 0 {
+                                    Capsule().fill(Theme.hint)
+                                        .frame(width: geometry.size.width * CGFloat(next.fraction))
+                                }
                             }
+                            .opacity(next == nil ? 0 : 1)
                         }
-                        .padding(0.75)
+                        .frame(height: 2)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .background(.black.opacity(puzzleActive ? 0.32 : 0), in: Capsule())
             } else {
                 readout
             }
@@ -875,14 +884,23 @@ private struct TokenStatusContent: View {
     }
 
     private func balance(_ bank: TokenBank, ready: Bool) -> some View {
-        HStack(alignment: showsRefillOutline ? .firstTextBaseline : .center, spacing: 3) {
+        HStack(alignment: showsRefillProgress ? .firstTextBaseline : .center, spacing: 3) {
             Image(systemName: "sun.max.fill")
-                .font(showsRefillOutline ? .caption.weight(.bold) : .caption2)
+                .font(showsRefillProgress ? .caption.weight(.bold) : .caption2)
                 .foregroundStyle(Theme.hint)
                 .accessibilityHidden(true)
-            Text(ready ? "\(bank.stored)/\(bank.capacity)" : "…")
-                .font(compact ? .caption.weight(.bold) : .caption2.weight(.semibold))
-                .monospacedDigit()
+            ZStack {
+                // Reserve the width of a full balance so 10/10 → 9/10 does
+                // not move the sun or resize the active puzzle capsule.
+                if showsRefillProgress {
+                    Text("\(bank.capacity)/\(bank.capacity)")
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+                Text(ready ? "\(bank.stored)/\(bank.capacity)" : "…")
+            }
+            .font(compact ? .caption.weight(.bold) : .caption2.weight(.semibold))
+            .monospacedDigit()
         }
     }
 }
