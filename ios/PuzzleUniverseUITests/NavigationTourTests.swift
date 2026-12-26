@@ -614,7 +614,13 @@ final class NavigationTourTests: XCTestCase {
         let active = app.descendants(matching: .any)["photons-active"]
         XCTAssertTrue(active.waitForExistence(timeout: 10) && active.isHittable)
         XCTAssertTrue(active.label.contains("1/10"))
-        XCTAssertTrue(app.descendants(matching: .any)["photons-next-refill"].isHittable)
+        let next = app.descendants(matching: .any)["photons-next-refill"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5) && next.isHittable)
+        XCTAssertTrue(next.label.contains("Next Photon in"))
+        XCTAssertLessThanOrEqual(active.frame.maxX, next.frame.minX + 1,
+                                 "At normal text size the refill readout uses the right side of Core")
+        XCTAssertLessThan(abs(active.frame.midY - next.frame.midY), max(active.frame.height, next.frame.height) / 2,
+                          "Refill sits beside, not below, the balance")
         let vaultState = app.staticTexts["photons-vault-state"]
         XCTAssertTrue(vaultState.isHittable && vaultState.label.contains("Vault empty"))
         XCTAssertFalse(app.buttons["photons-refill"].exists)
