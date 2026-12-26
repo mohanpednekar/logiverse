@@ -17,15 +17,208 @@ const playerSeed=(crypto.getRandomValues(new BigUint64Array(1))[0]||1n).toString
 const localClock=()=>{const d=new Date();return {localHour:d.getHours(),localMinute:d.getMinutes()}}
 const localDay=()=>{const d=new Date();return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000}
 let dailyTier=null
+// Visual vocabulary taken from native Theme.swift. Puzzle rules, IDs and
+// admission remain entirely in the shared engine; these are presentation only.
+const planetArt={
+ sudoku:['#5c9eff','#29dbf2','▦','Planet Nine'],futoshiki:['#b37aff','#fa73d9','＜','The Inequal Moons'],
+ takuzu:['#ffb34d','#ff6b4d','◐','Binary Star'],nonogram:['#ff6bad','#bf5cff','▧','Pixel Nebula'],
+ latinSquare:['#42d6b8','#73c7ff','▦',"The Officers’ Ring"],magicSquare:['#fad65c','#ff9966','∑','Turtle Shell Cluster'],
+ maze:['#8ce05c','#f2fa8c','↪','The Labyrinth Belt'],pegSolitaire:['#ff8073','#ffd39e','✣','Solitaire Station'],
+ shapeFit:['#6bd6fa','#b8f2ff','✚','Seven Board Nebula'],sowing:['#dba866','#fadb8f','❧','The Seed Ring'],
+ queens:['#eb8ffa','#fac866','♛',"The Queens’ Court"],mapColouring:['#66cc9e','#ff9e7a','◫','The Four Colour Globe'],
+ knightsTour:['#9eb3ff','#dbf0ff','♞',"The Knight’s Orbit"],storehouseSowing:['#9ed166','#f2eb9e','▥','The Storehouse Isles'],
+ towerOfHanoi:['#ff944d','#ffdb80','≋','The Brahma Towers'],waterJugs:['#4dc2ff','#b3ebff','◒','The Water Moons'],
+ skyscrapers:['#8fa3fa','#ffbd80','▥','Skyline Station'],kropki:['#ebebf5','#9999b3','◉','The Dotted Rings'],
+ jigsawSudoku:['#fa859e','#85dbcc','✚','The Jigsaw Nebula'],sumCages:['#fad65c','#db7af0','⊞','The Cage Cluster'],
+ cageMath:['#75e68f','#ff9e5c','±','The Arithmetic Moons'],lightUp:['#ffdb5c','#66669e','☀','The Lantern Belt'],
+ loneNumbers:['#80ccfa','#f08fb3','⠿','The Lone Stars'],slidingTiles:['#66d9d1','#4d99db','▦','The Sliding Mosaic']
+}
+const art=(id)=>planetArt[id]??['#9e92cd','#686290','✦','']
+const node=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el}
+function planetDot(id){const [a,b,glyph]=art(id);const el=node('span','planet-dot',glyph);el.style.setProperty('--planet-a',a);el.style.setProperty('--planet-b',b);el.setAttribute('aria-hidden','true');return el}
+function cardPlanet(button,id,label,subtitle=''){button.replaceChildren(planetDot(id),node('span','planet-label',label));if(subtitle)button.append(node('small','planet-subtitle',subtitle));return button}
+let levelArtID=0
+function levelEmblem(level){
+ const ns='http://www.w3.org/2000/svg',make=(tag,attributes={},parent)=>{
+   const el=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attributes))el.setAttribute(k,String(v));if(parent)parent.append(el);return el
+ }
+ const svg=make('svg',{viewBox:'-50 -50 100 100',class:'level-emblem','aria-hidden':'true',focusable:'false'})
+ const defs=make('defs',{},svg),uid='level-emblem-'+(++levelArtID)
+ const gradient=(name,stops)=>{
+   const id=uid+'-'+name,g=make('radialGradient',{id},defs)
+   stops.forEach(([color,offset,opacity=1])=>make('stop',{offset,'stop-color':color,'stop-opacity':opacity},g));return 'url(#'+id+')'
+ }
+ const circle=(x,y,r,fill,parent=svg)=>make('circle',{cx:x,cy:y,r,fill},parent)
+ const path=(d,fill,parent=svg)=>make('path',{d,fill},parent)
+ const point=(a,r)=>[Math.cos(a)*r,Math.sin(a)*r]
+ switch(level){
+ case 'beginner':{
+   circle(0,0,49,gradient('halo',[['#c0ccff','0%',.32],['#c0ccff','100%',0]]))
+   circle(0,0,39,'#4d547f')
+   const clip=make('clipPath',{id:uid+'-moon'},defs);circle(0,0,39,'#fff',clip)
+   const g=make('g',{'clip-path':'url(#'+uid+'-moon)'},svg)
+   circle(-9,1,42,gradient('face',[['#ffffff','0%'],['#c2c9eb','100%']]),g)
+   circle(22,-10,34,'#4f587d',g)
+   for(const [x,y,r] of [[-26,-6,5.5],[-20,18,7.5],[-4,30,4.5],[-31,11,3]])circle(x,y,r,'#a0a6d1',g)
+   for(const [x,y,r] of [[12,-15,6.5],[22,6,4],[2,-1,3.5]])circle(x,y,r,'#353c60',g)
+   break
+ }
+ case 'easy':{
+   circle(0,0,49,gradient('halo',[['#ffb34d','0%',.55],['#ffb34d','100%',0]]))
+   let rays=''
+   for(let i=0;i<12;i++){const a=i*Math.PI/6;rays+='M'+point(a-.13,30).join(',')+'L'+point(a,i%2?43:49).join(',')+'L'+point(a+.13,30).join(',')+'Z'}
+   path(rays,'#ffc752');circle(0,0,31,gradient('face',[['#fff8c7','0%'],['#ffda6b','55%'],['#ff9f38','100%']]))
+   break
+ }
+ case 'medium':{
+   circle(0,0,49,gradient('halo',[['#8cbfff','0%',.7],['#8cbfff','100%',0]]))
+   for(let i=0;i<8;i++){const a=i*Math.PI/4;path('M'+point(a,i%2?34:49).join(',')+'L'+point(a+Math.PI/2,i%2?5:6.5).join(',')+'L'+point(a-Math.PI/2,i%2?5:6.5).join(',')+'Z',i%2?'#b3d9ff':'#e0f2ff')}
+   circle(0,0,22,gradient('face',[['#fff','0%'],['#dbf0ff','50%'],['#619eff','100%']]))
+   break
+ }
+ case 'hard':{
+   const g=make('g',{transform:'rotate(-24) scale(1 .7)'},svg)
+   circle(0,0,49,gradient('halo',[['#4de6d9','0%',.5],['#33a6bf','60%',.3],['#33a6bf','100%',0]]),g)
+   const armFill=gradient('arm',[['#fff2cc','0%'],['#8cf2e0','35%'],['#299ec7','100%']])
+   for(const start of [0,Math.PI]){
+     const outer=[],inner=[]
+     for(let i=0;i<=40;i++){const t=i/40,r=(.14+.76*t)*50,a=start+3.7*Math.pow(t,.8),half=(.125*Math.sin(Math.PI*Math.min(1,.12+t*.88))+.006)*50;outer.push(point(a,r+half));inner.push(point(a,r-half))}
+     path('M'+[...outer,...inner.reverse()].map(v=>v.join(',')).join('L')+'Z',armFill,g)
+   }
+   circle(0,0,17,gradient('core',[['#fff9e5','0%'],['#ffeab3','45%',.95],['#ffeab3','100%',0]]),g)
+   for(const [x,y,r] of [[-35,-25,1.75],[31,31,2],[10,-39,1.5],[-17,37,1.5]])circle(x,y,r,'#fff')
+   break
+ }
+ default:{
+   circle(0,0,49,gradient('halo',[['#cc59e6','0%',.5],['#cc59e6','100%',0]]))
+   circle(0,0,42,gradient('field',[['#4d1f75','0%'],['#210f4d','60%'],['#0d0824','100%']]))
+   const islands=[[-20,-20,15,29,.5,'#ff9ebf'],[16,-23,12,-34,.55,'#8cdbff'],[23,7,14,69,.5,'#ffd17f'],[-3,1,18,-20,.55,'#d999ff'],[-26,13,11,11,.8,'#80f2d9'],[5,27,13.5,-26,.45,'#ff99e6']]
+   islands.forEach(([x,y,r,turn,squash,color],i)=>{
+     const g=make('g',{transform:'translate('+x+' '+y+') rotate('+turn+') scale(1 '+squash+')'},svg)
+     circle(0,0,r,gradient('island'+i,[['#fff','0%'],[color,'22%',.95],[color,'60%',.5],[color,'100%',0]]),g)
+   })
+   for(const [x,y] of [[-1,-31],[7,-11],[31,-11],[-15,30],[-35,-4],[20,23],[-11,15]])circle(x,y,1.3,'#fff')
+   make('circle',{cx:0,cy:0,r:42,fill:'none',stroke:'#ad85f2','stroke-width':3},svg)
+ }
+ }
+ return svg
+}
+let quickDifficulty='beginner'
+const difficultyNames={beginner:'Lunar',easy:'Solar',medium:'Stellar',hard:'Galactic',expert:'Cosmic'}
+function planetButton(k){
+ const b=card('',k.name+' planet',()=>selectQuickGame(k.id));b.className='shelf-planet';b.dataset.kind=k.id
+ return cardPlanet(b,k.id,k.name,art(k.id)[3])
+}
+function renderShelf(){
+ const shelf=$('planetShelf'),plain=model.catalog.filter(k=>!k.branded)
+ $('catalogCount').textContent='All '+model.catalog.length+' puzzles'
+ $('catalogCount').disabled=stale||busy
+ if(shelf.childElementCount===plain.length){
+  for(const b of shelf.children)b.disabled=stale||busy
+ }else shelf.replaceChildren(...plain.map(planetButton))
+}
+function selectQuickGame(kind){
+ if(stale||busy||!model||model.size&&!model.completed)return
+ if($('freePlayDialog').open)$('freePlayDialog').close()
+ // The engine determines the selected puzzle's unlocked levels.
+ if(!command('view',{kind}))return
+ quickDifficulty='beginner';$('quickError').textContent=''
+ renderQuickGame();$('quickGameDialog').showModal()
+}
+function renderQuickGame(){
+ if(!model)return
+ const k=model.catalog.find(item=>item.id===model.kind)
+ if(!k)return
+ $('quickPlanet').replaceChildren(planetDot(k.id));$('quickGameTitle').textContent=k.name
+ $('quickSubtitle').textContent=art(k.id)[3];$('quickCredit').textContent=k.credit??''
+ $('quickRules').replaceChildren(...(model.rules??[]).map(rule=>node('li','',rule)))
+ const saved=model.resume.filter(r=>r.id.startsWith('explore|'+k.id+'-'))
+ $('quickSaved').replaceChildren(...saved.map(r=>card('Resume '+r.difficulty,'Resume '+r.difficulty,()=>{
+  if(command('resume',{resumeID:r.id}))$('quickGameDialog').close()
+ })))
+ $('quickSaved').hidden=!saved.length
+ const ids=Object.keys(difficultyNames)
+ $('quickLevels').replaceChildren(...ids.map((id,i)=>{
+  const locked=!model.unlocked.includes(id)
+  const b=card('',difficultyNames[id],()=>startQuickGame(id),locked)
+  b.className='quick-level';b.dataset.difficulty=id;b.setAttribute('aria-description',locked?'Clear '+difficultyNames[ids[i-1]]+' first':difficultyCosts[id]+' Photon'+(difficultyCosts[id]>1?'s':'')+' for a new puzzle')
+  b.append(levelEmblem(id),node('strong','quick-name',difficultyNames[id]),node('span','quick-cost',locked?'🔒 Clear '+difficultyNames[ids[i-1]]:'☀ '+difficultyCosts[id]))
+  return b
+ }))
+}
+function startQuickGame(id){
+ if(stale||busy||!model.unlocked.includes(id))return
+ quickDifficulty=id
+ const random=crypto.getRandomValues(new BigUint64Array(1))[0].toString()
+ const seed=new URLSearchParams(location.search).get('seed')??random
+ if(command('start',{seed,kind:model.kind,difficulty:id})){
+  $('quickGameDialog').close();if(!localStorage.getItem(rulesSeenKey()))showRules()
+ }else $('quickError').textContent=$('status').textContent
+}
+$('catalogCount').onclick=()=>{
+ if(!model||stale||busy)return
+ $('freePlayGrid').replaceChildren(...model.catalog.filter(k=>!k.branded).map(planetButton))
+ const named=model.catalog.filter(k=>k.branded)
+ $('namedGrid').replaceChildren(...named.map(planetButton));$('namedGrid').hidden=!named.length;$('namedHeading').hidden=!named.length
+ $('freePlayDialog').showModal()
+}
+$('freePlayClose').onclick=()=>$('freePlayDialog').close()
+$('quickGameClose').onclick=()=>$('quickGameDialog').close()
+function showArchive(){
+ if(stale||busy||!model)return
+ if(model.mode!=='today'&&!command('viewMode',{mode:'today'}))return
+ if(!model.daily)return
+ $('archiveDialog').showModal()
+}
+$('profileArchive').onclick=showArchive
+$('archiveClose').onclick=()=>$('archiveDialog').close()
+$('archiveView').onclick=()=>{
+ dailyTier=null
+ if(command('viewDay',{day:dateNumber($('dailyDay').value)}))$('archiveDialog').close()
+}
+function renderWallet(){
+ $('walletOpen').disabled=stale||busy
+ $('walletBalance').textContent=model.core+'/'+model.capacity
+ $('walletReserve').textContent=model.vault
+ $('chargeRing').style.setProperty('--charge',Math.min(1,model.core/model.capacity)*100+'%')
+ if(model.nextRefill==null){$('nextRefill').textContent='Full';$('nextRefillLabel').hidden=true}
+}
+function openWallet(){
+ if(!model||stale||busy)return
+ persistPaused();render();$('walletControls').append($('walletActions'));$('walletDialog').showModal()
+}
+$('walletOpen').onclick=openWallet;$('profileWallet').onclick=openWallet
+$('walletClose').onclick=()=>$('walletDialog').close()
+$('walletDialog').addEventListener('close',()=>{$('gameBottomControls').append($('walletActions'));renderHUD()})
+
 const dateNumber=s=>Math.floor(Date.parse(s+'T00:00:00Z')/86400000)
 const region=(()=>{try{return new Intl.Locale(navigator.language).maximize().region}catch{return undefined}})()
 function seconds() { return elapsed + (running ? (performance.now()-startClock)/1000 : 0) }
 function stop() { elapsed=seconds(); running=false }
 function resume() { if (!running) { startClock=performance.now(); running=true } }
 function status(message) { $('status').textContent=message }
-function updateRefill(){if(!model||model.nextRefill==null)return;const seconds=Math.max(0,Math.ceil(model.nextRefill-now()));$('nextRefill').textContent='Next +1 '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')}
+function updateRefill(){
+ if(!model)return
+ const indicator=$('notchPill')
+ const balance='Core '+model.core+' of '+model.capacity
+ if(model.nextRefill==null){
+  indicator.dataset.refilling='false';indicator.style.removeProperty('--refill-progress')
+  $('nextRefill').textContent='Full';$('walletOpen').setAttribute('aria-description',balance+'; full')
+  return
+ }
+ const seconds=Math.max(0,model.nextRefill-now())
+ const minutes=Math.ceil(seconds/60)
+ const interval=model.refillInterval
+ indicator.dataset.refilling=String(Number.isFinite(interval)&&interval>0)
+ // Exact bank time rather than balance/rounded minutes; no refill credit is
+ // rendered until the shared engine acknowledges it.
+ if(Number.isFinite(interval)&&interval>0)indicator.style.setProperty('--refill-progress',Math.min(100,Math.max(0,(1-seconds/interval)*100))+'%')
+ else indicator.style.removeProperty('--refill-progress')
+ $('nextRefillLabel').hidden=false;$('nextRefill').textContent=minutes+'m'
+ $('walletOpen').setAttribute('aria-description',balance+'; next Photon in '+minutes+' minute'+(minutes===1?'':'s'))
+}
 function updateClock() { updateRefill(); const practice=model?.mode==='practice'&&model.size; const duration=practice?model.elapsed+(model.completed?0:Math.max(0,now()-practiceClockAt)):seconds(); const n=Math.floor(duration+(model?.undoPenalty??0)); $('clock').textContent=`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}` }
-function cost() { return model?.size && !model.completed ? 1 : difficultyCosts[model?.mode==='today'?dailyTier:$('difficulty').value] ?? 1 }
+function cost() { return model?.size && !model.completed ? 1 : difficultyCosts[model?.mode==='today'?dailyTier:quickDifficulty] ?? 1 }
 function eligible() { return !!model && model.core+model.vault<cost() }
 function command(type, extra={}, paint=true) {
   if (!api || stale) return false
@@ -70,8 +263,8 @@ function command(type, extra={}, paint=true) {
 function renderHUD() {
   if (!model) return
   $('streakButton').textContent=`🔥 ${model.streak}`;$('streakButton').disabled=stale||busy
-  $('nextRefill').hidden=model.nextRefill==null;updateRefill()
-  $('core').textContent=`Core ${model.core}/${model.capacity}`; $('vault').textContent=`Vault ${model.vault}`
+  updateRefill()
+  $('core').textContent=`${model.core}/${model.capacity}`; $('vault').textContent=`Vault ${model.vault}`;renderWallet()
   $('record').textContent=`Solved ${model.solved} · Best ${model.best==null?'—':Math.round(model.best)+' s'}`
   $('refill').hidden=model.vault===0||model.core>=model.capacity
   $('refill').disabled=stale||busy||$('refill').hidden
@@ -79,6 +272,10 @@ function renderHUD() {
   $('ad').disabled=stale||busy||placementLocked||$('ad').hidden
   $('walletActions').hidden=$('refill').hidden&&$('ad').hidden
   $('ad').textContent=placementLocked?'Waiting for ad to close…':'Watch a test ad · 5 Photons'
+}
+function toolGlyph(id,glyph,label,visibleLabel=label){
+  const b=$(id);const symbol=node('span','tool-glyph',glyph);symbol.setAttribute('aria-hidden','true')
+  b.replaceChildren(symbol,node('span','tool-label',visibleLabel));b.setAttribute('aria-label',label)
 }
 function render() {
   if (!model) return
@@ -90,45 +287,45 @@ function render() {
     root.style.setProperty('--selected',`hsl(${model.themeHue*360} 52% 40%)`)
     root.dataset.theme=model.themeKind
   }else{root.style.removeProperty('--accent');root.style.removeProperty('--selected');delete root.dataset.theme}
-  if (!$('kind').options.length) for(const k of model.catalog) $('kind').add(new Option(k.name,k.id))
-  $('kind').value=model.kind
   $('title').textContent=model.size&&!model.completed?model.kindName:['explore','worlds'].includes(model.mode)?'Atlas':model.mode==='today'?'Today':model.mode==='journey'?model.chapter:model.mode==='profile'?'Profile':'League practice'
   $('credit').textContent=model.catalog.find(k=>k.id===model.kind)?.credit??''
   const has=!!model.size
   const active=has&&!model.completed
   document.querySelector('main').classList.toggle('playing',active)
-  $('record').hidden=active;$('webAbout').hidden=active
+  document.querySelector('main').dataset.mode=model.mode
+  $('shoulderTitle').textContent=''
+  $('gameNavigation').hidden=!has
+  document.querySelector('.cosmic-nav').hidden=active
+  $('streakButton').hidden=false
+  if(model.mode==='today'&&!active)$('title').textContent='Logiverse'
+  $('record').hidden=active||!has||!model.completed;$('webAbout').hidden=active||model.mode!=='profile'
   const dailyOpen=model.mode==='today'&&!active
   const exploreMode=['explore','worlds'].includes(model.mode),worldOpen=exploreMode&&!active,journeyOpen=model.mode==='journey'&&!active,practiceOpen=model.mode==='practice'&&!active
   for(const [id,mode] of [['modeExplore','explore'],['modeToday','today'],['modeJourney','journey'],['modePractice','practice'],['modeProfile','profile']]){
     $(id).disabled=stale||busy||active;$(id).hidden=active;$(id).setAttribute('aria-pressed',String(mode==='explore'?exploreMode:model.mode===mode))
   }
-  $('modeJourney').textContent=model.chapter
+  $('chapterName').textContent=model.chapter
   $('leave').hidden=!has
   $('leave').disabled=stale||busy
   $('abandonPractice').hidden=!(active&&model.mode==='practice');$('abandonPractice').disabled=stale||busy
-  $('freePlayPanel').hidden=!worldOpen
+  $('freePlayPanel').hidden=!worldOpen;if(worldOpen)renderShelf()
   $('dailyPanel').hidden=!dailyOpen
   $('worldPanel').hidden=!worldOpen;$('journeyPanel').hidden=!journeyOpen;$('practicePanel').hidden=!practiceOpen
   $('profilePanel').hidden=model.mode!=='profile'||active;renderWorlds();renderJourney();renderPractice();renderProfile()
   $('savedList').hidden=active||!model.resume.length
   renderDaily()
+  if($('quickGameDialog').open&&!active)renderQuickGame()
   $('savedList').replaceChildren(...model.resume.map(r=>{
     const b=document.createElement('button');b.textContent=`Resume ${r.name} · ${r.difficulty}${r.day?' · '+r.day:''}`;if(r.id.startsWith('practice|'))b.setAttribute('aria-description','Practice clock continues until completion or UTC week end');b.disabled=stale||busy
     b.onclick=()=>command('resume',{resumeID:r.id});return b
   }))
-  $('help').hidden=!has&&!exploreMode
+  $('help').hidden=!has&&!exploreMode;$('gameArea').classList.toggle('idle',!has)
   $('restartPuzzle').hidden=!active||model.mode==='practice';$('restartPuzzle').disabled=stale||busy||!active
   for(const id of ['actions','board','pad','boardInfo']) $(id).hidden=!has
   $('clock').hidden=!has||!model.timed;$('clockRow').hidden=!has||!model.timed
   const paused=has&&model.timed&&model.started&&!running&&!model.completed
   $('pausedOverlay').hidden=!paused
   $('pausedOverlay').textContent=model.mode==='practice'?'Board hidden · clock running':'Paused'
-  for (const o of $('difficulty').options) o.disabled=!model.unlocked.includes(o.value)
-  if (!model.unlocked.includes($('difficulty').value)) $('difficulty').value='beginner'
-  $('start').disabled=stale||busy||(has&&!model.completed)
-  $('kind').disabled=stale||busy||(has&&!model.completed)
-  $('difficulty').disabled=stale||busy||(has&&!model.completed)
   $('pause').hidden=!model.timed
   $('pause').disabled=stale||busy||!has||!model.started||model.completed
   $('pause').textContent=running?'Pause':'Resume'
@@ -138,12 +335,16 @@ function render() {
   $('erase').hidden=!model.usesNumberPad
   $('check').hidden=!has||model.mode==='practice';$('hint').hidden=!has||model.mode==='practice'
   for(const id of ['rotatePiece','flipPiece']){$(id).hidden=model.kind!=='shapeFit'||!has;$(id).disabled=stale||busy||paused||model.completed}
-  $('undo').textContent=model.nextUndoPenalty>0?`Undo +${model.nextUndoPenalty}s`:'Undo'
-  $('erase').textContent=model.erasePenalties?.[selected]>0?`Erase +${model.erasePenalties[selected]}s`:'Erase'
+  toolGlyph('undo','↶',model.nextUndoPenalty>0?`Undo +${model.nextUndoPenalty}s`:'Undo')
+  toolGlyph('erase','◇',model.erasePenalties?.[selected]>0?`Erase +${model.erasePenalties[selected]}s`:'Erase')
+  toolGlyph('notes','⊘','Notes')
   $('notes').setAttribute('aria-pressed',String(pencil))
   $('hintText').textContent=hintText
   // A hint already paid for on this board opens to its rule, and shows again, for free.
-  $('hint').textContent=model.hintShown?'Hint · free':'Hint · 1'
+  toolGlyph('hint','♧',model.hintShown?'Hint · free':'Hint · 1',model.hintShown?'free':'1')
+  toolGlyph('check','✓','Check · 1','1')
+  toolGlyph('rulesButton','?','How to play','')
+  toolGlyph('restartPuzzle','↻','Restart puzzle','')
   $('board').setAttribute('aria-hidden',String(paused))
   $('board').setAttribute('aria-label',model.kindName+' board');$('board').dataset.difficulty=model.difficulty??'';$('board').dataset.completed=String(model.completed)
   const blocked=stale||busy||paused||model.completed
@@ -168,7 +369,23 @@ function renderLevel(level,container){
 function renderWorlds(){
   const w=model.worlds
   if($('worldPanel').hidden||!w)return
-  $('worldCards').replaceChildren(...w.worlds.map(world=>card(`${world.name}\n${world.region} · ${world.solved}/${world.count}`,world.name,()=>{if(command('viewWorld',{packID:world.id}))$('worldDetail').scrollIntoView({block:'nearest'})})))
+  $('worldCards').replaceChildren()
+  const regionColors=['#8cbdba','#e7ac67','#d38eb6','#71b6cb','#ba99e8','#83bf95','#e7a5b8','#a0a7e3']
+  for(const [index,region] of [...new Set(w.worlds.map(world=>world.region))].entries()){
+    const group=w.worlds.filter(world=>world.region===region)
+    const heading=node('h3','region-heading',region);heading.append(node('small','region-count',group.filter(world=>world.collection>1).length+'/'+group.length))
+    $('worldCards').append(heading)
+    for(const world of group){
+      const b=card('',world.name,()=>{if(command('viewWorld',{packID:world.id}))$('worldDetail').scrollIntoView({block:'nearest'})})
+      b.className='world-postcard';b.style.setProperty('--cover',regionColors[index%regionColors.length])
+      b.setAttribute('aria-description',(world.origin||world.region)+'; '+world.solved+' of '+world.count+' puzzles solved')
+      const cover=node('span','world-cover','✧');cover.setAttribute('aria-hidden','true')
+      const title=node('strong','world-name',world.name),origin=node('small','world-origin',world.origin||world.region)
+      const progress=node('progress','world-progress');progress.max=world.count;progress.value=world.solved
+      const label=node('small','world-count',world.solved+'/'+world.count)
+      b.append(cover,title,origin,progress,label);$('worldCards').append(b)
+    }
+  }
   $('worldDetail').hidden=!w.selected
   $('worldCycle').replaceChildren(...Array.from({length:w.cycles},(_,i)=>new Option(String(i+1),String(i))))
   $('worldCycle').value=String(w.currentCycle)
@@ -184,12 +401,12 @@ function renderJourney(){
   $('journeyProgress').textContent=`${current.solved}/${current.total} sites`
   const map=$('starMap');map.replaceChildren()
   for(const system of j.systems){
-    const star=document.createElement('span');star.className='star-system';star.textContent=system.name
+    const star=document.createElement('span');star.className='star-system';star.append(node('span','system-light','✦'),node('span','system-label',system.name))
     star.style.left=100*system.x/1000+'%';star.style.top=100*system.y/1800+'%';map.append(star)
     for(const planet of system.planets){
       const label=planet.kind+` · ${planet.solved}/${planet.count}`+(planet.premiumLocked?' · premium unavailable':planet.open?'':' · locked')
       const b=card(planet.kind,label,()=>{if(command('viewJourney',{kind:planet.id,map:j.selectedMap}))$('planetDetail').scrollIntoView({block:'nearest'})})
-      b.className='planet';b.style.left=100*planet.x/1000+'%';b.style.top=100*planet.y/1800+'%'
+      b.className='planet';cardPlanet(b,model.catalog.find(k=>k.name===planet.kind)?.id,planet.kind);b.style.left=100*planet.x/1000+'%';b.style.top=100*planet.y/1800+'%'
       b.setAttribute('aria-pressed',String(planet.id===j.selectedPlanet));if(planet.id===j.selectedPlanet)b.classList.add('selected')
       if(planet.id===j.suggestedPlanet&&!planet.premiumLocked&&planet.open)b.classList.add('suggested')
       if(planet.premiumLocked||!planet.open)b.classList.add('locked')
@@ -216,6 +433,11 @@ function renderPractice(){
   if($('practicePanel').hidden||!p)return
   $('practiceLeague').replaceChildren(...p.leagues.map(l=>new Option(l.name,String(l.id))))
   $('practiceLeague').value=String(p.league)
+  const symbols=['◈','☄','☾','◉','✷','✺','ϟ','✦','✧','◉']
+  $('leagueTiles').replaceChildren(...p.leagues.map((league,index)=>{
+    const b=card('',league.name,()=>command('viewPractice',{league:league.id}));b.className='league-tile';b.setAttribute('aria-pressed',String(league.id===p.league))
+    b.append(node('span','league-body',symbols[index]),node('span','league-name',league.name));return b
+  }))
   const l=p.leagues.find(l=>l.id===p.league)
   $('practiceRules').replaceChildren(...[[l.slots,'Weekly puzzles'],[l.attempts,'Attempts per puzzle'],['×'+l.undoMultiplier,'Undo penalty'],['—','Hints / checks']].map(([value,label])=>{
     const item=document.createElement('div');item.className='metric';const strong=document.createElement('strong');strong.textContent=value;const text=document.createElement('small');text.textContent=label;item.append(strong,text);return item
@@ -225,6 +447,8 @@ function renderPractice(){
     const detail=`${c.difficulty} · ${c.benchmark} pts · ${c.released?c.remaining+' attempts left':'Opens '+['','Mon','Tue','Wed','Thu','Fri'][c.releaseDay]+' UTC'}${c.referenceSeconds==null?'':' · '+Math.round(c.referenceSeconds)+'s reference'}${c.solved?' · '+c.score.toFixed(2):''}`
     const button=card(c.kind+' · '+detail,`Practice ${c.kind}`,()=>command('startPractice',{league:p.league,slot:c.slot}),!c.available)
     button.setAttribute('aria-description',detail)
+    cardPlanet(button,model.catalog.find(k=>k.name===c.kind)?.id,c.kind,detail)
+    button.classList.add('practice-card')
     return button
   }))
 
@@ -232,11 +456,11 @@ function renderPractice(){
 function metric(value,label){const item=document.createElement('div');item.className='metric';const strong=document.createElement('strong');strong.textContent=value;const text=document.createElement('small');text.textContent=label;item.append(strong,text);return item}
 function renderProfile(){
   const p=model.profile;if($('profilePanel').hidden||!p)return
-  $('profileMetrics').replaceChildren(metric(p.solved,'Solved'),metric(p.kindsSolved,'Puzzle types'),metric(p.worldsCompleted,'World collections'))
+  $('profileMetrics').replaceChildren(metric(p.solved,'Solved'),metric(model.streak,'Day streak'),metric(p.worldsCompleted,'Collections'))
   const cards=$('recordCards'),open=new Set([...cards.querySelectorAll('details[open]')].map(x=>x.dataset.kind))
   cards.replaceChildren(...p.records.map(record=>{
     const d=document.createElement('details');d.className='recordCard';d.dataset.kind=record.kind;d.open=open.has(record.kind)
-    const title=document.createElement('summary');title.textContent=record.name+' · '+record.levels.filter(l=>l.solved).length+'/5'
+    const title=document.createElement('summary');title.append(planetDot(record.kind),node('span','record-name',record.name+' · '+record.levels.filter(l=>l.solved).length+'/5'))
     d.append(title)
     for(const level of record.levels){
       const row=document.createElement('div');row.className='recordLevel'
@@ -361,17 +585,41 @@ function renderDaily(){
   const d=model.daily
   $('dailyDay').replaceChildren(...d.archive.map(day=>new Option(day,day)))
   if(!d.archive.includes(d.day))$('dailyDay').add(new Option(d.day,d.day))
-  $('dailyDay').value=d.day
-  if(!d.tiers.some(t=>t.id===dailyTier&&t.open))dailyTier=d.tiers.find(t=>t.open&&t.puzzles.some(p=>!p.completed))?.id??d.tiers.findLast(t=>t.open)?.id
-  $('dailyTier').replaceChildren(...d.tiers.map(t=>{const o=new Option(t.name,t.id);o.disabled=!t.open;return o}))
-  $('dailyTier').value=dailyTier
+  $('dailyDay').value=d.day;$('dailyDate').textContent=new Date(d.day+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});$('dailyDate').dataset.day=d.day
+  if(!d.tiers.some(t=>t.id===dailyTier))dailyTier=d.tiers.find(t=>t.open&&t.puzzles.some(p=>!p.completed))?.id??d.tiers.findLast(t=>t.open)?.id
+  $('dailySelector').replaceChildren(...d.tiers.map(t=>{
+    const b=card('',t.name+' difficulty',()=>{dailyTier=t.id;renderDaily()})
+    b.className='tier-button';b.dataset.locked=String(!t.open)
+    b.setAttribute('aria-pressed',String(t.id===dailyTier))
+    b.setAttribute('aria-description',t.open?(t.puzzles.every(p=>p.completed)?'Cleared':'Available'):'Locked, preview only')
+    const art=node('span','tier-art');art.append(levelEmblem(t.id))
+    if(!t.open||t.puzzles.every(p=>p.completed)){
+      const mark=node('span','tier-state',t.open?'✓':'🔒');mark.setAttribute('aria-hidden','true');art.append(mark)
+    }
+    b.append(art,node('span','tier-name',t.name));return b
+  }))
   $('dailyRewards').textContent=`Stardust ${d.stardust} · Streak ${d.streak} · Stars ${d.stars} · Nebulae ${d.nebulae} · Supernovae ${d.supernovae}`
   const tier=d.tiers.find(t=>t.id===dailyTier)
+  $('dailyOrbit').dataset.tier=tier?.id??'beginner'
+  $('dailyClear').textContent=(tier?.puzzles.filter(p=>p.completed).length??0)+'/'+(tier?.puzzles.length??5)
+  $('dailyBody').replaceChildren(levelEmblem(tier?.id??'beginner'),$('dailyClear'))
+  $('dailyOrbit').dataset.locked=String(!tier?.open)
+  const prior=d.tiers[d.tiers.findIndex(t=>t.id===dailyTier)-1]
+  $('dailyLock').hidden=!!tier?.open
+  $('dailyLock').textContent=prior?'Clear '+prior.name+' to unlock '+tier.name+'.':'Difficulty unavailable.'
+  if(!tier?.open){
+    // Inspect a locked level just as on native. Do not reveal its puzzle
+    // identities or create an admission action.
+    $('dailyCards').replaceChildren(...Array.from({length:5},()=>node('span','orbit-planet unlit-planet')))
+    return
+  }
   $('dailyCards').replaceChildren(...(tier?.puzzles??[]).map(p=>{
     const parked=model.resume.find(r=>r.id===`daily|${d.day}|${p.kind}|${tier.id}`)
     const b=document.createElement('button');b.textContent=(parked?'Resume ':'')+p.name+(p.completed?' ✓':'');b.disabled=stale||busy||!tier.open
     b.onclick=()=>{if(parked){command('resume',{resumeID:parked.id});return}
-      if(command('startDaily',{kind:p.kind,difficulty:tier.id})&&!localStorage.getItem(rulesSeenKey()))showRules()};return b
+      if(command('startDaily',{kind:p.kind,difficulty:tier.id})&&!localStorage.getItem(rulesSeenKey()))showRules()}
+    b.setAttribute('aria-label',b.textContent);b.className='orbit-planet';cardPlanet(b,p.kind,(parked?'Resume ':'')+p.name+(p.completed?' ✓':''))
+    return b
   }))
 }
 function choose(i) {
@@ -457,20 +705,11 @@ $('advanceJourney').onclick=()=>command('advanceJourney')
 $('practiceLeague').onchange=()=>command('viewPractice',{league:Number($('practiceLeague').value)})
 $('abandonPractice').onclick=()=>{if(confirm('Abandon this weekly practice attempt? It still counts toward this week’s attempt limit.')){stop();command('abandonPractice')}}
 $('leave').onclick=()=>{stop();command('leave')}
-$('dailyDay').onchange=()=>{dailyTier=null;command('viewDay',{day:dateNumber($('dailyDay').value)})}
-$('dailyTier').onchange=()=>{dailyTier=$('dailyTier').value;renderDaily()}
 let dailySwipe=null,dailySwiped=false
 $('dailyCards').addEventListener('pointerdown',e=>{if(e.pointerType==='touch')dailySwipe={x:e.clientX,y:e.clientY}})
 $('dailyCards').addEventListener('pointercancel',()=>{dailySwipe=null})
-$('dailyCards').addEventListener('pointerup',e=>{if(!dailySwipe||!model.daily)return;const dx=e.clientX-dailySwipe.x,dy=e.clientY-dailySwipe.y;dailySwipe=null;if(Math.abs(dx)<50||Math.abs(dx)<Math.abs(dy))return;const tiers=model.daily.tiers.filter(t=>t.open);const next=tiers[tiers.findIndex(t=>t.id===dailyTier)+(dx<0?1:-1)];if(next){dailySwiped=true;setTimeout(()=>{dailySwiped=false},0);dailyTier=next.id;renderDaily()}})
+$('dailyCards').addEventListener('pointerup',e=>{if(!dailySwipe||!model.daily)return;const dx=e.clientX-dailySwipe.x,dy=e.clientY-dailySwipe.y;dailySwipe=null;if(Math.abs(dx)<50||Math.abs(dx)<Math.abs(dy))return;const tiers=model.daily.tiers;const next=tiers[tiers.findIndex(t=>t.id===dailyTier)+(dx<0?1:-1)];if(next){dailySwiped=true;setTimeout(()=>{dailySwiped=false},0);dailyTier=next.id;renderDaily()}})
 $('dailyCards').addEventListener('click',e=>{if(dailySwiped&&e.detail>0){e.preventDefault();e.stopImmediatePropagation();dailySwiped=false}},true)
-$('difficulty').onchange=render
-$('kind').onchange=()=>{selected=null;brush=1;pencil=false;command('view',{kind:$('kind').value})}
-$('start').onclick=()=>{
-  const random=crypto.getRandomValues(new BigUint64Array(1))[0].toString()
-  const seed=new URLSearchParams(location.search).get('seed')??random
-  if(command('start',{seed,kind:$('kind').value,difficulty:$('difficulty').value})&&!localStorage.getItem(rulesSeenKey()))showRules()
-}
 $('pause').onclick=()=>{if(running){stop();command('tick')}else if(model.started){if(model.mode==='practice'){if(!command('tick',{},false)||!model.size)return;elapsed=Math.max(elapsed,model.elapsed)}resume();render()}}
 $('undo').onclick=()=>command('undo')
 $('erase').onclick=()=>move(null)
@@ -505,7 +744,7 @@ $('check').onclick=()=>{
 $('refill').onclick=()=>command('refill')
 document.addEventListener('keydown',e=>{
   // How to play holds the game: no board edits behind it.
-  if($('rules').open || $('streakDialog').open || $('restartDialog').open || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.defaultPrevented) return
+  if($('freePlayDialog').open || $('quickGameDialog').open || $('archiveDialog').open || $('walletDialog').open || $('rules').open || $('streakDialog').open || $('restartDialog').open || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.defaultPrevented) return
   if(!model?.usesNumberPad)return
   if(/^[1-9]$/.test(e.key)&&model.symbols.includes(Number(e.key))){e.preventDefault();move(Number(e.key))}
   else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();move(null)}
@@ -545,7 +784,9 @@ try {
   api=(await init({module:loadWasm(),getImports:()=>({})})).exports
   saveKey=api.webSaveNamespace()
   saved=localStorage.getItem(saveKey)??''
+  const fresh=!saved
   if(!command('adReset'))throw Error('Could not restore the local game')
+  if(fresh)command('viewMode',{mode:'today'})
   elapsed=model.elapsed
   render()
   if('serviceWorker' in navigator)void navigator.serviceWorker.register('./service-worker.js').catch(error=>console.warn('Offline shell unavailable',error))

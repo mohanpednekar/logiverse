@@ -72,6 +72,7 @@ struct WebKind: Encodable {
     let id: String
     let name: String
     let credit: String?
+    let branded: Bool
 }
 struct WebReply: Encodable {
     let kind: String
@@ -130,6 +131,7 @@ struct WebReply: Encodable {
     let capacity: Int
     let vault: Int
     let nextRefill: Double?
+    let refillInterval: Double
     let hint: String?
     let hintCells: [Int]
     /// How far the hint paid for on this board is open ("look" or "rule"), or nil if none is.
@@ -198,7 +200,7 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
         return depth == .rule ? "rule" : "look"
     }
     return (try? encode(WebReply(kind: kind.rawValue, kindName: kind.displayName(regionCode: state.regionCode),
-        catalog: webSoloKinds.map { WebKind(id: $0.rawValue, name: $0.displayName(regionCode: state.regionCode), credit: $0.credit) },
+        catalog: webSoloKinds.map { WebKind(id: $0.rawValue, name: $0.displayName(regionCode: state.regionCode), credit: $0.credit, branded: $0.isBranded) },
         mode: mode, daily: daily, resume: suspended, activeDay: s?.dailyDay?.description,
         timed: s?.isTimed ?? true, chapter: journey.chapter, worlds: worlds, journey: exploration, practice: localLeague, referenceSeconds: referenceSeconds, themeHue: equipped?.cosmeticHue, themeKind: equipped?.kind.rawValue,
         profile: profile, streak: streak, reducedMotion: state.profile?.reducedMotion ?? false, haptics: state.profile?.haptics ?? true,
@@ -216,7 +218,7 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
         elapsed: max(s?.elapsed ?? 0, wallElapsed), undoPenalty: s?.isTimed == false ? 0 : s?.undoPenaltySeconds ?? 0,
         nextUndoPenalty: s?.isTimed == false ? 0 : s?.nextUndoPenaltySeconds ?? 0,
         erasePenalties: s.map { s in s.entries.indices.map { s.isTimed ? s.editPenaltySeconds($0, to: nil) : 0 } } ?? [], checkCount: s?.checkFinding?.count ?? 0, checkSeconds: s?.checkFinding?.seconds ?? 0,
-        core: b.stored, capacity: b.capacity, vault: b.reserve, nextRefill: b.nextRefill(at: now)?.timeIntervalSince1970,
+        core: b.stored, capacity: b.capacity, vault: b.reserve, nextRefill: b.nextRefill(at: now)?.timeIntervalSince1970, refillInterval: b.plan.refill,
         hint: hint?.text(at: depth), hintCells: hint?.cells(at: depth) ?? [], hintShown: hintShown,
         rules: kind.rules, solved: state.solved,
         best: s.flatMap { $0.puzzle.kind == .sudoku ? state.best[$0.puzzle.difficulty.rawValue] : state.bestByKind?["\($0.puzzle.kind.rawValue)-\($0.puzzle.difficulty.rawValue)"] },
