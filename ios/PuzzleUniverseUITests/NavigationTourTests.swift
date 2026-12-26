@@ -555,17 +555,32 @@ final class NavigationTourTests: XCTestCase {
         let reserve = app.descendants(matching: .any)["photons-reserve"]
         let active = app.descendants(matching: .any)["photons-active"]
         let glimmer = app.buttons["photons-buy-glimmer"]
+        let sheet = app.scrollViews["photons-scroll"]
+        func reveal(_ element: XCUIElement, downward: Bool = false) {
+            for _ in 0..<5 {
+                if element.exists && element.isHittable { break }
+                if downward { sheet.swipeDown(velocity: .slow) }
+                else { sheet.swipeUp(velocity: .slow) }
+            }
+            XCTAssertTrue(element.waitForExistence(timeout: 5) && element.isHittable)
+        }
         XCTAssertTrue(active.waitForExistence(timeout: 10), "Photon shop opens from the visible Profile row")
         XCTAssertTrue(app.buttons["sheet-close"].isHittable)
         XCTAssertTrue(glimmer.waitForExistence(timeout: 10), "mock Glimmer pack exists")
-        XCTAssertTrue(glimmer.isHittable, "mock Glimmer pack is on screen")
+        reveal(glimmer)
         glimmer.tap()
+        reveal(reserve, downward: true)
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "50"), object: reserve)], timeout: 5)
+        reveal(glimmer)
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: glimmer)], timeout: 5)
         glimmer.tap()
+        reveal(reserve, downward: true)
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "100"), object: reserve)], timeout: 5)
+        reveal(active, downward: true)
         XCTAssertTrue(active.label.contains("10/10"))
-        XCTAssertFalse(app.buttons["photons-refill"].isEnabled, "no refill when active bank is full")
+        XCTAssertFalse(app.buttons["photons-refill"].exists, "No disabled transfer placeholder when Core is full")
+        XCTAssertTrue(app.staticTexts["photons-vault-state"].label.contains("Core full"))
+        attachScreenshot(app, "photon-wallet-full-vault")
         app.closeSheet()
         app.openTab("Today")
         app.buttons["daily-sudoku"].tap()
@@ -578,9 +593,40 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(active.waitForExistence(timeout: 5))
         XCTAssertTrue(active.label.contains("9/10"))
         XCTAssertTrue(reserve.label.contains("100"), "attempt never auto-spends reserve")
+        reveal(app.buttons["photons-refill"])
         app.buttons["photons-refill"].tap()
-        XCTAssertTrue(active.label.contains("10/10"))
-        XCTAssertTrue(reserve.label.contains("99"))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10/10"), object: active)], timeout: 5)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "99"), object: reserve)], timeout: 5)
+        XCTAssertFalse(app.buttons["photons-refill"].exists)
+        attachScreenshot(app, "photon-wallet-refilled")
+    }
+
+    @MainActor
+    func testPhotonShopEmptyVaultAndUnavailablePacks() {
+        continueAfterFailure = false
+        let app = XCUIApplication.onTestDay()
+        app.launchArguments += ["-sample-dailies", "0", "-sample-photon-one", "-sample-photon-packs-unavailable", "-test-store", "-reset-test-store"]
+        app.launch()
+        app.openTab("Profile")
+        let open = app.buttons["profile-photons"]
+        app.assertReachable(open, "Photon wallet")
+        open.tap()
+        let active = app.descendants(matching: .any)["photons-active"]
+        XCTAssertTrue(active.waitForExistence(timeout: 10) && active.isHittable)
+        XCTAssertTrue(active.label.contains("1/10"))
+        XCTAssertTrue(app.descendants(matching: .any)["photons-next-refill"].isHittable)
+        let vaultState = app.staticTexts["photons-vault-state"]
+        XCTAssertTrue(vaultState.isHittable && vaultState.label.contains("Vault empty"))
+        XCTAssertFalse(app.buttons["photons-refill"].exists)
+        let unavailable = app.staticTexts["photons-store-unavailable"]
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 10))
+        let sheet = app.scrollViews["photons-scroll"]
+        for _ in 0..<3 where !unavailable.isHittable { sheet.swipeUp(velocity: .slow) }
+        XCTAssertTrue(unavailable.isHittable, "Unavailable packs are shown honestly, not a blank heading")
+        XCTAssertFalse(app.staticTexts["Get Photons"].exists)
+        XCTAssertFalse(app.buttons["photons-buy-glimmer"].exists)
+        attachScreenshot(app, "photon-wallet-empty-compact")
+        app.closeSheet()
     }
 
     @MainActor
@@ -738,9 +784,12 @@ final class NavigationTourTests: XCTestCase {
         status.tap()
         let vault = app.descendants(matching: .any)["photons-reserve"]
         XCTAssertTrue(vault.waitForExistence(timeout: 5), "the counter opens Core, Vault and refill")
+        XCTAssertTrue(app.descendants(matching: .any)["photons-next-refill"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["sheet-close"].isHittable)
         attachScreenshot(app, "52-game-photons")
         app.buttons["Close"].tap()
         XCTAssertTrue(vault.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(clock.label.hasPrefix("Resume"), "Opening the wallet preserves the clock hold")
         app.goBack()
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertTrue(status.label.contains("9 of 10"))

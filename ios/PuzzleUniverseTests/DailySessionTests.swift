@@ -616,6 +616,11 @@ final class ShoulderLayoutTests: XCTestCase {
         XCTAssertEqual(air.centerY, 38)
         XCTAssertEqual(air.targetHeight, 60)
         XCTAssertGreaterThanOrEqual(island.targetHeight, 44)
+        let shallow = try XCTUnwrap(ShoulderLayout(width: 350, height: 700, top: 51, leading: 0, trailing: 0))
+        XCTAssertGreaterThanOrEqual(shallow.targetHeight, 44)
+        XCTAssertGreaterThanOrEqual(shallow.itemWidth, 44)
+        XCTAssertGreaterThanOrEqual(shallow.centerY - shallow.targetHeight / 2, 0)
+        XCTAssertLessThanOrEqual(shallow.centerY + shallow.targetHeight / 2, 51)
         let notch = try XCTUnwrap(ShoulderLayout(width: 390, height: 763, top: 47, leading: 0, trailing: 0))
         XCTAssertEqual(notch.width, 110)
         XCTAssertEqual(notch.centerY, 23.5)
@@ -628,5 +633,18 @@ final class ShoulderLayoutTests: XCTestCase {
         XCTAssertNil(ShoulderLayout(width: 450, height: 630, top: 59, leading: 0, trailing: 0), "Short cover has asymmetric camera")
         XCTAssertNil(ShoulderLayout(width: 320, height: 600, top: 50, leading: 0, trailing: 0))
         XCTAssertNil(ShoulderLayout(width: 390, height: 780, top: 59, leading: 20, trailing: 0))
+    }
+}
+
+
+final class PhotonReadoutTests: XCTestCase {
+    func testPhotonReadoutUsesGameClockAndPreservesOverCapacity() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let bank = TokenBank(stored: 5, since: now.addingTimeInterval(-61))
+        XCTAssertEqual(PhotonRefillReadout(bank: bank, now: now)?.minutes, 59)
+        XCTAssertEqual(PhotonRefillReadout(bank: bank, now: now)?.compact, "+1 in 59m")
+        XCTAssertEqual(PhotonRefillReadout(bank: bank, now: now)?.spoken, "Next Photon in 59 minutes")
+        XCTAssertNil(PhotonRefillReadout(bank: TokenBank(stored: 10, since: now), now: now))
+        XCTAssertNil(PhotonRefillReadout(bank: TokenBank(stored: 12, since: now), now: now))
     }
 }

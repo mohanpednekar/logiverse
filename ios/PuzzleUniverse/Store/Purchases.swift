@@ -517,7 +517,16 @@ final class TestStoreBackend: PurchaseBackend {
     }
 
     func loadItems(_ ids: [String], kinds: [String: StoreItem.Kind]) async -> [StoreItem] {
-        Self.catalog(ids, kinds: kinds)
+        let catalog = Self.catalog(ids, kinds: kinds)
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-sample-photon-packs-unavailable") {
+            return catalog.filter { item in
+                if case .photons = item.kind { return false }
+                return true
+            }
+        }
+        #endif
+        return catalog
     }
 
     static func catalog(_ ids: [String], kinds: [String: StoreItem.Kind]) -> [StoreItem] {
