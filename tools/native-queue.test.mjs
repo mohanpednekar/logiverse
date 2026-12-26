@@ -59,3 +59,13 @@ test('native suite is one reusable job, exact checkout, full iPhone and Watch te
   assert.match(n,/Export native Watch screenshots on request\n        if: inputs\.capture_watch && always\(\)/);
   assert.match(n,/if: failure\(\)[\s\S]*name: native-failure-logs/);
 });
+
+test('on-demand screenshot tour bounds the runner, shuts down each simulator and saves failure logs',()=>{
+  const s=workflow('screenshots');
+  assert.match(s,/timeout-minutes: 180/);
+  assert.match(s,/xcrun simctl shutdown "\$udid" < \/dev\/null/);
+  assert.match(s,/python3 tools\/export_tour_screenshots.py[\s\S]*xcrun simctl shutdown/);
+  assert.match(s,/if: failure\(\)[\s\S]*name: tour-failure-logs/);
+  assert.match(s,/tail -n 80 "\$RUNNER_TEMP\/tour-\$label.log"/);
+  assert.match(s,/exit \$status/);
+});

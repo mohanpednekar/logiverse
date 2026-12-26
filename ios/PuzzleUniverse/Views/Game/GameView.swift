@@ -624,9 +624,12 @@ struct GameView: View {
                 if let attempt = model.league {
                     // Said on the board itself, so nobody wonders where Hint and Check went.
                     let prefix = model.isCanonical ? "League" : "League practice"
-                    Label(attempt.scored == nil ? "\(prefix) try \(attempt.number) · no Hint or Check" : "\(prefix) puzzle \(attempt.number)", systemImage: "flag.checkered")
+                    let text = attempt.scored == nil ? "\(prefix) try \(attempt.number) · no Hint or Check" : "\(prefix) puzzle \(attempt.number)"
+                    Label(text, systemImage: "flag.checkered")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.7))
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(text)
                         .accessibilityIdentifier("league-game-label")
                 }
                 if let reference, model.league?.scored != nil || (model.league == nil && !model.clockStart.isCompetitive) {
