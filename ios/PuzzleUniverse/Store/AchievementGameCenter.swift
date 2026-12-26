@@ -12,8 +12,10 @@ enum AchievementGameCenter {
 
     @MainActor
     static func report(_ ids: [AchievementID]) {
-        guard isEnabled, !ids.isEmpty, GKLocalPlayer.local.isAuthenticated else { return }
-        let achievements = ids.map { id -> GKAchievement in
+        // Historical local League simulations did not have actual ranked proof.
+        let eligible = ids.filter { Achievements.info($0).category != .leagues }
+        guard isEnabled, !eligible.isEmpty, GKLocalPlayer.local.isAuthenticated else { return }
+        let achievements = eligible.map { id -> GKAchievement in
             let achievement = GKAchievement(identifier: Achievements.info(id).gameCenterID)
             achievement.percentComplete = 100
             achievement.showsCompletionBanner = false // The game shows its own.

@@ -89,7 +89,7 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
-    func testLeagueEnrollmentRequiresCompletedRankedPuzzle() async throws {
+    func testLocalLeaguePracticeRequiresCompletionButGrantsNoCompetitiveBenefit() async throws {
         let store = ProgressStore(defaults: defaults)
         let monday = LeagueRulesVersion.expansionMonday
         store.now = { monday.date().addingTimeInterval(12 * 3600) }
@@ -109,16 +109,25 @@ final class DevModeTests: XCTestCase {
         XCTAssertTrue(session.completed)
         XCTAssertTrue(store.recordLeagueSolve(session))
         XCTAssertTrue(store.league.hasJoined)
-        XCTAssertEqual(store.tokensNow.leagueBonus, 10)
+        XCTAssertEqual(store.tokensNow.leagueBonus, 0)
         let restored = ProgressStore(defaults: defaults)
         restored.now = store.now
         XCTAssertTrue(restored.league.hasJoined)
-        XCTAssertEqual(restored.tokensNow.leagueBonus, 10)
+        XCTAssertEqual(restored.tokensNow.leagueBonus, 0)
         XCTAssertFalse(restored.recordLeagueSolve(session), "the same completion cannot count twice")
+        let nextWeek = monday.offset(by: 7)
+        restored.now = { nextWeek.date().addingTimeInterval(12 * 3600) }
+        let settled = await restored.settleLeague(today: nextWeek)
+        XCTAssertTrue(settled)
+        XCTAssertEqual(restored.tokensNow.earned, 0)
+        XCTAssertEqual(restored.tokensNow.leagueBonus, 0)
+        XCTAssertFalse(restored.league.results.isEmpty)
+        XCTAssertTrue(restored.league.results.allSatisfy { $0.photonReward == 0 && $0.rankedPopulation == nil })
+        XCTAssertFalse(restored.achievements.isEarned(.promoted))
     }
 
     @MainActor
-    func testOfflineAsteroidDropoutSettlesBeforeWalletActions() async throws {
+    func testLocalPracticeRolloverCannotBlockSoloOrAccrueBonus() async throws {
         let store = ProgressStore(defaults: defaults)
         let monday = LeagueRulesVersion.expansionMonday
         var league = LeagueState()
@@ -130,15 +139,15 @@ final class DevModeTests: XCTestCase {
         }
         let later = monday.offset(by: 21)
         store.now = { later.date() }
-        XCTAssertFalse(store.walletReady)
-        XCTAssertFalse(store.spendTokens(1), "wallet must not use an unsettled league cap")
+        XCTAssertTrue(store.walletReady)
+        XCTAssertTrue(store.spendTokens(1), "solo spending must not depend on a simulated rank")
         await store.settleLeague(today: later)
         XCTAssertTrue(store.walletReady)
         XCTAssertFalse(store.league.hasJoined)
         XCTAssertEqual(store.tokensNow.leagueBonus, 0)
-        XCTAssertEqual(store.tokensNow.stored, 20, "old Core refills before leaving, then retains excess")
+        XCTAssertEqual(store.tokensNow.stored, 9, "the unverified old capacity cannot accrue extra Photons")
         XCTAssertEqual(store.tokensNow.purchased, 50)
-        XCTAssertTrue(store.spendTokens(20))
+        XCTAssertTrue(store.spendTokens(9))
         XCTAssertTrue(store.refillFromReserve())
         XCTAssertEqual(store.tokensNow.purchased, 40)
         XCTAssertEqual(store.tokensNow.earned, 0)
@@ -150,7 +159,7 @@ final class DevModeTests: XCTestCase {
     }
 
     @MainActor
-    func testProgressResetRetainsLazilyRegeneratedCoreAndVault() {
+    func testProgressResetRetainsCoreAndVaultWithoutPracticeBonus() {
         let store = ProgressStore(defaults: defaults)
         let monday = LeagueRulesVersion.expansionMonday
         var league = LeagueState()
@@ -161,11 +170,71 @@ final class DevModeTests: XCTestCase {
             $0.tokens = TokenBank(stored: 10, since: monday.date(), purchased: 50, earned: 8, leagueBonus: 10)
         }
         store.now = { monday.date().addingTimeInterval(12 * 3600) }
-        XCTAssertEqual(store.tokensNow.stored, 20)
+        XCTAssertEqual(store.tokensNow.stored, 10)
         store.resetAll()
-        XCTAssertEqual(store.tokensNow.stored, 20)
+        XCTAssertEqual(store.tokensNow.stored, 10)
         XCTAssertEqual(store.tokensNow.reserve, 58)
         XCTAssertTrue(store.league.hasJoined)
+    }
+
+    @MainActor
+    func testExistingExcessAndVaultArePreservedWhenPracticeBonusIsRetired() {
+        let store = ProgressStore(defaults: defaults)
+        let date = LeagueRulesVersion.expansionMonday.date()
+        store.now = { date }
+        store.editSave { $0.tokens = TokenBank(stored: 17, since: date, purchased: 50, earned: 8, leagueBonus: 10) }
+        let later = date.addingTimeInterval(86_400)
+        store.now = { later }
+        XCTAssertEqual(store.tokensNow.stored, 17)
+        XCTAssertEqual(store.tokensNow.leagueBonus, 0)
+        XCTAssertEqual(store.tokensNow.purchased, 50)
+        XCTAssertEqual(store.tokensNow.earned, 8)
+        XCTAssertTrue(store.spendTokens(7))
+        XCTAssertEqual(store.tokensNow.stored, 10)
+    }
+
+    @MainActor
+    func testPracticeAdmissionIgnoresEntitlementsAndBothPhotonBalances() async throws {
+        let monday = LeagueRulesVersion.expansionMonday
+        let options: [(Entitlements, TokenPlan)] = [(.none, .standard), (.init(ownsOdyssey: true), .standard), (.init(hasPlus: true), .infinity)]
+        var reference: LeagueAttempt?
+        for (entitlements, plan) in options {
+            let name = "PracticeParity-" + UUID().uuidString
+            let isolated = try XCTUnwrap(UserDefaults(suiteName: name))
+            defer { isolated.removePersistentDomain(forName: name) }
+            let store = ProgressStore(defaults: isolated)
+            let date = monday.date().addingTimeInterval(12 * 3600)
+            store.now = { date }
+            store.setTokenPlan(plan)
+            store.editSave { $0.tokens = TokenBank(stored: 0, since: date, plan: plan, purchased: 50, earned: 20) }
+            _ = await store.settleLeague(today: monday)
+            let attempt = try XCTUnwrap(store.nextLeagueAttempt(today: monday))
+            if let reference { XCTAssertEqual(attempt, reference) } else { reference = attempt }
+            XCTAssertEqual(GameAdmission.access(.league(attempt), store: store, policy: AccessPolicy(entitlements: entitlements)), .free)
+            XCTAssertNil(GameAdmission.attempt(.league(attempt), store: store))
+            XCTAssertTrue(store.startLeagueAttempt(attempt))
+            let puzzle = LeagueRound.puzzle(for: attempt)
+            var session = GameSession(puzzle: puzzle, leagueAttempt: attempt)
+            for cell in 0..<puzzle.cellCount where puzzle.givens[cell] == nil { session.set(cell, to: puzzle.solution[cell]) }
+            XCTAssertTrue(session.completed)
+            XCTAssertTrue(store.recordLeagueSolve(session))
+            XCTAssertEqual(store.tokensNow.stored, 0)
+            XCTAssertEqual(store.tokensNow.purchased, 50)
+            XCTAssertEqual(store.tokensNow.earned, 20)
+            XCTAssertEqual(store.tokensNow.leagueBonus, 0)
+        }
+    }
+
+    @MainActor
+    func testUnverifiedRankCacheDiscardedEvenSignedOut() {
+        let prefix = ProgressStore.playerSaveKey
+        let keys = [prefix + ".friend-times", prefix + ".friend-pending",
+                    prefix + ".sent-streak.test-player", "logiverse.league-players.practice"]
+        for key in keys { defaults.set("unverified score", forKey: key) }
+        defaults.set("keep", forKey: "unrelated")
+        _ = ProgressStore(defaults: defaults)
+        for key in keys { XCTAssertNil(defaults.object(forKey: key)) }
+        XCTAssertEqual(defaults.string(forKey: "unrelated"), "keep")
     }
 
     @MainActor

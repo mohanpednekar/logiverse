@@ -1295,12 +1295,18 @@ final class NavigationTourTests: XCTestCase {
         let app = launchLeague(["-sample-dailies", "0", "-sample-league", "planet", "-sample-league-played"])
         let current = app.descendants(matching: .any)["league-current"]
         XCTAssertTrue(current.waitForExistence(timeout: 10))
+        let notice = app.descendants(matching: .any)["league-practice-notice"]
+        app.assertOnScreen(notice, "practice is disclosed before play")
+        XCTAssertTrue(notice.label.contains("Simulated opponents"))
         XCTAssertTrue(current.label.contains("Planet"))
         // The place shows once the week's rivals are built.
-        let placed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "of 100"), object: current)
+        let placed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "of 100 simulated"), object: current)
         XCTAssertEqual(XCTWaiter.wait(for: [placed], timeout: 30), .completed, "the player's place this week")
         attachScreenshot(app, "12-league-standing")
         app.swipeUp()
+        let simulation = app.staticTexts["Simulation · this week"]
+        app.assertReachable(simulation, "standings are explicitly local simulation")
+        XCTAssertTrue(simulation.isHittable)
         attachScreenshot(app, "12-league-table")
     }
 
@@ -1314,7 +1320,9 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(current.label.contains("1 try a day"))
         app.assertReachable(app.buttons["league-play"], "Cosmic league play is free")
         app.buttons["league-play"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["league-game-label"].waitForExistence(timeout: 30))
+        let gameLabel = app.descendants(matching: .any)["league-game-label"]
+        XCTAssertTrue(gameLabel.waitForExistence(timeout: 30))
+        XCTAssertTrue(gameLabel.label.contains("practice"))
         XCTAssertTrue(app.buttons["rules-got-it"].waitForExistence(timeout: 10), "fresh Cosmic try presents its rules")
         app.dismissFirstRules()
         XCTAssertFalse(app.buttons["game-tool-hint"].exists)

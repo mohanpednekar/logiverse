@@ -313,17 +313,10 @@ struct DevPanelView: View {
         }
     }
 
-    /// Game Center test controls. These act on the real Game Center account, so they are
-    /// explicit buttons: the dev save itself never reports.
+    /// Local friend previews only; an isolated Dev save must never write to Game Center.
     private var friendsSection: some View {
         Section {
             LabeledContent("Game Center", value: GameCenter.shared.isSignedIn ? GameCenter.shared.playerName : "Signed out")
-            Button("Report every achievement") { AchievementGameCenter.report(AchievementID.allCases) }
-                .disabled(!GameCenter.shared.isSignedIn)
-            Button("Reset Game Center achievements", role: .destructive) {
-                GKAchievement.resetAchievements { _ in }
-            }
-            .disabled(!GameCenter.shared.isSignedIn)
             // Friend screens on one device, with nothing sent.
             Button("Try a friend race") { panelSheet = .race }
             Button("Try a group solve") {
@@ -333,7 +326,7 @@ struct DevPanelView: View {
         } header: {
             Text("Friends")
         } footer: {
-            Text("Reporting and resetting change your real Game Center account, not the dev save.")
+            Text("These previews do not send anything to your Game Center account.")
         }
     }
 

@@ -95,8 +95,14 @@ struct LeagueView: View {
         let today = day
         let week = state.week ?? LeagueWeek(containing: today)
         let version = state.rulesVersion
+        let practiceOnly = authority == nil && store.saveKey != ProgressStore.devSaveKey
         return TabScreen {
-            TabHeader(title: "League", subtitle: subtitle(week))
+            TabHeader(title: "League", subtitle: authority == nil ? "Practice · \(subtitle(week))" : subtitle(week))
+            if practiceOnly {
+                Text("Simulated opponents · no live rank or rewards")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("league-practice-notice")
+            }
             LadderStrip(state: state) { rulesLeague = $0 }
             let standings = state.hasJoined && authority == nil
                 ? WeekStandings(state: state, week: week, today: today,
@@ -112,7 +118,7 @@ struct LeagueView: View {
                 if let result = state.unseenResult {
                     // Until its flight hides the screen, a promotion still shows the league it leaves.
                     ResultCard(result: result, shown: authority == nil && state.promotionToFly == result ? result.league : result.next,
-                               canonical: authority != nil,
+                               canonical: authority != nil, practiceOnly: practiceOnly,
                                // While a journey carries the screen, keep the place it lands back in.
                                emblemFrame: Binding(get: { resultEmblem }, set: { if deck.flight?.journey != true { resultEmblem = $0 } })) {
                         acknowledge(result)
@@ -125,7 +131,7 @@ struct LeagueView: View {
                 }
                 // The rank and benefit follow the current puzzle.
                 LeagueHero(league: state.league, version: version, joined: state.hasJoined, canonical: authority != nil,
-                           standings: standings, loading: state.hasJoined && authority == nil && standings == nil)
+                           practiceOnly: practiceOnly, standings: standings, loading: state.hasJoined && authority == nil && standings == nil)
             } trailing: {
                 if state.hasJoined, authority == nil {
                     StandingsCard(state: state, version: version, standings: standings)
@@ -145,7 +151,7 @@ struct LeagueView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { viewportFrame = $0 }
         .sheet(item: $rulesLeague) { league in
             LeagueRulesSheet(league: league, version: version, canonical: authority != nil,
-                             current: state.hasJoined && state.league == league, reached: state.hasReached(league))
+                             practiceOnly: practiceOnly, current: state.hasJoined && state.league == league, reached: state.hasReached(league))
                 .presentationDragIndicator(.visible)
                 .presentationBackground(.ultraThinMaterial)
         }
@@ -161,11 +167,6 @@ struct LeagueView: View {
         .onChange(of: store.league.promotionToFly?.week) { flyIfPromoted() }
         .task(id: day) {
             guard authority == nil else { return }
-            LeagueGameCenter.authenticate()
-            // A finished week settles against the players who were on its board.
-            if let week = store.league.week, week < LeagueWeek(containing: day), store.saveKey != ProgressStore.devSaveKey {
-                _ = await LeagueGameCenter.players(week: week, league: store.league.league)
-            }
             await store.settleLeague(today: day)
             // Redraw at midnight: `day` then changes, and this task runs again for the new day.
             let wait = day.offset(by: 1).date().timeIntervalSince(store.now())
@@ -179,13 +180,8 @@ struct LeagueView: View {
                 LeagueField.rivals(week: week, league: league, version: version)
             }.value
             guard !Task.isCancelled else { return }
-            let real = store.saveKey != ProgressStore.devSaveKey
-            field = LeagueField.group(players: real ? LeagueGameCenter.cachedPlayers(week: week, league: league) : [],
-                                      rivals: built)
+            field = LeagueField.group(players: [], rivals: built)
             fieldKey = key(week, league, version)
-            guard real, let players = await LeagueGameCenter.players(week: week, league: league),
-                  !Task.isCancelled else { return }
-            field = LeagueField.group(players: players, rivals: built)
         }
     }
 
@@ -263,7 +259,8 @@ struct LeagueView: View {
             let key = ProgressStore.journeyKey(league: result.next)
             let journey = store.isFirstJourney(to: key)
             fly(from: result.league, to: result.next,
-                subtitle: "You finished \(ordinal(result.rank)) in \(result.league.displayName)", landing: landing,
+                subtitle: store.saveKey == ProgressStore.devSaveKey ? "Dev simulation: finished \(ordinal(result.rank))"
+                    : "Practice: finished \(ordinal(result.rank)) against simulated opponents", landing: landing,
                 journey: journey) {
                 // Hidden behind the flight, the result changes to the new league's body.
                 store.markLeaguePromotionFlown(result, generation: generation)
@@ -329,6 +326,7 @@ private struct ResultCard: View {
     /// The league whose body the card shows.
     let shown: League
     let canonical: Bool
+    let practiceOnly: Bool
     @Binding var emblemFrame: CGRect?
     let onDone: () -> Void
 
@@ -343,6 +341,9 @@ private struct ResultCard: View {
 
     private var detail: String {
         if result.leftLeague == true { return "No completed League puzzle last week. Complete one to rejoin Asteroid." }
+        if practiceOnly {
+            return "Practice: finished \(ordinal(result.rank)) against simulated opponents, with \(result.seconds.clockString) in all."
+        }
         if let population = result.rankedPopulation {
             return "Finished \(ordinal(result.rank)) of \(population) in \(result.league.displayName) · \(result.seconds.clockString)."
         }
@@ -358,7 +359,7 @@ private struct ResultCard: View {
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { emblemFrame = $0 }
                         .onDisappear { emblemFrame = nil }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Last week")
+                        Text(practiceOnly ? "Last week · practice" : "Last week")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.6))
                         Text(headline)
@@ -369,7 +370,7 @@ private struct ResultCard: View {
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.8))
                     .fixedSize(horizontal: false, vertical: true)
-                if let reward = result.photonReward, reward > 0 {
+                if !practiceOnly, let reward = result.photonReward, reward > 0 {
                     Label("+\(reward) Photons to Vault", systemImage: "sun.max.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.hint)
@@ -397,6 +398,7 @@ private struct LeagueHero: View {
     let version: LeagueRulesVersion
     let joined: Bool
     let canonical: Bool
+    let practiceOnly: Bool
     /// This week's table so far; nil before joining, online, or while the rivals are built.
     let standings: WeekStandings?
     let loading: Bool
@@ -410,7 +412,7 @@ private struct LeagueHero: View {
                 HStack(alignment: .center, spacing: 14) {
                     LeagueEmblem(league: league, size: 60)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(joined ? "Your league" : "Join the league")
+                        Text(practiceOnly ? (joined ? "Practice league" : "Start practice") : (joined ? "Your league" : "Join the league"))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.65))
                         Text(league.displayName)
@@ -424,7 +426,7 @@ private struct LeagueHero: View {
                         VStack(alignment: .trailing, spacing: 0) {
                             Text(ordinal(player.rank))
                                 .font(.title.bold().monospacedDigit())
-                            Text("of \(LeagueRules.groupSize)")
+                            Text(practiceOnly ? "of \(LeagueRules.groupSize) simulated" : "of \(LeagueRules.groupSize)")
                                 .font(.caption2)
                                 .foregroundStyle(.white.opacity(0.65))
                         }
@@ -439,7 +441,7 @@ private struct LeagueHero: View {
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.78))
                     .fixedSize(horizontal: false, vertical: true)
-                if joined {
+                if joined, !practiceOnly {
                     Label("\(LeagueState.basePhotonReward(in: league)) extra Core capacity", systemImage: "sun.max.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.hint)
@@ -460,7 +462,7 @@ private struct LeagueHero: View {
         let zone = player.rank <= bands.up ? "in the promotion zone"
             : player.rank > bands.up + bands.stay ? "in the drop zone" : "safe for now"
         let days = standings.days
-        return "\(player.seconds.clockString) over \(days) \(days == 1 ? "day" : "days"), \(zone). \(movement(bands))"
+        return "\(practiceOnly ? "Practice · " : "")\(player.seconds.clockString) over \(days) \(days == 1 ? "day" : "days"), \(zone). \(movement(bands))"
     }
 
     private func movement(_ bands: (up: Int, stay: Int, down: Int)) -> String {
@@ -697,7 +699,7 @@ private struct StandingsCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(text: "This week")
+            SectionTitle(text: "Simulation · this week")
             if let standings {
                 if standings.days <= 0 {
                     note("The table starts once you've played today's puzzle.")
@@ -760,7 +762,7 @@ private struct StandingsCard: View {
                 .font(.subheadline.monospacedDigit().weight(.semibold))
                 .foregroundStyle(zone ?? .white.opacity(0.7))
                 .frame(width: 34, alignment: .trailing)
-            Text(row.name)
+            Text(row.isPlayer ? row.name : "Bot · \(row.name)")
                 .font(.subheadline.weight(row.isPlayer ? .bold : .regular))
                 .lineLimit(1)
             Spacer(minLength: 0)
@@ -772,7 +774,7 @@ private struct StandingsCard: View {
         .padding(.vertical, 9)
         .background(row.isPlayer ? state.league.color.opacity(0.22) : .clear)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(ordinal(row.rank)), \(row.name), \(row.seconds.clockString)\(up ? ", moving up" : down ? ", dropping" : "")")
+        .accessibilityLabel("\(ordinal(row.rank)), \(row.isPlayer ? row.name : "Bot · " + row.name), \(row.seconds.clockString)\(up ? ", moving up" : down ? ", dropping" : "")")
     }
 }
 
@@ -924,7 +926,7 @@ private struct ScoredLeagueScreen: View {
             }
         }
         .sheet(item: $inspected) { league in
-            LeagueRulesSheet(league: league, version: .weeklyScored, canonical: true, current: state.league == league, reached: state.hasReached(league))
+            LeagueRulesSheet(league: league, version: .weeklyScored, canonical: true, practiceOnly: false, current: state.league == league, reached: state.hasReached(league))
                 .presentationDragIndicator(.visible)
         }
         .confirmationDialog("Abandon this puzzle?", isPresented: Binding(get: { abandoning != nil }, set: { if !$0 { abandoning = nil } }), titleVisibility: .visible) {
@@ -1036,6 +1038,7 @@ private struct LeagueRulesSheet: View {
     let league: League
     let version: LeagueRulesVersion
     let canonical: Bool
+    let practiceOnly: Bool
     let current: Bool
     let reached: Bool
 
@@ -1059,11 +1062,13 @@ private struct LeagueRulesSheet: View {
                         ruleTile("Difficulty", value: version == .weeklyScored ? Set(WeeklyLeaguePolicy.tiers(in: league).map(\.title)).count == 1 ? WeeklyLeaguePolicy.tiers(in: league)[0].title : "Mixed" : version.difficulty(in: league).displayName, symbol: "chart.bar.xaxis", tint: league.color)
                         ruleTile(version == .weeklyScored ? "Attempts per puzzle" : version == .scored ? "Puzzles per day" : "Attempts per day", value: "\(version.tries(in: league))", symbol: "repeat", tint: league.color)
                         ruleTile("Undo penalty", value: "×\(LeagueRules.undoPenaltyMultiplier(in: league))", symbol: "arrow.uturn.backward", tint: .orange)
-                        ruleTile("Core capacity", value: "+\(LeagueState.basePhotonReward(in: league))", symbol: "sun.max.fill", tint: Theme.hint)
+                        if !practiceOnly {
+                            ruleTile("Core capacity", value: "+\(LeagueState.basePhotonReward(in: league))", symbol: "sun.max.fill", tint: Theme.hint)
+                        }
                     }
                     Panel(tint: league.color) {
                         VStack(alignment: .leading, spacing: 12) {
-                            SectionTitle(text: "Weekly movement")
+                            SectionTitle(text: practiceOnly ? "Practice movement" : "Weekly movement")
                             movementRow("Promote", value: canonical ? percent(count - rank) : "\(bands.up) of \(LeagueRules.groupSize)", symbol: "arrow.up", tint: Theme.lineDone)
                             movementRow("Stay", value: canonical ? percent(1) : "\(bands.stay) of \(LeagueRules.groupSize)", symbol: "minus", tint: .white)
                             movementRow("Drop", value: canonical ? percent(rank - 1) : "\(bands.down) of \(LeagueRules.groupSize)", symbol: "arrow.down", tint: Theme.conflict)
@@ -1074,14 +1079,19 @@ private struct LeagueRulesSheet: View {
                             }
                         }
                     }
-                    Panel(tint: league.color) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            SectionTitle(text: "Weekly reward")
-                            movementRow("If you finish in this league", value: "+\(LeagueState.basePhotonReward(in: league))", symbol: "sun.max.fill", tint: Theme.hint)
-                            movementRow("First promotion here", value: "×2", symbol: "arrow.up.circle", tint: Theme.lineDone)
-                            Text("Awarded to Vault after a week with a completed League puzzle, based on your next league.")
-                                .font(.caption).foregroundStyle(.secondary)
+                    if !practiceOnly {
+                        Panel(tint: league.color) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                SectionTitle(text: "Weekly reward")
+                                movementRow("If you finish in this league", value: "+\(LeagueState.basePhotonReward(in: league))", symbol: "sun.max.fill", tint: Theme.hint)
+                                movementRow("First promotion here", value: "×2", symbol: "arrow.up.circle", tint: Theme.lineDone)
+                                Text("Awarded to Vault after a week with a completed League puzzle, based on your next league.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                         }
+                    } else {
+                        Text("Simulated results do not award Photons, Core capacity or competitive honors.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     Panel(tint: league.color) {
                         VStack(alignment: .leading, spacing: 10) {

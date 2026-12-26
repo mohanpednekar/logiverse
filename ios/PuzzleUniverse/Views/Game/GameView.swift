@@ -110,7 +110,8 @@ struct GameView: View {
                                chartedSystemNeedsOdyssey: model.chartedSystem.map { !model.canEnterSystem($0) } ?? false,
                                achievements: model.newAchievements,
                                hasNext: model.nextRoute != nil,
-                               league: model.league, leagueCounted: model.leagueSolveCounted, reference: reference) {
+                               league: model.league, leagueCounted: model.leagueSolveCounted,
+                               leaguePractice: !model.isCanonical, reference: reference) {
                     let next = model.nextRoute
                     model.dismissCompletion()
                     onFinish(next)
@@ -622,7 +623,8 @@ struct GameView: View {
                 } else { DifficultyBadge(difficulty: session.puzzle.difficulty, color: session.puzzle.kind.color) }
                 if let attempt = model.league {
                     // Said on the board itself, so nobody wonders where Hint and Check went.
-                    Label(attempt.scored == nil ? "League try \(attempt.number) · no Hint or Check" : "League puzzle \(attempt.number)", systemImage: "flag.checkered")
+                    let prefix = model.isCanonical ? "League" : "League practice"
+                    Label(attempt.scored == nil ? "\(prefix) try \(attempt.number) · no Hint or Check" : "\(prefix) puzzle \(attempt.number)", systemImage: "flag.checkered")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.7))
                         .accessibilityIdentifier("league-game-label")

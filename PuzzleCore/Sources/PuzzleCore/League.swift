@@ -634,7 +634,8 @@ public struct LeagueState: Codable, Hashable, Sendable {
     public mutating func settle(today: DayKey,
                                 rivals: ((LeagueWeek, League) -> [LeagueRival])? = nil,
                                 players: ((LeagueWeek, League) -> [LeagueRival])? = nil,
-                                scoredPreview: Bool = false) -> [LeagueResult] {
+                                scoredPreview: Bool = false,
+                                allowSimulatedRewards: Bool = false) -> [LeagueResult] {
         if rulesVersion == .weeklyScored { return settleWeeklyInactivity(today: today) }
         if rulesVersion == .scored { return scoredPreview ? settleScoredPreview(today: today) : [] }
         guard var playing = week else { return [] }
@@ -669,8 +670,8 @@ public struct LeagueState: Codable, Hashable, Sendable {
                 : LeagueRules.groupSize
             let next = LeagueRules.league(after: rank, in: league, version: rulesVersion)
             let leaves = !played && league == .asteroid
-            var reward = played && !leaves ? Self.basePhotonReward(in: next) : 0
-            if played && rulesVersion.rank(next) > rulesVersion.rank(league) {
+            var reward = allowSimulatedRewards && played && !leaves ? Self.basePhotonReward(in: next) : 0
+            if allowSimulatedRewards, played && rulesVersion.rank(next) > rulesVersion.rank(league) {
                 var rewarded = promotionRewards ?? []
                 if rewarded.insert(next).inserted { reward *= 2 }
                 promotionRewards = rewarded

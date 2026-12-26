@@ -207,6 +207,10 @@ final class ProgressStore {
         isCanonicalCandidate = CanonicalCloudRollout.isEnabled
         isCanonicalProjection = CanonicalCloudRollout.isEnabled
         saveKey = key
+        if key == Self.playerSaveKey {
+            FriendScoreReporter.discardUnverifiedScores(defaults: defaults, saveKey: key)
+            LeagueGameCenter.discardLegacyCache(defaults: defaults)
+        }
         if CanonicalCloudRollout.isEnabled {
             data = SaveData()
             localPresentationSettings = defaults.data(forKey: Self.localPresentationSettingsKey)
@@ -999,7 +1003,7 @@ final class ProgressStore {
         let voyageStart = latestVoyageStart
         data = Self.load(key, from: defaults)
         let bank = data.tokens ?? TokenBank(since: now(), plan: tokenPlan)
-        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, leagueBonus: data.league?.leagueBonus ?? 0)
+        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, leagueBonus: permitsLeagueBenefits ? league.leagueBonus : 0)
         data.creditedPhotonReceipts = receipts
         data.rewardedVoyages = voyageRewards
         data.journeyHonors = honors
@@ -1023,7 +1027,7 @@ final class ProgressStore {
         data.settings = settings
         data.playerSeed = save.playerSeed ?? seed
         let bank = data.tokens ?? TokenBank(since: now(), plan: tokenPlan)
-        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, leagueBonus: data.league?.leagueBonus ?? 0)
+        data.tokens = TokenBank(stored: bank.stored, since: bank.since, plan: bank.plan, purchased: reserve, earned: earned, leagueBonus: permitsLeagueBenefits ? league.leagueBonus : 0)
         data.creditedPhotonReceipts = receipts
         data.rewardedVoyages = voyageRewards
         data.journeyHonors = honors
@@ -1221,12 +1225,8 @@ final class ProgressStore {
         if let level = session.packLevel, ExpeditionCosmos.ID.parse(packID: level.packID)?.id == .curated {
             recordExpeditionLanding(kind, on: gameDay(at: solvedAt))
         }
-        // A daily counts for friends only on its own day.
-        if let daily, reportsToFriends, daily == gameDay(at: solvedAt) {
-            FriendScoreReporter.dailySolved(session, day: daily, set: dailyKinds(daily, tier: session.puzzle.difficulty),
-                                            bestStreak: streak(today: daily).best, defaults: defaults, saveKey: saveKey)
-            shareSky()
-        }
+        // Solo daily progress may update a player's opt-in Sky, not a shared ranked board.
+        if let daily, reportsToFriends, daily == gameDay(at: solvedAt) { shareSky() }
         return isBest
     }
 
@@ -1496,10 +1496,10 @@ final class ProgressStore {
 
     private(set) var tokenPlan: TokenPlan = .standard
 
-    /// Legacy settlement remains unchanged. Canonical solo wallets may continue
-    /// while a closed rank is unavailable, but only at the verified base plan.
+    /// A local practice season never blocks solo spending. Canonical solo wallets may
+    /// continue while a closed rank is unavailable, but only at the verified base plan.
     var walletReady: Bool {
-        if isCanonicalCandidate { return true }
+        if isCanonicalCandidate || !permitsLeagueBenefits { return true }
         guard league.hasJoined, let week = league.week else { return true }
         return week >= LeagueWeek(containing: currentLeagueDay)
     }
@@ -1516,6 +1516,10 @@ final class ProgressStore {
 
     private func bank(at date: Date) -> TokenBank {
         let raw = data.tokens ?? TokenBank(since: date, plan: tokenPlan)
+        // Keep existing balance and Vault, but never accrue a synthetic capacity bonus.
+        if !permitsLeagueBenefits {
+            return raw.changingLeagueBonus(to: 0, at: raw.since).changingPlan(to: tokenPlan, at: date)
+        }
         if leagueRankPending, let week = league.week {
             let boundary = leagueBoundary(week.next.monday)
             if date >= boundary {
@@ -1860,25 +1864,14 @@ final class ProgressStore {
 
     private var friendHintKey: String { "\(saveKey).friend-hinted" }
 
-    /// A restarted daily has lost its hint count and time, so it can't score for friends.
-    func friendScoreRestarted(_ puzzle: Puzzle, day: DayKey) {
-        guard reportsToFriends else { return }
-        FriendScoreReporter.restarted(puzzle, day: day, defaults: defaults, saveKey: saveKey)
-    }
-
     /// Sends what Game Center may have missed while signed out.
     func reportToFriends() {
         guard reportsToFriends else { return }
         shareSky()
         AchievementGameCenter.reportAll(achievements)
-        FriendScoreReporter.sendMissed(today: currentGameDay, bestStreak: streak(today: currentGameDay).best,
-                                       defaults: defaults, saveKey: saveKey)
-        let state = league
-        // Only the running week: Game Center would count an older total as this week's.
-        if state.hasJoined, let week = state.week, week == LeagueWeek(containing: currentLeagueDay) {
-            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week),
-                                    playedThrough: state.playedThrough(week), league: state.league)
-        }
+        // Old queued Daily/streak and opponent data had no fair admission proof.
+        FriendScoreReporter.discardUnverifiedScores(defaults: defaults, saveKey: saveKey)
+        LeagueGameCenter.discardLegacyCache(defaults: defaults)
     }
 
     private func announce(_ earned: [AchievementID]) {
@@ -1915,6 +1908,10 @@ final class ProgressStore {
 
     var league: LeagueState { data.league ?? LeagueState() }
 
+    /// Local simulations must not grant competitive rewards or increase the ordinary Core.
+    /// Canonical authority and the isolated Dev save have separate validated/test-only rules.
+    private var permitsLeagueBenefits: Bool { isCanonicalCandidate || saveKey == Self.devSaveKey }
+
     /// Prepares trial attempts and settles every finished week. Settling a week with
     /// solves builds its rivals (seven boards), so it runs off the main thread. Returns false when
     /// the save changed meanwhile (dev mode turned on or off): `today` belonged to the old save's
@@ -1933,10 +1930,10 @@ final class ProgressStore {
             let (after, newResults) = await Task.detached(priority: .userInitiated) { () -> (LeagueState, [LeagueResult]) in
                 var state = before
                 state.join(today: requestedDay)
-                // Dev mode's skipped weeks have no real players.
-                let results = state.settle(today: requestedDay, players: { week, league in
-                    tenLeaguesNow ? [] : LeagueGameCenter.cachedPlayers(week: week, league: league)
-                }, scoredPreview: tenLeaguesNow)
+                // Ordinary legacy play is a local simulation. Only Dev exercises reward fixtures;
+                // real competitive settlement is handled by canonical authority with proof.
+                let results = state.settle(today: requestedDay, scoredPreview: tenLeaguesNow,
+                                           allowSimulatedRewards: tenLeaguesNow)
                 if tenLeaguesNow { state.devUseTenLeagues() }
                 return (state, results)
             }.value
@@ -1950,7 +1947,16 @@ final class ProgressStore {
 
     /// One implementation of wallet and progression for both local and canonical candidates.
     private func applyLeagueSettlement(_ after: LeagueState, results: [LeagueResult]) {
-        guard after != league || data.tokens?.leagueBonus != after.leagueBonus else { return }
+        let expectedBonus = permitsLeagueBenefits ? after.leagueBonus : 0
+        guard after != league || data.tokens?.leagueBonus != expectedBonus else { return }
+        if !permitsLeagueBenefits {
+            var updated = data
+            updated.league = after
+            updated.tokens = bank(at: now())
+            data = updated
+            flush()
+            return
+        }
         let date = now()
         var wallet = data.tokens ?? TokenBank(since: date, plan: tokenPlan)
         let deferredRank = leagueRankPending
@@ -1973,6 +1979,7 @@ final class ProgressStore {
 
     /// Settled weeks count toward Promoted, Event Horizon and Retrograde.
     private func reportLeagueResults(_ results: [LeagueResult]) {
+        guard permitsLeagueBenefits else { return }
         for result in results where result.leftLeague != true {
             let move: LeagueMove = switch result.outcome {
             case .up: .promoted
@@ -2054,17 +2061,12 @@ final class ProgressStore {
         }
         guard counted else { return false }
         let date = now()
-        let wallet = bank(at: date).changingLeagueBonus(to: state.leagueBonus, at: date)
+        let wallet = bank(at: date).changingLeagueBonus(to: permitsLeagueBenefits ? state.leagueBonus : 0, at: date)
         var updated = data
         updated.league = state
         updated.tokens = wallet
         data = updated
-        flush() // membership, score and Core eligibility persist together
-        // The dev save never reaches the real leaderboard.
-        if attempt.scored == nil, reportsToFriends, let week = state.week {
-            LeagueGameCenter.submit(weekSeconds: state.weekSeconds(week),
-                                    playedThrough: state.playedThrough(week), league: state.league)
-        }
+        flush() // membership, score and any verified/test-only Core eligibility persist together
         return true
     }
 
