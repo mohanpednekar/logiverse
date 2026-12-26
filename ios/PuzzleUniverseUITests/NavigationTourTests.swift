@@ -807,6 +807,12 @@ final class NavigationTourTests: XCTestCase {
             XCTAssertEqual(playingFrame.midY, normalFrame.midY, accuracy: 1)
             XCTAssertEqual(playingFrame.width, normalFrame.width, accuracy: 1)
             XCTAssertEqual(playingFrame.height, normalFrame.height, accuracy: 1)
+            // Both visible capsules use the same geometry within these
+            // symmetric accessible shoulder hit targets.
+            XCTAssertEqual(clock.frame.midY, playingFrame.midY, accuracy: 1)
+            XCTAssertEqual(clock.frame.width, playingFrame.width, accuracy: 1)
+            XCTAssertEqual(clock.frame.height, playingFrame.height, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(clock.frame.height, 44)
         }
         attachScreenshot(app, "50-game-top")
         clock.tap()
