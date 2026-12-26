@@ -179,9 +179,15 @@ struct AdUnlockView: View {
 /// The game clock, not the device's relative-date formatter, drives both wallet readouts.
 struct PhotonRefillReadout {
     let minutes: Int
+    /// Elapsed share of the next refill interval, not the Core balance.
+    /// The bank settles at the exact timestamp, so a new interval starts at
+    /// zero, and a full/over-cap Core has no countdown.
+    let fraction: Double
     init?(bank: TokenBank, now: Date) {
         guard let next = bank.nextRefill(at: now) else { return nil }
-        minutes = max(1, Int((next.timeIntervalSince(now) / 60).rounded(.up)))
+        let remaining = next.timeIntervalSince(now)
+        minutes = max(1, Int((remaining / 60).rounded(.up)))
+        fraction = min(1, max(0, 1 - remaining / bank.plan.refill))
     }
     var compact: String { "+1 in \(minutes)m" }
     var spoken: String { "Next Photon in \(minutes) minute\(minutes == 1 ? "" : "s")" }

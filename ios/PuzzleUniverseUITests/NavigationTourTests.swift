@@ -605,15 +605,20 @@ final class NavigationTourTests: XCTestCase {
     func testPhotonShopEmptyVaultAndUnavailablePacks() {
         continueAfterFailure = false
         let app = XCUIApplication.onTestDay()
-        app.launchArguments += ["-sample-dailies", "0", "-sample-photon-one", "-sample-photon-packs-unavailable", "-test-store", "-reset-test-store"]
+        app.launchArguments += ["-sample-dailies", "0", "-sample-photon-half-refill", "-sample-photon-packs-unavailable", "-test-store", "-reset-test-store"]
         app.launch()
+        let hud = app.descendants(matching: .any)["token-bank"]
+        XCTAssertTrue(hud.waitForExistence(timeout: 10))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "5 of 10"), object: hud)], timeout: 5)
+        app.assertOnScreen(hud, "The halfway refill countdown shares the visible compact balance")
+        attachScreenshot(app, "56-photon-refill-ring")
         app.openTab("Profile")
         let open = app.buttons["profile-photons"]
         app.assertReachable(open, "Photon wallet")
         open.tap()
         let active = app.descendants(matching: .any)["photons-active"]
         XCTAssertTrue(active.waitForExistence(timeout: 10) && active.isHittable)
-        XCTAssertTrue(active.label.contains("1/10"))
+        XCTAssertTrue(active.label.contains("5/10"))
         let next = app.descendants(matching: .any)["photons-next-refill"]
         XCTAssertTrue(next.waitForExistence(timeout: 5) && next.isHittable)
         XCTAssertTrue(next.label.contains("Next Photon in"))
