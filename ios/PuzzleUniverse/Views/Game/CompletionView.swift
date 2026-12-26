@@ -30,6 +30,7 @@ struct CompletionView: View {
     var league: LeagueAttempt? = nil
     /// Whether a league solve counted toward the week.
     var leagueCounted = false
+    var leaguePractice = false
     var reference: LeagueScoring.Reference? = nil
     let onNext: () -> Void
     let onHome: () -> Void
@@ -88,11 +89,13 @@ struct CompletionView: View {
                             Text("Moves \(actual) · Reference \(ideal)").font(.caption)
                         }
                     } else {
-                        Text("0 ranked points").font(.subheadline)
+                        Text(leaguePractice ? "0 practice points" : "0 ranked points").font(.subheadline)
                     }
                 } else if league != nil {
-                    Text(leagueCounted ? "Your time counts for this week's league."
-                         : "League tries count only on their own day, so this one is practice.")
+                    Text(leaguePractice
+                         ? (leagueCounted ? "Time recorded for local practice. No live rank or reward." : "Local practice only.")
+                         : (leagueCounted ? "Your time counts for this week's league."
+                            : "League tries count only on their own day, so this one is practice."))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.white.opacity(0.8))
                         .multilineTextAlignment(.center)

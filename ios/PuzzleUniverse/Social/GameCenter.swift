@@ -108,19 +108,8 @@ final class GameCenter {
         }
     }
 
-    func showLeaderboards() {
-        GKAccessPoint.shared.trigger(state: .leaderboards) {}
-    }
-
     func showAchievements() {
         GKAccessPoint.shared.trigger(state: .achievements) {}
-    }
-
-    /// Apple's challenge screen (iOS 26): pick a leaderboard challenge and friends to dare.
-    func showChallenges() {
-        if #available(iOS 26.0, *) {
-            GKAccessPoint.shared.triggerForChallenges {}
-        }
     }
 
     static func topViewController() -> UIViewController? {

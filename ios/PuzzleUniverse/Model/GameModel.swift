@@ -1018,7 +1018,6 @@ final class GameModel: SaveWriter {
         if isCanonical { restartCanonical(); return }
         guard canRestart, let p = session?.puzzle else { return }
         feedback(.destructive)
-        if ownsSave, let daily { store.friendScoreRestarted(p, day: daily) }
         if ownsSave { store.clearSession(id: p.id) }
         selected = nil
         begin(GameSession(puzzle: p, dailyDay: daily, packLevel: packLevel), isNew: false)

@@ -2,14 +2,14 @@
 
 **A universe of logic puzzles.**
 
-Logiverse brings classic logic, number, spatial and strategy puzzles together in one cosmic journey. Explore puzzle worlds, build a daily streak, discover new star systems and climb a weekly league. New puzzles are generated from seeds, so there is always another challenge waiting.
+Logiverse brings classic logic, number, spatial and strategy puzzles together in one cosmic journey. Explore puzzle worlds, build a daily streak, discover new star systems and practice for weekly League play. New puzzles are generated from seeds, so there is always another challenge waiting.
 
 ## What you can play
 
-- **Worlds** — endless practice and themed collections inspired by the history and origins of puzzles around the world. Unlock higher difficulties by solving the previous one.
+- **Atlas** — endless practice and themed collections inspired by the history and origins of puzzles around the world. Unlock higher difficulties by solving the previous one.
 - **Today** — a fresh daily ladder of five difficulty tiers: Lunar, Solar, Stellar, Galactic and Cosmic. Collect Stardust, build constellations and watch your personal sky grow.
 - **Journey / Odyssey** — progress from Inception through nested planets, star systems, galaxies, clusters and Cosmoi. Earn relics, skins, badges and cosmic honors, discover optional anomalies, and revisit earlier maps in the Atlas.
-- **League** — weekly rankings, with ten leagues from Asteroid to Singularity. The internal score-only preview uses normalized puzzle scores; existing time-based boards remain unchanged until a verified V3 cutover. All players follow the same competitive rules; paid perks cannot buy a ranking advantage.
+- **League** — ten leagues from Asteroid to Singularity. Local practice uses clearly labeled simulated opponents and grants no competitive rewards. Weekly score-only V4 is being tested internally; live rankings remain unavailable until fairness and provider evidence are verified.
 - **Profile** — streaks, achievements, puzzle records, the daily archive and your personal sky.
 
 ### A growing puzzle universe
@@ -41,7 +41,7 @@ Logiverse is designed for iPhone and iPad, with adaptive layouts, VoiceOver labe
 | Web | [Technical Sudoku preview](web/README.md); full native-game parity is in development |
 | Android | Planned; not released |
 
-The App Store release and public beta are separate from internal TestFlight. Game Center achievements, friend leaderboards and challenges are in internal testing, and shared native online progress is still in development; neither is a released feature.
+The App Store release and public beta are separate from internal TestFlight. Game Center friend features and genuine solo achievements are in internal testing. Unverified legacy League and Daily/streak rankings are disabled; shared native online progress and verified live rankings are still in development.
 
 ## Getting started as a developer
 

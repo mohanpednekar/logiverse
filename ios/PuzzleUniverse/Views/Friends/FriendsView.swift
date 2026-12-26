@@ -33,12 +33,8 @@ struct FriendsView: View {
                 friendsSection
                 // Apple's screens open over the game: navigation, no haptic.
                 Section("Signed in as \(center.playerName)") {
-                    Button("Leaderboards") { center.showLeaderboards() }
-                        .accessibilityIdentifier("friends-leaderboards")
-                    if #available(iOS 26.0, *) {
-                        Button("Challenge friends") { center.showChallenges() }
-                            .accessibilityIdentifier("friends-challenges")
-                    }
+                    Text("Ranked comparisons are unavailable until fair scoring is verified.")
+                        .font(.caption).foregroundStyle(.secondary)
                     Button("Achievements in Game Center") { center.showAchievements() }
                         .accessibilityIdentifier("friends-achievements")
                 }

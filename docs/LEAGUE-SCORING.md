@@ -1,9 +1,11 @@
-# Scored League V3
+# Weekly score-only League (V4)
 
-The internal Dev save can preview scored League from the Dev panel. V1/V2 real competition and all historic records remain unchanged; V3 will not publish to any existing lower-is-better time board.
+**Current availability:** ordinary on-device legacy League is explicitly local practice, not real competition. Seeded opponents are bots; no rank is published and no ordinary Photon, extra Core, or competitive honor is awarded. The isolated internal Dev save may simulate/test outcomes and rewards.
 
-* Daily challenge slots: 5 in leagues 1–9, 6 in Singularity. Best 1/2/2/3/3/4/4/5/5/6 scores count each day. Weekly scores sum the seven UTC days, including zeros for unsolved puzzles. Equal scores share rank, with no time tiebreaker.
-* All players see the same five challenge types/difficulty, but boards use a deterministic per-player key and are hidden until Start. The sixth type remains secret until all five are solved. Each slot has one ranked Start; resume continues wall time, abandon is zero.
-* Reference time is a deterministic logical-work estimate (not CPU execution time). Time efficiency is 100 points at reference pace; variable-move puzzles use 80% time and 20% move efficiency. Fixed-input puzzles use time alone. Undo penalties are already included in time. Reference moves aren't displayed until solve. Scores are integer hundredths capped at 1000 points per puzzle.
-* League entry is free; no Hint or Check, no paid advantage. Dev preview ranks and payouts are simulated and isolated from the real save. No user or provider score is fabricated.
-* Production activation requires separate V3 high-is-better recurring provider boards, actual occurrence/identity/population/tie verification and a deliberate UTC week cutover. Existing time boards must not be repurposed. No backend means modified-client cheating, alternate accounts and calibration variance cannot be eliminated merely by deterministic seeds.
+* Five slots across Monday–Friday UTC, one released each day; open through Sunday. All five best slot scores contribute once; unsolved slots score zero. Singularity reveals its exclusive sixth Singular challenge only after all five normal slots are solved.
+* Common announced families and difficulty tiers; distinct procedural boards per player, slot and attempt. Lunar/Solar/Stellar/Galactic/Cosmic reference weights are 100/150/200/250/300; Singular 500. Exact policies live in `WeeklyLeaguePolicy`.
+* Reference effort is a deterministic logical-work estimate, not CPU timing. Fixed-input puzzles use time efficiency; variable-move puzzles use 80% time and 20% move efficiency. Scores use integer hundredths; penalties count, resume continues wall time, and equal totals share rank.
+* Attempts are free and decrease across leagues (first Asteroid entry: 5; tiers 1–4: 4, 5–7: 3, 8–9: 2, Singularity: 1). No hints, checks, restart advantages, Photons, paid or ad-based assistance. Solo Daily/streak points are not eligible Game Center ranking evidence.
+* Activation needs verified high-is-better recurring boards, authenticated player identity, exact occurrence, eligible participation, population/tie policy and verified settlement. Never reuse lower-is-better legacy boards, synthesize live ranks or promise cheat-proof enforcement without a trusted backend. Canonical rollout remains disabled pending evidence.
+
+See the [Game Constitution](https://github.com/mohanpednekar/.github/blob/main/GAME_CONSTITUTION.md), Articles III and IV.
