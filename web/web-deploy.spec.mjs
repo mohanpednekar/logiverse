@@ -71,7 +71,7 @@ test('exact nested /web/ runtime respects production CSP, installs and preserves
   const label=await first.getAttribute('aria-label')
   await first.click()
   await page.getByRole('button',{name:'Enter 1',exact:true}).click()
-  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+  await expect(page.getByLabel('Photon Core')).toHaveText('9/10')
   // Do not screenshot under strict CSP: WebKit's screenshot instrumentation injects a
   // stylesheet even with caret:'initial'. Keep the actual game free of all violations.
   expect(errors).toEqual([])
@@ -80,11 +80,11 @@ test('exact nested /web/ runtime respects production CSP, installs and preserves
   await expect(page.getByRole('button',{name:'Resume',exact:true})).toBeEnabled({timeout:60000})
   await page.getByRole('button',{name:'Resume',exact:true}).click()
   await expect(board.getByRole('button',{name:label.replace('empty','1'),exact:true})).toBeVisible()
-  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+  await expect(page.getByLabel('Photon Core')).toHaveText('9/10')
   await expect(page.getByRole('button',{name:/^Undo/})).toBeEnabled()
   await page.getByRole('button',{name:/^Undo/}).click()
   await expect(board.getByRole('button',{name:label,exact:true})).toBeVisible()
-  await expect(page.getByLabel('Photon Core')).toHaveText('Core 9/10')
+  await expect(page.getByLabel('Photon Core')).toHaveText('9/10')
   expect(foreign).toEqual([])
   expect(errors).toEqual([])
 })
