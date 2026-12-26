@@ -526,6 +526,31 @@ test('practice clock continues when board is hidden or parked, and expired saved
   await expect(page.getByLabel('Photon Core')).toHaveText('Core 10/10')
 })
 
+test('idle practice menu releases weekday slots and removes expired parked attempts at UTC rollover',async({page})=>{
+  await page.clock.install({time:new Date('2027-02-08T12:00:00Z')})
+  await page.goto('/')
+  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'League practice',exact:true}).click()
+  const unreleased=page.locator('#practiceCards').getByRole('button').filter({hasText:/Opens/})
+  await expect(unreleased).toHaveCount(4)
+  await page.clock.setSystemTime(new Date('2027-02-09T00:00:01Z'))
+  await page.clock.fastForward(61_000)
+  await expect(unreleased).toHaveCount(3)
+  await page.getByRole('button',{name:'Practice Sudoku',exact:true}).click()
+  await page.getByRole('button',{name:'Back to puzzles',exact:true}).click()
+  const parked=page.getByRole('button',{name:/^Resume Sudoku/})
+  await expect(parked).toBeVisible()
+  // No click, navigation or reload after rollover: the normal idle task
+  // must publish the pruned resume list and next week's practice menu.
+  await page.clock.setSystemTime(new Date('2027-02-15T00:00:01Z'))
+  await page.clock.fastForward(61_000)
+  await expect(parked).toHaveCount(0)
+  await expect(page.locator('#status')).toContainText('practice week ended')
+  await expect(unreleased).toHaveCount(4)
+  await expect(page.locator('#practiceScore')).toContainText('This week 0.00')
+  await expect(page.getByLabel('Photon Core')).toHaveText('Core 10/10')
+})
+
 test('active practice board rejects the first attempted edit after UTC week cutoff',async({page})=>{
   await page.clock.install({time:new Date('2027-02-08T12:00:00Z')})
   await page.goto('/')

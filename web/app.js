@@ -33,13 +33,22 @@ function command(type, extra={}, paint=true) {
     if ((localStorage.getItem(saveKey)??'') !== saved) {
       stale=true; stop(); render(); status('Another tab changed your save. Reload to continue.'); return false
     }
-    const result=JSON.parse(api.sudokuCommand(saved, JSON.stringify({type,...extra,region,today:localDay(),playerSeed,...localClock(),elapsed:seconds()}), now()))
+    const commandTime=now()
+    const result=JSON.parse(api.sudokuCommand(saved, JSON.stringify({type,...extra,region,today:localDay(),playerSeed,...localClock(),elapsed:seconds()}), commandTime))
     if (!result.save || typeof result.core!=='number') throw Error('Saved game or engine is invalid. Existing save retained.')
     localStorage.setItem(saveKey,result.save)
     const previous=model
-    saved=result.save; model=result; practiceClockAt=now()
-    const expired=previous?.mode==='practice'&&previous?.size&&!result.size
-    if(expired){stop();elapsed=0;selected=null;hintText='';hintCells=[]}
+    const oldSample=practiceClockAt
+    saved=result.save; model=result; practiceClockAt=commandTime
+    const boardClosed=previous?.mode==='practice'&&previous?.size&&!result.size
+    if(boardClosed){stop();elapsed=0;selected=null;hintText='';hintCells=[]}
+    // Idle refreshes must update the actual menu and parked links, not just
+    // the wallet HUD. UTC day boundaries also release weekday slots.
+    const backgroundRefresh=!paint&&['view','tick'].includes(type)
+    const parkedExpired=backgroundRefresh&&previous?.resume.some(r=>r.id.startsWith('practice|')&&!result.resume.some(next=>next.id===r.id))
+    const oldDay=Math.floor(oldSample/86400),newDay=Math.floor(commandTime/86400)
+    const practiceDayChanged=backgroundRefresh&&previous?.practice&&result.practice&&oldDay!==newDay
+    const weekChanged=practiceDayChanged&&Math.floor((oldDay+3)/7)!==Math.floor((newDay+3)/7)
     const moved=previous?.puzzleID===result.puzzleID&&previous?.entries?.some((v,i)=>v!==result.entries[i])
     if(!result.error&&moved&&model.haptics&&typeof navigator.vibrate==='function'&&['set','paint','move','undo'].includes(type)){
       const strength=['beginner','easy','medium','hard','expert'].indexOf(model.difficulty)+1
@@ -50,7 +59,10 @@ function command(type, extra={}, paint=true) {
     if (['start','startDaily','startPack','startPractice','abandonPractice','restart','resume','leave','viewMode'].includes(type)&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1; pieceTransforms={} }
     if(type==='startPractice'&&!result.error&&result.started&&!result.completed)resume()
     if (result.completed) { stop(); elapsed=result.elapsed }
-    if (paint||expired) { status(result.error??(result.completed?'Puzzle solved!':'')); render() }
+    if (paint||boardClosed||parkedExpired||practiceDayChanged) {
+      status(result.error??(parkedExpired||weekChanged?'This practice week ended. Start a puzzle from the new week.':result.completed?'Puzzle solved!':''))
+      render()
+    }
     else renderHUD()
     return !result.error
   } catch(e) { status(String(e.message??e)); return false }
@@ -443,7 +455,7 @@ $('worldCycle').onchange=()=>command('viewWorld',{packID:model.worlds.selected,c
 $('journeyMap').onchange=()=>command('viewJourney',{map:Number($('journeyMap').value)})
 $('advanceJourney').onclick=()=>command('advanceJourney')
 $('practiceLeague').onchange=()=>command('viewPractice',{league:Number($('practiceLeague').value)})
-$('abandonPractice').onclick=()=>{if(confirm('Abandon this practice attempt for today?')){stop();command('abandonPractice')}}
+$('abandonPractice').onclick=()=>{if(confirm('Abandon this weekly practice attempt? It still counts toward this week’s attempt limit.')){stop();command('abandonPractice')}}
 $('leave').onclick=()=>{stop();command('leave')}
 $('dailyDay').onchange=()=>{dailyTier=null;command('viewDay',{day:dateNumber($('dailyDay').value)})}
 $('dailyTier').onchange=()=>{dailyTier=$('dailyTier').value;renderDaily()}

@@ -170,6 +170,8 @@ jobs:
         with:
           name: logiverse-web-preview
           path: web/dist
+      - name: Validate generated-branch publishing safety
+        run: node --test tools/web-publish.test.mjs
       - name: Verify and stage exactly the checked public artifact
         run: |
           set -eu

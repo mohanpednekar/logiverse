@@ -10,11 +10,15 @@ test -s "$site/index.html"
 test -s "$site/_headers"
 test -s "$site/web/service-worker.js"
 test -s "$site/web/release-features.json"
-node - "$site/web/release-features.json" "$source_sha" <<'JS'
+validate_manifest() {
+  node - "$1" "${2:-}" <<'JS'
 const m=require(process.argv[2]);
-if(m.profile!=='beta'||m.sourceSha!==process.argv[3]||m.features.releasedCatalogue!=='releasedKindsV1'||m.features.localLeaguePractice!==true) process.exit(1);
+if(m.profile!=='beta'||!(/^[a-f0-9]{40}$/).test(m.sourceSha)||(process.argv[3]&&m.sourceSha!==process.argv[3])||m.features?.releasedCatalogue!=='releasedKindsV1'||m.features.localLeaguePractice!==true) process.exit(1);
 for(const flag of ['devMode','internalPuzzles','mockPurchases','livePurchases','testAds','liveAds','rankedCompetition','nativeSync']) if(m.features[flag]!==false) process.exit(1);
+process.stdout.write(m.sourceSha);
 JS
+}
+validate_manifest "$site/web/release-features.json" "$source_sha" >/dev/null
 if find "$site" \( -type l -o -name '*.wasm' -o -name '.git' -o -type f -size +26214399c \) -print -quit | grep -q .; then
   echo 'Invalid static deployment asset' >&2; exit 1
 fi
@@ -29,8 +33,8 @@ if [[ "$rc" == 0 ]]; then
   git fetch --no-tags origin "refs/heads/$branch"
   git worktree add --detach "$worktree" FETCH_HEAD
   # Reject unrelated branch contents; only our generated deployment may be updated.
-  previous=$(node -p 'require(process.argv[1]).sourceSha' "$worktree/public/web/release-features.json")
-  [[ "$previous" =~ ^[a-f0-9]{40}$ ]]
+  [[ "$(git -C "$worktree" ls-tree --name-only HEAD)" == public ]] || { echo 'Unrecognized hosting branch root' >&2; exit 1; }
+  previous=$(validate_manifest "$worktree/public/web/release-features.json")
   if [[ "$previous" == "$source_sha" ]]; then echo 'Already published this source'; exit 0; fi
   git cat-file -e "$previous^{commit}"
   if git merge-base --is-ancestor "$source_sha" "$previous"; then echo 'A newer checked release is already published'; exit 0; fi

@@ -23,5 +23,11 @@ test('publishes generated hosting branch, updates it non-destructively, rejects 
   writeFileSync(join(repo,'source.txt'),'source 2');git('add','.');git('commit','-m','second');const second=git('rev-parse','HEAD');git('push','origin','main')
   setup(second);r=publish(second);assert.equal(r.status,0,r.stderr+r.stdout);git('fetch','origin','web-public');assert.match(git('show','FETCH_HEAD:public/index.html'),new RegExp(second));assert.equal(git('rev-parse','FETCH_HEAD^'),deployed);let latest=git('rev-parse','FETCH_HEAD')
   git('checkout','--detach',first);setup(first);r=publish(first);assert.equal(r.status,0,r.stderr+r.stdout);assert.match(r.stdout,/newer checked release/);assert.match(git('ls-remote','origin','refs/heads/web-public'),new RegExp(latest));assert.equal(readFileSync(join(repo,'source.txt'),'utf8'),'source 1')
+
+  // A branch disguised with a real source SHA but unrelated files or changed flags is never overwritten.
+  git('checkout','--detach',latest);writeFileSync(join(repo,'unrelated.txt'),'keep');git('add','.');git('commit','-m','unexpected root');git('push','origin','HEAD:refs/heads/web-public');const unrelated=git('rev-parse','HEAD')
+  git('checkout','--detach',second);setup(second);r=publish(second);assert.notEqual(r.status,0);assert.match(r.stderr,/Unrecognized hosting branch root/);assert.match(git('ls-remote','origin','refs/heads/web-public'),new RegExp(unrelated))
+  git('checkout','--detach',unrelated);git('rm','unrelated.txt');writeFileSync(join(repo,'public/web/release-features.json'),JSON.stringify({profile:'beta',sourceSha:second,features:{...flags,livePurchases:true}}));git('add','.');git('commit','-m','unsafe previous metadata');git('push','origin','HEAD:refs/heads/web-public');const unsafe=git('rev-parse','HEAD')
+  git('checkout','--detach',second);setup(second);r=publish(second);assert.notEqual(r.status,0);assert.match(git('ls-remote','origin','refs/heads/web-public'),new RegExp(unsafe))
  }finally{rmSync(dir,{recursive:true,force:true})}
 })
