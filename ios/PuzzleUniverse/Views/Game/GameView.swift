@@ -42,13 +42,14 @@ struct GameView: View {
     /// What the top of the screen says for this game: its clock, which is also its pause button.
     /// Nothing before there is a board to time, or once it's solved.
     private var shoulderClock: ShoulderReadout {
+        let activePuzzle = model.session?.completed == false && !model.showCompletion && !model.leagueAwaitingStart
         guard model.session != nil, model.isTimed, !model.showCompletion, !model.leagueAwaitingStart else {
-            return ShoulderReadout(text: "", symbol: "", label: "", priority: 10)
+            return ShoulderReadout(text: "", symbol: "", label: "", priority: 10, isActivePuzzle: activePuzzle)
         }
         let clock = ShoulderClock(game: ObjectIdentifier(model), isPaused: model.isPaused, isRunning: model.clockRunning,
                                   toggle: { [model] in model.togglePause() }, hold: { [model] in model.holdClock() })
         return ShoulderReadout(text: model.shownElapsed.clockString, symbol: "", label: clockLabel,
-                               priority: 10, clock: clock)
+                               priority: 10, clock: clock, isActivePuzzle: activePuzzle)
     }
 
     private var competitiveAppearance: Bool {
