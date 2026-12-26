@@ -619,7 +619,13 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(hud.waitForExistence(timeout: 10))
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "5 of 10"), object: hud)], timeout: 5)
         app.assertOnScreen(hud, "The halfway refill countdown shares the visible compact balance")
-        attachScreenshot(app, "56-photon-refill-ring")
+        XCTAssertFalse(hud.label.contains("Next Photon"), "The balance label remains concise; refill detail is its hint")
+        if hud.elementType == .button {
+            XCTAssertGreaterThanOrEqual(hud.frame.width, 44, "The compact shoulder retains its tap target")
+            XCTAssertGreaterThanOrEqual(hud.frame.height, 44, "The compact shoulder retains its tap target")
+            XCTAssertTrue(hud.isHittable)
+        }
+        attachScreenshot(app, "56-photon-refill-capsule")
         app.openTab("Profile")
         let open = app.buttons["profile-photons"]
         app.assertReachable(open, "Photon wallet")
