@@ -240,6 +240,8 @@ final class ProgressStore {
             data.tokens = TokenBank(stored: 0, since: now())
         } else if ProcessInfo.processInfo.arguments.contains("-sample-photon-one") {
             data.tokens = TokenBank(stored: 1, since: now())
+        } else if ProcessInfo.processInfo.arguments.contains("-sample-photon-half-refill") {
+            data.tokens = TokenBank(stored: 5, since: now().addingTimeInterval(-TokenPlan.standard.refill / 2))
         }
         if ProcessInfo.processInfo.arguments.contains("-repeat-flights") { replaysAsJourney = false }
         if let level = Self.launchReplayedClear() { replayLevelClear(level, day: currentGameDay) }

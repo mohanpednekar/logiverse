@@ -179,9 +179,15 @@ struct AdUnlockView: View {
 /// The game clock, not the device's relative-date formatter, drives both wallet readouts.
 struct PhotonRefillReadout {
     let minutes: Int
+    /// Elapsed share of the next refill interval, not the Core balance.
+    /// The bank settles at the exact timestamp, so a new interval starts at
+    /// zero, and a full/over-cap Core has no countdown.
+    let fraction: Double
     init?(bank: TokenBank, now: Date) {
         guard let next = bank.nextRefill(at: now) else { return nil }
-        minutes = max(1, Int((next.timeIntervalSince(now) / 60).rounded(.up)))
+        let remaining = next.timeIntervalSince(now)
+        minutes = max(1, Int((remaining / 60).rounded(.up)))
+        fraction = min(1, max(0, 1 - remaining / bank.plan.refill))
     }
     var compact: String { "+1 in \(minutes)m" }
     var spoken: String { "Next Photon in \(minutes) minute\(minutes == 1 ? "" : "s")" }
@@ -198,6 +204,21 @@ struct PhotonShopView: View {
 
     private var ready: Bool { purchases.hasLoaded && store.walletReady }
     private var mayRefill: Bool { ready && (authority?.mayMutate ?? true) }
+    private var availablePacks: [PhotonPack] {
+        PhotonPack.allCases.filter { pack in
+            guard let item = purchases.items[pack.productID] else { return false }
+            return item.kind == .photons(pack) && !item.displayPrice.isEmpty
+        }
+    }
+    // With no actual offers, a compact wallet has no reason to occupy half the
+    // screen. All content remains scrollable and can expand to the large detent.
+    private var detents: Set<PresentationDetent> {
+        if typeSize.isAccessibilitySize { return [.large] }
+        if purchases.sellsPhotons && !availablePacks.isEmpty && purchases.mockActionsAvailable && ready {
+            return [.medium, .large]
+        }
+        return [.height(300), .large]
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
@@ -230,7 +251,7 @@ struct PhotonShopView: View {
         }
         .foregroundStyle(.white)
         .overlay(alignment: .topTrailing) { SheetCloseButton() }
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetents(detents)
         .presentationDragIndicator(.visible)
         .presentationBackground {
             ZStack {
@@ -243,59 +264,96 @@ struct PhotonShopView: View {
     }
 
     private func core(_ bank: TokenBank, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 14) {
-                ZStack {
-                    Circle().strokeBorder(Theme.hint.opacity(0.17), lineWidth: 4)
-                    if ready {
-                        let fraction = Double(min(max(0, bank.stored), bank.capacity)) / Double(max(1, bank.capacity))
-                        Circle().trim(from: 0, to: CGFloat(fraction))
-                            .stroke(Theme.hint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .padding(2)
-                    }
-                    Image(systemName: "sun.max.fill")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(Theme.hint)
+        VStack(alignment: .leading, spacing: 8) {
+            // Keep the balance and refill as sibling accessibility elements.
+            // The larger accessibility sizes stack instead of squeezing them.
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 10) {
+                    coreBalance(bank)
+                    coreStatus(bank, now: now, alignment: .leading)
                 }
-                .frame(width: 58, height: 58)
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Core").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.hint)
-                    Text(ready ? "\(bank.stored)/\(bank.capacity)" : "—")
-                        .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
-                }
-                Spacer(minLength: 0)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(ready ? "Core \(bank.stored)/\(bank.capacity)" : "Core balance loading")
-            .accessibilityIdentifier("photons-active")
-            if ready {
-                if let next = PhotonRefillReadout(bank: bank, now: now) {
-                    Label(next.compact, systemImage: "clock")
-                        .font(.caption.weight(.semibold)).monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.9))
-                        .accessibilityLabel(next.spoken)
-                        .accessibilityIdentifier("photons-next-refill")
-                } else {
-                    Text(bank.stored > bank.capacity ? "Extra Photons retained" : "Core full")
-                        .font(.caption.weight(.semibold))
-                        .accessibilityIdentifier("photons-core-state")
-                }
-                if bank.leagueBonus > 0 {
-                    Text("+\(bank.leagueBonus) capacity from League")
-                        .font(.caption).foregroundStyle(.white.opacity(0.8))
-                        .accessibilityIdentifier("league-reserve-cap")
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Text(purchases.hasLoaded ? "Waiting for confirmed balance…" : "Loading balance…")
+                HStack(spacing: 12) {
+                    coreBalance(bank)
+                    Spacer(minLength: 0)
+                    coreStatus(bank, now: now, alignment: .trailing)
+                }
+            }
+            if ready, bank.leagueBonus > 0 {
+                Text("+\(bank.leagueBonus) capacity from League")
                     .font(.caption).foregroundStyle(.white.opacity(0.8))
-                    .accessibilityIdentifier("photons-loading")
+                    .accessibilityIdentifier("league-reserve-cap")
             }
         }
         .padding(14)
         .cosmicCard(Theme.difficultyTint)
+    }
+
+    private func coreBalance(_ bank: TokenBank) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle().strokeBorder(Theme.hint.opacity(0.17), lineWidth: 4)
+                if ready {
+                    let fraction = Double(min(max(0, bank.stored), bank.capacity)) / Double(max(1, bank.capacity))
+                    Circle().trim(from: 0, to: CGFloat(fraction))
+                        .stroke(Theme.hint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .padding(2)
+                }
+                Image(systemName: "sun.max.fill")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Theme.hint)
+            }
+            .frame(width: 54, height: 54)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Core").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.hint)
+                Text(ready ? "\(bank.stored)/\(bank.capacity)" : "—")
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ready ? "Core \(bank.stored)/\(bank.capacity)" : "Core balance loading")
+        .accessibilityIdentifier("photons-active")
+    }
+
+    @ViewBuilder
+    private func coreStatus(_ bank: TokenBank, now: Date, alignment: HorizontalAlignment) -> some View {
+        if ready {
+            if let next = PhotonRefillReadout(bank: bank, now: now) {
+                VStack(alignment: alignment, spacing: 2) {
+                    Text("Next +1").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.75))
+                    Text("\(next.minutes)m")
+                        .font(.system(.title2, design: .rounded, weight: .bold))
+                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(next.spoken)
+                .accessibilityIdentifier("photons-next-refill")
+            } else if bank.stored > bank.capacity {
+                VStack(alignment: alignment, spacing: 2) {
+                    Text("Over cap").font(.subheadline.weight(.semibold))
+                    Text("Extra retained").font(.caption).foregroundStyle(.white.opacity(0.75))
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Extra Photons retained")
+                .accessibilityIdentifier("photons-core-state")
+            } else {
+                Label("Core full", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.hint)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Core full")
+                    .accessibilityIdentifier("photons-core-state")
+            }
+        } else {
+            Text(purchases.hasLoaded ? "Awaiting balance…" : "Loading…")
+                .font(.caption).foregroundStyle(.white.opacity(0.8))
+                .accessibilityLabel(purchases.hasLoaded ? "Waiting for confirmed balance" : "Loading balance")
+                .accessibilityIdentifier("photons-loading")
+        }
     }
 
     private func vault(_ bank: TokenBank, refill: Int) -> some View {
@@ -337,10 +395,7 @@ struct PhotonShopView: View {
 
     @ViewBuilder private var packs: some View {
         if purchases.sellsPhotons {
-            let available = PhotonPack.allCases.filter { pack in
-                guard let item = purchases.items[pack.productID] else { return false }
-                return item.kind == .photons(pack) && !item.displayPrice.isEmpty
-            }
+            let available = availablePacks
             if !purchases.hasLoadedItems && available.isEmpty {
                 Label("Loading Photon packs…", systemImage: "hourglass")
                     .font(.caption).foregroundStyle(.white.opacity(0.8))
