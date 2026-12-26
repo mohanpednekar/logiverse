@@ -1,0 +1,16 @@
+{
+  "profile": "beta",
+  "sourceSha": "405610f40c976817cb5aab3ca1df386ba74d1a5b",
+  "features": {
+    "releasedCatalogue": "releasedKindsV1",
+    "devMode": false,
+    "internalPuzzles": false,
+    "mockPurchases": false,
+    "livePurchases": false,
+    "testAds": false,
+    "liveAds": false,
+    "rankedCompetition": false,
+    "localLeaguePractice": true,
+    "nativeSync": false
+  }
+}

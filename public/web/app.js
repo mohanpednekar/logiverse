@@ -1,0 +1,553 @@
+import { init } from './engine/index.js'
+import { loadWasm } from './wasm-payload.js'
+import { createRewardedFlow } from './rewarded.js'
+import { renderBoard, renderPad } from './boards.js'
+import { loadPrivateH5Test } from './h5-test.js'
+
+const $ = id => document.getElementById(id)
+let saveKey = 'logiverse.web.v1'
+const difficultyCosts = { beginner: 1, easy: 1, medium: 1, hard: 2, expert: 3 }
+let api, saved = '', model, selected = null, pencil = false, running = false, elapsed = 0, startClock = 0, busy = false
+let stale = false, placementLocked = false, adID = null
+let practiceClockAt=0
+let brush=1,pieceTransforms={}
+let h5Test = null, hintText = '', hintCells = []
+const now = () => Date.now()/1000
+const playerSeed=(crypto.getRandomValues(new BigUint64Array(1))[0]||1n).toString()
+const localClock=()=>{const d=new Date();return {localHour:d.getHours(),localMinute:d.getMinutes()}}
+const localDay=()=>{const d=new Date();return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000}
+let dailyTier=null
+const dateNumber=s=>Math.floor(Date.parse(s+'T00:00:00Z')/86400000)
+const region=(()=>{try{return new Intl.Locale(navigator.language).maximize().region}catch{return undefined}})()
+function seconds() { return elapsed + (running ? (performance.now()-startClock)/1000 : 0) }
+function stop() { elapsed=seconds(); running=false }
+function resume() { if (!running) { startClock=performance.now(); running=true } }
+function status(message) { $('status').textContent=message }
+function updateRefill(){if(!model||model.nextRefill==null)return;const seconds=Math.max(0,Math.ceil(model.nextRefill-now()));$('nextRefill').textContent='Next +1 '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')}
+function updateClock() { updateRefill(); const practice=model?.mode==='practice'&&model.size; const duration=practice?model.elapsed+(model.completed?0:Math.max(0,now()-practiceClockAt)):seconds(); const n=Math.floor(duration+(model?.undoPenalty??0)); $('clock').textContent=`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}` }
+function cost() { return model?.size && !model.completed ? 1 : difficultyCosts[model?.mode==='today'?dailyTier:$('difficulty').value] ?? 1 }
+function eligible() { return !!model && model.core+model.vault<cost() }
+function command(type, extra={}, paint=true) {
+  if (!api || stale) return false
+  try {
+    if ((localStorage.getItem(saveKey)??'') !== saved) {
+      stale=true; stop(); render(); status('Another tab changed your save. Reload to continue.'); return false
+    }
+    const commandTime=now()
+    const result=JSON.parse(api.sudokuCommand(saved, JSON.stringify({type,...extra,region,today:localDay(),playerSeed,...localClock(),elapsed:seconds()}), commandTime))
+    if (!result.save || typeof result.core!=='number') throw Error('Saved game or engine is invalid. Existing save retained.')
+    localStorage.setItem(saveKey,result.save)
+    const previous=model
+    const oldSample=practiceClockAt
+    saved=result.save; model=result; practiceClockAt=commandTime
+    const boardClosed=previous?.mode==='practice'&&previous?.size&&!result.size
+    if(boardClosed){stop();elapsed=0;selected=null;hintText='';hintCells=[]}
+    // Idle refreshes must update the actual menu and parked links, not just
+    // the wallet HUD. UTC day boundaries also release weekday slots.
+    const backgroundRefresh=!paint&&['view','tick'].includes(type)
+    const parkedExpired=backgroundRefresh&&previous?.resume.some(r=>r.id.startsWith('practice|')&&!result.resume.some(next=>next.id===r.id))
+    const oldDay=Math.floor(oldSample/86400),newDay=Math.floor(commandTime/86400)
+    const practiceDayChanged=backgroundRefresh&&previous?.practice&&result.practice&&oldDay!==newDay
+    const weekChanged=practiceDayChanged&&Math.floor((oldDay+3)/7)!==Math.floor((newDay+3)/7)
+    const moved=previous?.puzzleID===result.puzzleID&&previous?.entries?.some((v,i)=>v!==result.entries[i])
+    if(!result.error&&moved&&model.haptics&&typeof navigator.vibrate==='function'&&['set','paint','move','undo'].includes(type)){
+      const strength=['beginner','easy','medium','hard','expert'].indexOf(model.difficulty)+1
+      navigator.vibrate(result.completed?[12,20,16+strength*4,30,20+strength*9]:8)
+    }
+    if (!result.error && type==='hint') { hintText=result.hint??''; hintCells=result.hintCells??[] }
+    if (!result.error && ['start','startDaily','startPack','startPractice','abandonPractice','restart','resume','leave','viewMode','set','note','paint','move','undo','check','fix'].includes(type)) {hintText='';hintCells=[]}
+    if (['start','startDaily','startPack','startPractice','abandonPractice','restart','resume','leave','viewMode'].includes(type)&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1; pieceTransforms={} }
+    if(type==='startPractice'&&!result.error&&result.started&&!result.completed)resume()
+    if (result.completed) { stop(); elapsed=result.elapsed }
+    if (paint||boardClosed||parkedExpired||practiceDayChanged) {
+      status(result.error??(parkedExpired||weekChanged?'This practice week ended. Start a puzzle from the new week.':result.completed?'Puzzle solved!':''))
+      render()
+    }
+    else renderHUD()
+    return !result.error
+  } catch(e) { status(String(e.message??e)); return false }
+}
+function renderHUD() {
+  if (!model) return
+  $('streakButton').textContent=`🔥 ${model.streak}`;$('streakButton').disabled=stale||busy
+  $('nextRefill').hidden=model.nextRefill==null;updateRefill()
+  $('core').textContent=`Core ${model.core}/${model.capacity}`; $('vault').textContent=`Vault ${model.vault}`
+  $('record').textContent=`Solved ${model.solved} · Best ${model.best==null?'—':Math.round(model.best)+' s'}`
+  $('refill').hidden=model.vault===0||model.core>=model.capacity
+  $('refill').disabled=stale||busy||$('refill').hidden
+  $('ad').hidden=!eligible()||typeof h5Test!=='function'
+  $('ad').disabled=stale||busy||placementLocked||$('ad').hidden
+  $('walletActions').hidden=$('refill').hidden&&$('ad').hidden
+  $('ad').textContent=placementLocked?'Waiting for ad to close…':'Watch a test ad · 5 Photons'
+}
+function render() {
+  if (!model) return
+  renderHUD()
+  const root=document.documentElement
+  root.dataset.reduceMotion=String(model.reducedMotion)
+  if(model.themeHue!=null){
+    root.style.setProperty('--accent',`hsl(${model.themeHue*360} 85% 72%)`)
+    root.style.setProperty('--selected',`hsl(${model.themeHue*360} 52% 40%)`)
+    root.dataset.theme=model.themeKind
+  }else{root.style.removeProperty('--accent');root.style.removeProperty('--selected');delete root.dataset.theme}
+  if (!$('kind').options.length) for(const k of model.catalog) $('kind').add(new Option(k.name,k.id))
+  $('kind').value=model.kind
+  $('title').textContent=model.size&&!model.completed?model.kindName:['explore','worlds'].includes(model.mode)?'Atlas':model.mode==='today'?'Today':model.mode==='journey'?model.chapter:model.mode==='profile'?'Profile':'League practice'
+  $('credit').textContent=model.catalog.find(k=>k.id===model.kind)?.credit??''
+  const has=!!model.size
+  const active=has&&!model.completed
+  document.querySelector('main').classList.toggle('playing',active)
+  $('record').hidden=active;$('webAbout').hidden=active
+  const dailyOpen=model.mode==='today'&&!active
+  const exploreMode=['explore','worlds'].includes(model.mode),worldOpen=exploreMode&&!active,journeyOpen=model.mode==='journey'&&!active,practiceOpen=model.mode==='practice'&&!active
+  for(const [id,mode] of [['modeExplore','explore'],['modeToday','today'],['modeJourney','journey'],['modePractice','practice'],['modeProfile','profile']]){
+    $(id).disabled=stale||busy||active;$(id).hidden=active;$(id).setAttribute('aria-pressed',String(mode==='explore'?exploreMode:model.mode===mode))
+  }
+  $('modeJourney').textContent=model.chapter
+  $('leave').hidden=!has
+  $('leave').disabled=stale||busy
+  $('abandonPractice').hidden=!(active&&model.mode==='practice');$('abandonPractice').disabled=stale||busy
+  $('freePlayPanel').hidden=!worldOpen
+  $('dailyPanel').hidden=!dailyOpen
+  $('worldPanel').hidden=!worldOpen;$('journeyPanel').hidden=!journeyOpen;$('practicePanel').hidden=!practiceOpen
+  $('profilePanel').hidden=model.mode!=='profile'||active;renderWorlds();renderJourney();renderPractice();renderProfile()
+  $('savedList').hidden=active||!model.resume.length
+  renderDaily()
+  $('savedList').replaceChildren(...model.resume.map(r=>{
+    const b=document.createElement('button');b.textContent=`Resume ${r.name} · ${r.difficulty}${r.day?' · '+r.day:''}`;if(r.id.startsWith('practice|'))b.setAttribute('aria-description','Practice clock continues until completion or UTC week end');b.disabled=stale||busy
+    b.onclick=()=>command('resume',{resumeID:r.id});return b
+  }))
+  $('help').hidden=!has&&!exploreMode
+  $('restartPuzzle').hidden=!active||model.mode==='practice';$('restartPuzzle').disabled=stale||busy||!active
+  for(const id of ['actions','board','pad','boardInfo']) $(id).hidden=!has
+  $('clock').hidden=!has||!model.timed;$('clockRow').hidden=!has||!model.timed
+  const paused=has&&model.timed&&model.started&&!running&&!model.completed
+  $('pausedOverlay').hidden=!paused
+  $('pausedOverlay').textContent=model.mode==='practice'?'Board hidden · clock running':'Paused'
+  for (const o of $('difficulty').options) o.disabled=!model.unlocked.includes(o.value)
+  if (!model.unlocked.includes($('difficulty').value)) $('difficulty').value='beginner'
+  $('start').disabled=stale||busy||(has&&!model.completed)
+  $('kind').disabled=stale||busy||(has&&!model.completed)
+  $('difficulty').disabled=stale||busy||(has&&!model.completed)
+  $('pause').hidden=!model.timed
+  $('pause').disabled=stale||busy||!has||!model.started||model.completed
+  $('pause').textContent=running?'Pause':'Resume'
+  $('pause').setAttribute('aria-description',model.mode==='practice'?'Hides the board. The practice clock continues.':'')
+  for (const id of ['undo','erase','notes','hint','check']) $(id).disabled=stale||busy||!has||model.completed||paused||(id==='undo'&&!model.canUndo)
+  $('notes').hidden=!model.usesNumberPad
+  $('erase').hidden=!model.usesNumberPad
+  $('check').hidden=!has||model.mode==='practice';$('hint').hidden=!has||model.mode==='practice'
+  for(const id of ['rotatePiece','flipPiece']){$(id).hidden=model.kind!=='shapeFit'||!has;$(id).disabled=stale||busy||paused||model.completed}
+  $('undo').textContent=model.nextUndoPenalty>0?`Undo +${model.nextUndoPenalty}s`:'Undo'
+  $('erase').textContent=model.erasePenalties?.[selected]>0?`Erase +${model.erasePenalties[selected]}s`:'Erase'
+  $('notes').setAttribute('aria-pressed',String(pencil))
+  $('hintText').textContent=hintText
+  // A hint already paid for on this board opens to its rule, and shows again, for free.
+  $('hint').textContent=model.hintShown?'Hint · free':'Hint · 1'
+  $('board').setAttribute('aria-hidden',String(paused))
+  $('board').setAttribute('aria-label',model.kindName+' board');$('board').dataset.difficulty=model.difficulty??'';$('board').dataset.completed=String(model.completed)
+  const blocked=stale||busy||paused||model.completed
+  renderBoard($('board'),model,{selected,hintCells,blocked,onCell:choose})
+  renderPad($('pad'),model,{selected,brush,pencil,pieceTransforms,blocked,onValue:move,onBrush:v=>{brush=v;render()}})
+  $('boardInfo').textContent=[model.movesLeft!=null?`Moves left ${model.movesLeft}`:'',model.magicConstant!=null?`Target sum ${model.magicConstant}`:'',model.referenceSeconds!=null?`Reference ${Math.round(model.referenceSeconds)}s`:'',active&&model.mode==='practice'?'Clock runs even when the board is hidden or you leave':''].filter(Boolean).join(' · ')
+  updateClock()
+}
+function card(text,label,action,disabled=false){
+  const b=document.createElement('button');b.type='button';b.textContent=text;b.setAttribute('aria-label',label)
+  b.disabled=disabled||stale||busy;b.onclick=action;return b
+}
+function renderLevel(level,container){
+  const saved=model.resume.find(r=>r.id===`pack|${level.packID}|${level.index}`)
+  const label=`Level ${level.index+1} · ${level.kind} · ${level.difficulty}`
+  const b=card((saved?'Resume ': '')+label+(level.completed?' ✓':level.premiumLocked?' · Eternity (not available on web)':level.open?'':' · Locked'),label,()=>{
+    if(saved){command('resume',{resumeID:saved.id});return}
+    if(command('startPack',{packID:level.packID,index:level.index})&&!localStorage.getItem(rulesSeenKey()))showRules()
+  },!level.open&&!saved)
+  container.append(b)
+}
+function renderWorlds(){
+  const w=model.worlds
+  if($('worldPanel').hidden||!w)return
+  $('worldCards').replaceChildren(...w.worlds.map(world=>card(`${world.name}\n${world.region} · ${world.solved}/${world.count}`,world.name,()=>{if(command('viewWorld',{packID:world.id}))$('worldDetail').scrollIntoView({block:'nearest'})})))
+  $('worldDetail').hidden=!w.selected
+  $('worldCycle').replaceChildren(...Array.from({length:w.cycles},(_,i)=>new Option(String(i+1),String(i))))
+  $('worldCycle').value=String(w.currentCycle)
+  $('worldLevels').replaceChildren()
+  for(const level of w.levels)renderLevel(level,$('worldLevels'))
+}
+function renderJourney(){
+  const j=model.journey
+  if($('journeyPanel').hidden||!j)return
+  $('journeyMap').replaceChildren(...j.maps.map(m=>new Option(m.name+(m.current?' · current':''),String(m.index))))
+  $('journeyMap').value=String(j.selectedMap)
+  const current=j.maps[j.selectedMap]
+  $('journeyProgress').textContent=`${current.solved}/${current.total} sites`
+  const map=$('starMap');map.replaceChildren()
+  for(const system of j.systems){
+    const star=document.createElement('span');star.className='star-system';star.textContent=system.name
+    star.style.left=100*system.x/1000+'%';star.style.top=100*system.y/1800+'%';map.append(star)
+    for(const planet of system.planets){
+      const label=planet.kind+` · ${planet.solved}/${planet.count}`+(planet.premiumLocked?' · premium unavailable':planet.open?'':' · locked')
+      const b=card(planet.kind,label,()=>{if(command('viewJourney',{kind:planet.id,map:j.selectedMap}))$('planetDetail').scrollIntoView({block:'nearest'})})
+      b.className='planet';b.style.left=100*planet.x/1000+'%';b.style.top=100*planet.y/1800+'%'
+      b.setAttribute('aria-pressed',String(planet.id===j.selectedPlanet));if(planet.id===j.selectedPlanet)b.classList.add('selected')
+      if(planet.id===j.suggestedPlanet&&!planet.premiumLocked&&planet.open)b.classList.add('suggested')
+      if(planet.premiumLocked||!planet.open)b.classList.add('locked')
+      map.append(b)
+    }
+  }
+  $('planetDetail').hidden=!j.selectedPlanet
+  $('planetTitle').textContent=j.systems.flatMap(s=>s.planets).find(p=>p.id===j.selectedPlanet)?.kind??''
+  $('journeyLevels').replaceChildren()
+  for(const level of j.levels)renderLevel(level,$('journeyLevels'))
+  $('advanceJourney').hidden=!j.canAdvance||!current.current
+  $('journeyNext').textContent=current.solved===current.total&&!j.canAdvance&&current.current&&j.nextAt!=null?`Next Cosmos ${new Date(j.nextAt*1000).toLocaleString()}`:''
+  $('anomalyPanel').hidden=!j.anomaly;$('anomalyLevel').replaceChildren()
+  if(j.anomaly)renderLevel(j.anomaly,$('anomalyLevel'))
+  $('honors').hidden=!j.honors.length
+  $('honorCards').replaceChildren(...j.honors.map(h=>{
+    const el=document.createElement('div');el.className='honor';el.style.borderColor=`hsl(${h.hue*360} 70% 60%)`;el.textContent=h.name+' · '+h.origin
+    if(h.equippable){const b=card(h.equipped?'Equipped':'Equip',`Equip ${h.name}`,()=>command('equipHonor',{honorID:h.id}));b.setAttribute('aria-pressed',String(h.equipped));el.append(b)}
+    return el
+  }))
+}
+function renderPractice(){
+  const p=model.practice
+  if($('practicePanel').hidden||!p)return
+  $('practiceLeague').replaceChildren(...p.leagues.map(l=>new Option(l.name,String(l.id))))
+  $('practiceLeague').value=String(p.league)
+  const l=p.leagues.find(l=>l.id===p.league)
+  $('practiceRules').replaceChildren(...[[l.slots,'Weekly puzzles'],[l.attempts,'Attempts per puzzle'],['×'+l.undoMultiplier,'Undo penalty'],['—','Hints / checks']].map(([value,label])=>{
+    const item=document.createElement('div');item.className='metric';const strong=document.createElement('strong');strong.textContent=value;const text=document.createElement('small');text.textContent=label;item.append(strong,text);return item
+  }))
+  $('practiceScore').textContent=`This week ${p.weekScore.toFixed(2)} · Benchmark ${p.benchmark} pts`
+  $('practiceCards').replaceChildren(...p.challenges.map(c=>{
+    const detail=`${c.difficulty} · ${c.benchmark} pts · ${c.released?c.remaining+' attempts left':'Opens '+['','Mon','Tue','Wed','Thu','Fri'][c.releaseDay]+' UTC'}${c.referenceSeconds==null?'':' · '+Math.round(c.referenceSeconds)+'s reference'}${c.solved?' · '+c.score.toFixed(2):''}`
+    const button=card(c.kind+' · '+detail,`Practice ${c.kind}`,()=>command('startPractice',{league:p.league,slot:c.slot}),!c.available)
+    button.setAttribute('aria-description',detail)
+    return button
+  }))
+
+}
+function metric(value,label){const item=document.createElement('div');item.className='metric';const strong=document.createElement('strong');strong.textContent=value;const text=document.createElement('small');text.textContent=label;item.append(strong,text);return item}
+function renderProfile(){
+  const p=model.profile;if($('profilePanel').hidden||!p)return
+  $('profileMetrics').replaceChildren(metric(p.solved,'Solved'),metric(p.kindsSolved,'Puzzle types'),metric(p.worldsCompleted,'World collections'))
+  const cards=$('recordCards'),open=new Set([...cards.querySelectorAll('details[open]')].map(x=>x.dataset.kind))
+  cards.replaceChildren(...p.records.map(record=>{
+    const d=document.createElement('details');d.className='recordCard';d.dataset.kind=record.kind;d.open=open.has(record.kind)
+    const title=document.createElement('summary');title.textContent=record.name+' · '+record.levels.filter(l=>l.solved).length+'/5'
+    d.append(title)
+    for(const level of record.levels){
+      const row=document.createElement('div');row.className='recordLevel'
+      const name=document.createElement('span');name.textContent=level.difficulty+(level.solved?' ✓':'')
+      const count=document.createElement('span');count.textContent=level.count?(p.legacyCounts?'≥':'')+level.count+(level.count===1?' solve':' solves'):level.solved?'Cleared':'—'
+      const time=document.createElement('span');time.textContent=level.best!=null?Math.round(level.best)+'s':'—'
+      row.append(name,count,time);d.append(row)
+    }
+    return d
+  }))
+  $('achievementSummary').textContent='Achievements · '+p.achievements.filter(a=>a.earned).length+'/'+p.achievements.filter(a=>a.available).length
+  const filter=$('achievementFilter'),categories=[...new Set(p.achievements.map(a=>a.category))]
+  const selectedCategory=categories.includes(filter.value)?filter.value:categories[0]
+  filter.replaceChildren(...categories.map(category=>new Option(category,category)));filter.value=selectedCategory
+  const ach=$('achievementCards');ach.replaceChildren()
+  for(const category of [selectedCategory]){
+    const heading=document.createElement('h3');heading.textContent=category;ach.append(heading)
+    for(const a of p.achievements.filter(a=>a.category===category)){
+      const row=document.createElement('article');row.className='achievement '+(a.earned?'earned':'')
+      const badge=document.createElement('span');badge.className='badge';badge.textContent=a.earned?'✦':'◇';badge.setAttribute('aria-hidden','true')
+      const desc=document.createElement('div');const title=document.createElement('strong');title.textContent=a.title
+      const detail=document.createElement('small');detail.textContent=a.detail
+      const status=document.createElement('small');status.textContent=a.earned?'Earned '+new Date(a.earnedOn*1000).toLocaleDateString():a.available?'Not yet earned':'Native ranked League only'
+      desc.append(title,detail,status);row.append(badge,desc);row.setAttribute('aria-label',a.title+', '+(a.earned?'earned':a.available?'not yet earned':'native ranked League only'));ach.append(row)
+    }
+  }
+  $('profileHonorCards').replaceChildren(...p.honors.map(h=>{
+    const item=document.createElement('div');item.className='honor';item.style.borderColor='hsl('+h.hue*360+' 70% 60%)';item.textContent=h.name+' · '+h.origin
+    if(h.equippable){const b=card(h.equipped?'Equipped':'Equip','Equip '+h.name,()=>command('equipHonor',{honorID:h.id}));b.setAttribute('aria-pressed',String(h.equipped));item.append(b)}
+    return item
+  }))
+  if(!p.honors.length)$('profileHonorCards').textContent='Explore to earn honors.'
+  $('reduceMotion').checked=model.reducedMotion
+  $('hapticsSetting').hidden=typeof navigator.vibrate!=='function';$('hapticToggle').checked=model.haptics
+}
+let streakMonth=null,skyFocus=null,skyYaw=0,skyPitch=0,skyTravel=0,skyDrag=null
+function profileSnapshot(includeSky=false){
+  if(!command('profileSnapshot',{month:streakMonth,includeSky,skyFocus,skyYaw,skyPitch,skyTravel},false))return null
+  return model.profile
+}
+const skyRewards=[['star','Stars'],['constellation','Constellations'],['nebula','Nebulae'],['galaxy','Galaxies'],['supernova','Supernovae'],['superbubble','Superbubbles']]
+function renderStreak(){
+  const p=profileSnapshot();const d=p?.streak;if(!d)return
+  streakMonth=d.month
+  $('streakHero').replaceChildren(metric(d.current,'Current'),metric(d.best,'Best'))
+  const target=d.milestones.find(x=>!d.reached.includes(x))
+  $('streakProgress').hidden=!target
+  $('streakMilestone').textContent=target?'Next milestone '+Math.min(d.current,target)+'/'+target:'All milestones reached'
+  if(target){$('streakProgress').max=target;$('streakProgress').value=Math.min(target,d.current)}
+  $('streakExtras').replaceChildren(metric(d.freezes+'/'+d.freezeSlots,'Freezes'),metric(d.keysEarned,'Keys earned'),metric(d.freeAttempts,'Free attempts'))
+  $('skyCounters').replaceChildren(...skyRewards.map(([id,name])=>{const count=d[name.toLowerCase()],singular=id==='superbubble'?'Superbubble':id[0].toUpperCase()+id.slice(1),label=count+' '+(count===1?singular:name);return card(label,label,()=>showSky(id))}))
+  $('streakMilestones').replaceChildren(...d.milestones.map(m=>{const el=document.createElement('span');el.className='milestone '+(d.reached.includes(m)?'earned':'');el.textContent=m+'d'+(d.reached.includes(m)?' ✓':'');return el}))
+  $('calendarMonth').textContent=new Intl.DateTimeFormat(undefined,{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(d.month*86400000))
+  $('prevMonth').disabled=d.previousMonth==null;$('nextMonth').disabled=d.nextMonth==null
+  $('prevMonth').onclick=()=>{streakMonth=d.previousMonth;renderStreak()}
+  $('nextMonth').onclick=()=>{streakMonth=d.nextMonth;renderStreak()}
+  const grid=$('calendarGrid');grid.replaceChildren(...['M','T','W','T','F','S','S'].map(x=>{const el=document.createElement('span');el.className='weekday';el.textContent=x;return el}))
+  for(let i=1;i<(d.days[0]?.weekday??1);i++)grid.append(document.createElement('span'))
+  for(const date of d.days){
+    const marks=(date.supernova?'✳':date.nebula?'◉':date.star?'●':date.frozen?'❄':date.repairable?'·':'')
+    const label=date.day+(date.today?' · today':'')+(date.stardust?' · '+date.stardust+' Stardust':'')+(date.supernova?' · Supernova':date.nebula?' · Nebula':date.star?' · Star':date.frozen?' · Freeze':date.repairable?' · Repairable':'')
+    const b=card(date.number+'\n'+marks,label,()=>{
+      if(model.size&&!model.completed&&!command('leave'))return
+      if(!command('viewMode',{mode:'today'}))return
+      dailyTier=null;command('viewDay',{day:dateNumber(date.day)})
+      $('streakDialog').close()
+    },!date.playable)
+    if(date.today)b.classList.add('today');if(date.star||date.nebula||date.supernova)b.classList.add('earned')
+    b.classList.add('calendarDay');grid.append(b)
+  }
+}
+function showStreak(){
+  if(!model||stale||busy)return
+  persistPaused();render()
+  streakMonth=null;$('streakTitle').textContent='Day streak';$('streakContent').hidden=false;$('skyContent').hidden=true
+  renderStreak();if(!$('streakDialog').open)$('streakDialog').showModal()
+}
+function showSky(focus=null){
+  if(!model||stale||busy)return
+  persistPaused();render()
+  skyFocus=focus;skyYaw=skyPitch=skyTravel=0
+  $('streakContent').hidden=true;$('skyContent').hidden=false;$('streakTitle').textContent='Your Sky'
+  renderSky();if(!$('streakDialog').open)$('streakDialog').showModal()
+}
+function renderSky(){
+  const p=profileSnapshot(true),scene=p?.sky;if(!scene)return
+  const el=$('skyScene');el.replaceChildren()
+  const lines=document.createElementNS('http://www.w3.org/2000/svg','svg');lines.setAttribute('viewBox','0 0 100 100');lines.setAttribute('preserveAspectRatio','none');lines.setAttribute('aria-hidden','true')
+  for(const l of scene.lines){const path=document.createElementNS('http://www.w3.org/2000/svg','line');for(const k of ['x1','y1','x2','y2'])path.setAttribute(k,l[k]);lines.append(path)}
+  el.append(lines)
+  for(const spot of scene.spots){
+    const node=document.createElement(spot.style==='upcoming'?'span':'button');node.className='skySpot '+spot.style
+    node.style.left=spot.x+'%';node.style.top=spot.y+'%';node.style.width=spot.size+'%';node.style.aspectRatio='1'
+    if(spot.style==='upcoming'){node.setAttribute('aria-hidden','true')}else{node.setAttribute('aria-label',spot.label);node.onclick=()=>$('skyCaption').textContent=spot.label}
+    el.append(node)
+  }
+  $('skyCaption').textContent=scene.spots.some(s=>s.style!=='upcoming')?'Choose a reward to visit.':'Clear five daily puzzles to form your first Star.'
+}
+const wrapAngle=x=>((x+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI
+const skyStep=(yaw,pitch,travel=0)=>{skyYaw=wrapAngle(skyYaw+yaw);skyPitch=wrapAngle(skyPitch+pitch);skyTravel=Math.max(-3,Math.min(3,skyTravel+travel));renderSky()}
+$('skyLeft').onclick=()=>skyStep(-.28,0)
+$('skyRight').onclick=()=>skyStep(.28,0)
+$('skyUp').onclick=()=>skyStep(0,.28)
+$('skyDown').onclick=()=>skyStep(0,-.28)
+$('skyIn').onclick=()=>skyStep(0,0,.55)
+$('skyOut').onclick=()=>skyStep(0,0,-.55)
+$('skyHome').onclick=()=>{skyYaw=skyPitch=skyTravel=0;skyFocus=null;renderSky()}
+$('skyScene').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;skyDrag={id:e.pointerId,x:e.clientX,y:e.clientY};$('skyScene').setPointerCapture(e.pointerId)})
+$('skyScene').addEventListener('pointerup',e=>{if(skyDrag?.id!==e.pointerId)return;const dx=e.clientX-skyDrag.x,dy=e.clientY-skyDrag.y;skyDrag=null;skyStep(-dx/180,dy/180)})
+$('skyScene').addEventListener('pointercancel',()=>{skyDrag=null})
+$('streakButton').onclick=showStreak
+$('profileStreak').onclick=showStreak
+$('profileSky').onclick=()=>showSky()
+$('openSky').onclick=()=>showSky()
+$('returnStreak').onclick=()=>{if(!$('streakDialog').open)return;showStreak()}
+$('streakClose').onclick=()=>$('streakDialog').close()
+$('reduceMotion').onchange=()=>command('settings',{reducedMotion:$('reduceMotion').checked})
+$('hapticToggle').onchange=()=>command('settings',{haptics:$('hapticToggle').checked})
+$('achievementFilter').onchange=renderProfile
+function renderDaily(){
+  if($('dailyPanel').hidden||!model.daily)return
+  const d=model.daily
+  $('dailyDay').replaceChildren(...d.archive.map(day=>new Option(day,day)))
+  if(!d.archive.includes(d.day))$('dailyDay').add(new Option(d.day,d.day))
+  $('dailyDay').value=d.day
+  if(!d.tiers.some(t=>t.id===dailyTier&&t.open))dailyTier=d.tiers.find(t=>t.open&&t.puzzles.some(p=>!p.completed))?.id??d.tiers.findLast(t=>t.open)?.id
+  $('dailyTier').replaceChildren(...d.tiers.map(t=>{const o=new Option(t.name,t.id);o.disabled=!t.open;return o}))
+  $('dailyTier').value=dailyTier
+  $('dailyRewards').textContent=`Stardust ${d.stardust} · Streak ${d.streak} · Stars ${d.stars} · Nebulae ${d.nebulae} · Supernovae ${d.supernovae}`
+  const tier=d.tiers.find(t=>t.id===dailyTier)
+  $('dailyCards').replaceChildren(...(tier?.puzzles??[]).map(p=>{
+    const parked=model.resume.find(r=>r.id===`daily|${d.day}|${p.kind}|${tier.id}`)
+    const b=document.createElement('button');b.textContent=(parked?'Resume ':'')+p.name+(p.completed?' ✓':'');b.disabled=stale||busy||!tier.open
+    b.onclick=()=>{if(parked){command('resume',{resumeID:parked.id});return}
+      if(command('startDaily',{kind:p.kind,difficulty:tier.id})&&!localStorage.getItem(rulesSeenKey()))showRules()};return b
+  }))
+}
+function choose(i) {
+  if(model.moveBased) {
+    const moves=model.legalMoves
+    const direct=moves.find(m=>m.from===i&&(m.to===i||model.kind==='slidingTiles'))
+    if(!direct&&i===selected){selected=null;render();return}
+    const incoming=moves.filter(m=>m.to===i)
+    const target=direct??moves.find(m=>m.from===selected&&m.to===i)??(model.kind==='pegSolitaire'&&selected==null&&incoming.length===1?incoming[0]:null)
+    if(target) {
+      const old=model.started
+      selected=null
+      if(command('move',{cell:target.from,to:target.to})&&!old&&model.started&&!model.completed){resume();render()}
+    } else {selected=moves.some(m=>m.from===i)?i:null;render()}
+  } else if(model.usesNumberPad) {selected=i;render();$('board').querySelector(`[data-cell="${i}"]`)?.focus()}
+  else {
+    let value=model.entries[i]
+    if(['shapeFit','mapColouring','nonogram'].includes(model.kind)) value=value===brush?null:brush
+    else if(model.kind==='maze') value=value===1?null:1
+    else value=value==null?1:value===1?0:null
+    selected=i; move(value)
+  }
+}
+// Pointer capture belongs to the board, not a cell that the renderer replaces.
+// One completed stroke is submitted as one shared PuzzleCore paint action.
+let stroke=null,suppressPointerClick=false
+const paintKinds=['nonogram','maze','shapeFit']
+const board=$('board')
+function strokeCell(x,y){
+  const b=document.elementFromPoint(x,y)?.closest('button[data-cell]')
+  if(!b||!board.contains(b)||b.disabled)return null
+  const i=Number(b.dataset.cell)
+  return Number.isInteger(i)&&model.givens[i]==null?{i,b}:null
+}
+function previewStroke(x,y){
+  if(!stroke)return
+  const cell=strokeCell(x,y)
+  if(!cell||stroke.cells.has(cell.i))return
+  stroke.cells.add(cell.i);cell.b.classList.add('stroke-preview')
+}
+board.addEventListener('pointerdown',e=>{
+  if(!model||!paintKinds.includes(model.kind)||e.button!==0||stale||busy||model.completed||(model.timed&&model.started&&!running))return
+  const cell=strokeCell(e.clientX,e.clientY)
+  if(!cell)return
+  e.preventDefault()
+  board.setPointerCapture(e.pointerId)
+  const paint=model.kind==='maze'?1:brush
+  stroke={id:e.pointerId,cells:new Set(),value:model.entries[cell.i]===paint?null:paint,startedAt:performance.now()}
+  previewStroke(e.clientX,e.clientY)
+})
+board.addEventListener('pointermove',e=>{
+  if(stroke?.id!==e.pointerId)return
+  for(const p of e.getCoalescedEvents?.()??[e])previewStroke(p.clientX,p.clientY)
+  previewStroke(e.clientX,e.clientY)
+})
+board.addEventListener('pointerup',e=>{
+  if(stroke?.id!==e.pointerId)return
+  previewStroke(e.clientX,e.clientY)
+  const current=stroke;stroke=null
+  if(board.hasPointerCapture(e.pointerId))board.releasePointerCapture(e.pointerId)
+  suppressPointerClick=true;setTimeout(()=>{suppressPointerClick=false},0)
+  const wasStarted=model.started
+  const ok=command('paint',{cells:[...current.cells],value:current.value,gestureElapsed:(performance.now()-current.startedAt)/1000})
+  if(ok&&!wasStarted&&model.timed&&model.started&&!model.completed){elapsed=model.elapsed;resume();render()}
+})
+board.addEventListener('pointercancel',e=>{if(stroke?.id===e.pointerId){stroke=null;render()}})
+board.addEventListener('click',e=>{if(suppressPointerClick&&e.detail>0){e.preventDefault();e.stopImmediatePropagation();suppressPointerClick=false}},true)
+function move(value) {
+  if (selected===null||!model||stale||busy||model.completed||(model.timed&&model.started&&!running)) return
+  const wasStarted=model.started
+  const ok=command(model.usesNumberPad&&pencil&&value!=null?'note':'set',{cell:selected,value})
+  if(ok&&!wasStarted&&model.started&&!model.completed) {resume();render()}
+  if(ok&&!model.completed)$('board').querySelector(`[data-cell="${selected}"]`)?.focus()
+}
+$('modeExplore').onclick=()=>command('viewMode',{mode:'explore'})
+$('modeToday').onclick=()=>command('viewMode',{mode:'today'})
+$('modeJourney').onclick=()=>command('viewMode',{mode:'journey'})
+$('modePractice').onclick=()=>command('viewMode',{mode:'practice'})
+$('modeProfile').onclick=()=>command('viewMode',{mode:'profile'})
+$('worldCycle').onchange=()=>command('viewWorld',{packID:model.worlds.selected,cycle:Number($('worldCycle').value)})
+$('journeyMap').onchange=()=>command('viewJourney',{map:Number($('journeyMap').value)})
+$('advanceJourney').onclick=()=>command('advanceJourney')
+$('practiceLeague').onchange=()=>command('viewPractice',{league:Number($('practiceLeague').value)})
+$('abandonPractice').onclick=()=>{if(confirm('Abandon this weekly practice attempt? It still counts toward this week’s attempt limit.')){stop();command('abandonPractice')}}
+$('leave').onclick=()=>{stop();command('leave')}
+$('dailyDay').onchange=()=>{dailyTier=null;command('viewDay',{day:dateNumber($('dailyDay').value)})}
+$('dailyTier').onchange=()=>{dailyTier=$('dailyTier').value;renderDaily()}
+let dailySwipe=null,dailySwiped=false
+$('dailyCards').addEventListener('pointerdown',e=>{if(e.pointerType==='touch')dailySwipe={x:e.clientX,y:e.clientY}})
+$('dailyCards').addEventListener('pointercancel',()=>{dailySwipe=null})
+$('dailyCards').addEventListener('pointerup',e=>{if(!dailySwipe||!model.daily)return;const dx=e.clientX-dailySwipe.x,dy=e.clientY-dailySwipe.y;dailySwipe=null;if(Math.abs(dx)<50||Math.abs(dx)<Math.abs(dy))return;const tiers=model.daily.tiers.filter(t=>t.open);const next=tiers[tiers.findIndex(t=>t.id===dailyTier)+(dx<0?1:-1)];if(next){dailySwiped=true;setTimeout(()=>{dailySwiped=false},0);dailyTier=next.id;renderDaily()}})
+$('dailyCards').addEventListener('click',e=>{if(dailySwiped&&e.detail>0){e.preventDefault();e.stopImmediatePropagation();dailySwiped=false}},true)
+$('difficulty').onchange=render
+$('kind').onchange=()=>{selected=null;brush=1;pencil=false;command('view',{kind:$('kind').value})}
+$('start').onclick=()=>{
+  const random=crypto.getRandomValues(new BigUint64Array(1))[0].toString()
+  const seed=new URLSearchParams(location.search).get('seed')??random
+  if(command('start',{seed,kind:$('kind').value,difficulty:$('difficulty').value})&&!localStorage.getItem(rulesSeenKey()))showRules()
+}
+$('pause').onclick=()=>{if(running){stop();command('tick')}else if(model.started){if(model.mode==='practice'){if(!command('tick',{},false)||!model.size)return;elapsed=Math.max(elapsed,model.elapsed)}resume();render()}}
+$('undo').onclick=()=>command('undo')
+$('erase').onclick=()=>move(null)
+$('notes').onclick=()=>{pencil=!pencil;render()}
+$('rotatePiece').onclick=()=>{const state=pieceTransforms[brush]??{turn:0,flip:false};pieceTransforms[brush]={...state,turn:(state.turn+1)%4};render()}
+$('flipPiece').onclick=()=>{const state=pieceTransforms[brush]??{turn:0,flip:false};pieceTransforms[brush]={...state,flip:!state.flip};render()}
+$('hint').onclick=()=>command('hint')
+// How to play: the shared rules, opened by the player or by itself on a first puzzle. Opening it
+// pauses the clock, and the game stays paused until the player taps Resume (CLAUDE.md).
+const rulesSeenKey=()=>`logiverse.web.rules-seen.${model.kind}`
+function showRules(){
+  if(!model)return
+  persistPaused();render()
+  $('rulesTitle').textContent=`How to play ${model.kindName}`
+  $('rulesCredit').textContent=model.catalog.find(k=>k.id===model.kind)?.credit??''
+  $('rulesList').replaceChildren(...(model.rules??[]).map(text=>{const li=document.createElement('li');li.textContent=text;return li}))
+  if(!$('rules').open)$('rules').showModal()
+  localStorage.setItem(rulesSeenKey(),'1')
+}
+$('rulesButton').onclick=showRules
+$('restartPuzzle').onclick=()=>{persistPaused();render();$('restartDialog').showModal()}
+$('restartCancel').onclick=()=>$('restartDialog').close()
+$('restartConfirm').onclick=()=>{if(command('restart'))$('restartDialog').close();else {$('restartDialog').close();render()}}
+$('rulesClose').onclick=()=>$('rules').close()
+$('check').onclick=()=>{
+  // Check only reports. Taking the mistakes out is the player's choice.
+  if (!command('check')||!model.checkCount) return
+  const what=model.checkCount===1?'1 mistake':`${model.checkCount} mistakes`
+  const cost=model.checkSeconds?`adds ${model.checkSeconds}s`:'adds no time'
+  if (confirm(`${what}. Undoing ${model.checkCount===1?'it':'them'} ${cost}. Undo?`)) command('fix')
+}
+$('refill').onclick=()=>command('refill')
+document.addEventListener('keydown',e=>{
+  // How to play holds the game: no board edits behind it.
+  if($('rules').open || $('streakDialog').open || $('restartDialog').open || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.defaultPrevented) return
+  if(!model?.usesNumberPad)return
+  if(/^[1-9]$/.test(e.key)&&model.symbols.includes(Number(e.key))){e.preventDefault();move(Number(e.key))}
+  else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();move(null)}
+})
+function persistPaused() { if(model&&running&&!stale){stop();command('tick')} }
+document.addEventListener('visibilitychange',()=>{if(document.hidden)persistPaused()})
+window.addEventListener('pagehide',persistPaused)
+window.addEventListener('storage',e=>{
+  if(e.key===saveKey&&e.newValue!==saved){stale=true;stop();render();status('Another tab changed your save. Reload to continue.')}
+})
+setInterval(updateClock,1000)
+setInterval(()=>{if(running&&model&&!busy&&!stale)command('tick',{},false)},5000)
+setInterval(()=>{if(model&&!running&&!busy&&!stale)command('view',{},false)},60000)
+// A private preview can provide a test-only, already initialized H5 function.
+// Production has no publisher tag, no SDK network traffic and no ad button.
+const showReward=createRewardedFlow({
+  adBreak: options => h5Test(options),
+  onPause:()=>{stop();if(model?.started&&!model.completed)command('tick',{},false)},
+  onAward:()=> {
+    if(!command('adViewed',{adID},false))return null
+    return model.adCredit
+  },
+  onCancel:()=> { if(adID)command('adCancel',{adID},false) },
+  onFinish:(message,locked=false)=>{busy=false;placementLocked=locked;if(!locked)adID=null;render();if(!stale)status(message)}
+})
+$('ad').onclick=()=>{
+  if(stale||busy||placementLocked||!eligible()||typeof h5Test!=='function') return
+  const requestCost=cost()
+  adID=crypto.randomUUID()
+  if(!command('adAuthorize',{cost:requestCost,adID},false)){adID=null;render();return}
+  busy=true;render()
+  if(!showReward({cost:requestCost,stillEligible:()=>!stale})){
+    command('adCancel',{adID},false);adID=null;busy=false;render()
+  }
+}
+try {
+  api=(await init({module:loadWasm(),getImports:()=>({})})).exports
+  saveKey=api.webSaveNamespace()
+  saved=localStorage.getItem(saveKey)??''
+  if(!command('adReset'))throw Error('Could not restore the local game')
+  elapsed=model.elapsed
+  render()
+  if('serviceWorker' in navigator)void navigator.serviceWorker.register('./service-worker.js').catch(error=>console.warn('Offline shell unavailable',error))
+  void loadPrivateH5Test().then(provider=>{h5Test=provider;render()})
+}catch(e){status(`Web preview unavailable: ${e.message}`)}
