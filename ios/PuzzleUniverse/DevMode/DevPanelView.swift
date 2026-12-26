@@ -385,6 +385,12 @@ struct DevPanelView: View {
             LabeledContent("League", value: state.hasJoined ? state.league.displayName : "Not joined yet")
             Button(state.rulesVersion.isScoreBased ? "Legacy league preview" : "Weekly league preview") { dev.toggleScorePreview() }
                 .accessibilityIdentifier("dev-league-score-preview")
+            Button("Replay a promotion flight") {
+                guard sandboxActive else { return }
+                pendingPromotionReplay = nil
+                panelSheet = .promotion
+            }
+            .accessibilityIdentifier("dev-replay-promotion")
             if !state.rulesVersion.isScoreBased { LabeledContent("Today's best", value: best?.clockString ?? "None") }
             HStack {
                 Button("Down a league") { dev.moveLeague(by: -1) }.disabled(state.league == .asteroid)
@@ -402,12 +408,6 @@ struct DevPanelView: View {
             .buttonStyle(.bordered) }
             Button("Skip to next Monday (ends the week)") { dev.skipToNextLeagueWeek() }
             Button("Show last week's result again") { dev.showLastLeagueResult() }
-            Button("Replay a promotion flight") {
-                guard sandboxActive else { return }
-                pendingPromotionReplay = nil
-                panelSheet = .promotion
-            }
-            .accessibilityIdentifier("dev-replay-promotion")
             Button("Leave the league", role: .destructive) { dev.leaveLeague() }
         } header: { Text("League") } footer: {
             Text("A league try plays for real: open one from League and use Solve it. Tap Start first; its time is the real time since Start.")

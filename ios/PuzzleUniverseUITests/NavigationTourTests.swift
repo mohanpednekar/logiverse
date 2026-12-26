@@ -580,7 +580,7 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(active.label.contains("10/10"))
         XCTAssertFalse(app.buttons["photons-refill"].exists, "No disabled transfer placeholder when Core is full")
         XCTAssertTrue(app.staticTexts["photons-vault-state"].label.contains("Core full"))
-        attachScreenshot(app, "photon-wallet-full-vault")
+        attachScreenshot(app, "53-photon-wallet-full-vault")
         app.closeSheet()
         app.openTab("Today")
         app.buttons["daily-sudoku"].tap()
@@ -598,7 +598,7 @@ final class NavigationTourTests: XCTestCase {
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10/10"), object: active)], timeout: 5)
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "99"), object: reserve)], timeout: 5)
         XCTAssertFalse(app.buttons["photons-refill"].exists)
-        attachScreenshot(app, "photon-wallet-refilled")
+        attachScreenshot(app, "54-photon-wallet-refilled")
     }
 
     @MainActor
@@ -625,7 +625,7 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(unavailable.isHittable, "Unavailable packs are shown honestly, not a blank heading")
         XCTAssertFalse(app.staticTexts["Get Photons"].exists)
         XCTAssertFalse(app.buttons["photons-buy-glimmer"].exists)
-        attachScreenshot(app, "photon-wallet-empty-compact")
+        attachScreenshot(app, "55-photon-wallet-empty-compact")
         app.closeSheet()
     }
 
@@ -781,15 +781,24 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(app, "51-game-paused")
         clock.tap()
         XCTAssertTrue(resume.waitForNonExistence(timeout: 5), "tapping it again resumes")
+        // Until a real move, the solo clock must not start; opening the wallet
+        // before that would not need to hold an active clock. Exercise gameplay.
+        app.enterOneNumber()
+        let running = NSPredicate(format: "label BEGINSWITH %@ AND NOT (label CONTAINS %@)", "Pause,", "first move")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: running, object: clock)], timeout: 10),
+                       .completed, "A real move starts the solo clock")
         status.tap()
         let vault = app.descendants(matching: .any)["photons-reserve"]
         XCTAssertTrue(vault.waitForExistence(timeout: 5), "the counter opens Core, Vault and refill")
         XCTAssertTrue(app.descendants(matching: .any)["photons-next-refill"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["sheet-close"].isHittable)
         attachScreenshot(app, "52-game-photons")
-        app.buttons["Close"].tap()
+        app.closeSheet()
         XCTAssertTrue(vault.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(clock.label.hasPrefix("Resume"), "Opening the wallet preserves the clock hold")
+        let held = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", "Resume"), object: clock)
+        XCTAssertEqual(XCTWaiter.wait(for: [held], timeout: 10), .completed,
+                       "Opening the wallet preserves the running clock's hold")
+        XCTAssertTrue(resume.isHittable, "The board remains paused until the player resumes")
         app.goBack()
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertTrue(status.label.contains("9 of 10"))
@@ -1369,9 +1378,11 @@ final class NavigationTourTests: XCTestCase {
         XCTAssertTrue(current.label.contains("1 try a day"))
         app.assertReachable(app.buttons["league-play"], "Cosmic league play is free")
         app.buttons["league-play"].tap()
-        let gameLabel = app.descendants(matching: .any)["league-game-label"]
-        XCTAssertTrue(gameLabel.waitForExistence(timeout: 30))
-        XCTAssertTrue(gameLabel.label.contains("practice"))
+        let gameLabels = app.descendants(matching: .any).matching(identifier: "league-game-label")
+        XCTAssertTrue(gameLabels.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertEqual(gameLabels.count, 1, "League context has one accessible label")
+        guard gameLabels.count == 1 else { return }
+        XCTAssertTrue(gameLabels.element.label.contains("practice"))
         XCTAssertTrue(app.buttons["rules-got-it"].waitForExistence(timeout: 10), "fresh Cosmic try presents its rules")
         app.dismissFirstRules()
         XCTAssertFalse(app.buttons["game-tool-hint"].exists)

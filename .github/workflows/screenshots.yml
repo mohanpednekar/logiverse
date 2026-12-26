@@ -29,6 +29,7 @@ jobs:
     needs: admission
     if: needs.admission.outputs.attempt == format('{0}', github.run_attempt)
     runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - name: Generate Xcode project
@@ -56,10 +57,17 @@ jobs:
               -destination "platform=iOS Simulator,id=$udid" \
               -only-testing:PuzzleUniverseUITests/NavigationTourTests \
               -resultBundlePath "$RUNNER_TEMP/tour-$label.xcresult" \
-              CODE_SIGNING_ALLOWED=NO test-without-building < /dev/null > "$RUNNER_TEMP/tour-$label.log" 2>&1 || status=1
+              CODE_SIGNING_ALLOWED=NO test-without-building < /dev/null > "$RUNNER_TEMP/tour-$label.log" 2>&1 || {
+                status=1
+                # Do not hide runner/boot/launch failures that have no XCTest "error:" line.
+                tail -n 80 "$RUNNER_TEMP/tour-$label.log" | cut -c1-400
+              }
             grep -E 'error: |Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)' "$RUNNER_TEMP/tour-$label.log" | cut -c1-400 | head -n 60 || true
             python3 tools/export_tour_screenshots.py "$RUNNER_TEMP/tour-$label.xcresult" screenshots "$label" < /dev/null || true
             echo "$label: $name" >> screenshots/devices.txt
+            # The next device starts after this one is shut down; do not leave
+            # two phones running while the iPad tries to launch its test runner.
+            xcrun simctl shutdown "$udid" < /dev/null || true
             echo "::endgroup::"
           done < "$RUNNER_TEMP/devices.txt"
           exit $status
@@ -80,3 +88,9 @@ jobs:
         with:
           name: tour-screenshots
           path: screenshots
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: tour-failure-logs
+          path: ${{ runner.temp }}/tour-*.log
+          if-no-files-found: ignore
