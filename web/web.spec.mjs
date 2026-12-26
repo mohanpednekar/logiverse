@@ -1,6 +1,44 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
+// Use the player-facing Atlas -> Free Play catalogue -> planet -> difficulty
+// route. The same controls are available to keyboard and touch.
+async function readyAtlas(page){
+  const atlas=page.getByRole('button',{name:'Atlas',exact:true})
+  await expect(atlas).toBeEnabled({timeout:60000})
+  await atlas.click()
+  await expect(page.getByRole('button',{name:/^All \d+ puzzles$/})).toBeEnabled({timeout:30000})
+}
+async function openCatalogue(page){
+  await page.getByRole('button',{name:/^All \d+ puzzles$/}).click()
+  const dialog=page.getByRole('dialog',{name:'Free Play',exact:true})
+  await expect(dialog).toBeVisible()
+  return dialog
+}
+async function openFree(page,kind='sudoku'){
+  const catalog=await openCatalogue(page)
+  const planet=catalog.getByRole('button',{name:/ planet$/}).and(catalog.locator('[data-kind="'+kind+'"]'))
+  await expect(planet).toBeVisible()
+  await planet.click()
+  const sheet=page.locator('#quickGameDialog')
+  await expect(sheet).toBeVisible()
+  return sheet
+}
+async function startFree(page,kind='sudoku',difficulty='Lunar'){
+  const sheet=await openFree(page,kind)
+  await sheet.getByRole('button',{name:difficulty,exact:true}).click()
+}
+async function assertQuickSolar(page,kind,unlocked){
+  const sheet=await openFree(page,kind)
+  if(unlocked)await expect(sheet.getByRole('button',{name:'Solar',exact:true})).toBeEnabled()
+  else await expect(sheet.getByRole('button',{name:'Solar',exact:true})).toBeDisabled()
+  await sheet.getByRole('button',{name:'Close puzzle details',exact:true}).click()
+}
+async function assertDailyDate(page,day){
+  await expect(page.locator('#dailyDate')).toBeVisible()
+  await expect(page.locator('#dailyDate')).toHaveAttribute('data-day',day)
+}
+
 test('shared WASM engine and resources', async ({ page })=>{
   await page.goto('/')
   const result=await page.evaluate(async()=>{
@@ -28,11 +66,11 @@ function solve(board) {
 }
 test('real seeded board, local balance, difficulty progression and reload',async({page})=>{
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await readyAtlas(page)
   await expect(page.getByLabel('Photon Core')).toHaveText('10/10')
-  await expect(page.getByRole('option',{name:'Solar'})).toBeDisabled()
+  await assertQuickSolar(page,'sudoku',false)
   await expect(page.getByRole('button',{name:/Watch a test ad/})).toHaveCount(0)
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await startFree(page)
   await page.getByRole('button',{name:'Got it'}).click()
   await expect(page.getByLabel('Photon Core')).toHaveText('9/10')
   const cells=page.getByRole('button',{name:/^Row \d+, column \d+, /})
@@ -54,7 +92,7 @@ test('real seeded board, local balance, difficulty progression and reload',async
   for(const i of blanks.slice(1))await enter(i)
   await expect(page.locator('#status')).toHaveText('Puzzle solved!')
   await expect(page.locator('#record')).toContainText('Solved 1')
-  await expect(page.getByRole('option',{name:'Solar'})).toBeEnabled()
+  await assertQuickSolar(page,'sudoku',true)
   await expect(page.getByLabel('Photon Core')).toHaveText('9/10')
 })
 
@@ -75,8 +113,8 @@ test('explicit test ad dismissal and completion, actual local balance, paused bo
     old.forEach(item=>window.adsbygoogle.push(item));
   `}))
   await page.goto('/?seed=43')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page)
   await page.getByRole('button',{name:'Got it'}).click()
   const cell=page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first()
   await cell.click()
@@ -104,8 +142,8 @@ test('explicit test ad dismissal and completion, actual local balance, paused bo
 test('purchased hint remains visible across HUD ticks and selection',async({page})=>{
   await page.clock.install()
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page)
   await page.getByRole('button',{name:'Got it'}).click()
   await page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first().click()
   await page.getByRole('button',{name:'Enter 1',exact:true}).click()
@@ -120,8 +158,8 @@ test('purchased hint remains visible across HUD ticks and selection',async({page
 
 test('How to play opens on the first puzzle and reopens from above the board',async({page})=>{
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page)
   const rules=page.getByRole('dialog',{name:'How to play Sudoku'})
   await expect(rules).toBeVisible()
   await expect(rules).toContainText('Each row, column and 3×3 box contains every digit exactly once.')
@@ -148,8 +186,8 @@ test('How to play opens on the first puzzle and reopens from above the board',as
 
 test('a paid hint opens to its rule for free on the same board',async({page})=>{
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page)
   await page.getByRole('button',{name:'Got it'}).click()
   await page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first().click()
   await page.getByRole('button',{name:'Enter 1',exact:true}).click()
@@ -168,8 +206,8 @@ test('a paid hint opens to its rule for free on the same board',async({page})=>{
 
 test('Only earlier entries cost time to undo, and the level carries over a new move',async({page})=>{
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page)
   await page.getByRole('button',{name:'Got it'}).click()
   const empties=page.getByRole('button',{name:/^Row \d+, column \d+, empty$/})
   const labels=[]
@@ -194,12 +232,8 @@ const families=['sudoku','futoshiki','takuzu','nonogram','latinSquare','magicSqu
 for(const kind of families) test('playable family: '+kind,async({page},testInfo)=>{
   test.setTimeout(35_000)
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  const chooser=page.getByRole('combobox',{name:'Puzzle',exact:true})
-  await expect(chooser).toBeEnabled()
-  await chooser.selectOption(kind)
-  await expect(chooser).toHaveValue(kind)
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page,kind)
   await page.getByRole('button',{name:'Got it'}).click()
   const board=page.locator('#board')
   await expect(board).toHaveAttribute('data-kind',kind)
@@ -228,12 +262,13 @@ test.describe('Japanese region names',()=>{
   test.use({locale:'ja-JP'})
   test('native clearance naming is applied before selecting a board',async({page})=>{
     await page.goto('/')
-    await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+    await readyAtlas(page)
     await expect(page.getByRole('heading',{name:'Atlas',exact:true})).toBeVisible()
-    await expect(page.getByLabel('Puzzle',{exact:true})).toHaveValue('sudoku')
-    await expect(page.getByRole('option',{name:'Number Place',exact:true})).toBeAttached()
-    await expect(page.getByRole('option',{name:'Jigsaw Number Place',exact:true})).toBeAttached()
-    await page.getByRole('button',{name:'New puzzle'}).click()
+    const catalogue=await openCatalogue(page)
+    await expect(catalogue.getByRole('button',{name:'Number Place planet',exact:true})).toBeVisible()
+    await expect(catalogue.getByRole('button',{name:'Jigsaw Number Place planet',exact:true})).toBeVisible()
+    await catalogue.getByRole('button',{name:'Number Place planet',exact:true}).click()
+    await page.locator('#quickGameDialog').getByRole('button',{name:'Lunar',exact:true}).click()
     await expect(page.getByRole('heading',{name:'Number Place',exact:true})).toBeVisible()
     await expect(page.getByRole('dialog',{name:'How to play Number Place',exact:true})).toBeVisible()
   })
@@ -241,9 +276,8 @@ test.describe('Japanese region names',()=>{
 
 test('water jugs: solve from visible amounts, target and capacities',async({page})=>{
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('combobox',{name:'Puzzle',exact:true}).selectOption('waterJugs')
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page,'waterJugs')
   await page.getByRole('button',{name:'Got it'}).click()
   const jugs=page.getByRole('button',{name:/^Jug /})
   const labels=await jugs.evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')))
@@ -272,10 +306,10 @@ test('water jugs: solve from visible amounts, target and capacities',async({page
 test('Today uses the shared daily slate, locks later tiers and parks attempts without paying twice',async({page},testInfo)=>{
   await page.clock.install({time:new Date('2026-12-25T12:00:00Z')})
   await page.goto('/')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await readyAtlas(page)
   await page.getByRole('button',{name:'Today',exact:true}).click()
-  await expect(page.getByLabel('Daily day',{exact:true})).toHaveValue('2026-12-25')
-  await expect(page.getByRole('option',{name:'Solar',exact:true})).toBeDisabled()
+  await assertDailyDate(page,'2026-12-25')
+  await expect(page.getByRole('button',{name:'Solar difficulty'})).toHaveAttribute('aria-description','Locked, preview only')
   const cards=page.locator('#dailyCards').getByRole('button')
   await expect(cards).toHaveCount(5)
   await page.screenshot({path:testInfo.outputPath('today.png'),fullPage:true})
@@ -297,7 +331,7 @@ test('Today uses the shared daily slate, locks later tiers and parks attempts wi
   await page.getByRole('button',{name:'Back to puzzles'}).click()
   await expect(page.locator('#dailyRewards')).toContainText('Stardust 0')
   await page.getByRole('button',{name:'Atlas',exact:true}).click()
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled()
+  await readyAtlas(page)
   await expect(saved).toHaveCount(1)
 })
 
@@ -305,15 +339,15 @@ test.describe('Installable offline shell',()=>{
   test.use({serviceWorkers:'allow'})
   test('reloads, starts a real local puzzle and preserves progress without network',async({page,context})=>{
     await page.goto('/?seed=42')
-    await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+    await readyAtlas(page)
     const manifest=await page.request.get('/manifest.webmanifest')
     expect(manifest.ok()).toBe(true)
     expect((await manifest.json()).display).toBe('standalone')
     await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller),{timeout:30000}).toBe(true)
     await context.setOffline(true)
     await page.reload()
-    await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-    await page.getByRole('button',{name:'New puzzle'}).click()
+    await readyAtlas(page)
+    await startFree(page)
     await page.getByRole('button',{name:'Got it'}).click()
     await page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first().click()
     await page.getByRole('button',{name:'Enter 1',exact:true}).click()
@@ -329,9 +363,8 @@ test.describe('Installable offline shell',()=>{
 
 test('one real pointer drag paints a grouped nonogram stroke and one Undo removes it',async({page})=>{
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('combobox',{name:'Puzzle',exact:true}).selectOption('nonogram')
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page,'nonogram')
   await page.getByRole('button',{name:'Got it'}).click()
   const board=page.getByRole('group',{name:'Nonogram board'})
   const cells=board.getByRole('button')
@@ -348,9 +381,8 @@ test('one real pointer drag paints a grouped nonogram stroke and one Undo remove
 })
 test('a selected peg can be deselected and another source selected before a legal move',async({page})=>{
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('combobox',{name:'Puzzle',exact:true}).selectOption('towerOfHanoi')
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page,'towerOfHanoi')
   await page.getByRole('button',{name:'Got it'}).click()
   const board=page.locator('#board'),source=board.locator('button:enabled').first()
   await source.click()
@@ -384,9 +416,9 @@ test.describe('Versioned offline fallback',()=>{
   test.use({serviceWorkers:'allow'})
   test('an evicted runtime asset rejects newer network bytes, then restores the old save',async({page})=>{
     await page.goto('/?seed=42')
-    await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+    await readyAtlas(page)
     await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller),{timeout:30000}).toBe(true)
-    await page.getByRole('button',{name:'New puzzle'}).click()
+    await startFree(page)
     await page.getByRole('button',{name:'Got it'}).click()
     const cell=page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first()
     const label=(await cell.getAttribute('aria-label')).replace('empty','1')
@@ -433,7 +465,7 @@ async function solveVisibleSudoku(page){
 }
 test('real World level and untimed journey landing follow prior difficulty and genuine solves',async({page},testInfo)=>{
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await readyAtlas(page)
   const explore=page.getByRole('button',{name:'Atlas',exact:true})
   await expect(page.getByRole('navigation',{name:'Modes'}).getByRole('button',{name:'Worlds',exact:true})).toHaveCount(0)
   await expect(page.getByRole('region',{name:'Free Play'})).toBeVisible()
@@ -442,7 +474,7 @@ test('real World level and untimed journey landing follow prior difficulty and g
   await expect(explore).toHaveAttribute('aria-pressed','true')
   await expect(page.getByRole('button',{name:'Level 1 · Sudoku · Solar',exact:true})).toBeDisabled()
   await page.getByRole('button',{name:'Atlas',exact:true}).click()
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await startFree(page)
   await page.getByRole('button',{name:'Got it'}).click()
   await solveVisibleSudoku(page)
   await explore.click()
@@ -470,7 +502,7 @@ test('real World level and untimed journey landing follow prior difficulty and g
 test('real local weekly League practice releases five slots, offers retries and never awards rank or photons',async({page},testInfo)=>{
   await page.clock.install({time:new Date('2027-02-08T12:00:00Z')})
   await page.goto('/')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await readyAtlas(page)
   await page.getByRole('button',{name:'League practice',exact:true}).click()
   await expect(page.getByText(/Local practice only/)).toBeVisible()
   await expect(page.getByRole('combobox',{name:'Practice league',exact:true})).toHaveValue('1')
@@ -497,7 +529,7 @@ test('real local weekly League practice releases five slots, offers retries and 
 test('practice clock continues when board is hidden or parked, and expired saved attempt cannot resume',async({page})=>{
   await page.clock.install({time:new Date('2027-02-08T12:00:00Z')})
   await page.goto('/')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await readyAtlas(page)
   await page.getByRole('button',{name:'League practice',exact:true}).click()
   const sudoku=page.getByRole('button',{name:'Practice Sudoku',exact:true})
   await expect(sudoku).toHaveAccessibleDescription(/Lunar.*100 pts.*4 attempts left/)
@@ -529,7 +561,7 @@ test('practice clock continues when board is hidden or parked, and expired saved
 test('idle practice menu releases weekday slots and removes expired parked attempts at UTC rollover',async({page})=>{
   await page.clock.install({time:new Date('2027-02-08T12:00:00Z')})
   await page.goto('/')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await readyAtlas(page)
   await page.getByRole('button',{name:'League practice',exact:true}).click()
   const unreleased=page.locator('#practiceCards').getByRole('button').filter({hasText:/Opens/})
   await expect(unreleased).toHaveCount(4)
@@ -554,7 +586,7 @@ test('idle practice menu releases weekday slots and removes expired parked attem
 test('active practice board rejects the first attempted edit after UTC week cutoff',async({page})=>{
   await page.clock.install({time:new Date('2027-02-08T12:00:00Z')})
   await page.goto('/')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await readyAtlas(page)
   await page.getByRole('button',{name:'League practice',exact:true}).click()
   await page.getByRole('button',{name:'Practice Sudoku',exact:true}).click()
   await page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first().click()
@@ -572,9 +604,8 @@ test('active practice board rejects the first attempted edit after UTC week cuto
 test('active compact Nonogram has readable clues and a dominant board without horizontal overflow',async({page},testInfo)=>{
   await page.setViewportSize({width:320,height:568})
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('combobox',{name:'Puzzle',exact:true}).selectOption('nonogram')
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page,'nonogram')
   await page.getByRole('button',{name:'Got it'}).click()
   const board=page.getByRole('group',{name:'Nonogram board'})
   await board.getByRole('button').first().click()
@@ -584,16 +615,15 @@ test('active compact Nonogram has readable clues and a dominant board without ho
   const box=await board.boundingBox()
   expect(box.width).toBeGreaterThan(240)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
-  await expect(page.getByRole('combobox',{name:'Puzzle',exact:true})).toBeHidden()
+  await expect(page.getByRole('region',{name:'Free Play',exact:true})).toBeHidden()
   await expect(page.getByRole('button',{name:'Fill',exact:true})).toBeVisible()
   await page.screenshot({path:testInfo.outputPath('compact-nonogram-active.png'),fullPage:true})
 })
 test('tablet landscape Shape Fit keeps board leading and top/bottom controls trailing, with paint contrast',async({page},testInfo)=>{
   await page.setViewportSize({width:1024,height:768})
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('combobox',{name:'Puzzle',exact:true}).selectOption('shapeFit')
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page,'shapeFit')
   await page.getByRole('button',{name:'Got it'}).click()
   const shape=page.getByRole('button',{name:'Piece 1',exact:true})
   const before=await shape.locator('.tile').evaluateAll(tiles=>tiles.map(t=>[t.style.gridRow,t.style.gridColumn]))
@@ -619,8 +649,8 @@ test('tablet landscape Shape Fit keeps board leading and top/bottom controls tra
 test('short landscape keeps Sudoku board and play controls usable without horizontal overflow',async({page},testInfo)=>{
   await page.setViewportSize({width:844,height:390})
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page)
   await page.getByRole('button',{name:'Got it'}).click()
   await page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first().click()
   await page.getByRole('button',{name:'Enter 1',exact:true}).click()
@@ -635,7 +665,7 @@ test('short landscape keeps Sudoku board and play controls usable without horizo
 
 test('Profile earns native achievements from an actual solve, retains records and settings after reload',async({page},testInfo)=>{
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await readyAtlas(page)
   await page.getByRole('button',{name:'Profile',exact:true}).click()
   await expect(page.getByRole('region',{name:'Profile',exact:true})).toBeVisible()
   await page.getByText('Achievements · 0/',{exact:false}).click()
@@ -644,7 +674,7 @@ test('Profile earns native achievements from an actual solve, retains records an
   await expect(page.getByLabel('Promoted, native ranked League only',{exact:true})).toBeVisible()
   await page.getByRole('combobox',{name:'Achievement category',exact:true}).selectOption('Puzzles')
   await page.getByRole('button',{name:'Atlas',exact:true}).click()
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await startFree(page)
   await page.getByRole('button',{name:'Got it'}).click()
   await solveVisibleSudoku(page)
   await page.getByRole('button',{name:'Profile',exact:true}).click()
@@ -667,8 +697,8 @@ test('Day streak is accessible while playing, real calendar routes available day
   await page.clock.install({time:new Date('2026-12-28T12:00:00Z')})
   await page.setViewportSize({width:320,height:568})
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page)
   await page.getByRole('button',{name:'Got it'}).click()
   await page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first().click()
   await page.getByRole('button',{name:'Enter 1',exact:true}).click()
@@ -689,7 +719,7 @@ test('Day streak is accessible while playing, real calendar routes available day
   await sky.getByRole('button',{name:'Day streak',exact:true}).click()
   await dialog.getByRole('button',{name:'2026-12-28 · today',exact:true}).click()
   await expect(dialog).toBeHidden()
-  await expect(page.getByRole('combobox',{name:'Daily day',exact:true})).toHaveValue('2026-12-28')
+  await assertDailyDate(page,'2026-12-28')
   await expect(page.getByRole('region',{name:'Saved puzzles'}).getByRole('button')).toHaveCount(1)
   await expect(page.getByLabel('Photon Core')).toHaveText('9/10')
 })
@@ -1022,9 +1052,8 @@ async function solveFromVisibleBoard(page){
 for(const family of families.filter(k=>!['sudoku','waterJugs'].includes(k)))test('visible full completion: '+family,async({page},testInfo)=>{
   test.setTimeout(90000)
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('combobox',{name:'Puzzle',exact:true}).selectOption(family)
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page,family)
   await page.getByRole('button',{name:'Got it'}).click()
   await expect(page.locator('#board')).toHaveAttribute('data-kind',family)
   await solveFromVisibleBoard(page)
@@ -1032,16 +1061,16 @@ for(const family of families.filter(k=>!['sudoku','waterJugs'].includes(k)))test
   await expect(page.locator('#record')).toContainText('Solved 1')
   await page.screenshot({path:testInfo.outputPath(family+'-solved.png'),fullPage:true})
   await page.getByRole('button',{name:'Back to puzzles'}).click()
-  await expect(page.getByRole('option',{name:'Solar',exact:true})).toBeEnabled()
+  await assertQuickSolar(page,family,true)
   await page.reload()
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await expect(page.getByRole('option',{name:'Solar',exact:true})).toBeEnabled()
+  await readyAtlas(page)
+  await assertQuickSolar(page,family,true)
 })
 test('real five-puzzle Daily clear earns a Star, unlocks Solar, then rolls to the next day with archive and sky preserved',async({page},testInfo)=>{
   test.setTimeout(180000)
   await page.clock.install({time:new Date('2026-12-28T12:00:00Z')})
   await page.goto('/')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
+  await readyAtlas(page)
   await page.getByRole('button',{name:'Today',exact:true}).click()
   const cards=page.locator('#dailyCards').getByRole('button')
   await expect(cards).toHaveCount(5)
@@ -1057,7 +1086,7 @@ test('real five-puzzle Daily clear earns a Star, unlocks Solar, then rolls to th
   await expect(page.getByLabel('Photon Core')).toHaveText('5/10')
   await expect(page.locator('#dailyRewards')).toContainText('Stardust 5')
   await expect(page.locator('#dailyRewards')).toContainText('Stars 1')
-  await expect(page.getByRole('option',{name:'Solar',exact:true})).toBeEnabled()
+  await expect(page.getByRole('button',{name:'Solar difficulty'})).not.toHaveAttribute('aria-description','Locked, preview only')
   await page.getByRole('button',{name:'Back to puzzles'}).click()
   await page.getByRole('button',{name:'Day streak',exact:true}).click()
   const dialog=page.getByRole('dialog',{name:'Day streak',exact:true})
@@ -1068,19 +1097,22 @@ test('real five-puzzle Daily clear earns a Star, unlocks Solar, then rolls to th
   await page.getByRole('button',{name:'Close day streak',exact:true}).click()
   await page.clock.fastForward(24*60*60*1000)
   await page.getByRole('button',{name:'Today',exact:true}).click()
-  await expect(page.getByLabel('Daily day',{exact:true})).toHaveValue('2026-12-29')
+  await assertDailyDate(page,'2026-12-29')
   await expect(page.locator('#dailyRewards')).toContainText('Stardust 0')
   await expect(page.locator('#dailyRewards')).toContainText('Stars 1')
   await expect(page.getByLabel('Photon Core')).toHaveText('10/10')
-  await page.getByLabel('Daily day',{exact:true}).selectOption('2026-12-28')
+  await page.getByRole('button',{name:'Profile',exact:true}).click()
+  await page.getByRole('button',{name:'Archive',exact:false}).click()
+  await page.getByRole('dialog',{name:'Archive',exact:true}).getByLabel('Daily day',{exact:true}).selectOption('2026-12-28')
+  await page.getByRole('button',{name:'View day',exact:true}).click()
   await expect(page.locator('#dailyRewards')).toContainText('Stardust 5')
-  await expect(page.getByRole('option',{name:'Solar',exact:true})).toBeEnabled()
+  await expect(page.getByRole('button',{name:'Solar difficulty'})).not.toHaveAttribute('aria-description','Locked, preview only')
 })
 
 test('solo restart is a visible, deliberate paid retry; cancel preserves the board and practice disallows restart',async({page})=>{
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle'})).toBeEnabled({timeout:30000})
-  await page.getByRole('button',{name:'New puzzle'}).click()
+  await readyAtlas(page)
+  await startFree(page)
   await page.getByRole('button',{name:'Got it'}).click()
   const board=page.getByRole('group',{name:'Sudoku board'})
   const first=board.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first()
@@ -1110,14 +1142,15 @@ test('solo restart is a visible, deliberate paid retry; cancel preserves the boa
 // Solve from the rendered tile labels, not the engine's hidden solution or state.
 test('internal Sliding Tiles is a real visible solo puzzle',async({page})=>{
   await page.goto('/?seed=42')
-  const start=page.getByRole('button',{name:'New puzzle',exact:true})
-  await expect(start).toBeEnabled({timeout:30000})
-  const picker=page.getByRole('combobox',{name:'Puzzle',exact:true})
+  await readyAtlas(page)
+  const catalogue=await openCatalogue(page)
+  const tiles=catalogue.getByRole('button',{name:'Sliding Tiles planet',exact:true})
   if(process.env.LOGIVERSE_INTERNAL_PUZZLES!=='true'){
-    await expect(picker.locator('option[value=slidingTiles]')).toHaveCount(0)
+    await expect(tiles).toHaveCount(0)
     return
   }
-  await picker.selectOption('slidingTiles');await start.click()
+  await tiles.click()
+  await page.locator('#quickGameDialog').getByRole('button',{name:'Lunar',exact:true}).click()
   await page.getByRole('button',{name:'Got it'}).click()
   const board=page.locator('#board')
   const read=async()=> (await board.getByRole('button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')))).map(s=>s.startsWith('Blank')?0:Number(s.match(/^Tile (\d+)/)[1]))
@@ -1144,7 +1177,7 @@ test('native-style navigation, Daily orbit, Atlas planets and compact wallet use
   await page.setViewportSize({width:430,height:932})
   await page.clock.install({time:new Date('2027-02-08T12:00:00Z')})
   await page.goto('/?seed=42')
-  await expect(page.getByRole('button',{name:'New puzzle',exact:true})).toBeEnabled({timeout:30000})
+  await readyAtlas(page)
   const nav=page.getByRole('navigation',{name:'Modes'})
   await expect(nav.getByRole('button')).toHaveCount(5)
   const rect=await nav.boundingBox()
@@ -1152,6 +1185,11 @@ test('native-style navigation, Daily orbit, Atlas planets and compact wallet use
   await expect(page.getByRole('button',{name:'Sudoku planet',exact:true})).toBeVisible()
   await expect(page.getByRole('heading',{name:/^East Asia \d+\/\d+$/})).toBeVisible()
   await page.screenshot({path:testInfo.outputPath('native-parity-atlas.png')})
+  const catalog=await openCatalogue(page)
+  await page.screenshot({path:testInfo.outputPath('native-parity-free-play.png')})
+  await catalog.getByRole('button',{name:'Sudoku planet',exact:true}).click()
+  await page.screenshot({path:testInfo.outputPath('native-parity-quick-game.png')})
+  await page.getByRole('button',{name:'Close puzzle details',exact:true}).click()
   await nav.getByRole('button',{name:'Today',exact:true}).click()
   await expect(page.getByRole('heading',{name:'Daily Challenge'})).toBeVisible()
   await expect(page.getByRole('button',{name:'Lunar difficulty'})).toHaveAttribute('aria-pressed','true')
@@ -1182,7 +1220,7 @@ test('native-style navigation, Daily orbit, Atlas planets and compact wallet use
   await page.screenshot({path:testInfo.outputPath('native-parity-profile.png')})
   await nav.getByRole('button',{name:'Atlas',exact:true}).click()
   await page.getByRole('button',{name:'Sudoku planet',exact:true}).click()
-  await page.getByRole('button',{name:'New puzzle',exact:true}).click()
+  await page.locator('#quickGameDialog').getByRole('button',{name:'Lunar',exact:true}).click()
   await page.getByRole('button',{name:'Got it',exact:true}).click()
   await expect(nav).toBeHidden()
   await page.getByRole('button',{name:/^Row \d+, column \d+, empty$/}).first().click()
@@ -1197,6 +1235,8 @@ test('native-style navigation, Daily orbit, Atlas planets and compact wallet use
   const afterRing=await notch.locator('#notchCharge').evaluate(e=>parseFloat(e.style.getPropertyValue('--refill-progress')))
   expect(afterRing-beforeRing).toBeGreaterThan(24)
   await expect(notch).not.toContainText('Next Photon')
+  const portraitBoard=await page.locator('#board').boundingBox(),top=await page.locator('#gameTopControls').boundingBox()
+  expect(portraitBoard.y-(top.y+top.height)).toBeLessThan(24)
   await page.screenshot({path:testInfo.outputPath('native-parity-board.png')})
   await page.getByRole('button',{name:'Photons',exact:true}).click()
   const wallet=page.getByRole('dialog',{name:'Photons',exact:true})
@@ -1211,5 +1251,5 @@ test('native-style navigation, Daily orbit, Atlas planets and compact wallet use
   await expect(page.getByLabel('Photon Core')).toHaveText('9/10')
   await page.getByRole('button',{name:'Resume',exact:true}).click()
   await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeEnabled()
-  await expect(page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })

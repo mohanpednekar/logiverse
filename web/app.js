@@ -103,22 +103,85 @@ function levelEmblem(level){
  }
  return svg
 }
+let quickDifficulty='beginner'
+const difficultyNames={beginner:'Lunar',easy:'Solar',medium:'Stellar',hard:'Galactic',expert:'Cosmic'}
+function planetButton(k){
+ const b=card('',k.name+' planet',()=>selectQuickGame(k.id));b.className='shelf-planet';b.dataset.kind=k.id
+ return cardPlanet(b,k.id,k.name,art(k.id)[3])
+}
 function renderShelf(){
- const shelf=$('planetShelf')
- // Do not replace the focused planet on HUD ticks or ordinary selection.
- if(shelf.childElementCount===model.catalog.length){for(const b of shelf.children)b.disabled=stale||busy;return}
+ const shelf=$('planetShelf'),plain=model.catalog.filter(k=>!k.branded)
  $('catalogCount').textContent='All '+model.catalog.length+' puzzles'
- shelf.replaceChildren(...model.catalog.map(k=>{
-  const b=card('',k.name+' planet',()=>{if(stale||busy)return;$('kind').value=k.id;$('kind').dispatchEvent(new Event('change'));$('exploreRow').scrollIntoView({block:'nearest'})})
-  b.className='shelf-planet';return cardPlanet(b,k.id,k.name,art(k.id)[3])
+ $('catalogCount').disabled=stale||busy
+ if(shelf.childElementCount===plain.length){
+  for(const b of shelf.children)b.disabled=stale||busy
+ }else shelf.replaceChildren(...plain.map(planetButton))
+}
+function selectQuickGame(kind){
+ if(stale||busy||!model||model.size&&!model.completed)return
+ if($('freePlayDialog').open)$('freePlayDialog').close()
+ // The engine determines the selected puzzle's unlocked levels.
+ if(!command('view',{kind}))return
+ quickDifficulty='beginner';$('quickError').textContent=''
+ renderQuickGame();$('quickGameDialog').showModal()
+}
+function renderQuickGame(){
+ if(!model)return
+ const k=model.catalog.find(item=>item.id===model.kind)
+ if(!k)return
+ $('quickPlanet').replaceChildren(planetDot(k.id));$('quickGameTitle').textContent=k.name
+ $('quickSubtitle').textContent=art(k.id)[3];$('quickCredit').textContent=k.credit??''
+ $('quickRules').replaceChildren(...(model.rules??[]).map(rule=>node('li','',rule)))
+ const saved=model.resume.filter(r=>r.id.startsWith('explore|'+k.id+'-'))
+ $('quickSaved').replaceChildren(...saved.map(r=>card('Resume '+r.difficulty,'Resume '+r.difficulty,()=>{
+  if(command('resume',{resumeID:r.id}))$('quickGameDialog').close()
+ })))
+ $('quickSaved').hidden=!saved.length
+ const ids=Object.keys(difficultyNames)
+ $('quickLevels').replaceChildren(...ids.map((id,i)=>{
+  const locked=!model.unlocked.includes(id)
+  const b=card('',difficultyNames[id],()=>startQuickGame(id),locked)
+  b.className='quick-level';b.dataset.difficulty=id;b.setAttribute('aria-description',locked?'Clear '+difficultyNames[ids[i-1]]+' first':difficultyCosts[id]+' Photon'+(difficultyCosts[id]>1?'s':'')+' for a new puzzle')
+  b.append(levelEmblem(id),node('strong','quick-name',difficultyNames[id]),node('span','quick-cost',locked?'🔒 Clear '+difficultyNames[ids[i-1]]:'☀ '+difficultyCosts[id]))
+  return b
  }))
+}
+function startQuickGame(id){
+ if(stale||busy||!model.unlocked.includes(id))return
+ quickDifficulty=id
+ const random=crypto.getRandomValues(new BigUint64Array(1))[0].toString()
+ const seed=new URLSearchParams(location.search).get('seed')??random
+ if(command('start',{seed,kind:model.kind,difficulty:id})){
+  $('quickGameDialog').close();if(!localStorage.getItem(rulesSeenKey()))showRules()
+ }else $('quickError').textContent=$('status').textContent
+}
+$('catalogCount').onclick=()=>{
+ if(!model||stale||busy)return
+ $('freePlayGrid').replaceChildren(...model.catalog.filter(k=>!k.branded).map(planetButton))
+ const named=model.catalog.filter(k=>k.branded)
+ $('namedGrid').replaceChildren(...named.map(planetButton));$('namedGrid').hidden=!named.length;$('namedHeading').hidden=!named.length
+ $('freePlayDialog').showModal()
+}
+$('freePlayClose').onclick=()=>$('freePlayDialog').close()
+$('quickGameClose').onclick=()=>$('quickGameDialog').close()
+function showArchive(){
+ if(stale||busy||!model)return
+ if(model.mode!=='today'&&!command('viewMode',{mode:'today'}))return
+ if(!model.daily)return
+ $('archiveDialog').showModal()
+}
+$('profileArchive').onclick=showArchive
+$('archiveClose').onclick=()=>$('archiveDialog').close()
+$('archiveView').onclick=()=>{
+ dailyTier=null
+ if(command('viewDay',{day:dateNumber($('dailyDay').value)}))$('archiveDialog').close()
 }
 function renderWallet(){
  $('walletOpen').disabled=stale||busy
  $('walletBalance').textContent=model.core+'/'+model.capacity
  $('walletReserve').textContent=model.vault
  $('chargeRing').style.setProperty('--charge',Math.min(1,model.core/model.capacity)*100+'%')
- if(model.nextRefill==null)$('nextRefill').textContent='Full'
+ if(model.nextRefill==null){$('nextRefill').textContent='Full';$('nextRefillLabel').hidden=true}
 }
 function openWallet(){
  if(!model||stale||busy)return
@@ -150,11 +213,11 @@ function updateRefill(){
  // rendered until the shared engine acknowledges it.
  if(Number.isFinite(interval)&&interval>0)ring.style.setProperty('--refill-progress',Math.min(100,Math.max(0,(1-seconds/interval)*100))+'%')
  else ring.style.removeProperty('--refill-progress')
- $('nextRefill').textContent='+1 in '+minutes+'m'
+ $('nextRefillLabel').hidden=false;$('nextRefill').textContent=minutes+'m'
  $('walletOpen').setAttribute('aria-description','Next Photon in '+minutes+' minute'+(minutes===1?'':'s'))
 }
 function updateClock() { updateRefill(); const practice=model?.mode==='practice'&&model.size; const duration=practice?model.elapsed+(model.completed?0:Math.max(0,now()-practiceClockAt)):seconds(); const n=Math.floor(duration+(model?.undoPenalty??0)); $('clock').textContent=`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}` }
-function cost() { return model?.size && !model.completed ? 1 : difficultyCosts[model?.mode==='today'?dailyTier:$('difficulty').value] ?? 1 }
+function cost() { return model?.size && !model.completed ? 1 : difficultyCosts[model?.mode==='today'?dailyTier:quickDifficulty] ?? 1 }
 function eligible() { return !!model && model.core+model.vault<cost() }
 function command(type, extra={}, paint=true) {
   if (!api || stale) return false
@@ -209,6 +272,10 @@ function renderHUD() {
   $('walletActions').hidden=$('refill').hidden&&$('ad').hidden
   $('ad').textContent=placementLocked?'Waiting for ad to close…':'Watch a test ad · 5 Photons'
 }
+function toolGlyph(id,glyph,label,visibleLabel=label){
+  const b=$(id);const symbol=node('span','tool-glyph',glyph);symbol.setAttribute('aria-hidden','true')
+  b.replaceChildren(symbol,node('span','tool-label',visibleLabel));b.setAttribute('aria-label',label)
+}
 function render() {
   if (!model) return
   renderHUD()
@@ -219,8 +286,6 @@ function render() {
     root.style.setProperty('--selected',`hsl(${model.themeHue*360} 52% 40%)`)
     root.dataset.theme=model.themeKind
   }else{root.style.removeProperty('--accent');root.style.removeProperty('--selected');delete root.dataset.theme}
-  if (!$('kind').options.length) for(const k of model.catalog) $('kind').add(new Option(k.name,k.id))
-  $('kind').value=model.kind
   $('title').textContent=model.size&&!model.completed?model.kindName:['explore','worlds'].includes(model.mode)?'Atlas':model.mode==='today'?'Today':model.mode==='journey'?model.chapter:model.mode==='profile'?'Profile':'League practice'
   $('credit').textContent=model.catalog.find(k=>k.id===model.kind)?.credit??''
   const has=!!model.size
@@ -232,7 +297,7 @@ function render() {
   document.querySelector('.cosmic-nav').hidden=active
   $('streakButton').hidden=false
   if(model.mode==='today'&&!active)$('title').textContent='Logiverse'
-  $('record').hidden=active;$('webAbout').hidden=active
+  $('record').hidden=active||!has||!model.completed;$('webAbout').hidden=active||model.mode!=='profile'
   const dailyOpen=model.mode==='today'&&!active
   const exploreMode=['explore','worlds'].includes(model.mode),worldOpen=exploreMode&&!active,journeyOpen=model.mode==='journey'&&!active,practiceOpen=model.mode==='practice'&&!active
   for(const [id,mode] of [['modeExplore','explore'],['modeToday','today'],['modeJourney','journey'],['modePractice','practice'],['modeProfile','profile']]){
@@ -248,6 +313,7 @@ function render() {
   $('profilePanel').hidden=model.mode!=='profile'||active;renderWorlds();renderJourney();renderPractice();renderProfile()
   $('savedList').hidden=active||!model.resume.length
   renderDaily()
+  if($('quickGameDialog').open&&!active)renderQuickGame()
   $('savedList').replaceChildren(...model.resume.map(r=>{
     const b=document.createElement('button');b.textContent=`Resume ${r.name} · ${r.difficulty}${r.day?' · '+r.day:''}`;if(r.id.startsWith('practice|'))b.setAttribute('aria-description','Practice clock continues until completion or UTC week end');b.disabled=stale||busy
     b.onclick=()=>command('resume',{resumeID:r.id});return b
@@ -259,11 +325,6 @@ function render() {
   const paused=has&&model.timed&&model.started&&!running&&!model.completed
   $('pausedOverlay').hidden=!paused
   $('pausedOverlay').textContent=model.mode==='practice'?'Board hidden · clock running':'Paused'
-  for (const o of $('difficulty').options) o.disabled=!model.unlocked.includes(o.value)
-  if (!model.unlocked.includes($('difficulty').value)) $('difficulty').value='beginner'
-  $('start').disabled=stale||busy||(has&&!model.completed)
-  $('kind').disabled=stale||busy||(has&&!model.completed)
-  $('difficulty').disabled=stale||busy||(has&&!model.completed)
   $('pause').hidden=!model.timed
   $('pause').disabled=stale||busy||!has||!model.started||model.completed
   $('pause').textContent=running?'Pause':'Resume'
@@ -273,12 +334,16 @@ function render() {
   $('erase').hidden=!model.usesNumberPad
   $('check').hidden=!has||model.mode==='practice';$('hint').hidden=!has||model.mode==='practice'
   for(const id of ['rotatePiece','flipPiece']){$(id).hidden=model.kind!=='shapeFit'||!has;$(id).disabled=stale||busy||paused||model.completed}
-  $('undo').textContent=model.nextUndoPenalty>0?`Undo +${model.nextUndoPenalty}s`:'Undo'
-  $('erase').textContent=model.erasePenalties?.[selected]>0?`Erase +${model.erasePenalties[selected]}s`:'Erase'
+  toolGlyph('undo','↶',model.nextUndoPenalty>0?`Undo +${model.nextUndoPenalty}s`:'Undo')
+  toolGlyph('erase','◇',model.erasePenalties?.[selected]>0?`Erase +${model.erasePenalties[selected]}s`:'Erase')
+  toolGlyph('notes','⊘','Notes')
   $('notes').setAttribute('aria-pressed',String(pencil))
   $('hintText').textContent=hintText
   // A hint already paid for on this board opens to its rule, and shows again, for free.
-  $('hint').textContent=model.hintShown?'Hint · free':'Hint · 1'
+  toolGlyph('hint','♧',model.hintShown?'Hint · free':'Hint · 1',model.hintShown?'free':'1')
+  toolGlyph('check','✓','Check · 1','1')
+  toolGlyph('rulesButton','?','How to play','')
+  toolGlyph('restartPuzzle','↻','Restart puzzle','')
   $('board').setAttribute('aria-hidden',String(paused))
   $('board').setAttribute('aria-label',model.kindName+' board');$('board').dataset.difficulty=model.difficulty??'';$('board').dataset.completed=String(model.completed)
   const blocked=stale||busy||paused||model.completed
@@ -518,10 +583,8 @@ function renderDaily(){
   const d=model.daily
   $('dailyDay').replaceChildren(...d.archive.map(day=>new Option(day,day)))
   if(!d.archive.includes(d.day))$('dailyDay').add(new Option(d.day,d.day))
-  $('dailyDay').value=d.day;$('dailyDate').textContent=new Date(d.day+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})
+  $('dailyDay').value=d.day;$('dailyDate').textContent=new Date(d.day+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});$('dailyDate').dataset.day=d.day
   if(!d.tiers.some(t=>t.id===dailyTier))dailyTier=d.tiers.find(t=>t.open&&t.puzzles.some(p=>!p.completed))?.id??d.tiers.findLast(t=>t.open)?.id
-  $('dailyTier').replaceChildren(...d.tiers.map(t=>{const o=new Option(t.name,t.id);o.disabled=!t.open;return o}))
-  $('dailyTier').value=dailyTier
   $('dailySelector').replaceChildren(...d.tiers.map(t=>{
     const b=card('',t.name+' difficulty',()=>{dailyTier=t.id;renderDaily()})
     b.className='tier-button';b.dataset.locked=String(!t.open)
@@ -640,20 +703,11 @@ $('advanceJourney').onclick=()=>command('advanceJourney')
 $('practiceLeague').onchange=()=>command('viewPractice',{league:Number($('practiceLeague').value)})
 $('abandonPractice').onclick=()=>{if(confirm('Abandon this weekly practice attempt? It still counts toward this week’s attempt limit.')){stop();command('abandonPractice')}}
 $('leave').onclick=()=>{stop();command('leave')}
-$('dailyDay').onchange=()=>{dailyTier=null;command('viewDay',{day:dateNumber($('dailyDay').value)})}
-$('dailyTier').onchange=()=>{dailyTier=$('dailyTier').value;renderDaily()}
 let dailySwipe=null,dailySwiped=false
 $('dailyCards').addEventListener('pointerdown',e=>{if(e.pointerType==='touch')dailySwipe={x:e.clientX,y:e.clientY}})
 $('dailyCards').addEventListener('pointercancel',()=>{dailySwipe=null})
 $('dailyCards').addEventListener('pointerup',e=>{if(!dailySwipe||!model.daily)return;const dx=e.clientX-dailySwipe.x,dy=e.clientY-dailySwipe.y;dailySwipe=null;if(Math.abs(dx)<50||Math.abs(dx)<Math.abs(dy))return;const tiers=model.daily.tiers;const next=tiers[tiers.findIndex(t=>t.id===dailyTier)+(dx<0?1:-1)];if(next){dailySwiped=true;setTimeout(()=>{dailySwiped=false},0);dailyTier=next.id;renderDaily()}})
 $('dailyCards').addEventListener('click',e=>{if(dailySwiped&&e.detail>0){e.preventDefault();e.stopImmediatePropagation();dailySwiped=false}},true)
-$('difficulty').onchange=render
-$('kind').onchange=()=>{selected=null;brush=1;pencil=false;command('view',{kind:$('kind').value})}
-$('start').onclick=()=>{
-  const random=crypto.getRandomValues(new BigUint64Array(1))[0].toString()
-  const seed=new URLSearchParams(location.search).get('seed')??random
-  if(command('start',{seed,kind:$('kind').value,difficulty:$('difficulty').value})&&!localStorage.getItem(rulesSeenKey()))showRules()
-}
 $('pause').onclick=()=>{if(running){stop();command('tick')}else if(model.started){if(model.mode==='practice'){if(!command('tick',{},false)||!model.size)return;elapsed=Math.max(elapsed,model.elapsed)}resume();render()}}
 $('undo').onclick=()=>command('undo')
 $('erase').onclick=()=>move(null)
@@ -688,7 +742,7 @@ $('check').onclick=()=>{
 $('refill').onclick=()=>command('refill')
 document.addEventListener('keydown',e=>{
   // How to play holds the game: no board edits behind it.
-  if($('walletDialog').open || $('rules').open || $('streakDialog').open || $('restartDialog').open || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.defaultPrevented) return
+  if($('freePlayDialog').open || $('quickGameDialog').open || $('archiveDialog').open || $('walletDialog').open || $('rules').open || $('streakDialog').open || $('restartDialog').open || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.defaultPrevented) return
   if(!model?.usesNumberPad)return
   if(/^[1-9]$/.test(e.key)&&model.symbols.includes(Number(e.key))){e.preventDefault();move(Number(e.key))}
   else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();move(null)}
@@ -728,7 +782,9 @@ try {
   api=(await init({module:loadWasm(),getImports:()=>({})})).exports
   saveKey=api.webSaveNamespace()
   saved=localStorage.getItem(saveKey)??''
+  const fresh=!saved
   if(!command('adReset'))throw Error('Could not restore the local game')
+  if(fresh)command('viewMode',{mode:'today'})
   elapsed=model.elapsed
   render()
   if('serviceWorker' in navigator)void navigator.serviceWorker.register('./service-worker.js').catch(error=>console.warn('Offline shell unavailable',error))

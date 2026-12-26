@@ -336,3 +336,44 @@ main.playing #streakButton{min-height:32px;min-width:40px;font-size:.7rem;paddin
 #dailyOrbit[data-locked=true] #dailyBody .level-emblem{opacity:.45}
 #dailyCards .unlit-planet{width:clamp(43px,13vw,65px);height:clamp(43px,13vw,65px);aspect-ratio:1;min-height:0;border-radius:50%;border:1px dashed #c6b6fb55;background:#100d2399}
 #dailyLock{color:#cdbde8;font-size:.85rem;text-align:center;margin:6px 0}
+
+/* Native Atlas catalogue and difficulty sheet. No development-era forms
+   occupy the Atlas surface; all planet and difficulty controls are real buttons. */
+#catalogCount{border:0;background:none;color:#cfc3e0;font-size:.83rem;font-weight:600;padding:10px 0;min-height:44px}
+#freePlayDialog,#quickGameDialog{width:min(96vw,520px);max-width:none}
+#freePlayGrid,#namedGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:6px 0}
+#freePlayGrid .shelf-planet,#namedGrid .shelf-planet{min-height:94px}
+#freePlayGrid .planet-dot,#namedGrid .planet-dot{width:56px;height:56px}
+#namedHeading{margin-top:22px}
+#quickGameDialog .dialogHeader{gap:14px;flex-wrap:nowrap;align-items:center;justify-content:flex-start}
+#quickPlanet .planet-dot{height:52px;width:52px}
+.quick-heading{flex:1;min-width:0}
+#quickGameTitle{font-size:1.35rem;margin:0}
+#quickSubtitle{letter-spacing:0;color:#c2b2e8}
+#quickLevels{display:grid;gap:8px;margin:16px 0}
+.quick-level{display:grid;grid-template-columns:34px 1fr auto;gap:11px;align-items:center;text-align:left;min-height:62px;background:#a98bf421;border-color:#aa92ec55;border-radius:15px;padding:10px}
+.quick-level:disabled{opacity:.6}
+.quick-level .level-emblem{width:34px;height:34px}
+.quick-cost{font-size:.78rem;color:#ffdc76}
+#quickSaved{display:grid;gap:6px}
+#quickGameDialog details{font-size:.85rem;color:#d5c9e9}
+#quickError:empty{display:none}
+#archiveOpen{font-size:.76rem;border:0;background:none;color:#cbbbe5;padding:8px 0;min-height:38px}
+#archiveDialog label{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:18px 0}
+#archiveView{width:100%;background:#a68be9;color:#1e1436;font-weight:750}
+#nextRefillLabel{display:block;text-align:right;color:#d7c7ee;font-weight:600}
+#nextRefill{font-size:1.35rem;font-weight:750;min-width:54px}
+.refill-readout{text-align:right}
+#gameTopControls #help button{display:flex;align-items:center;justify-content:center;gap:3px;min-width:39px;min-height:38px}
+.tool-glyph{display:block;font-size:1.15rem;line-height:1;text-align:center}
+#help .tool-label{font-size:.69rem}
+#actions button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 3px}
+#actions .tool-glyph{font-size:1rem}
+#actions .tool-label{font-size:.71rem}
+#clockRow{padding:2px 3px;border-radius:20px;background:#ffffff17}
+#clockRow #clock,#clockRow #pause{background:none;border:0}
+@media(max-width:759px) and (orientation:portrait){
+ main.playing #gameArea #board{align-self:start;margin-top:9px}
+ #quickGameDialog{position:fixed;top:auto;bottom:0;margin:0 auto max(6px,env(safe-area-inset-bottom));max-height:78dvh;border-radius:28px}
+ #freePlayDialog{max-height:90dvh}
+}

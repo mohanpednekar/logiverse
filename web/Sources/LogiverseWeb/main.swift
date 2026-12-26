@@ -72,6 +72,7 @@ struct WebKind: Encodable {
     let id: String
     let name: String
     let credit: String?
+    let branded: Bool
 }
 struct WebReply: Encodable {
     let kind: String
@@ -199,7 +200,7 @@ func reply(_ state: WebSave, now: Date, error: String? = nil, hint: Hint? = nil,
         return depth == .rule ? "rule" : "look"
     }
     return (try? encode(WebReply(kind: kind.rawValue, kindName: kind.displayName(regionCode: state.regionCode),
-        catalog: webSoloKinds.map { WebKind(id: $0.rawValue, name: $0.displayName(regionCode: state.regionCode), credit: $0.credit) },
+        catalog: webSoloKinds.map { WebKind(id: $0.rawValue, name: $0.displayName(regionCode: state.regionCode), credit: $0.credit, branded: $0.isBranded) },
         mode: mode, daily: daily, resume: suspended, activeDay: s?.dailyDay?.description,
         timed: s?.isTimed ?? true, chapter: journey.chapter, worlds: worlds, journey: exploration, practice: localLeague, referenceSeconds: referenceSeconds, themeHue: equipped?.cosmeticHue, themeKind: equipped?.kind.rawValue,
         profile: profile, streak: streak, reducedMotion: state.profile?.reducedMotion ?? false, haptics: state.profile?.haptics ?? true,
