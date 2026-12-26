@@ -66,7 +66,8 @@ struct RootView: View {
                         showPhotons = true
                     } label: {
                         TokenStatus(compact: true, showsRefillProgress: true,
-                                    puzzleActive: shoulderReadout?.isActivePuzzle == true)
+                                    puzzleActive: shoulderReadout?.isActivePuzzle == true,
+                                    shoulderWidth: layout.pillWidth)
                             .frame(width: layout.itemWidth, height: layout.targetHeight)
                             .contentShape(Rectangle())
                     }
@@ -76,7 +77,8 @@ struct RootView: View {
                         if let clock = shoulderReadout.clock {
                             Button(action: clock.toggle) {
                                 // The whole shoulder takes the tap, not only the capsule.
-                                ClockPill(time: shoulderReadout.text, isPaused: clock.isPaused, isRunning: clock.isRunning)
+                                ClockPill(time: shoulderReadout.text, isPaused: clock.isPaused, isRunning: clock.isRunning,
+                                          shoulderWidth: layout.pillWidth)
                                     .frame(width: layout.itemWidth, height: layout.targetHeight)
                                     .contentShape(Rectangle())
                             }
@@ -685,6 +687,8 @@ struct ShoulderLayout: Equatable, Sendable {
     let targetHeight: CGFloat
     /// The most an item may take of its shoulder, clear of the edge and the cutout.
     var itemWidth: CGFloat { width - 10 }
+    /// The same visible capsule on both shoulders, within the existing hit targets.
+    var pillWidth: CGFloat { min(76, itemWidth) }
 
     init?(width: CGFloat, height: CGFloat, top: CGFloat, leading: CGFloat, trailing: CGFloat) {
         guard top >= 44, top <= 70, width >= 350, width <= 460, height > width * 1.55,
@@ -734,6 +738,7 @@ struct ClockPill: View {
     let time: String
     let isPaused: Bool
     let isRunning: Bool
+    var shoulderWidth: CGFloat? = nil
 
     var body: some View {
         HStack(spacing: 6) {
@@ -747,17 +752,25 @@ struct ClockPill: View {
         .foregroundStyle(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.7)
-        .hudCapsule()
+        .hudCapsule(shoulderWidth: shoulderWidth)
     }
 }
 
 extension View {
-    /// The capsule that marks a readout at the top of the screen as something to tap.
-    func hudCapsule() -> some View {
-        padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .background(.white.opacity(0.16), in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.4)))
+    /// Use the original timer's outlined glass for both puzzle shoulders.
+    /// The bare, non-gameplay Photon readout reserves identical geometry.
+    func hudCapsule(shoulderWidth: CGFloat? = nil, visible: Bool = true) -> some View {
+        Group {
+            if let shoulderWidth {
+                padding(.horizontal, 6)
+                    .frame(width: shoulderWidth, height: 32)
+            } else {
+                padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+            }
+        }
+        .background(.white.opacity(visible ? 0.16 : 0), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(visible ? 0.4 : 0)))
     }
 }
 
@@ -805,10 +818,11 @@ struct TokenStatus: View {
     /// The cutout shoulder shows an unobtrusive, text-free refill countdown.
     var showsRefillProgress = false
     var puzzleActive = false
+    var shoulderWidth: CGFloat = 76
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: showsRefillProgress ? 15 : 30)) { timeline in
-            TokenStatusContent(compact: compact, showsRefill: showsRefill, showsRefillProgress: showsRefillProgress, puzzleActive: puzzleActive, tick: timeline.date)
+            TokenStatusContent(compact: compact, showsRefill: showsRefill, showsRefillProgress: showsRefillProgress, puzzleActive: puzzleActive, shoulderWidth: shoulderWidth, tick: timeline.date)
         }
     }
 }
@@ -820,6 +834,7 @@ private struct TokenStatusContent: View {
     let showsRefill: Bool
     let showsRefillProgress: Bool
     let puzzleActive: Bool
+    let shoulderWidth: CGFloat
     let tick: Date
     @ScaledMetric(relativeTo: .caption) private var photonSunSize: CGFloat = 16
     @Environment(ProgressStore.self) private var store
@@ -848,8 +863,8 @@ private struct TokenStatusContent: View {
         }
         Group {
             if showsRefillProgress {
-                // Reserve the same line and capsule space in every state. Only a
-                // real active puzzle has the soft fill; there is never an outline.
+                // Reserve the same geometry in both states. During gameplay use
+                // the timer's existing glass and outline, never a second style.
                 readout
                     .padding(.bottom, 5)
                     .overlay(alignment: .bottom) {
@@ -860,6 +875,12 @@ private struct TokenStatusContent: View {
                                     Capsule().fill(Theme.hint)
                                         .frame(width: geometry.size.width * CGFloat(next.fraction))
                                 }
+                                if let next {
+                                    PhotonRefillTip()
+                                        .position(x: max(2, min(geometry.size.width - 2,
+                                                                geometry.size.width * CGFloat(next.fraction))),
+                                                  y: geometry.size.height / 2)
+                                }
                             }
                             .opacity(next == nil ? 0 : 1)
                         }
@@ -867,9 +888,7 @@ private struct TokenStatusContent: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                    .background(.black.opacity(puzzleActive ? 0.32 : 0), in: Capsule())
+                    .hudCapsule(shoulderWidth: shoulderWidth, visible: puzzleActive)
             } else {
                 readout
             }
@@ -909,9 +928,28 @@ private struct TokenStatusContent: View {
                 }
                 Text(ready ? "\(bank.stored)/\(bank.capacity)" : "…")
             }
-            .font(compact ? .caption.weight(.bold) : .caption2.weight(.semibold))
+            .font(showsRefillProgress ? .callout.weight(.semibold) : (compact ? .caption.weight(.bold) : .caption2.weight(.semibold)))
             .monospacedDigit()
         }
+    }
+}
+
+/// A small purely decorative glint at the acknowledged refill frontier.
+private struct PhotonRefillTip: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+            let pulse = reduceMotion ? 0.5 : (sin(context.date.timeIntervalSinceReferenceDate * .pi) + 1) / 2
+            Circle()
+                .fill(Theme.hint)
+                .frame(width: 3.5, height: 3.5)
+                .scaleEffect(1 + CGFloat(pulse) * 0.18)
+                .shadow(color: Theme.hint.opacity(0.35 + pulse * 0.35), radius: CGFloat(1 + pulse * 1.6))
+        }
+        .frame(width: 6, height: 6)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

@@ -328,7 +328,8 @@ function render() {
   $('pausedOverlay').textContent=model.mode==='practice'?'Board hidden · clock running':'Paused'
   $('pause').hidden=!model.timed
   $('pause').disabled=stale||busy||!has||!model.started||model.completed
-  $('pause').textContent=running?'Pause':'Resume'
+  $('pause').textContent=running?'Ⅱ':'▶'
+  $('pause').setAttribute('aria-label',running?'Pause':'Resume')
   $('pause').setAttribute('aria-description',model.mode==='practice'?'Hides the board. The practice clock continues.':'')
   for (const id of ['undo','erase','notes','hint','check']) $(id).disabled=stale||busy||!has||model.completed||paused||(id==='undo'&&!model.canUndo)
   $('notes').hidden=!model.usesNumberPad

@@ -322,12 +322,20 @@ header #core::before{content:none}
 #walletOpen{position:relative;min-height:44px;min-width:44px;padding:0;border:0;background:transparent;gap:0}
 #walletOpen:hover:not(:disabled){background:transparent}
 .photon-pill{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 8px 9px;min-width:80px;min-height:30px;border-radius:999px;background:transparent;white-space:nowrap}
-main.playing .photon-pill{background:#090818ad}
+/* Both gameplay shoulders inherit the timer's original glass material.
+   Inset outline is paint-only: normal and active Photon geometry is identical. */
+:root{--hud-glass:rgba(255,255,255,.16);--hud-glass-edge:rgba(255,255,255,.4)}
+main.playing .photon-pill,main.playing #clockRow{background:var(--hud-glass);box-shadow:inset 0 0 0 1px var(--hud-glass-edge)}
 #notchCharge{display:block;flex:none;color:var(--gold);width:1rem;height:1rem}
 header #core{font-variant-numeric:tabular-nums;line-height:1;margin:0}
-.notch-refill-track{position:absolute;left:11px;right:11px;bottom:4px;height:2px;border-radius:2px;background:#ffffff35;overflow:hidden;pointer-events:none;visibility:hidden}
+.notch-refill-track{position:absolute;left:11px;right:11px;bottom:4px;height:2px;border-radius:2px;background:#ffffff35;overflow:visible;pointer-events:none;visibility:hidden}
 .photon-pill[data-refilling=true] .notch-refill-track{visibility:visible}
 .notch-refill-fill{display:block;height:100%;width:var(--refill-progress,0%);border-radius:2px;background:var(--gold)}
+.notch-refill-track::after{content:"";position:absolute;left:clamp(2px,var(--refill-progress,0%),calc(100% - 2px));top:50%;width:4px;height:4px;border-radius:50%;background:var(--gold);transform:translate(-50%,-50%);box-shadow:0 0 3px var(--gold);pointer-events:none}
+.photon-pill[data-refilling=true] .notch-refill-track::after{animation:photonTipPulse 2s ease-in-out infinite}
+@keyframes photonTipPulse{0%,100%{transform:translate(-50%,-50%) scale(1);box-shadow:0 0 2px var(--gold)}50%{transform:translate(-50%,-50%) scale(1.18);box-shadow:0 0 5px var(--gold)}}
+@media(prefers-reduced-motion:reduce){.photon-pill[data-refilling=true] .notch-refill-track::after{animation:none}}
+html[data-reduce-motion=true] .photon-pill[data-refilling=true] .notch-refill-track::after{animation:none}
 #nextRefill{font-variant-numeric:tabular-nums}
 
 /* The live streak symbol remains reachable while playing. Clock left,
@@ -377,8 +385,13 @@ main.playing #streakButton{min-height:32px;min-width:40px;font-size:.7rem;paddin
 #actions button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 3px}
 #actions .tool-glyph{font-size:1rem}
 #actions .tool-label{font-size:.71rem}
-#clockRow{padding:2px 3px;border-radius:20px;background:#ffffff17}
-#clockRow #clock,#clockRow #pause{background:none;border:0}
+/* One glass capsule, one full-size clock hit target, matching the 80x30 Photon HUD.
+   Text still expands for unusually long sessions; wide layouts keep the clock in its panel. */
+#gameTopControls #clockRow{top:calc(15px + env(safe-area-inset-top));height:30px;min-width:80px;width:max-content;padding:0 8px 0 31px;border-radius:999px;justify-content:center;flex-wrap:nowrap;gap:0}
+#clockRow #clock{background:none;border:0;padding:0;min-width:0;font-size:.8rem;font-weight:750;line-height:1;white-space:nowrap}
+#gameTopControls #clockRow #pause{position:absolute;inset:-7px 0;display:flex;align-items:center;justify-content:flex-start;width:100%;height:44px;padding:0 0 0 10px;background:transparent;border:0;font-size:1rem;font-weight:750;line-height:1;text-align:left;border-radius:999px}
+#gameTopControls #clockRow #pause:hover:not(:disabled){background:transparent}
+@media(min-width:760px) and (orientation:landscape){main.playing #gameTopControls #clockRow{position:relative;top:auto;left:auto;margin:8px 0}}
 @media(max-width:759px) and (orientation:portrait){
  main.playing #gameArea #board{align-self:start;margin-top:9px}
  #quickGameDialog{position:fixed;top:auto;bottom:0;margin:0 auto max(6px,env(safe-area-inset-bottom));max-height:78dvh;border-radius:28px}
