@@ -87,7 +87,7 @@ The same game model, routes, actions, accessibility identifiers, timer and balan
 
 ### The clock and Photons
 
-The owner's layout follows the iPhone's status bar: on a phone with a notch or island, the time sits left of it and Photons right (`ShoulderLayout`, `RootView`). Tapping the Photon counter opens the Photon panel (Core, Vault, next refill, refill from Vault) and holds a game's clock. The time is its own pause button and must look like one: a capsule with a pause glyph, play while paused (`ClockPill`). Where there is no room beside the cutout, the same capsule sits in the middle of the game's top bar.
+The owner's layout follows the iPhone's status bar: on a phone with a notch or island, the time sits left of it and Photons right (`ShoulderLayout`, `RootView`). Tapping the Photon counter opens the Photon panel (Core, Vault, next refill, refill from Vault) and holds a game's clock. The time is its own pause button and must look like one: a capsule with a pause glyph, play while paused (`ClockPill`). Where there is no room beside the cutout, the same capsule sits in the middle of the game's top bar. The Photon shoulder uses a two-line current/capacity and explicit +1 refill countdown inside the same safe-area target; toolbar fallbacks remain one row. The wallet is a compact cosmic sheet with a Core charge gauge, distinct permanent Vault, and an actionable manual transfer only when balance and authority permit it. Show the Photon pack heading only if actual eligible priced options exist; otherwise show concise loading/unavailable information, with no purchase pressure or artificial offers. The sheet expands and scrolls for packs/dynamic type; it never changes wallet semantics.
 
 ### The tab bar is our own
 

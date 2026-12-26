@@ -65,8 +65,11 @@ struct RootView: View {
                         shoulderReadout?.clock?.hold()
                         showPhotons = true
                     } label: {
-                        TokenStatus(compact: true, showsRefill: true)
-                            .hudCapsule()
+                        TokenStatus(compact: true, showsRefill: true, stacked: true)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(.black.opacity(0.32), in: Capsule())
+                            .overlay(Capsule().strokeBorder(.white.opacity(0.38)))
                             .frame(width: layout.itemWidth, height: layout.targetHeight)
                             .contentShape(Rectangle())
                     }
@@ -87,6 +90,7 @@ struct RootView: View {
                         } else {
                             Label(shoulderReadout.text, systemImage: shoulderReadout.symbol)
                                 .font(.caption2.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.92))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                                 .frame(width: layout.itemWidth)
@@ -695,7 +699,7 @@ struct ShoulderLayout: Equatable, Sendable {
         let shoulder = (width - cutout) / 2
         guard shoulder >= 60 else { return nil }
         self.width = shoulder
-        let centerY = island ? top - 30 : top / 2
+        let centerY = min(max(island ? top - 30 : top / 2, 22), top - 22)
         self.centerY = centerY
         self.targetHeight = 2 * min(centerY, top - centerY)
     }
@@ -799,10 +803,12 @@ struct TokenStatus: View {
     var compact = false
     /// Adds the minutes to the next Photon to a compact counter.
     var showsRefill = false
+    /// Only the cutout shoulder uses two lines; fallback toolbars stay one row.
+    var stacked = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
-            TokenStatusContent(compact: compact, showsRefill: showsRefill, tick: timeline.date)
+            TokenStatusContent(compact: compact, showsRefill: showsRefill, stacked: stacked, tick: timeline.date)
         }
     }
 }
@@ -812,6 +818,7 @@ struct TokenStatus: View {
 private struct TokenStatusContent: View {
     let compact: Bool
     let showsRefill: Bool
+    let stacked: Bool
     let tick: Date
     @Environment(ProgressStore.self) private var store
     @Environment(Purchases.self) private var purchases
@@ -820,25 +827,36 @@ private struct TokenStatusContent: View {
         let _ = tick
         let _ = store.clockRevision
         let bank = store.tokensNow
-        let remaining = bank.nextRefill(at: store.now()).map {
-            max(1, Int(($0.timeIntervalSince(store.now()) / 60).rounded(.up)))
-        }
-        HStack(spacing: 4) {
-            Image(systemName: "sun.max.fill")
-                .foregroundStyle(Theme.hint)
-                .accessibilityHidden(true)
-            Text((purchases.hasLoaded && store.walletReady) ? (compact ? "\(bank.stored)" : "\(bank.stored)/\(bank.capacity)") : "…")
-                .fontWeight(.semibold)
-                .monospacedDigit()
-            if !compact, purchases.hasLoaded, store.walletReady, bank.reserve > 0 {
-                Text("+\(bank.reserve.formatted()) Vault")
-                    .foregroundStyle(.white.opacity(0.75))
-                    .monospacedDigit()
-            }
-            if !compact || showsRefill, let remaining, purchases.hasLoaded, store.walletReady {
-                Text(compact ? "\(remaining)m" : "+1 in \(remaining)m")
-                    .foregroundStyle(.white.opacity(0.65))
-                    .monospacedDigit()
+        let ready = purchases.hasLoaded && store.walletReady
+        let next = ready ? PhotonRefillReadout(bank: bank, now: store.now()) : nil
+        Group {
+            if compact && showsRefill && stacked {
+                VStack(spacing: 1) {
+                    balance(bank, ready: ready)
+                    if let next {
+                        Text(next.compact)
+                            .font(.caption2.weight(.medium)).monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.9))
+                    } else if ready {
+                        Text(bank.stored > bank.capacity ? "Over cap" : "Full")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                }
+            } else {
+                HStack(spacing: 4) {
+                    balance(bank, ready: ready)
+                    if !compact, ready, bank.reserve > 0 {
+                        Text("+\(bank.reserve.formatted()) Vault")
+                            .foregroundStyle(.white.opacity(0.86))
+                            .monospacedDigit()
+                    }
+                    if !compact || showsRefill, let next {
+                        Text(compact ? "\(next.minutes)m" : next.compact)
+                            .foregroundStyle(.white.opacity(0.86))
+                            .monospacedDigit()
+                    }
+                }
             }
         }
         .font(.caption2)
@@ -846,9 +864,20 @@ private struct TokenStatusContent: View {
         .lineLimit(1)
         .minimumScaleFactor(0.7)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel((purchases.hasLoaded && store.walletReady) ? "\(bank.stored) of \(bank.capacity) photons" + (bank.reserve > 0 ? ", \(bank.reserve) in Vault" : "") : "Loading photons")
-        .accessibilityHint((purchases.hasLoaded && store.walletReady) ? (remaining.map { "One more in \($0) minutes" } ?? "Photon bank full") : "")
+        .accessibilityLabel(ready ? "\(bank.stored) of \(bank.capacity) photons" + (bank.reserve > 0 ? ", \(bank.reserve) in Vault" : "") : "Loading photons")
+        .accessibilityHint(ready ? (next?.spoken ?? (bank.stored > bank.capacity ? "Extra Photons retained" : "Photon bank full")) : "")
         .accessibilityIdentifier("token-bank")
+    }
+
+    private func balance(_ bank: TokenBank, ready: Bool) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: "sun.max.fill")
+                .foregroundStyle(Theme.hint)
+                .accessibilityHidden(true)
+            Text(ready ? "\(bank.stored)/\(bank.capacity)" : "…")
+                .font(compact ? .caption.weight(.bold) : .caption2.weight(.semibold))
+                .monospacedDigit()
+        }
     }
 }
 
