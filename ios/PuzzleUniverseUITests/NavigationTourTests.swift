@@ -485,6 +485,14 @@ final class NavigationTourTests: XCTestCase {
         let bank = app.descendants(matching: .any)["token-bank"]
         XCTAssertTrue(sudoku.waitForExistence(timeout: 10) && sudoku.isHittable)
         XCTAssertTrue(lunar.isSelected)
+        // All five labels remain actual visible controls, including the locked
+        // levels. The celestial emblem is decorative, not a second AX element.
+        for (rank, title) in [("beginner", "Lunar"), ("easy", "Solar"), ("medium", "Stellar"), ("hard", "Galactic"), ("expert", "Cosmic")] {
+            let level = app.buttons["daily-level-\(rank)"]
+            app.assertOnScreen(level, title)
+            XCTAssertTrue(level.label.hasPrefix(title))
+            XCTAssertEqual(app.buttons.matching(identifier: "daily-level-\(rank)").count, 1)
+        }
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "10 of 10"), object: bank)], timeout: 10)
 
         func drag(_ element: XCUIElement, dx: CGFloat, dy: CGFloat = 0) {

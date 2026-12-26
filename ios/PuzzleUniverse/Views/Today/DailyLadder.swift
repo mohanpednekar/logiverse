@@ -231,7 +231,7 @@ private let infinityGold = Color(red: 1.0, green: 0.80, blue: 0.36)
 
 // MARK: Choosing a level
 
-/// The five levels side by side, each with its word and five-bar meter.
+/// The five levels side by side, using the same celestial bodies as the orbit.
 private struct LevelPicker: View {
     let states: [LevelState]
     /// The level on show.
@@ -247,7 +247,8 @@ private struct LevelPicker: View {
                     Button("\(item.level.displayName), \(item.spoken)") { pick(item.level) }
                 }
             } label: {
-                HStack {
+                HStack(spacing: 10) {
+                    LevelBody(level: state.level, size: 28, glow: state.isOpen ? 0.7 : 0.15)
                     Text(state.level.displayName).font(.headline)
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.up.chevron.down").font(.subheadline.weight(.bold))
@@ -280,8 +281,12 @@ private struct LevelButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                HStack(spacing: 4) {
-                    DifficultyBadge(difficulty: state.level, color: state.isOpen ? Theme.difficultyTint : .white.opacity(0.6), showsLabel: false)
+                // Same moon, sun, star, galaxy and cosmic window as the
+                // central orbit, not a generic difficulty meter. The lock or
+                // completion badge stays separate from the centered emblem.
+                ZStack(alignment: .trailing) {
+                    LevelBody(level: state.level, size: 24, glow: state.isOpen ? 0.65 : 0.15)
+                        .frame(maxWidth: .infinity)
                     if state.isOpen && state.isCleared {
                         Image(systemName: state.hasUntimed ? "forward.end.circle.fill" : "checkmark.circle.fill")
                             .symbolRenderingMode(.palette)
@@ -290,7 +295,8 @@ private struct LevelButton: View {
                         Image(systemName: "lock.fill")
                     }
                 }
-                .font(.system(size: 10, weight: .bold))
+                .font(.system(size: 9, weight: .bold))
+                .frame(height: 25)
                 Text(state.level.displayName)
                     .font(.caption2.weight(.semibold))
                     .lineLimit(1)
