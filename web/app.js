@@ -9,6 +9,7 @@ let saveKey = 'logiverse.web.v1'
 const difficultyCosts = { beginner: 1, easy: 1, medium: 1, hard: 2, expert: 3 }
 let api, saved = '', model, selected = null, pencil = false, running = false, elapsed = 0, startClock = 0, busy = false
 let stale = false, placementLocked = false, adID = null
+let practiceClockAt=0
 let brush=1,pieceTransforms={}
 let h5Test = null, hintText = '', hintCells = []
 const now = () => Date.now()/1000
@@ -23,7 +24,7 @@ function stop() { elapsed=seconds(); running=false }
 function resume() { if (!running) { startClock=performance.now(); running=true } }
 function status(message) { $('status').textContent=message }
 function updateRefill(){if(!model||model.nextRefill==null)return;const seconds=Math.max(0,Math.ceil(model.nextRefill-now()));$('nextRefill').textContent='Next +1 '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')}
-function updateClock() { updateRefill(); const n=Math.floor(seconds()+(model?.undoPenalty??0)); $('clock').textContent=`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}` }
+function updateClock() { updateRefill(); const practice=model?.mode==='practice'&&model.size; const duration=practice?model.elapsed+(model.completed?0:Math.max(0,now()-practiceClockAt)):seconds(); const n=Math.floor(duration+(model?.undoPenalty??0)); $('clock').textContent=`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}` }
 function cost() { return model?.size && !model.completed ? 1 : difficultyCosts[model?.mode==='today'?dailyTier:$('difficulty').value] ?? 1 }
 function eligible() { return !!model && model.core+model.vault<cost() }
 function command(type, extra={}, paint=true) {
@@ -36,7 +37,9 @@ function command(type, extra={}, paint=true) {
     if (!result.save || typeof result.core!=='number') throw Error('Saved game or engine is invalid. Existing save retained.')
     localStorage.setItem(saveKey,result.save)
     const previous=model
-    saved=result.save; model=result
+    saved=result.save; model=result; practiceClockAt=now()
+    const expired=previous?.mode==='practice'&&previous?.size&&!result.size
+    if(expired){stop();elapsed=0;selected=null;hintText='';hintCells=[]}
     const moved=previous?.puzzleID===result.puzzleID&&previous?.entries?.some((v,i)=>v!==result.entries[i])
     if(!result.error&&moved&&model.haptics&&typeof navigator.vibrate==='function'&&['set','paint','move','undo'].includes(type)){
       const strength=['beginner','easy','medium','hard','expert'].indexOf(model.difficulty)+1
@@ -47,7 +50,7 @@ function command(type, extra={}, paint=true) {
     if (['start','startDaily','startPack','startPractice','abandonPractice','restart','resume','leave','viewMode'].includes(type)&&!result.error) { stop(); elapsed=result.elapsed; selected=null; pencil=false; brush=1; pieceTransforms={} }
     if(type==='startPractice'&&!result.error&&result.started&&!result.completed)resume()
     if (result.completed) { stop(); elapsed=result.elapsed }
-    if (paint) { status(result.error??(result.completed?'Puzzle solved!':'')); render() }
+    if (paint||expired) { status(result.error??(result.completed?'Puzzle solved!':'')); render() }
     else renderHUD()
     return !result.error
   } catch(e) { status(String(e.message??e)); return false }
@@ -99,7 +102,7 @@ function render() {
   $('savedList').hidden=active||!model.resume.length
   renderDaily()
   $('savedList').replaceChildren(...model.resume.map(r=>{
-    const b=document.createElement('button');b.textContent=`Resume ${r.name} · ${r.difficulty}${r.day?' · '+r.day:''}`;b.disabled=stale||busy
+    const b=document.createElement('button');b.textContent=`Resume ${r.name} · ${r.difficulty}${r.day?' · '+r.day:''}`;if(r.id.startsWith('practice|'))b.setAttribute('aria-description','Practice clock continues until completion or UTC week end');b.disabled=stale||busy
     b.onclick=()=>command('resume',{resumeID:r.id});return b
   }))
   $('help').hidden=!has&&!exploreMode
@@ -108,6 +111,7 @@ function render() {
   $('clock').hidden=!has||!model.timed;$('clockRow').hidden=!has||!model.timed
   const paused=has&&model.timed&&model.started&&!running&&!model.completed
   $('pausedOverlay').hidden=!paused
+  $('pausedOverlay').textContent=model.mode==='practice'?'Board hidden · clock running':'Paused'
   for (const o of $('difficulty').options) o.disabled=!model.unlocked.includes(o.value)
   if (!model.unlocked.includes($('difficulty').value)) $('difficulty').value='beginner'
   $('start').disabled=stale||busy||(has&&!model.completed)
@@ -116,6 +120,7 @@ function render() {
   $('pause').hidden=!model.timed
   $('pause').disabled=stale||busy||!has||!model.started||model.completed
   $('pause').textContent=running?'Pause':'Resume'
+  $('pause').setAttribute('aria-description',model.mode==='practice'?'Hides the board. The practice clock continues.':'')
   for (const id of ['undo','erase','notes','hint','check']) $(id).disabled=stale||busy||!has||model.completed||paused||(id==='undo'&&!model.canUndo)
   $('notes').hidden=!model.usesNumberPad
   $('erase').hidden=!model.usesNumberPad
@@ -132,7 +137,7 @@ function render() {
   const blocked=stale||busy||paused||model.completed
   renderBoard($('board'),model,{selected,hintCells,blocked,onCell:choose})
   renderPad($('pad'),model,{selected,brush,pencil,pieceTransforms,blocked,onValue:move,onBrush:v=>{brush=v;render()}})
-  $('boardInfo').textContent=[model.movesLeft!=null?`Moves left ${model.movesLeft}`:'',model.magicConstant!=null?`Target sum ${model.magicConstant}`:'',model.referenceSeconds!=null?`Reference ${Math.round(model.referenceSeconds)}s`:''].filter(Boolean).join(' · ')
+  $('boardInfo').textContent=[model.movesLeft!=null?`Moves left ${model.movesLeft}`:'',model.magicConstant!=null?`Target sum ${model.magicConstant}`:'',model.referenceSeconds!=null?`Reference ${Math.round(model.referenceSeconds)}s`:'',active&&model.mode==='practice'?'Clock runs even when the board is hidden or you leave':''].filter(Boolean).join(' · ')
   updateClock()
 }
 function card(text,label,action,disabled=false){
@@ -204,7 +209,12 @@ function renderPractice(){
     const item=document.createElement('div');item.className='metric';const strong=document.createElement('strong');strong.textContent=value;const text=document.createElement('small');text.textContent=label;item.append(strong,text);return item
   }))
   $('practiceScore').textContent=`This week ${p.weekScore.toFixed(2)} · Benchmark ${p.benchmark} pts`
-  $('practiceCards').replaceChildren(...p.challenges.map(c=>card(`${c.kind} · ${c.difficulty} · ${c.benchmark} pts · ${c.released?c.remaining+' attempts left':'Opens '+['','Mon','Tue','Wed','Thu','Fri'][c.releaseDay]+' UTC'} · ${c.referenceSeconds==null?'':Math.round(c.referenceSeconds)+'s reference'}${c.solved?' · '+c.score.toFixed(2):''}`,`Practice ${c.kind}`,()=>command('startPractice',{league:p.league,slot:c.slot}),!c.available)))
+  $('practiceCards').replaceChildren(...p.challenges.map(c=>{
+    const detail=`${c.difficulty} · ${c.benchmark} pts · ${c.released?c.remaining+' attempts left':'Opens '+['','Mon','Tue','Wed','Thu','Fri'][c.releaseDay]+' UTC'}${c.referenceSeconds==null?'':' · '+Math.round(c.referenceSeconds)+'s reference'}${c.solved?' · '+c.score.toFixed(2):''}`
+    const button=card(c.kind+' · '+detail,`Practice ${c.kind}`,()=>command('startPractice',{league:p.league,slot:c.slot}),!c.available)
+    button.setAttribute('aria-description',detail)
+    return button
+  }))
 
 }
 function metric(value,label){const item=document.createElement('div');item.className='metric';const strong=document.createElement('strong');strong.textContent=value;const text=document.createElement('small');text.textContent=label;item.append(strong,text);return item}
@@ -449,7 +459,7 @@ $('start').onclick=()=>{
   const seed=new URLSearchParams(location.search).get('seed')??random
   if(command('start',{seed,kind:$('kind').value,difficulty:$('difficulty').value})&&!localStorage.getItem(rulesSeenKey()))showRules()
 }
-$('pause').onclick=()=>{if(running){stop();command('tick')}else if(model.started){if(model.mode==='practice'){command('tick',{},false);elapsed=Math.max(elapsed,model.elapsed)}resume();render()}}
+$('pause').onclick=()=>{if(running){stop();command('tick')}else if(model.started){if(model.mode==='practice'){if(!command('tick',{},false)||!model.size)return;elapsed=Math.max(elapsed,model.elapsed)}resume();render()}}
 $('undo').onclick=()=>command('undo')
 $('erase').onclick=()=>move(null)
 $('notes').onclick=()=>{pencil=!pencil;render()}
