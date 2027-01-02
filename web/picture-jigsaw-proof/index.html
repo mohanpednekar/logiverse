@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Picture jigsaw practice fixture</title>
+<link rel="stylesheet" href="./shared/style.css">
+<style>html{color-scheme:light dark}body{font:16px system-ui,sans-serif;margin:8px}h1{font-size:1.3rem}button,select{font:inherit;min-height:44px}form,dialog{max-width:100%}</style>
+<script type="importmap">{"imports":{"@bjorn3/browser_wasi_shim":"./engine/vendor/browser_wasi_shim/dist/index.js"}}</script>
+</head><body><main>
+<h1>Picture jigsaw practice fixture</h1>
+<p>Isolated engineering test. No ranks, rewards, purchases or game progress.</p>
+<form id="level-form"><label for="level">Level</label>
+<select id="level"><option value="beginner">3 × 3</option><option value="easy">4 × 4</option></select>
+<button type="submit">Open puzzle</button></form>
+<p id="load-status" aria-live="polite">Loading engine…</p>
+<div id="fixture"></div>
+<button type="button" id="restart" disabled>Restart puzzle</button>
+<dialog id="restart-dialog"><p>Restart this isolated puzzle?</p><form method="dialog">
+<button value="cancel" autofocus>Cancel</button><button value="restart">Restart</button></form></dialog>
+</main><script type="module" src="./harness.mjs"></script></body></html>
