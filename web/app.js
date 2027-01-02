@@ -598,7 +598,7 @@ function renderPractice(){
   drawLeagueOrbit(current,current)
   if(restoreFocus)$('leagueTiles').querySelector('[aria-pressed="true"]')?.focus({preventScroll:true})
   const l=p.leagues[current]
-  $('practiceRules').replaceChildren(...[[l.slots,'Weekly puzzles'],[l.attempts,'Attempts per puzzle'],['×'+l.undoMultiplier,'Undo penalty'],['—','Hints / checks']].map(([value,label])=>metric(value,label)))
+  $('practiceRules').replaceChildren(...[[l.slots,'Weekly puzzles'],[l.attempts,'Attempts per puzzle'],[l.fixedCorrections?'+'+l.undoMultiplier+'s':'×'+l.undoMultiplier,'Undo penalty'],['—','Hints / checks']].map(([value,label])=>metric(value,label)))
   const score=$('practiceScore')
   const emblem=leagueArt(p.league);emblem.classList.add('league-score-art')
   score.replaceChildren(emblem,node('small','','This week '),node('strong','',p.weekScore.toFixed(2)),node('small','',' · Benchmark '+p.benchmark+' pts'))

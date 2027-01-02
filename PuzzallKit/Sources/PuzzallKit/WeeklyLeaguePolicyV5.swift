@@ -36,8 +36,10 @@ public enum WeeklyLeaguePolicyV5 {
     /// event horizon is crossed. Historical scoring/benefits are unchanged.
     public static func prepareAttempt(week: LeagueWeek, league: League, slot: WeeklyLeaguePolicy.Slot,
                                       playerKey:UInt64, ordinal:Int, completed:Set<Int>, ranked:Bool,
-                                      excluding boardKeys:Set<UInt64> = []) -> WeeklyLeagueAttempt? {
-        guard playerKey != 0, (1...5).contains(ordinal), let first = announced(week:week,league:league)
+                                      excluding boardKeys:Set<UInt64> = [], policyVersion: Int = version) -> WeeklyLeagueAttempt? {
+        guard WeeklyLeaguePolicy.usesCalibratedBoards(policyVersion),
+              (!WeeklyLeaguePolicy.usesFixedCorrections(policyVersion) || week.monday >= WeeklyLeaguePolicy.fixedCorrectionMonday),
+              playerKey != 0, (1...5).contains(ordinal), let first = announced(week:week,league:league)
         else { return nil }
         let eligible = slot.tier == .singular
             ? singularSlot(week:week,league:league,completed:completed,ranked:ranked) == slot
@@ -64,7 +66,7 @@ public enum WeeklyLeaguePolicyV5 {
             // Use the existing ideal reference and approved weighted score
             // calculation, not an extra penalty based on proof runtime.
             return .init(week:week,league:league,slot:slot,ordinal:ordinal,playerKey:playerKey,
-                         version:version,generatorVersion:generatorVersion,puzzle:p,
+                         version:policyVersion,generatorVersion:generatorVersion,puzzle:p,
                          reference:LeagueScoring.reference(for:p))
         }
         return nil

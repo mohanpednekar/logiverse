@@ -158,6 +158,40 @@ final class UndoPenaltyTests: XCTestCase {
         }
     }
 
+    func testNewWeeklyFixedRateForEachRankAndHistoricUnchanged() throws {
+        let week = LeagueWeek(containing: WeeklyLeaguePolicy.fixedCorrectionMonday)
+        let tiers = [1,1,1,1,2,2,2,3,3,4]
+        for (league, fee) in zip(League.allCases, tiers) {
+            for version in [4,5,6,7] {
+                // Formula unit witness uses the same actual generated Sudoku at every rank.
+                let slot = WeeklyLeaguePolicy.Slot(number: 1, family: .sudoku, tier: .solar, releasedOn: week.monday)
+                let attempt = WeeklyLeagueAttempt(week: week, league: league, slot: slot, ordinal: 1, playerKey: 7,
+                    version: version, generatorVersion: 1, puzzle: puzzle, reference: LeagueScoring.reference(for: puzzle))
+                var s = GameSession(puzzle: puzzle, leagueAttempt: .init(scored: .init(weekly: attempt)))
+                let fixed = version >= 6
+                XCTAssertEqual(s.usesFixedLeagueCorrections, fixed)
+                let cells = empties(s)
+                for cell in cells.prefix(4) { fill(&s, cell) }
+                let wrong = puzzle.symbols.first { $0 != puzzle.solution[cells[0]] }!
+                XCTAssertEqual(s.editPenaltySeconds(cells[0], to: wrong), fee)
+                XCTAssertTrue(s.set(cells[0], to: wrong))
+                XCTAssertEqual(s.editPenaltySeconds(cells[1], to: nil), fixed ? fee : fee * 2)
+                XCTAssertTrue(s.set(cells[1], to: nil))
+                XCTAssertEqual(s.undoPenaltySeconds, Double(fixed ? fee * 2 : fee * 3))
+                s.elapsed = 30
+                XCTAssertEqual(s.effectiveElapsed, 30 + s.undoPenaltySeconds)
+                s = try JSONDecoder().decode(GameSession.self, from: JSONEncoder().encode(s))
+                fill(&s, cells[4])
+                XCTAssertEqual(s.nextUndoPenaltySeconds, 0, "latest entry remains free")
+                XCTAssertNotNil(s.undo())
+                XCTAssertEqual(s.undoPenaltySeconds, Double(fixed ? fee * 2 : fee * 3))
+                XCTAssertEqual(s.editPenaltySeconds(cells[2], to: nil), fixed ? fee : fee * 3)
+                XCTAssertNil(s.nextHint)
+                XCTAssertNil(s.check())
+            }
+        }
+    }
+
     func testFourLeagueBandsAndFreezeAcrossEncoding() throws {
         let multipliers = [1,1,1,1,2,2,2,3,3,4]
         let day = DayKey(year: 2027, month: 1, day: 4)

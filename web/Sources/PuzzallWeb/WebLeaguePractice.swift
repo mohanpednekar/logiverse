@@ -12,7 +12,8 @@ struct WebLeaguePractice: Codable {
     }
     func key(_ day: DayKey, _ league: League) -> String { "\(LeagueWeek(containing: day).monday.description)|\(league.rawValue)" }
     func week(_ day: DayKey, league: League, player: UInt64) -> WeeklyLeagueLedger {
-        weeks?[key(day, league)] ?? .init(week: LeagueWeek(containing: day), league: league, playerKey: player, ranked: false)
+        let occurrence = LeagueWeek(containing: day)
+        return weeks?[key(day, league)] ?? .init(week: occurrence, league: league, playerKey: player, ranked: false, policyVersion: WeeklyLeaguePolicy.practiceVersion(week: occurrence))
     }
     mutating func store(_ ledger: WeeklyLeagueLedger) {
         var values = weeks ?? [:]; values[key(ledger.week.monday, ledger.league)] = ledger; weeks = values
@@ -53,6 +54,7 @@ struct WebPracticeLeague: Encodable {
     let slots: Int
     let attempts: Int
     let undoMultiplier: Int
+    let fixedCorrections: Bool
 }
 struct WebPracticeChallenge: Encodable {
     let slot: Int
@@ -84,7 +86,8 @@ struct WebPracticeSummary: Encodable {
         leagues = League.allCases.map {
             WebPracticeLeague(id: $0.rawValue, name: $0.displayName, slots: 5,
                 attempts: WeeklyLeaguePolicy.maxAttempts(in: $0, firstEntry: false),
-                undoMultiplier: LeagueRules.undoPenaltyMultiplier(in: $0))
+                undoMultiplier: LeagueRules.undoPenaltyMultiplier(in: $0),
+                fixedCorrections: WeeklyLeaguePolicy.usesFixedCorrections(practice.week(today, league: $0, player: player).version))
         }
         let ledger = practice.week(today, league: league, player: player)
         let entry = WeeklyLeagueEntry(playerKey: player)

@@ -109,7 +109,7 @@ final class CanonicalSoloAuthority {
 
     private func acceptsWeekly(_ attempt: LeagueAttempt) -> Bool {
         guard let weekly = attempt.scored?.weekly else { return attempt.scored == nil }
-        return weeklyBoards?.board(for: weekly.league) != nil && LeagueScoring.playerKey(for: scope.gamePlayer) == weekly.playerKey
+        return weekly.version == WeeklyLeaguePolicy.version && weeklyBoards?.board(for: weekly.league) != nil && LeagueScoring.playerKey(for: scope.gamePlayer) == weekly.playerKey
     }
 
     var mayMockCommerce: Bool { mockScope != nil && mayMutate }
@@ -580,7 +580,7 @@ final class CanonicalSoloAuthority {
             leaguePublicationStatus = "Weekly rankings await a configured V4 provider."
             return
         }
-        guard mayMutate, activeSince == nil, let ledger = save.league?.weeklyLedger,
+        guard mayMutate, activeSince == nil, let ledger = save.league?.weeklyLedger, ledger.version == WeeklyLeaguePolicy.version,
               let score = WeeklyLeagueScoreStatement(ledger),
               save.canonicalWeeklyLeagueScores?[score.week.monday.description] == score,
               read.state.eventIDs.contains("weekly-league-score:\(score.identity)"),

@@ -1303,6 +1303,23 @@ final class NavigationTourTests: XCTestCase {
         attachScreenshot(app, "13-league-start")
         start.tap()
         XCTAssertTrue(start.waitForNonExistence(timeout: 5), "Start shows the board")
+        // testDay is past the fixed-fee week boundary. Explain the rule through
+        // the player's actual How to play sheet, not an off-screen test locator.
+        let rules = app.buttons["game-rules"]
+        app.waitForPlayable(rules)
+        rules.tap()
+        let fixedCopy = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "same fixed time for your league")).firstMatch
+        let gotIt = app.buttons["rules-got-it"]
+        XCTAssertTrue(gotIt.waitForExistence(timeout: 5))
+        let grabber = app.buttons["Sheet Grabber"]
+        if grabber.exists && grabber.isHittable { grabber.swipeUp(velocity: .slow) }
+        for _ in 0..<5 where !fixedCopy.exists || !fixedCopy.isHittable {
+            guard let scroll = app.scrollViews.allElementsBoundByIndex.first(where: { $0.isHittable }) else { break }
+            scroll.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(fixedCopy.exists && fixedCopy.isHittable, "new weekly practice explains the visible flat fee")
+        app.waitForPlayable(gotIt)
+        gotIt.tap()
         attachScreenshot(app, "14-league-game")
         app.goBack()
         app.assertReachable(app.buttons["Resume"], "continue the weekly practice try")

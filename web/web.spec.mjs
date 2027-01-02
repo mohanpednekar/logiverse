@@ -679,6 +679,59 @@ test('real local weekly League practice releases five slots, offers retries and 
   await expect(page.getByRole('button',{name:'Resume selected Sudoku',exact:true})).toBeVisible()
 })
 
+
+test('fixed weekly practice charges earlier corrections flat and restores that policy on resume',async({page})=>{
+  await page.clock.setFixedTime(new Date('2027-02-08T12:00:00Z'))
+  await page.goto('/')
+  await readyAtlas(page)
+  await page.getByRole('button',{name:'League practice',exact:true}).click()
+  await page.getByText('Practice rules',{exact:true}).click()
+  await expect(page.locator('#practiceRules .metric').filter({hasText:'Undo penalty'})).toHaveText('+1sUndo penalty')
+  await page.getByRole('button',{name:'Practice Sudoku',exact:true}).click()
+  const clock=page.getByLabel('Time',{exact:true})
+  const seconds=async()=>{const [m,s]=(await clock.innerText()).split(':').map(Number);return m*60+s}
+  const empties=page.getByRole('button',{name:/^Row \d+, column \d+, empty$/})
+  const labels=[]
+  for(const i of [0,1,2,3,4]) labels.push(await empties.nth(i).getAttribute('aria-label'))
+  const filled=label=>label.replace(', empty',', 1')
+  const fill=async label=>{await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('button',{name:'Enter 1',exact:true}).click();await expect(page.getByRole('button',{name:filled(label),exact:true})).toBeVisible()}
+  for(const label of labels.slice(0,4)) await fill(label)
+  await page.clock.setFixedTime(new Date('2027-02-08T12:05:00Z'))
+  await expect.poll(seconds).toBeGreaterThan(250)
+  const before=await seconds()
+  await page.getByRole('button',{name:filled(labels[0]),exact:true}).click()
+  await page.getByRole('button',{name:'Enter 2',exact:true}).click()
+  await expect(page.getByRole('button',{name:labels[0].replace(', empty',', 2'),exact:true})).toBeVisible()
+  await expect.poll(seconds).toBe(before+1)
+  await page.getByRole('button',{name:filled(labels[1]),exact:true}).click()
+  await page.getByRole('button',{name:'Erase +1s',exact:true}).click()
+  await expect(page.getByRole('button',{name:labels[1],exact:true})).toBeVisible()
+  await expect.poll(seconds).toBe(before+2)
+  await fill(labels[4])
+  await page.getByRole('button',{name:'Undo',exact:true}).click()
+  await expect(page.getByRole('button',{name:labels[4],exact:true})).toBeVisible()
+  await expect.poll(seconds).toBe(before+2)
+  await page.getByRole('button',{name:'Back to puzzles',exact:true}).click()
+  await page.clock.setFixedTime(new Date('2027-02-08T12:10:00Z'))
+  await page.reload()
+  const parked=page.getByRole('button',{name:/^Resume Sudoku/})
+  await expect(parked).toBeEnabled({timeout:30000})
+  await parked.click()
+  await page.getByRole('button',{name:'Resume',exact:true}).click()
+  await expect(page.getByRole('button',{name:labels[0].replace(', empty',', 2'),exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:labels[1],exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:filled(labels[2]),exact:true})).toBeVisible()
+  // After resume, the running clock includes the two existing fees; another
+  // earlier correction still costs exactly one second, not a growing fee.
+  await expect.poll(seconds).toBeGreaterThanOrEqual(before+2+299)
+  const resumed=await seconds()
+  await page.getByRole('button',{name:filled(labels[2]),exact:true}).click()
+  await page.getByRole('button',{name:'Erase +1s',exact:true}).click()
+  await expect(page.getByRole('button',{name:labels[2],exact:true})).toBeVisible()
+  await expect.poll(seconds).toBe(resumed+1)
+  await expect(page.getByLabel('Photon Core')).toHaveText('10/10')
+})
+
 for(const zone of ['UTC','Asia/Kolkata','America/Los_Angeles','Europe/Berlin']){
   test('League dates use local time, with unchanged UTC release · '+zone,async({browser})=>{
     const context=await browser.newContext({timezoneId:zone,locale:'en-US',viewport:{width:390,height:844}})

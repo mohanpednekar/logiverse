@@ -1650,11 +1650,11 @@ private struct WeeklySlotCard: View {
         }
         .task(id: "\(ledger.week.monday)|\(ledger.league.rawValue)|\(today)|\(remaining)|\(ledger.openAttempt?.identity ?? "")") {
             candidate = nil; reference = nil; unavailable = false
-            if ledger.version == WeeklyLeaguePolicyV5.version && CalibratedDifficultyRollout.leaguePreviewEnabled {
+            if WeeklyLeaguePolicy.usesCalibratedBoards(ledger.version) && CalibratedDifficultyRollout.leaguePreviewEnabled {
                 await store.prepareCalibratedWeeklySlot(slot)
             }
             let now = store.now().timeIntervalSince1970
-            let snapshot = ledger.version == WeeklyLeaguePolicyV5.version && CalibratedDifficultyRollout.leaguePreviewEnabled
+            let snapshot = WeeklyLeaguePolicy.usesCalibratedBoards(ledger.version) && CalibratedDifficultyRollout.leaguePreviewEnabled
                 ? (store.league.weeklyLedger ?? ledger) : ledger
             let admission = entry, descriptor = slot
             let values = await Task.detached(priority: .userInitiated) {
@@ -1755,7 +1755,7 @@ private struct LeagueRulesSheet: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
                         ruleTile("Difficulty", value: version == .weeklyScored ? Set(WeeklyLeaguePolicy.tiers(in: league).map(\.title)).count == 1 ? WeeklyLeaguePolicy.tiers(in: league)[0].title : "Mixed" : version.difficulty(in: league).displayName, symbol: "chart.bar.xaxis", tint: league.color)
                         ruleTile(version == .weeklyScored ? "Attempts per puzzle" : version == .scored ? "Puzzles per day" : "Attempts per day", value: "\(displayedAttempts)", symbol: "repeat", tint: league.color)
-                        ruleTile("Undo penalty", value: "×\(LeagueRules.undoPenaltyMultiplier(in: league))", symbol: "arrow.uturn.backward", tint: .orange)
+                        ruleTile("Undo penalty", value: version == .weeklyScored && store.league.weeklyLedger.map { WeeklyLeaguePolicy.usesFixedCorrections($0.version) } == true ? "+\(LeagueRules.undoPenaltyMultiplier(in: league))s" : "×\(LeagueRules.undoPenaltyMultiplier(in: league))", symbol: "arrow.uturn.backward", tint: .orange)
                         if !practiceOnly {
                             ruleTile("Core capacity", value: "+\(LeagueState.basePhotonReward(in: league))", symbol: "sun.max.fill", tint: Theme.hint)
                         }

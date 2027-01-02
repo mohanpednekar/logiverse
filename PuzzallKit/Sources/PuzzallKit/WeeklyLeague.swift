@@ -29,7 +29,24 @@ public enum WeeklyLeagueTier: String, Codable, Hashable, Sendable {
 }
 
 public enum WeeklyLeaguePolicy {
+    // Preserve V4 provider identity and V5 calibrated recipes. Fixed penalties
+    // have separate occurrence identities; neither is admitted by V4 providers.
     public static let version = 4
+    public static let fixedVersion = 6
+    public static let calibratedFixedVersion = 7
+    public static let fixedCorrectionMonday = DayKey(year: 2027, month: 1, day: 4)
+    public static func usesFixedCorrections(_ version: Int) -> Bool {
+        version == fixedVersion || version == calibratedFixedVersion
+    }
+    public static func usesCalibratedBoards(_ version: Int) -> Bool {
+        version == WeeklyLeaguePolicyV5.version || version == calibratedFixedVersion
+    }
+    public static func practiceVersion(week: LeagueWeek, certified: Bool = false) -> Int {
+        if week.monday >= fixedCorrectionMonday {
+            return certified ? calibratedFixedVersion : fixedVersion
+        }
+        return certified ? WeeklyLeaguePolicyV5.version : version
+    }
     public static let generatorVersion = 1
     public static let ordinarySlotCount = 5
     /// A bounded number of fresh procedural candidates per retry. An unavailable
@@ -182,8 +199,11 @@ public struct WeeklyLeagueLedger: Codable, Hashable, Sendable {
         nativePracticeFirstEntry = !ranked && nativePractice ? true : nil
     }
 
-    private var isCalibrated: Bool { version == WeeklyLeaguePolicyV5.version }
-    private var validPolicyVersion: Bool { version == WeeklyLeaguePolicy.version || isCalibrated }
+    private var isCalibrated: Bool { WeeklyLeaguePolicy.usesCalibratedBoards(version) }
+    private var validPolicyVersion: Bool {
+        if WeeklyLeaguePolicy.usesFixedCorrections(version) { return week.monday >= WeeklyLeaguePolicy.fixedCorrectionMonday }
+        return version == WeeklyLeaguePolicy.version || version == WeeklyLeaguePolicyV5.version
+    }
     private var expectedGeneratorVersion: Int {
         isCalibrated ? WeeklyLeaguePolicyV5.generatorVersion : WeeklyLeaguePolicy.generatorVersion
     }
@@ -225,6 +245,10 @@ public struct WeeklyLeagueLedger: Codable, Hashable, Sendable {
               best.allSatisfy({ key, value in
                   guard let slot = slots.first(where: { $0.number == key }), let count = attempts[key],
                         (1...count).contains(value.ordinal) else { return false }
+                  if WeeklyLeaguePolicy.usesFixedCorrections(version) {
+                      let prefix = "v\(version)|\(week.monday)|\(league.rawValue)|\(playerKey)|\(key)|\(value.ordinal)|"
+                      guard value.identity.hasPrefix(prefix), value.identity.count > prefix.count else { return false }
+                  }
                   return value.score == WeeklyLeaguePolicy.score(reference: value.reference, elapsedMilliseconds: value.elapsedMilliseconds,
                                                                 meaningfulMoves: value.meaningfulMoves, tier: slot.tier)
               }) else { return false }
@@ -285,7 +309,7 @@ public struct WeeklyLeagueLedger: Codable, Hashable, Sendable {
         let ordinal = (attempts[slot.number] ?? 0)+1
         guard let expected = WeeklyLeaguePolicyV5.prepareAttempt(week:week,league:league,slot:slot,
               playerKey:playerKey,ordinal:ordinal,completed:completedSlots,ranked:isRanked,
-              excluding:boardKeys[slot.number] ?? []) else { return false }
+              excluding:boardKeys[slot.number] ?? [], policyVersion: version) else { return false }
         preparedAttempts = preparedAttempts ?? [:]
         preparedAttempts?[slot.number] = expected
         return true
@@ -394,7 +418,7 @@ public struct WeeklyLeagueLedger: Codable, Hashable, Sendable {
             }
             guard let key = Self.boardKey(puzzle), boardKeys[slot.number]?.contains(key) != true else { continue }
             return .init(week: week, league: league, slot: slot, ordinal: ordinal, playerKey: playerKey,
-                         version: WeeklyLeaguePolicy.version, generatorVersion: WeeklyLeaguePolicy.generatorVersion, puzzle: puzzle, reference: reference)
+                         version: version, generatorVersion: WeeklyLeaguePolicy.generatorVersion, puzzle: puzzle, reference: reference)
         }
         return nil
     }

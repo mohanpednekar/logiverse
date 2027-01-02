@@ -382,7 +382,8 @@ final class ProgressStore {
             if !confirmedEvents.contains(event) { events.insert(event) }
             scratch.data.league = state
         case let .abandonWeeklyLeague(attempt):
-            guard let scope = authorityScope, scope.environment == .internalTest,
+            guard attempt.version == WeeklyLeaguePolicy.version,
+                  let scope = authorityScope, scope.environment == .internalTest,
                   weeklyBoards?.board(for: attempt.league) != nil,
                   LeagueScoring.playerKey(for: scope.gamePlayer) == attempt.playerKey,
                   scratch.league.weeklyLedger?.openAttempt == attempt else { throw CanonicalSyncError.invalidIntent }
@@ -687,7 +688,7 @@ final class ProgressStore {
     }
 
     private func recordCanonicalWeeklyScore(_ ledger: WeeklyLeagueLedger) -> Set<String> {
-        guard let score = WeeklyLeagueScoreStatement(ledger) else { return [] }
+        guard ledger.version == WeeklyLeaguePolicy.version, let score = WeeklyLeagueScoreStatement(ledger) else { return [] }
         let key = score.week.monday.description
         if let prior = data.canonicalWeeklyLeagueScores?[key] {
             guard prior.week == score.week, prior.league == score.league,
@@ -719,7 +720,8 @@ final class ProgressStore {
         guard scratch.walletReady else { throw CanonicalSyncError.invalidIntent }
         func acceptsWeekly(_ attempt: LeagueAttempt) -> Bool {
             guard let weekly = attempt.scored?.weekly else { return attempt.scored == nil }
-            guard let scope = authorityScope, scope.isValid, scope.environment == .internalTest,
+            guard weekly.version == WeeklyLeaguePolicy.version,
+                  let scope = authorityScope, scope.isValid, scope.environment == .internalTest,
                   weeklyBoards?.board(for: weekly.league) != nil,
                   LeagueScoring.playerKey(for: scope.gamePlayer) == weekly.playerKey,
                   scratch.league.weeklyLedger?.playerKey == weekly.playerKey,
@@ -2397,11 +2399,11 @@ final class ProgressStore {
     /// require their own authoritative provider.
     func prepareCalibratedWeeklySlot(_ slot: WeeklyLeaguePolicy.Slot) async {
         guard allowsLocalWeeklyPractice || (allowsInternalPuzzlePreview && certifiedPracticeLeagueEnabled),
-              let snapshot = league.weeklyLedger, snapshot.version == WeeklyLeaguePolicyV5.version,
+              let snapshot = league.weeklyLedger, WeeklyLeaguePolicy.usesCalibratedBoards(snapshot.version),
               let entry = league.weeklyEntry else { return }
         let generation = saveGeneration
         // The screen and the selected card can ask for one board at once: build it once.
-        let key = "\(generation)|\(snapshot.week.monday)|\(snapshot.league.rawValue)|\(slot.number)|\(snapshot.attempts[slot.number] ?? 0)"
+        let key = "\(generation)|\(snapshot.version)|\(snapshot.week.monday)|\(snapshot.league.rawValue)|\(slot.number)|\(snapshot.attempts[slot.number] ?? 0)"
         if let running = certifiedPreparations[key] { return await running.value }
         let task = Task { await buildCalibratedWeeklySlot(slot, snapshot: snapshot, entry: entry, generation: generation) }
         certifiedPreparations[key] = task
@@ -2411,7 +2413,7 @@ final class ProgressStore {
 
     /// Readies the week's boards one after another, so each is there before it's picked.
     func prepareCalibratedWeek() async {
-        guard let ledger = league.weeklyLedger, ledger.version == WeeklyLeaguePolicyV5.version else { return }
+        guard let ledger = league.weeklyLedger, WeeklyLeaguePolicy.usesCalibratedBoards(ledger.version) else { return }
         for slot in ledger.announced {
             if Task.isCancelled { return }
             await prepareCalibratedWeeklySlot(slot)

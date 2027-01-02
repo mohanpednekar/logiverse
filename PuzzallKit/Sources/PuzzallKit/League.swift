@@ -962,7 +962,7 @@ extension LeagueState {
                                                     certified: Bool = false) -> Bool {
         guard playerKey != 0 else { return false }
         let current = LeagueWeek(containing: today)
-        let version = certified ? WeeklyLeaguePolicyV5.version : WeeklyLeaguePolicy.version
+        let version = WeeklyLeaguePolicy.practiceVersion(week: current, certified: certified)
         if let ledger = weeklyLedger {
             guard !ledger.isRanked, ledger.allowsFirstEntryGrace, ledger.playerKey == playerKey, weeklyEntry?.playerKey == playerKey,
                   rulesVersion == .weeklyScored, ledger.week <= current,

@@ -36,6 +36,7 @@ final class WeeklyLeaguePolicyV5Tests: XCTestCase {
     }
 
     func testPracticeSwitchesToCertifiedBoardsFromTheNextWeek() throws {
+        let week = LeagueWeek(containing: DayKey(year: 2026, month: 12, day: 28))
         var state = LeagueState()
         XCTAssertTrue(state.prepareLocalWeeklyPractice(today:week.monday,playerKey:7))
         XCTAssertEqual(state.weeklyLedger?.version,WeeklyLeaguePolicy.version)
@@ -43,7 +44,7 @@ final class WeeklyLeaguePolicyV5Tests: XCTestCase {
         XCTAssertTrue(state.prepareLocalWeeklyPractice(today:week.monday.offset(by:3),playerKey:7,certified:true))
         XCTAssertEqual(state.weeklyLedger?.version,WeeklyLeaguePolicy.version)
         XCTAssertTrue(state.prepareLocalWeeklyPractice(today:week.next.monday,playerKey:7,certified:true))
-        XCTAssertEqual(state.weeklyLedger?.version,WeeklyLeaguePolicyV5.version)
+        XCTAssertEqual(state.weeklyLedger?.version,WeeklyLeaguePolicy.calibratedFixedVersion)
         XCTAssertEqual(state.weeklyLedger?.week,week.next)
         XCTAssertEqual(state.weeklyLedger?.isRanked,false)
         XCTAssertEqual(state.weeklyLedger?.isValid,true)
@@ -60,7 +61,7 @@ final class WeeklyLeaguePolicyV5Tests: XCTestCase {
         state.join(today:today)
         XCTAssertTrue(state.startScoredAttempt(attempt,today:today,at:Double(today.dayNumber)*86_400+1))
         XCTAssertEqual(state.weeklyLedger?.openAttempt?.slot,slot)
-        XCTAssertEqual(state.weeklyLedger?.version,WeeklyLeaguePolicyV5.version)
+        XCTAssertEqual(state.weeklyLedger?.version,WeeklyLeaguePolicy.calibratedFixedVersion)
         // A first-ever practice week starts on certified boards.
         var fresh = LeagueState()
         XCTAssertTrue(fresh.prepareLocalWeeklyPractice(today:week.monday,playerKey:7,certified:true))

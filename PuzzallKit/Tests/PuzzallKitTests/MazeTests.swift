@@ -115,6 +115,33 @@ final class MazeTests: XCTestCase {
         XCTAssertEqual(restored.nextMazeRemovalPenaltySeconds, 4)
     }
 
+    func testFixedRankedMazeFirstEdgeFreeThenFlatPerRemovedEdge() throws {
+        let p = PuzzleGenerator.generate(kind: .maze, difficulty: .medium, seed: 9)
+        let j = try XCTUnwrap(p.givens.indices.first { MazePath.neighbors(of: $0, in: p).count >= 3 })
+        let arms = MazePath.neighbors(of: j, in: p)
+        let week = LeagueWeek(containing: WeeklyLeaguePolicy.fixedCorrectionMonday)
+        let slot = WeeklyLeaguePolicy.Slot(number: 1, family: .maze, tier: .stellar, releasedOn: week.monday)
+        for (league, fee) in zip(League.allCases, [1,1,1,1,2,2,2,3,3,4]) {
+            let attempt = WeeklyLeagueAttempt(week: week, league: league, slot: slot, ordinal: 1, playerKey: 7,
+                version: WeeklyLeaguePolicy.fixedVersion, generatorVersion: 1, puzzle: p, reference: LeagueScoring.reference(for: p))
+            var s = GameSession(puzzle: p, leagueAttempt: .init(scored: .init(weekly: attempt)))
+            XCTAssertTrue(s.drawMaze([j,arms[2]]))
+            XCTAssertTrue(s.drawMaze([arms[0],j,arms[1]]))
+            XCTAssertTrue(s.removeMaze(MazeEdge(j,arms[2])))
+            XCTAssertEqual(s.undoPenaltySeconds, 0)
+            XCTAssertEqual(s.nextMazeRemovalPenaltySeconds, fee)
+            XCTAssertNotNil(s.undo(), "restoring the erased edge is free")
+            XCTAssertEqual(s.nextUndoPenaltySeconds, fee * 2, "two later removals have flat fees")
+            XCTAssertNotNil(s.undo())
+            XCTAssertEqual(s.mazeRemovals, 3)
+            XCTAssertEqual(s.undoPenaltySeconds, Double(fee * 2))
+            s = try JSONDecoder().decode(GameSession.self, from: JSONEncoder().encode(s))
+            XCTAssertEqual(s.nextUndoPenaltySeconds, fee)
+            XCTAssertNotNil(s.undo())
+            XCTAssertEqual(s.undoPenaltySeconds, Double(fee * 3))
+        }
+    }
+
     func testRemovalScheduleOncePerGameAndUntimedException() throws {
         let p = PuzzleGenerator.generate(kind: .maze, difficulty: .medium, seed: 9)
         let j = try XCTUnwrap(p.givens.indices.first { MazePath.neighbors(of: $0, in: p).count >= 3 })

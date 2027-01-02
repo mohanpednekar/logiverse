@@ -226,6 +226,73 @@ final class WeeklyLeagueTests: XCTestCase {
         XCTAssertEqual(honors.award(week: week.next.next.next, playerKey: 1, rank: 11), 0)
     }
 
+    func testFixedWeeklyOccurrenceBoundaryAndAdmissionAreVersioned() throws {
+        let cutoff = LeagueWeek(containing: WeeklyLeaguePolicy.fixedCorrectionMonday)
+        let prior = LeagueWeek(containing: cutoff.monday.offset(by: -7))
+        var state = LeagueState()
+        XCTAssertTrue(state.prepareLocalWeeklyPractice(today: prior.monday, playerKey: 7))
+        let previous = try XCTUnwrap(state.weeklyLedger)
+        XCTAssertEqual(previous.version, 4)
+        XCTAssertTrue(state.prepareLocalWeeklyPractice(today: prior.sunday, playerKey: 7))
+        XCTAssertEqual(state.weeklyLedger, previous, "no mid-occurrence reinterpretation")
+        XCTAssertTrue(state.prepareLocalWeeklyPractice(today: cutoff.monday, playerKey: 7))
+        let fresh = try XCTUnwrap(state.weeklyLedger)
+        XCTAssertEqual(fresh.version, WeeklyLeaguePolicy.fixedVersion)
+        XCTAssertFalse(fresh.isRanked)
+        XCTAssertFalse(state.prepareCanonicalWeekly(today: cutoff.monday, playerKey: 7))
+        XCTAssertFalse(WeeklyLeagueLedger(week: prior, league: .asteroid, playerKey: 7, ranked: false,
+                                          policyVersion: WeeklyLeaguePolicy.fixedVersion).isValid)
+        // Actual two otherwise-identical admitted occurrences cannot accept each other's attempts.
+        let timestamp = Double(cutoff.monday.dayNumber * 86_400 + 1)
+        var entry = WeeklyLeagueEntry(playerKey: 7)
+        let old = WeeklyLeagueLedger(week: cutoff, league: .asteroid, playerKey: 7, ranked: false)
+        var new = WeeklyLeagueLedger(week: cutoff, league: .asteroid, playerKey: 7, ranked: false,
+                                     policyVersion: WeeklyLeaguePolicy.fixedVersion)
+        let oldAttempt = try XCTUnwrap(old.preview(old.announced[0], at: timestamp, entry: entry))
+        let newAttempt = try XCTUnwrap(new.preview(new.announced[0], at: timestamp, entry: entry))
+        XCTAssertEqual(oldAttempt.puzzle, newAttempt.puzzle, "generation is not changed by fee policy")
+        XCTAssertNotEqual(oldAttempt.identity, newAttempt.identity)
+        XCTAssertFalse(new.start(oldAttempt, at: timestamp, entry: &entry))
+        XCTAssertTrue(new.start(newAttempt, at: timestamp, entry: &entry))
+        let restored = try JSONDecoder().decode(WeeklyLeagueLedger.self, from: JSONEncoder().encode(new))
+        XCTAssertEqual(restored.openAttempt, newAttempt)
+        XCTAssertNil(restored.elapsed(oldAttempt, at: timestamp + 20))
+        XCTAssertEqual(restored.elapsed(newAttempt, at: timestamp + 20), 20)
+        XCTAssertNil(WeeklyLeagueScoreStatement(restored))
+    }
+
+    func testFixedRankedScoreCannotSettleAgainstLegacyV4Provider() throws {
+        let week = LeagueWeek(containing: DayKey(year: 2027, month: 2, day: 8))
+        let start = CanonicalCalendar.globalLeague.boundary(of: week.monday)
+        let end = CanonicalCalendar.globalLeague.boundary(of: week.next.monday)
+        let scope = CanonicalScope(cloudUser: "cloud-player", gamePlayer: "player", environment: .internalTest)
+        let key = try XCTUnwrap(LeagueScoring.playerKey(for: scope.gamePlayer))
+        var ledger = WeeklyLeagueLedger(week: week, league: .asteroid, playerKey: key, ranked: true,
+                                        policyVersion: WeeklyLeaguePolicy.fixedVersion)
+        var entry = WeeklyLeagueEntry(playerKey: key)
+        let attempt = try XCTUnwrap(ledger.preview(ledger.announced[0], at: start.timeIntervalSince1970, entry: entry))
+        XCTAssertEqual(attempt.puzzle.kind, .sudoku)
+        XCTAssertTrue(ledger.start(attempt, at: start.timeIntervalSince1970, entry: &entry))
+        var s = GameSession(puzzle: attempt.puzzle, leagueAttempt: .init(scored: .init(weekly: attempt)))
+        let cells = s.puzzle.givens.indices.filter { s.puzzle.givens[$0] == nil }
+        for cell in cells.prefix(4) { XCTAssertTrue(s.set(cell, to: s.puzzle.solution[cell])) }
+        for cell in cells.prefix(3) { XCTAssertTrue(s.set(cell, to: nil)) }
+        XCTAssertEqual(s.undoPenaltySeconds, 3)
+        for cell in cells where s.entries[cell] == nil { XCTAssertTrue(s.set(cell, to: s.puzzle.solution[cell])) }
+        XCTAssertTrue(s.completed)
+        let result = try XCTUnwrap(ledger.finish(attempt, session: s, at: start.timeIntervalSince1970 + 100))
+        XCTAssertEqual(result.elapsedMilliseconds, 103_000)
+        let statement = try XCTUnwrap(WeeklyLeagueScoreStatement(ledger))
+        XCTAssertEqual(statement.version, WeeklyLeaguePolicy.fixedVersion)
+        let oldEvidence = WeeklyLeagueStanding(scope: scope, boardID: "test-v4", week: week, league: .asteroid,
+            start: start, end: end, observedAt: end, population: 1,
+            entries: [.init(player: scope.gamePlayer, points: statement.points,
+                context: WeeklyLeagueStanding.context(week: week, league: .asteroid),
+                submittedAt: start.addingTimeInterval(100))])
+        XCTAssertNil(oldEvidence.rank(for: ledger, scope: scope, boardID: "test-v4", trustedDate: end),
+                     "V6 cannot settle against the V4 provider even with correct old occurrence evidence")
+    }
+
     func testLocalWeeklyPracticeUsesFirstEntryAndRollsWithoutRankOrReward() throws {
         var state = LeagueState()
         XCTAssertTrue(state.prepareLocalWeeklyPractice(today: week.monday, playerKey: 7))

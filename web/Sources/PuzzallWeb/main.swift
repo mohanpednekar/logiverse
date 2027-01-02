@@ -305,7 +305,7 @@ func validSoloSession(_ s: GameSession) -> Bool {
             reference = level.puzzle()
         } else if let attempt = s.leagueAttempt {
             guard let scored = attempt.scored, let weekly = scored.weekly, weekly.slot.tier != .singular,
-                  weekly.puzzle == p, weekly.version == WeeklyLeaguePolicy.version,
+                  weekly.puzzle == p, (weekly.version == WeeklyLeaguePolicy.version || (weekly.version == WeeklyLeaguePolicy.fixedVersion && weekly.week.monday >= WeeklyLeaguePolicy.fixedCorrectionMonday)),
                   WeeklyLeaguePolicy.announced(week: weekly.week, league: weekly.league).contains(weekly.slot),
                   (1970...2100).contains(scored.day.year),
                   (1...12).contains(scored.day.month), (1...31).contains(scored.day.day),

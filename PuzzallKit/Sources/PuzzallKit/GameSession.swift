@@ -79,7 +79,7 @@ public struct GameSession: Codable, Hashable, Sendable {
     public var mazeRemovals: Int {
         min(1_000_000, max(0, mazeRemovalCount ?? (takeBacks + (takeBacks > 0 || undoCount > 0 ? 1 : 0))))
     }
-    public var nextMazeRemovalPenaltySeconds: Int { mazeRemovals * undoMultiplier }
+    public var nextMazeRemovalPenaltySeconds: Int { (usesFixedLeagueCorrections ? min(mazeRemovals, 1) : mazeRemovals) * undoMultiplier }
 
     /// Validate literal topology and the complete reversible history before a board
     /// can be replayed, including loaded/cross-device data. A legacy prefix may
@@ -288,12 +288,21 @@ public struct GameSession: Codable, Hashable, Sendable {
         frozenUndoMultiplier = LeagueRules.undoPenaltyMultiplier(in: league)
     }
 
+    /// The admitted occurrence fixes the correction schedule; historic V4/V5
+    /// and all earlier league attempts keep their original triangular formula.
+    public var usesFixedLeagueCorrections: Bool {
+        leagueAttempt?.scored?.weekly.map { WeeklyLeaguePolicy.usesFixedCorrections($0.version) } ?? false
+    }
+
     /// What the next Undo adds: nothing for the latest entry or move, or a note.
     public var nextUndoPenaltySeconds: Int {
         if puzzle.kind == .maze {
             let n = Int64(mazeUndoRemovals), previous = Int64(mazeRemovals)
             guard previous + n <= 1_000_000 else { return 0 }
-            let seconds = (n * previous + n * (n - 1) / 2) * Int64(undoMultiplier)
+            let chargeable = usesFixedLeagueCorrections
+                ? n - (previous == 0 && n > 0 ? 1 : 0)
+                : n * previous + n * (n - 1) / 2
+            let seconds = chargeable * Int64(undoMultiplier)
             return Int(clamping: seconds)
         }
         return undoTakesBackEarlier ? takeBackSeconds : 0
@@ -308,17 +317,17 @@ public struct GameSession: Codable, Hashable, Sendable {
     public var undoPenaltySeconds: TimeInterval {
         if puzzle.kind == .maze {
             let n = Double(mazeRemovals)
-            return n * (n - 1) / 2 * Double(undoMultiplier)
+            return (usesFixedLeagueCorrections ? max(0, n - 1) : n * (n - 1) / 2) * Double(undoMultiplier)
         }
         let n = Double(takeBacks)
-        return n * (n + 1) / 2 * Double(undoMultiplier)
+        return (usesFixedLeagueCorrections ? n : n * (n + 1) / 2) * Double(undoMultiplier)
     }
 
     // Saves from before this added 0, 1, 2… seconds for each Undo.
     private var takeBacks: Int { min(1_000_000, max(0, takeBackCount ?? undoCount - 1)) }
     /// Changes to actual correction history must survive resume even without a time penalty.
     public var backtrackCount: Int { puzzle.kind == .maze ? mazeRemovals : takeBacks }
-    private var takeBackSeconds: Int { (takeBacks + 1) * undoMultiplier }
+    private var takeBackSeconds: Int { (usesFixedLeagueCorrections ? 1 : takeBacks + 1) * undoMultiplier }
     /// Recorded time, separate from the actual clock.
     public var effectiveElapsed: TimeInterval { elapsed + undoPenaltySeconds }
 
